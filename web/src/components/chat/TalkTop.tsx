@@ -2,18 +2,20 @@ import { t } from "@lingui/core/macro";
 import { useContext, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { useLocation } from "wouter";
-import { Ellipsis, PanelRight, SquareTerminal, X } from "lucide-react";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { Archive, ArchiveRestore, Ellipsis, PanelRight, X } from "lucide-react";
 import type { ThreadInfo, Topic } from "@/api/client";
 import { ExecutorLogo } from "@/components/brand/ProductLogo";
 import type { TerminalView } from "@/lib/openHere";
 import { Button, IconButton } from "@/components/kit/button";
-import { Menu, type MenuEntry } from "@/components/kit/parts";
+import { useDeskId } from "@/components/home/Desk";
 import { Icon } from "@/components/look/Icon";
 import { Seats, usePhone } from "@/components/look/Look";
-import { useThreadMission } from "@/components/MissionActions";
+import { Item } from "@/components/look/Menu";
 import { usePaneTools } from "@/components/shell/PaneTools";
 import { toast } from "@/components/shell/Toast";
-import { Filing, TopicMenu } from "@/components/topics/TopicMenu";
+import { usePin } from "@/components/shell/usePin";
+import { putAway, takeOut, TopicMenu } from "@/components/topics/TopicMenu";
 import { harnessDisplayName } from "@/components/models/modelUtils";
 
 export type View = "chat" | "diff" | TerminalView;
@@ -31,8 +33,10 @@ interface Props {
   noMatter?: boolean;
   harness?: string;
   node?: string;
-  /** 有代码改动可看。shown 是那一格开着。 */
-  diff?: { shown: boolean; totals: { added: number; removed: number } | null; onOpen: () => void; onClose: () => void };
+  archived?: boolean;
+  pinned?: boolean;
+  /** 代码改动那一格开着，怎么关。 */
+  diff?: { onClose: () => void };
   view: View;
   /** 开着的终端，各是一个标签。 */
   terms: TerminalView[];
@@ -44,48 +48,37 @@ interface Props {
   onNew?: () => void;
   /** 手机上没有右栏，资料从下面拉出来。 */
   onInfo: () => void;
-  onFlow?: () => void;
-  /** 转到终端，现在不能转的没有。 */
-  onTerminal?: () => void;
+  /** 现在能转到终端。 */
+  canTake?: boolean;
   /** 开一条旁支，还没有回答过的没有。 */
   onSide?: () => void;
 }
 
-/** 对这条对话能做的：终端、更多，和旁边的资料。只开着一格的时候在卡片顶上，和标签同一行；分着看的时候在各自那一格的顶上。 */
+/** 顶上只放随手要用的：归档、更多，和旁边的资料。能做的都在「更多」里，和左栏那一行点开的是同一张；是什么、在哪做、改了什么在资料里。 */
 export function TalkTop(props: Props) {
-  const { title, thread, topic, project, canFile, noMatter, harness, node, diff, view, terms, end, onView, waits, onNew, onInfo, onFlow, onTerminal, onSide } = props;
+  const { title, thread, topic, project, canFile, noMatter, archived = false, pinned, harness, node, diff, view, terms, end, onView, waits, onNew, onInfo, canTake, onSide } = props;
   const phone = usePhone(), { bar, next } = useContext(Seats), [, navigate] = useLocation();
-  const mission = useThreadMission(thread), pane = usePaneTools(onSide);
+  const pane = usePaneTools(), pin = usePin(), qc = useQueryClient(), desk = useDeskId();
   const [open, setOpen] = useState(false);
-  const [asking, ask] = useState<"" | "title" | "all" | "file">("");
   const button = useRef<HTMLButtonElement>(null);
-  // 选单收好了才开下一张，不然它收起来时把焦点拿走，下一张跟着就关了。
-  const then = (to: typeof asking) => () => window.setTimeout(() => ask(to));
-  const items: (MenuEntry | false | undefined)[] = [
-    phone && !!onNew && { label: t`新建对话`, onSelect: onNew },
-    !!next && { label: t`下一条待处理`, onSelect: next },
-    !!thread && { label: t`改名…`, onSelect: then("title") },
-    !!thread && canFile && { label: t`归到项目…`, note: project && (project.by === "alex" ? t`${project.name}，Alex 归的` : project.name), onSelect: then("file") },
-    !!thread && { label: topic ? t`整理这件事…` : noMatter ? t`这条对话…` : t`归到哪件事…`, note: topic && t`《${topic.title}》，${topic.n} 条`, onSelect: then("all") },
-    !!thread && { label: mission.href ? t`查看关联事项` : t`关联事项`, note: mission.href && mission.title, onSelect: () => (mission.href ? navigate(mission.href) : mission.open()) },
-    !!onFlow && { label: t`流程图`, divider: true, onSelect: onFlow },
-    !!diff && { label: diff.shown ? t`关闭代码改动` : t`代码改动`, divider: !onFlow, note: diff.totals ? `+${diff.totals.added} −${diff.totals.removed}` : undefined, onSelect: diff.shown ? diff.onClose : diff.onOpen },
-    phone && !!onTerminal && { label: t`终端接管`, onSelect: onTerminal },
-    ...pane.items,
-    !!thread && { label: t`复制对话 ID`, divider: true, onSelect: () => void navigator.clipboard.writeText(thread.ID).then(() => toast(t`已复制 ID`)) },
-  ];
-  const more = items.some(Boolean) && <Menu label={t`更多`} open={open} onOpenChange={setOpen} items={items} trigger={<Button ref={button} variant="ghost" size="sm" className="w-7 px-0 text-muted-foreground max-md:size-9" aria-label={t`更多`} title={t`这条对话的更多操作`}><Ellipsis /></Button>} />;
-  const extras = (
-    <>
-      {mission.dialog}
-      {thread && canFile && <Filing open={asking === "file"} onClose={() => ask("")} anchor={button} thread={{ id: thread.ID, title }} now={project} />}
-      {thread && <TopicMenu open={asking === "title" || asking === "all"} start={asking === "title" ? "title" : ""} onClose={() => ask("")} anchor={button} thread={{ id: thread.ID, title, no_matter: noMatter }} topic={topic} own={{}} />}
-    </>
-  );
-  const views = ((diff?.shown && view === "diff") || terms.length > 0) && (
+  const it = thread && { id: thread.ID, title, no_matter: noMatter }, canPut = !!it && it.id !== desk;
+  const put = useMutation({ mutationFn: () => (archived ? takeOut : putAway)(qc, it!), onError: (e) => toast(e.message, { bad: true }) });
+  const pick = (act: () => void) => () => {
+    setOpen(false);
+    act();
+  };
+  const also = (!!onSide || !!next || (phone && !!onNew)) && <>
+    {phone && onNew && <Item icon="plus" name={t`新建对话`} onPick={pick(onNew)} />}
+    {onSide && <Item icon="branch" name={t`开一条旁支`} sub={t`带着前面的内容另外问，不打断这条`} onPick={pick(onSide)} />}
+    {next && <Item icon="down" name={t`下一条待处理`} onPick={pick(next)} />}
+  </>;
+  const more = <IconButton ref={button} className="text-muted-foreground max-md:size-9" label={t`更多`} title={t`这条对话的更多操作`} icon={<Ellipsis />} aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen(!open)} />;
+  const extras = <TopicMenu open={open} onClose={() => setOpen(false)} anchor={button} thread={it} topic={topic}
+    own={{ archived: canPut ? archived : undefined, beside: !phone, handover: canTake, pinned, onPin: it && canPut && !archived ? () => pin({ id: it.id, on: !pinned }) : undefined, filing: canFile ? { now: project } : undefined, split: "/c", more: also }} />;
+  const views = ((diff && view === "diff") || terms.length > 0) && (
     <div role="tablist" aria-label={t`主区视图标签`} data-main-tabbar className="hm-tabs">
       <button type="button" role="tab" aria-selected={view === "chat"} onClick={() => onView("chat")}><span className="ell">{t`对话`}</span>{view !== "chat" && waits && <span className="hm-warn">{t`等你批准`}</span>}</button>
-      {diff?.shown && <button type="button" role="tab" aria-selected={view === "diff"} data-tab-diff onClick={() => onView("diff")}><span className="ell">{t`代码改动`}</span></button>}
+      {diff && <button type="button" role="tab" aria-selected={view === "diff"} data-tab-diff onClick={() => onView("diff")}><span className="ell">{t`代码改动`}</span></button>}
       {terms.map((kind) => <button key={kind} type="button" role="tab" aria-selected={view === kind} onClick={() => onView(kind)}><span className="ell">{kind === "term" ? t`终端` : t`命令行`}</span></button>)}
     </div>
   );
@@ -108,7 +101,7 @@ export function TalkTop(props: Props) {
         {views && <div className="hm-bar is-phone">{views}<span className="hm-sp" />{ends}{shuts}</div>}
       </>
     );
-  const tools = <>{onTerminal && <Button variant="ghost" icon={<SquareTerminal />} className="text-muted-foreground" aria-haspopup="dialog" aria-label={t`终端接管`} title={t`转到终端，或者只开命令行`} onClick={onTerminal}>{t`终端`}</Button>}{more}</>;
+  const tools = <>{canPut && <IconButton className="text-muted-foreground" label={archived ? t`取回` : t`归档`} title={archived ? t`从归档里取回` : t`归档这条对话`} icon={archived ? <ArchiveRestore /> : <Archive />} loading={put.isPending} onClick={() => put.mutate()} />}{more}</>;
   const own = pane.many || !bar;
   return (
     <>

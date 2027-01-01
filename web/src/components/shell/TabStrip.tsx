@@ -7,7 +7,7 @@ import { stripTitleMarkdown } from "@/components/chat/chatUtils";
 import { Icon } from "@/components/look/Icon";
 import { Item, Line, Menu, Note, Seek } from "@/components/look/Menu";
 import { useDots } from "./dots";
-import { SplitItems } from "./SplitItems";
+import { SplitItems, useCanSplit } from "./SplitItems";
 import { aimAt, dropAim, matesAt, usePanes } from "./panes";
 import { Badge, Mark, type Sign } from "./Mark";
 import { Slides } from "./motion";
@@ -152,7 +152,7 @@ export function TabStrip({ talks, listed, opener }: { talks: Talk[]; listed: boo
     from.current = el;
     ask({ key: tab.key, open: true });
   };
-  const nth = tabs.findIndex((tab) => tab.key === asked.key);
+  const nth = tabs.findIndex((tab) => tab.key === asked.key), beside = nth < 0 ? undefined : asked.key === current ? "/c" : tabs[nth]!.path, canSplit = useCanSplit(asked.key, beside);
   const seen = (tab: Tab) => {
     const talk = talkOf.get(tab.key);
     return !!talk && tab.key !== current && ["done", "replied"].includes(stateOf(talk)) && !talk.unread;
@@ -253,10 +253,11 @@ export function TabStrip({ talks, listed, opener }: { talks: Talk[]; listed: boo
       </Slides>
       <button type="button" className="ibtn hm-tab-btn" data-act="new-tab" aria-label={t`新标签`} title={t`新标签`} onClick={newTalk}><Icon name="plus" /></button>
       <Menu key={asked.key} open={asked.open} onClose={() => ask({ ...asked, open: false })} anchor={from} title={t`标签`}>
-        {nth >= 0 && <SplitItems id={asked.key} path={asked.key === current ? "/c" : tabs[nth]!.path} onPick={() => {
+        {canSplit && <SplitItems id={asked.key} path={beside!} onPick={() => {
           if (asked.key !== current) keepBoth(asked.key);
           done();
         }} />}
+        {canSplit && <Line />}
         {choice(t`关闭`, tabs.slice(nth, nth + 1), "x")}
         {choice(t`关闭其他`, tabs.filter((tab) => tab.key !== asked.key))}
         {choice(t`关闭左侧全部`, tabs.slice(0, Math.max(0, nth)))}

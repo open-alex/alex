@@ -208,7 +208,7 @@ for (const width of [390, 1440])
     const title = "看一下今天的告警", id = await desk.send(title, "看过了，都恢复了。");
     await page.goto("/c/" + id);
     await expect(page.locator("main").getByText("看过了，都恢复了。").first()).toBeVisible();
-    const more = page.getByRole("menu", { name: "更多" });
+    const more = page.getByRole("menu", { name: title });
     const open = async () => {
       await page.getByTitle("这条对话的更多操作").click();
       await more.getByRole("menuitem", { name: /^归到项目…/ }).click();

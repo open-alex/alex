@@ -16,6 +16,7 @@ import {
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { DatabaseSync } from "node:sqlite";
+import { more } from "./home.js";
 import { instruct, nextStep, openedItem, part } from "./items.js";
 
 // A native CLI-shaped peer deliberately lies about its first result. The
@@ -517,7 +518,7 @@ async function exercise(page, info, { needOwner = false, missingTool = false, st
     expect((await outside("这个事项是完结了吗，再确认一下")).ok).toBeTruthy();
     await expect(page.locator("[data-turn-answer]")).toHaveCount(7);
     expect(await session()).not.toBe(hisSession);
-    await page.getByRole("button", { name: "终端接管" }).click();
+    await more(page, "终端接管");
     await expect(page.getByRole("dialog", { name: "在终端里继续" })).toContainText(hisSession);
     await page.getByRole("dialog", { name: "在终端里继续" }).getByRole("button", { name: "关闭" }).click();
     await api("sessions/" + hisSession + "/detach", {});

@@ -1,5 +1,5 @@
 import { test, expect, capture } from "./fixture.js";
-import { more } from "./home.js";
+import { info } from "./home.js";
 import { deviceMenu } from "./node-list.js";
 import { act, detail, part, pick, place, talkHere, talkRow, inProjects } from "./project.js";
 import { mkdir, mkdtemp, readFile, realpath, rm, stat, writeFile } from "node:fs/promises";
@@ -122,7 +122,7 @@ test("项目指定目录启动对话，手机入口可追到原事项", async ({
       await request.get("/api/v1/threads/" + page.url().split("/").pop())
     ).json();
     expect(d.session.CWD).toBe(dir);
-    await more(page, "查看关联事项");
+    await (await info(page)).getByRole("link", { name: /^查看关联事项/ }).click();
     await expect(
       page.getByRole("heading", { name: "目录关联", exact: true }),
     ).toBeVisible();

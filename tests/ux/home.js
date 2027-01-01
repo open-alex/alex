@@ -188,9 +188,8 @@ export const talked = (home, many, { after = false } = {}) => within(home, (db) 
   db.exec("COMMIT");
 });
 
-/** 对这条对话能做的，收在「更多」里；桌面上终端单独摆着。 */
+/** 对这条对话能做的，收在「更多」里。 */
 export async function more(page, name) {
-  if (name === "终端接管" && page.viewportSize().width >= 768) return page.getByRole("button", { name, exact: true }).click();
   await page.getByTitle("这条对话的更多操作").first().click();
   await page.getByRole("menuitem", { name }).click();
 }
@@ -208,11 +207,18 @@ export async function info(page) {
   await expect(side.getByRole("group").first()).toBeVisible();
   return side;
 }
+/** 谁接手了哪一部分的流程图，从资料里打开。手机上资料自己收起来。 */
+export async function flow(page) {
+  const side = await info(page), open = side.getByRole("button", { name: "查看流程图", exact: true });
+  if (!(await open.isVisible())) await side.getByRole("button", { name: /^分工/ }).click();
+  await open.click();
+}
 /** 看这条对话改了什么：已经开着就切过去，没开就从资料里点「看全部」。 */
 export async function changes(page) {
   const tab = page.locator("[data-tab-diff]");
   if (await tab.count()) await tab.click();
   else await (await info(page)).getByRole("button", { name: "看全部", exact: true }).click();
+  await expect(page.getByRole("dialog", { name: "资料", exact: true }), "手机上资料收好了才算").toHaveCount(0);
   await expect(page.locator("[data-diff-tab-panel]")).toBeVisible();
 }
 

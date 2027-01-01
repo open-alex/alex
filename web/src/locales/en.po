@@ -599,8 +599,6 @@ msgid "{0}，{1} 条对话，正在归最近的对话"
 msgstr "{0}, {1} chats, sorting recent chats"
 
 #. placeholder {0}: own.filing.now.name
-#. placeholder {0}: project.name
-#: src/components/chat/TalkTop.tsx
 #: src/components/topics/TopicMenu.tsx
 msgid "{0}，Alex 归的"
 msgstr "{0}, filed by Alex"
@@ -1219,7 +1217,7 @@ msgstr "“{0}” · {1, plural, one {{1} chat} other {{1} chats}}"
 
 #. placeholder {0}: topic.title
 #. placeholder {1}: topic.n
-#: src/components/chat/TalkTop.tsx
+#: src/components/topics/TopicMenu.tsx
 msgid "《{0}》，{1} 条"
 msgstr "“{0}”, {1} conversations"
 
@@ -1996,7 +1994,6 @@ msgstr "Download original"
 msgid "下载未通过校验，请重试。"
 msgstr "Download verification failed. Try again."
 
-#: src/components/shell/PaneTools.tsx
 #: src/components/shell/SplitItems.tsx
 msgid "下边开一条新对话"
 msgstr "New conversation below"
@@ -2780,6 +2777,10 @@ msgstr "What was found in conversations, what others want to see and what does n
 #: src/components/nodes/PairNodeDialog.tsx
 msgid "从已有主机拷贝"
 msgstr "Copy from an existing host"
+
+#: src/components/chat/TalkTop.tsx
+msgid "从归档里取回"
+msgstr "Take it out of the archive"
 
 #: src/pages/knowledge/Library.tsx
 #: src/pages/knowledge/records.ts
@@ -4257,7 +4258,6 @@ msgid "关系图"
 msgstr "Entity relationship diagram"
 
 #: src/components/chat/TalkInfo.tsx
-#: src/components/chat/TalkTop.tsx
 #: src/components/MissionActions.tsx
 msgid "关联事项"
 msgstr "Link to mission"
@@ -5727,7 +5727,9 @@ msgstr "Send message"
 msgid "发送结果未知，请核对原群，不要重复发送。"
 msgstr "Delivery unknown. Check the original group before taking any further action."
 
+#: src/components/chat/TalkTop.tsx
 #: src/components/topics/TopicMenu.tsx
+#: src/pages/ChatPage.tsx
 msgid "取回"
 msgstr "Bring back"
 
@@ -6392,7 +6394,6 @@ msgstr "Directories to choose from"
 msgid "台、项"
 msgstr "devices, runs"
 
-#: src/components/shell/PaneTools.tsx
 #: src/components/shell/SplitItems.tsx
 msgid "右边开一条新对话"
 msgstr "New conversation to the right"
@@ -7447,7 +7448,6 @@ msgstr "Copy and export include all matching rows"
 msgid "复制回复内容"
 msgstr "Copy reply"
 
-#: src/components/chat/TalkTop.tsx
 #: src/components/topics/TopicMenu.tsx
 msgid "复制对话 ID"
 msgstr "Copy conversation ID"
@@ -8391,7 +8391,6 @@ msgstr "Ran in {took}"
 msgid "已复制"
 msgstr "Copied"
 
-#: src/components/chat/TalkTop.tsx
 #: src/components/topics/TopicMenu.tsx
 msgid "已复制 ID"
 msgstr "ID copied"
@@ -9114,9 +9113,9 @@ msgstr "Invalid marketplace manifest"
 msgid "希望完成什么？"
 msgstr "What do you want done?"
 
-#: src/components/shell/PaneTools.tsx
-msgid "带着前面的内容另外问，不打断这条。也可以打 /side"
-msgstr "Ask something else with what was said so far, without interrupting this one. Or type /side"
+#: src/components/chat/TalkTop.tsx
+msgid "带着前面的内容另外问，不打断这条"
+msgstr "Ask on the side with what was said so far, without cutting in here"
 
 #: src/components/chat/Composer.tsx
 msgid "带着前面的内容另外问一句，不打断这条"
@@ -9243,7 +9242,7 @@ msgstr "Suggest grouping conversations about the same task"
 msgid "建议新建项目"
 msgstr "Suggested new project"
 
-#: src/components/shell/PaneTools.tsx
+#: src/components/chat/TalkTop.tsx
 msgid "开一条旁支"
 msgstr "Start a side conversation"
 
@@ -9378,7 +9377,6 @@ msgstr "Where it goes"
 msgid "归到哪件事"
 msgstr "Which topic is it about"
 
-#: src/components/chat/TalkTop.tsx
 #: src/components/topics/TopicMenu.tsx
 msgid "归到哪件事…"
 msgstr "Move to a topic…"
@@ -9387,7 +9385,6 @@ msgstr "Move to a topic…"
 msgid "归到项目"
 msgstr "Move to project"
 
-#: src/components/chat/TalkTop.tsx
 #: src/components/topics/TopicMenu.tsx
 msgid "归到项目…"
 msgstr "Move to project…"
@@ -9396,6 +9393,7 @@ msgstr "Move to project…"
 msgid "归属"
 msgstr "Belongs to"
 
+#: src/components/chat/TalkTop.tsx
 #: src/components/items/Batch.tsx
 #: src/components/items/One.tsx
 #: src/components/shell/pages.ts
@@ -9431,6 +9429,10 @@ msgstr "Archive newly finished missions"
 #: src/pages/settings/personal.tsx
 msgid "归档正文的文档"
 msgstr "Documents kept in full"
+
+#: src/components/chat/TalkTop.tsx
+msgid "归档这条对话"
+msgstr "Archive this conversation"
 
 #. placeholder {0}: here.length
 #: src/components/shell/filed.ts
@@ -11515,7 +11517,6 @@ msgstr "Change name here"
 msgid "改名"
 msgstr "Rename"
 
-#: src/components/chat/TalkTop.tsx
 #: src/components/topics/TopicMenu.tsx
 msgid "改名…"
 msgstr "Rename…"
@@ -11719,7 +11720,11 @@ msgstr "Tidy up"
 msgid "整理一份文档"
 msgstr "Tidy up a document"
 
-#: src/components/chat/TalkTop.tsx
+#: src/components/topics/TopicMenu.tsx
+msgid "整理这件事"
+msgstr "Sort this matter"
+
+#: src/components/topics/TopicMenu.tsx
 msgid "整理这件事…"
 msgstr "Arrange this matter…"
 
@@ -11815,6 +11820,7 @@ msgid "新增"
 msgstr "Added"
 
 #: src/components/shell/TabStrip.tsx
+#: src/components/topics/TopicMenu.tsx
 #: src/pages/ChatPage.tsx
 msgid "新对话"
 msgstr "New chat"
@@ -12979,10 +12985,6 @@ msgstr "Show all · {n}"
 #: src/components/shell/Tree.tsx
 msgid "查看全部对话"
 msgstr "View all conversations"
-
-#: src/components/chat/TalkTop.tsx
-msgid "查看关联事项"
-msgstr "View linked mission"
 
 #. placeholder {0}: mission.title ?? ""
 #: src/components/chat/TalkInfo.tsx
@@ -14695,7 +14697,6 @@ msgstr "When it is given work"
 
 #: src/components/chat/FlowDialog.tsx
 #: src/components/chat/MarkdownMessage.tsx
-#: src/components/chat/TalkTop.tsx
 msgid "流程图"
 msgstr "Flowchart"
 
@@ -16681,7 +16682,6 @@ msgid "终端按键"
 msgstr "Terminal keys"
 
 #: src/components/chat/chatUtils.ts
-#: src/components/chat/TalkTop.tsx
 #: src/lib/workStatus.ts
 msgid "终端接管"
 msgstr "Terminal takeover"
@@ -18337,10 +18337,6 @@ msgstr "Turn into a goal"
 msgid "转为新事项"
 msgstr "Turn into new mission"
 
-#: src/components/chat/TalkTop.tsx
-msgid "转到终端，或者只开命令行"
-msgstr "Move to a terminal, or just open a shell"
-
 #: src/components/chat/TakeOver.tsx
 msgid "转到自己的终端"
 msgstr "Move to my own terminal"
@@ -19391,10 +19387,6 @@ msgstr "Other conversations worked in this directory meanwhile. Some of the file
 msgid "这条也切换"
 msgstr "Switch this chat too"
 
-#: src/components/chat/TalkTop.tsx
-msgid "这条对话…"
-msgstr "This conversation…"
-
 #: src/components/chat/TakeOver.tsx
 msgid "这条对话在「{node}」上。选之前什么都不会变。"
 msgstr "This conversation is on {node}. Nothing changes until you choose."
@@ -19414,6 +19406,10 @@ msgstr "Allow everything in this conversation"
 #: src/components/topics/TopicMenu.tsx
 msgid "这条对话归到哪件事"
 msgstr "Which topic this chat is about"
+
+#: src/pages/ChatPage.tsx
+msgid "这条对话归档了，接着说就会回到清单里"
+msgstr "This conversation is archived. Say something and it is back in the list"
 
 #: src/components/chat/Composer.tsx
 msgid "这条对话改文件、跑命令、联网都不再问你，也不再检查，直到你换回来。它能动整台设备，不只是当前目录。托管项目不会自动检查和交付，可以在对话里让它检查并提交。"

@@ -421,9 +421,9 @@ for (const [entry, width] of [["domain", 1440], ["local", 390]])
       }
       const talk = page.getByRole("tab", { name: "对话" }), diff = page.locator("[data-tab-diff]");
       await changes(page);
-      await more(page, "关闭代码改动");
+      await page.getByRole("button", { name: "关闭代码改动", exact: true }).click();
       await expect(diff).toHaveCount(0);
-      await more(page, /^代码改动\s*\+\d+/);
+      await changes(page);
       await expect(page.locator("[data-diff-tab-panel]")).toBeVisible();
       await expect(talk).not.toContainText("等你批准");
 

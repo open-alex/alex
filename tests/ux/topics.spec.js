@@ -7,7 +7,13 @@ import { showAll, frames, NOW, openTree, sample, still, thread, threads, tree } 
 const node = (page, id) => page.locator(`#hm-threads [data-node="${id}"]`);
 const topics = (page) => tree(page).locator("[data-topic]");
 const named = (page, text) => mine(page, text).locator("[data-topic-name]");
-const pick = (page, name) => page.getByRole("menuitem", { name }).click();
+/** 合成一件、拆开的那几样在「整理这件事…」里面那一层。 */
+const pick = async (page, name) => {
+  const it = page.getByRole("menuitem", { name }), deeper = page.getByRole("menuitem", { name: /^整理这件事…/ });
+  await expect(it.or(deeper).first()).toBeVisible();
+  if (!(await it.count())) await deeper.click();
+  await it.click();
+};
 const small = (page) => page.viewportSize().width < 768;
 /** 树上看得见的那些行，一层一个点。 */
 const seen = (page) => page.evaluate(() => [...document.querySelectorAll("#hm-threads [role=treeitem]")].filter((el) => !el.closest("[inert]")).slice(1).map((el) => "·".repeat(el.ariaLevel - 2) + el.querySelector(".t").textContent + (el.querySelector(".has-kids .s")?.textContent ?? el.dataset.topic ? " " + el.querySelector(".s").textContent : "")).join(" / "));
@@ -160,7 +166,9 @@ for (const width of [1440, 390])
       await expect(await about()).toContainText("《整理值班手册》，3 条");
 
       await top().click();
-      await page.getByRole("menu").last().getByRole("menuitem", { name: /^改名/ }).click();
+      await page.keyboard.press("Escape");
+      await about();
+      await page.getByRole("menuitem", { name: /^改名/ }).click();
       await page.getByRole("textbox", { name: "对话名字" }).fill("核对大家的电话");
       await page.getByRole("button", { name: "改名", exact: true }).click();
       await expect(page.getByRole("dialog")).toHaveCount(0);
@@ -412,7 +420,7 @@ test("键盘也能归：Shift+F10 打开这一行的选单，关上以后上下�
   await page.keyboard.press("Shift+F10");
   await expect(page.getByRole("menu", { name: "写这周的周报" })).toBeVisible();
   await expect(page.getByRole("menuitem", { name: "改名…", exact: true })).toBeFocused();
-  for (const next of [/^置顶/, /^归档/, /^复制对话 ID/, /^终端接管/, /^归到项目/, /^归到哪件事/]) {
+  for (const next of [/^置顶/, /^归到项目/, /^归到哪件事/, /^决定与经验/, /^终端接管/, /^复制对话 ID/, /^归档/]) {
     await page.keyboard.press("ArrowDown");
     await expect(page.getByRole("menuitem", { name: next })).toBeFocused();
   }

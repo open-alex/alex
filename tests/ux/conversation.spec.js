@@ -334,12 +334,12 @@ test("终端接管后禁止继续发消息，强制新会话后恢复", async ({
   const id = page.url().split("/").pop();
   const session = async () => (await (await request.get("/api/v1/threads/" + id)).json()).session.ID;
   const before = await session();
-  await button(page, "终端接管").click();
+  await more(page, "终端接管");
   const ask = page.getByRole("dialog", { name: "在终端里继续" });
   await ask.getByRole("button", { name: "关闭" }).click();
   await expect(ask).toBeHidden();
   await expect(draft(page)).toBeEnabled();
-  await button(page, "终端接管").click();
+  await more(page, "终端接管");
   await ask.getByRole("button", { name: "转到自己的终端" }).click();
   await expect(draft(page)).toBeDisabled();
   await expect(page.getByText("这条对话转到终端里继续了")).toBeVisible();
@@ -467,9 +467,9 @@ for (const action of ["应用到原目录", "丢掉"]) {
       await page.getByRole("option").filter({ hasNotText: "助手" }).click();
       await expect(page.locator('[id^="reply-"]').filter({ hasText: "找到的这条" })).toBeInViewport();
       await changes(page);
-      await more(page, "关闭代码改动");
+      await button(page, "关闭代码改动").click();
       await expect(page.locator("[data-tab-diff]")).toHaveCount(0);
-      await more(page, "代码改动");
+      await changes(page);
       if (action === "应用到原目录") {
         await button(page.locator("[data-diff-tab-panel]"), "应用到原目录").click();
         await button(page, "确认应用").click();

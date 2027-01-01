@@ -1,7 +1,7 @@
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { test, expect, capture, settledPanel } from "./fixture.js";
-import { more } from "./home.js";
+import { flow } from "./home.js";
 
 const question = "分别核对交付时间和费用，再给我一个建议。";
 const original = question + "时间方面，请确认仓库说的到货日期是否包括卸货和签收；费用方面，请核对运费、税费有没有遗漏。两份结论不一致时说明原因，别把暂时没有确认的事写成确定的承诺。最后请列出周三收货前还需要我确认的事项。";
@@ -212,7 +212,7 @@ const calls = async (home) => {
 };
 
 async function openFlow(page) {
-  await more(page, "流程图");
+  await flow(page);
   const dialog = diagram(page);
   await settledPanel(dialog);
   await expect(dialog.locator("[data-work-flow]")).toHaveCount(1);
@@ -498,7 +498,10 @@ for (const width of [390, 1440]) test.describe(width + "px", () => {
       await expect.poll(() => historical.locator("code").evaluate(el => el.getClientRects().length)).toBe(1);
       await expect.poll(() => origin.evaluate(el => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
     } else {
-      await expect(button(page, "终端接管")).toHaveCount(0);
+      await page.getByTitle("这条对话的更多操作").click();
+      await expect(page.getByRole("menuitem", { name: /^改名/ })).toBeVisible();
+      await expect(page.getByRole("menuitem", { name: /^终端接管/ })).toHaveCount(0);
+      await page.keyboard.press("Escape");
     }
     await capture(page, "historical-branch");
     await jump(page, origin.locator("[data-return-summary]"), result);

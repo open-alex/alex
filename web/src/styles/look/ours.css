@@ -283,11 +283,11 @@
   .look .hm-topic { display: inline-flex; align-items: center; gap: 4px; min-width: 0; max-width: 12em; color: var(--secondary); font-weight: 400; }
   .look .hm-topic > .i { flex: none; opacity: .75; }
   /* Nothing is wrong while he looks at one thing only: the strip that says so is plain and one line high. */
-  .look [data-only] .companion-reconnect-banner { align-items: center; padding-block: 6px; border-color: var(--border); background: var(--raised); }
-  .look [data-only] .companion-reconnect-banner-left { align-items: center; }
-  .look [data-only] .companion-reconnect-banner-left > span { min-width: 0; }
+  .look :is([data-only], [data-archived]) .companion-reconnect-banner { align-items: center; padding-block: 6px; border-color: var(--border); background: var(--raised); }
+  .look :is([data-only], [data-archived]) .companion-reconnect-banner-left { align-items: center; }
+  .look :is([data-only], [data-archived]) .companion-reconnect-banner-left > span { min-width: 0; }
   .look .hm-only { display: flex; align-items: baseline; gap: 8px; min-width: 0; }
-  .look [data-only] .companion-reconnect-banner-left > .i { margin-top: 0; color: var(--secondary); }
+  .look :is([data-only], [data-archived]) .companion-reconnect-banner-left > .i { margin-top: 0; color: var(--secondary); }
   .look .hm-only > .hm-sub { flex: none; margin: 0; }
 
   .look .toast-msg { text-wrap: pretty; }

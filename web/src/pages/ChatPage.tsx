@@ -1,6 +1,7 @@
 import { t } from "@lingui/core/macro";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState, type ReactNode, type Ref } from "react";
+import { Archive } from "lucide-react";
 import { useLocation, useParams, useSearch } from "wouter";
 import { api, type CopyInfo, type MessageInfo, type PermissionMode } from "@/api/client";
 import { useOwnerPage } from "@/api/webAccess";
@@ -12,7 +13,7 @@ import { CopyNotice } from "@/components/chat/CopyNotice";
 import { useDrop } from "@/components/chat/DropFiles";
 import { taskRuns, runFor } from "@/components/Subtasks";
 import { Talk, type TalkHandle } from "@/components/chat/Talk";
-import { copyCommand, TakeOver } from "@/components/chat/TakeOver";
+import { copyCommand } from "@/components/chat/TakeOver";
 import { openHere, useOpenHere } from "@/lib/openHere";
 import { ProjectGuess } from "@/components/chat/ProjectGuess";
 import { TalkTop, type View } from "@/components/chat/TalkTop";
@@ -36,6 +37,7 @@ import { Icon } from "@/components/look/Icon";
 import { Look, usePhone } from "@/components/look/Look";
 import { Sheet } from "@/components/look/Menu";
 import { later } from "@/components/LoadLater";
+import { takeOut } from "@/components/topics/TopicMenu";
 import { useHere, useStillAt } from "@/components/shell/PaneStage";
 import { hasRoom, keyOf, openAlone, splitHere } from "@/components/shell/panes";
 import { keep } from "@/components/shell/tabs";
@@ -82,7 +84,6 @@ export function ChatPage() {
   const [landed, setLanded] = useState<{ it: Sent; thread: string; at: number }[]>([]);
   const [panel, setPanel] = useState(false);
   const [flowOpen, setFlowOpen] = useState(false);
-  const [takingOver, setTakingOver] = useState(false);
   /** 从分工那几行点开流程图时，要看的是哪一件。 */
   const [flowPick, setFlowPick] = useState<string>();
   const talk = useRef<TalkHandle>(null);
@@ -136,8 +137,6 @@ export function ChatPage() {
     retry: false,
   });
   const inCopy = diffSummaryQ.data ? !!diffSummaryQ.data.isolated : !!sess?.WorktreePath;
-  // What cancels itself out is nothing to see, but the last turn can still be undone there.
-  const showsChanges = inCopy || !!diffSummaryQ.data?.can_undo || (diffSummaryQ.data?.files.length ?? 0) > 0;
   // What a turn changed is settled when it ends, and it may get its copy only after the first look.
   const turnKey = `${sess?.ID}/${sess?.Status}/${sess?.WorktreePath}`;
   const seenTurn = useRef(turnKey);
@@ -151,15 +150,6 @@ export function ChatPage() {
     seenTurn.current = turnKey;
   }, [turnKey, qc]);
 
-  const diffTotals = useMemo(() => {
-    const files = diffSummaryQ.data?.files ?? [];
-    if (files.length === 0) return null;
-    return files.reduce(
-      (acc, f) => ({ added: acc.added + f.added, removed: acc.removed + f.removed }),
-      { added: 0, removed: 0 },
-    );
-  }, [diffSummaryQ.data?.files]);
-
   useEffect(() => {
     setForceNewOnDetached(false);
     setSentPerm(null);
@@ -169,7 +159,6 @@ export function ChatPage() {
     setMainTab("chat");
     setDiffTabOpen(false);
     setFlowOpen(false);
-    setTakingOver(false);
     setFlowPick(undefined);
     setErrMsg(null);
   }, [activeId]);
@@ -508,7 +497,7 @@ export function ChatPage() {
       <Look className="conversation-view" seat="info" side={info} sideName={t`资料`}>
         <div className="hm-cols" {...handlers}>
           <section className="companion-talk-stage hm-talk graphite-page" data-look="prose" data-phone-talk={phone || undefined} data-view="thread" data-backdrop="none" aria-label={t`对话`} style={tint} data-empty={(!activeId && !forkAt && !lost.others.length) || undefined}
-            data-has-banner={!!replyID || !!branch || hasViews} data-has-views={hasViews}>
+            data-has-banner={!!replyID || !!branch || hasViews || !!detailQ.data?.archived} data-has-views={hasViews}>
             <TalkTop
               key={draftId}
               title={headerTitle}
@@ -519,7 +508,9 @@ export function ChatPage() {
               noMatter={detailQ.data?.no_matter}
               harness={historicalBranch ? original?.harness ?? branchSession?.Harness : sess?.Harness}
               node={historicalBranch ? original?.node_id ?? branchNode : sessNodeName}
-              diff={!historicalBranch && sess && (diffTabOpen || showsChanges) ? { shown: diffTabOpen, totals: diffTotals, onOpen: () => handleOpenDiff(), onClose: closeDiff } : undefined}
+              archived={detailQ.data?.archived}
+              pinned={!!detailQ.data?.pinned_at}
+              diff={!historicalBranch && sess && diffTabOpen ? { onClose: closeDiff } : undefined}
               view={viewed ?? (mainTab === "diff" && diffTabOpen ? "diff" : "chat")}
               terms={terms}
               end={viewed === "term" && sess ? { name: t`交还给 Alex`, busy: handBackMut.isPending, onEnd: () => handBackMut.mutate(sess.ID) }
@@ -533,10 +524,9 @@ export function ChatPage() {
               }}
               waits={asked.length > 0}
               onNew={phone ? handleNewChat : undefined}
-              onFlow={openFlow}
               onInfo={() => setPanel(true)}
               onSide={canSide && answeredLast(msgs, turnOn) ? () => void startSide(false) : undefined}
-              onTerminal={!historicalBranch && sess && !isDetached ? () => setTakingOver(true) : undefined}
+              canTake={!historicalBranch && !!sess && !isDetached}
             />
 
             {viewed && activeId ? (
@@ -575,6 +565,8 @@ export function ChatPage() {
                     stopNote={stopNote}
                     canStop={canStop}
                     notices={<>
+                      {detailQ.data.archived && <div className="hm-banner" data-archived><Banner icon={<Archive className="i sm" aria-hidden="true" />} title={t`这条对话归档了，接着说就会回到清单里`}
+                        acts={<Button size="xs" onClick={() => void takeOut(qc, { id: activeId, title: headerTitle }).catch(setErrMsg)}>{t`取回`}</Button>} /></div>}
                       {branch && <FlowOrigin branch={branch} session={branchSession} node={branchNode} />}
                       {replyID && (!flowLabel || past) && <div className="hm-banner"><Banner icon={<Icon name="search" />}
                         title={reading ? jump?.older ? t`正在看以前说的` : t`正在看这条消息前后的对话` : t`没有找到这条消息`}
@@ -698,7 +690,6 @@ export function ChatPage() {
           {activeId && !!detailQ.data?.flows?.length && (
             <FlowDialog key={activeId + replyID} anchor={replyID} thread={activeId} flows={detailQ.data.flows} pick={flowPick} open={flowOpen} onOpenChange={(next) => { setFlowOpen(next); if (!next) setFlowPick(undefined); }} />
           )}
-          {activeId && <TakeOver thread={{ id: activeId }} open={takingOver} onClose={() => setTakingOver(false)} />}
           {phone && <Sheet open={panel} onClose={() => setPanel(false)} anchor={sheetFrom} title={t`资料`} role="dialog"><div className="kit -mx-4">{info}</div></Sheet>}
         </div>
       </Look>

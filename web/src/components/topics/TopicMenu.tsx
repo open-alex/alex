@@ -1,7 +1,7 @@
 import { t } from "@lingui/core/macro";
 import { useMutation, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { Archive, ArchiveRestore, Bookmark } from "lucide-react";
-import { useLayoutEffect, useRef, useState, type RefObject } from "react";
+import { useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 import { useLocation } from "wouter";
 import { api, type Project, type Regrouped, type ThreadInfo, type Topic } from "@/api/client";
 import { TakeOver } from "@/components/chat/TakeOver";
@@ -11,7 +11,10 @@ import { Spin } from "@/components/look/Fold";
 import { Icon } from "@/components/look/Icon";
 import { usePhone } from "@/components/look/Look";
 import { Head, Item, Line, Menu, Note, Seek } from "@/components/look/Menu";
-import { SplitItems } from "@/components/shell/SplitItems";
+import { HOME, threadAt } from "@/components/shell/pages";
+import { openAlone } from "@/components/shell/panes";
+import { SplitItems, useCanSplit } from "@/components/shell/SplitItems";
+import { closeTab } from "@/components/shell/tabs";
 import { toast } from "@/components/shell/Toast";
 import { fileIn } from "@/components/shell/useFiling";
 import { useWorkStatus } from "@/lib/workStatus";
@@ -27,20 +30,35 @@ type Frame = Pick<Parameters<typeof Menu>[0], "open" | "onClose" | "anchor">;
 /** 从它开出来的也跟着走了，说一声几条。 */
 const along = (words: string, { moved }: Regrouped) => (moved.length > 1 ? t`${words}，连同从它开出来的 ${moved.length - 1} 条` : words);
 
-/** 归档，或者取回来。说一声，旁边就能反悔。 */
-async function putAway(qc: QueryClient, thread: { id: string; title: string }, archived: boolean, undo = true) {
-  await api.changeThread(thread.id, { archived });
-  toast(archived ? t`归档了《${thread.title}》` : t`取回了《${thread.title}》`, undo ? { act: { name: t`撤回`, run: () => putAway(qc, thread, !archived, false).catch((e: Error) => toast(e.message, { bad: true })) } } : {});
+const reread = (qc: QueryClient) => {
   for (const key of ["threads", "thread", "progress"]) void qc.invalidateQueries({ queryKey: [key] });
+};
+const went = (e: Error) => toast(e.message, { bad: true });
+/** 归档，它开着的标签一起关，正看着它就去旁边那条。说一声，旁边就能反悔，反悔了回到它这里。 */
+export async function putAway(qc: QueryClient, thread: { id: string; title: string }) {
+  await api.changeThread(thread.id, { archived: true });
+  const here = threadAt(window.location.pathname) === thread.id;
+  if (!closeTab(thread.id) && here) openAlone(HOME);
+  reread(qc);
+  toast(t`归档了《${thread.title}》`, { act: { name: t`撤回`, run: () => void takeOut(qc, thread, false).then(() => here && openAlone("/c/" + thread.id), went) } });
+}
+/** 取回来。从归档里取的，旁边也能反悔。 */
+export async function takeOut(qc: QueryClient, thread: { id: string; title: string }, undo = true) {
+  await api.changeThread(thread.id, { archived: false });
+  reread(qc);
+  toast(t`取回了《${thread.title}》`, undo ? { act: { name: t`撤回`, run: () => void api.changeThread(thread.id, { archived: true }).then(() => reread(qc), went) } } : {});
 }
 
-/** 一条对话能怎么办，归到哪件事，和这件事自己能怎么办。从哪一行点开的，都是这一张。 */
+/**
+ * 一条对话能怎么办，从左栏、从它自己顶上打开的都是这一张，先后也一样：它叫什么、列在哪，在哪接着做，最后是收起来。
+ * 和别的对话合成一件事的那几样用得少，收在下一层。时间线上一句话的旁边、一件事自己那一行，打开就是那一层。
+ */
 export function TopicMenu({ thread, topic, own, start = "", onDone, ...frame }: Frame & {
   /** 是哪条对话。只说一件事的时候没有。 */
   thread?: { id: string; title: string; no_matter?: boolean };
   topic?: Topic;
-  /** 说的是这条对话自己，也能改名、复制编号。知道它归档了没有，才能归档、取回。时间线上一句话的旁边没有。 */
-  own?: { archived?: boolean; handover?: boolean; pinned?: boolean; /** 左栏里才能置顶 */ onPin?: () => void; /** 左栏里才能改归在哪个项目，now 是现在的 */ filing?: { now?: ThreadInfo["project"] } };
+  /** 说的是这条对话自己。知道它归档了没有，才能归档、取回。 */
+  own?: { archived?: boolean; /** 归档就在旁边有按钮，这里不再写 */ beside?: boolean; handover?: boolean; pinned?: boolean; /** 归档的不能置顶 */ onPin?: () => void; /** 群里的不能改归在哪个项目，now 是现在的 */ filing?: { now?: ThreadInfo["project"] }; /** 分着看的时候放过去的是哪个地址 */ split?: string; /** 只有它开着的时候能做的 */ more?: ReactNode };
   /** 直接从哪一步开始，不先列出能做的。 */
   start?: "" | "title";
   /** 改成了，现在在哪件里。 */
@@ -52,7 +70,8 @@ export function TopicMenu({ thread, topic, own, start = "", onDone, ...frame }: 
   const only = useOnly();
   const canKeep = useWorkStatus(false).data?.can_answer && !thread?.no_matter && !own?.archived;
   const noteSource = thread?.id ?? topic?.id;
-  const [step, setStep] = useState<"" | "file" | "merge" | "name" | "title" | "notes" | "project" | "term">("");
+  const [step, setStep] = useState<"" | "topic" | "file" | "merge" | "name" | "title" | "notes" | "project" | "term">("");
+  const splits = useCanSplit(thread?.id ?? "", own?.split);
   const regroup = useRegroup((at) => {
     onClose();
     onDone?.(at);
@@ -85,36 +104,53 @@ export function TopicMenu({ thread, topic, own, start = "", onDone, ...frame }: 
         onPick={(into) => regroup.mutate({ act: () => api.fileThread(thread.id, into), did: (res) => along(t`归到《${res.topic?.title ?? ""}》了`, res) })} />
     );
   const was = lastOf(thread?.id, topic?.id);
+  const undo = was && <Item icon="undo" name={t`撤回上一次`} sub={was.did} onPick={() => {
+    onClose();
+    void takeBack(qc, was.change);
+  }} />;
+  const notes = canKeep && noteSource && <Item icon={<Bookmark className="i sm" aria-hidden="true" />} name={t`决定与经验`} disabled={busy} onPick={() => setStep("notes")} />;
+  const file = thread && !thread.no_matter && <Item icon="suites" name={t`归到哪件事…`} disabled={busy} onPick={() => setStep("file")} />;
+  if (!own || step === "topic")
+    return (
+      <Menu key="topic" {...frame} title={own && topic ? t`整理这件事` : thread?.title ?? topic?.title ?? ""}>
+        {thread && topic && <Head>{t`《${topic.title}》 · ${topic.n} 条`}</Head>}
+        {file}
+        {thread && topic && <Item icon="branch" name={t`不是一件事`} sub={t`从《${topic.title}》里拿出来`} disabled={busy} onPick={() => regroup.mutate({ act: () => api.splitThread(thread.id), did: (res) => along(t`从《${topic.title}》里拿出来了`, res) })} />}
+        {file && topic && <Line />}
+        {topic && !only && <Item icon="search" name={t`只看这件事`} data-only-this onPick={() => {
+          onClose();
+          lookFrom(topic.id, anchor.current ?? undefined);
+          navigate(onlyPath(topic.id));
+        }} />}
+        {topic && <Item icon="context" name={t`和别的合成一件…`} disabled={busy} onPick={() => setStep("merge")} />}
+        {topic && <Item icon="edit" name={t`给这件事改名…`} disabled={busy} onPick={() => setStep("name")} />}
+        {notes}
+        {undo && <Line />}
+        {undo}
+        {wrong}
+      </Menu>
+    );
+  const goes = !!own.more || !!own.handover || splits;
   return (
-    <Menu key="acts" {...frame} title={thread?.title ?? topic?.title ?? ""}>
-      {thread && own && <Item icon="edit" name={t`改名…`} disabled={busy} onPick={() => setStep("title")} />}
-      {thread && own?.archived !== undefined && <SplitItems id={thread.id} path={`/c/${thread.id}`} onPick={onClose} />}
-      {own?.onPin && <Item icon="pin" name={own.pinned ? t`取消置顶` : t`置顶`} disabled={busy} onPick={() => {
-        onClose();
-        own.onPin!();
-      }} />}
-      {thread && own?.archived !== undefined && <Item icon={own.archived ? <ArchiveRestore className="i sm" aria-hidden="true" /> : <Archive className="i sm" aria-hidden="true" />} name={own.archived ? t`取回` : t`归档`} disabled={busy} onPick={() => change.mutate(() => putAway(qc, thread, !own.archived))} />}
-      {thread && own && <Item icon="copy" name={t`复制对话 ID`} onPick={() => change.mutate(() => navigator.clipboard.writeText(thread.id).then(() => toast(t`已复制 ID`)))} />}
-      {thread && own?.handover && <Item icon="term" name={t`终端接管…`} disabled={busy} onPick={() => setStep("term")} />}
-      {thread && own?.filing && <Item icon="folder" name={t`归到项目…`} sub={own.filing.now && (own.filing.now.by === "alex" ? t`${own.filing.now.name}，Alex 归的` : own.filing.now.name)} disabled={busy} onPick={() => setStep("project")} />}
-      {thread && !thread.no_matter && own && <Line />}
-      {thread && !thread.no_matter && <Item icon="suites" name={t`归到哪件事…`} disabled={busy} onPick={() => setStep("file")} />}
-      {thread && topic && <Item icon="branch" name={t`不是一件事`} sub={t`从《${topic.title}》里拿出来`} disabled={busy} onPick={() => regroup.mutate({ act: () => api.splitThread(thread.id), did: (res) => along(t`从《${topic.title}》里拿出来了`, res) })} />}
-      {thread && topic && <Line />}
-      {thread && topic && <Head>{t`《${topic.title}》 · ${topic.n} 条`}</Head>}
-      {topic && !only && <Item icon="search" name={t`只看这件事`} data-only-this onPick={() => {
-        onClose();
-        lookFrom(topic.id, anchor.current ?? undefined);
-        navigate(onlyPath(topic.id));
-      }} />}
-      {topic && <Item icon="context" name={t`和别的合成一件…`} disabled={busy} onPick={() => setStep("merge")} />}
-      {topic && <Item icon="edit" name={t`给这件事改名…`} disabled={busy} onPick={() => setStep("name")} />}
-      {canKeep && noteSource && <Item icon={<Bookmark className="i sm" aria-hidden="true" />} name={t`决定与经验`} disabled={busy} onPick={() => setStep("notes")} />}
-      {was && <Line />}
-      {was && <Item icon="undo" name={t`撤回上一次`} sub={was.did} onPick={() => {
-        onClose();
-        void takeBack(qc, was.change);
-      }} />}
+    <Menu key="acts" {...frame} title={thread?.title ?? t`新对话`}>
+      {thread && <>
+        <Item icon="edit" name={t`改名…`} disabled={busy} onPick={() => setStep("title")} />
+        {own.onPin && <Item icon="pin" name={own.pinned ? t`取消置顶` : t`置顶`} disabled={busy} onPick={() => {
+          onClose();
+          own.onPin!();
+        }} />}
+        {own.filing && <Item icon="folder" name={t`归到项目…`} sub={own.filing.now && (own.filing.now.by === "alex" ? t`${own.filing.now.name}，Alex 归的` : own.filing.now.name)} disabled={busy} onPick={() => setStep("project")} />}
+        {topic ? <Item icon="suites" name={t`整理这件事…`} sub={t`《${topic.title}》，${topic.n} 条`} disabled={busy} onPick={() => setStep("topic")} /> : <>{file}{notes}{undo}</>}
+      </>}
+      {thread && goes && <Line />}
+      {own.handover && <Item icon="term" name={t`终端接管…`} disabled={busy} onPick={() => setStep("term")} />}
+      {own.more}
+      {splits && <SplitItems id={thread?.id ?? ""} path={own.split!} onPick={onClose} />}
+      {thread && <>
+        <Line />
+        <Item icon="copy" name={t`复制对话 ID`} onPick={() => change.mutate(() => navigator.clipboard.writeText(thread.id).then(() => toast(t`已复制 ID`)))} />
+        {own.archived !== undefined && !own.beside && <Item icon={own.archived ? <ArchiveRestore className="i sm" aria-hidden="true" /> : <Archive className="i sm" aria-hidden="true" />} name={own.archived ? t`取回` : t`归档`} disabled={busy} onPick={() => change.mutate(() => (own.archived ? takeOut : putAway)(qc, thread))} />}
+      </>}
       {wrong}
     </Menu>
   );
