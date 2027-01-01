@@ -2,18 +2,19 @@ import { test, expect, capture } from "./fixture.js";
 import { measure } from "./geometry.js";
 import { publish } from "./publishing.js";
 import { execFileSync } from "node:child_process";
-import { mkdir } from "node:fs/promises";
+import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 
 // Every page made from components/kit, with what its addresses open. A page joins the list with the change that moves it to the kit.
 const PAGES = ["/automations", "/automations?view=waits", "/automations?view=waits&state=ended",
+  "/nodes", "/nodes/:local", "/nodes/:local/sessions/codex/one", "/nodes?view=repo", "/nodes?view=repo&by=device", "/nodes?view=repo&by=project",
   "/health", "/health?view=use", "/health?view=day",
   ...["profile", "scope", "appearance", "language", "menu", "identity", "instructions", "desk", "permission", "skills", "market", "mcp", "hooks", "login", "backup", "migration"].map((part) => "/settings?section=" + part),
   "/knowledge?view=ask", "/knowledge?view=all", "/knowledge?view=bin", ...["talk", "done", "feishu", "daily"].map((s) => "/knowledge?view=from&sec=" + s), "/projects"];
 
 test.use({ entry: "domain", volume: true });
 test("每一页正文居中，标题、行、按钮落在左右两条线上，窄到手机宽到 2560 都一样", async ({ page, request, hubHome }) => {
-  test.setTimeout(180_000);
+  test.setTimeout(300_000);
   for (const data of [
     { name: "晨报", kind: "cron", schedule_expr: "0 9 * * 1-5", prompt: "看一遍昨晚的告警，写成三句话", tier: "workhorse", enabled: true },
     { name: "交周报", kind: "once", schedule_expr: "2037-01-02 20:00", prompt: "提醒我交周报", enabled: false },
@@ -33,8 +34,18 @@ test("每一页正文居中，标题、行、按钮落在左右两条线上，�
   execFileSync("git", ["init", "-q", shop]);
   execFileSync("git", ["-C", shop, "remote", "add", "origin", "https://example.org/me/shop.git"]);
   await mkdir(notes, { recursive: true });
+  // One more repository that no project uses, and a session from another tool.
+  execFileSync("git", ["init", "-q", "-b", "main", join(hubHome, "ledger")]);
+  const told = join(hubHome, ".codex", "sessions", "2026", "12", "20");
+  await mkdir(told, { recursive: true });
+  await writeFile(join(told, "rollout-one.jsonl"), [
+    { type: "session_meta", timestamp: "2026-12-20T12:00:00Z", payload: { id: "one", cwd: "/work", originator: "codex-tui", source: "cli" } },
+    { type: "response_item", timestamp: "2026-12-20T12:00:00Z", payload: { type: "message", role: "user", id: "u", content: [{ type: "input_text", text: "核对上个月的账" }] } },
+    { type: "response_item", timestamp: "2026-12-20T12:01:00Z", payload: { type: "message", role: "assistant", id: "a", content: [{ type: "output_text", text: "对过了，差一笔。" }] } },
+  ].map((line) => JSON.stringify(line)).join("\n") + "\n");
   const post = async (path, data) => { const r = await request.post("/api/v1" + path, { headers: web, data }); expect(r.ok(), await r.text()).toBeTruthy(); return r.json(); };
   await post("/projects/map", { Action: "scan", Nodes: [node.ID] });
+  await post(`/nodes/${node.ID}/sessions`, {});
   const { id } = await post("/projects", { name: "小店", description: "结算页和首页", folders: [{ node_id: node.ID, path: shop }, { node_id: node.ID, path: notes }] });
   await post("/missions", { title: "修好结算页", goal: "修好结算页", project_id: id });
   await post("/chat/send", { prompt: "看一眼首页图", harness: "fake", filed_in: id });
@@ -44,7 +55,7 @@ test("每一页正文居中，标题、行、按钮落在左右两条线上，�
   ], "shop-tool", "example.org/me/shop");
   opened.push(...["work", "place", "know", "ship", "set"].map((tab) => `/projects/${id}?tab=${tab}`));
   const off = [];
-  for (const path of [...PAGES, ...opened]) {
+  for (const path of [...PAGES.map((path) => path.replace(":local", node.ID)), ...opened]) {
     await page.goto(path);
     await expect(page.locator(".k-page"), path).toBeVisible();
     await expect(page.getByText(/加载中|Loading/), path).toHaveCount(0);

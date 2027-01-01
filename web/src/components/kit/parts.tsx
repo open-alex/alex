@@ -191,7 +191,7 @@ export const Code = ({ children, label }: { children: string; label?: string }) 
 );
 /** Terms and their values: in a line, in two columns (wide), or in a narrow pane (col). */
 export function Facts({ of, wide, col }: { of: ([string, ReactNode] | false | undefined)[]; wide?: boolean; col?: boolean }) {
-  const shown = of.filter((it) => !!it && it[1] !== undefined && it[1] !== null && it[1] !== "") as [string, ReactNode][];
+  const shown = of.filter((it) => !!it && it[1] !== undefined && it[1] !== null && it[1] !== false && it[1] !== "") as [string, ReactNode][];
   if (!shown.length) return null;
   return wide || col
     ? <dl className={cn("grid", col ? "grid-cols-[72px_1fr] gap-x-3 gap-y-1.5 text-xs leading-5" : "grid-cols-[104px_1fr] gap-x-4 gap-y-2 text-sm")}>{shown.map(([k, v]) => <Fragment key={k}><dt className={col ? "text-faint" : "text-muted-foreground"}>{k}</dt><dd className="min-w-0 break-words">{v}</dd></Fragment>)}</dl>

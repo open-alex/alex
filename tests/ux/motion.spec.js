@@ -10,7 +10,7 @@ async function record(page, selector, target = null) {
         const { x, y, width, height } = el.getBoundingClientRect();
         const css = getComputedStyle(el);
         frames.push({ t, x, y, width, height, opacity: +css.opacity, offset: el.closest("dialog")?.scrollTop, transform: css.transform, animation: css.animationName,
-          exiting: !!el.closest("[data-leaving]"), duration: css.transitionDuration, seconds: parseFloat(css.animationDuration) });
+          exiting: !!el.closest("[data-leaving], [data-state=closed]"), duration: css.transitionDuration, seconds: parseFloat(css.animationDuration) });
       }
       id = requestAnimationFrame(sample);
     }
@@ -55,15 +55,15 @@ for (const [name, mobile, reduced] of [["桌面", false, false], ["窄屏", true
       // untouched. A wall-clock unmount must not truncate a slow exit.
       const clock = reduced ? null : await page.context().newCDPSession(page);
       await clock?.send("Animation.setPlaybackRate", { playbackRate: 0.2 });
-      await record(page, ".ui-dlgc__panel");
+      await record(page, '[data-slot="dialog-content"]');
       await open.click();
       const dialog = page.getByRole("dialog");
-      const panel = dialog.locator(".ui-dlgc__panel");
+      const panel = page.locator('[data-slot="dialog-content"]');
       await expect(dialog.getByLabel("设备名称")).toBeFocused();
       await settle(panel);
       await fits(panel);
       const end = await panel.boundingBox();
-      if (mobile) expect(Math.abs(end.y + end.height - 844)).toBeLessThan(2);
+      if (mobile) expect(end.y >= 0 && end.y + end.height <= 844, "整个窗口都在屏幕里").toBeTruthy();
       if (reduced) {
         expect(await panel.evaluate(el => parseFloat(getComputedStyle(el).animationDuration))).toBeLessThanOrEqual(0.01);
       }
@@ -81,14 +81,14 @@ for (const [name, mobile, reduced] of [["桌面", false, false], ["窄屏", true
       } else {
         for (const exiting of [false, true]) {
           const series = frames.filter(f => f.exiting === exiting)
-            .map(f => mobile ? f.y - end.y : 1 - f.opacity);
+            .map(f => 1 - f.opacity);
           expect(series.length, "缺少动画过程帧").toBeGreaterThan(2);
           const delta = (series.at(-1) - series[0]) * (exiting ? 1 : -1);
-          expect(delta, "进出方向或幅度异常").toBeGreaterThan(mobile ? 30 : 0.25);
+          expect(delta, "进出方向或幅度异常").toBeGreaterThan(0.25);
           const key = frames.find(f => f.exiting === exiting && f.seconds);
           expect(key.seconds).toBeGreaterThanOrEqual(0.1);
           expect(key.seconds).toBeLessThanOrEqual(0.35);
-          if (exiting) expect(series.at(-1), "退场动画提前截断").toBeGreaterThan(mobile ? end.height * 0.65 : 0.7);
+          if (exiting) expect(series.at(-1), "退场动画提前截断").toBeGreaterThan(0.7);
         }
       }
     });

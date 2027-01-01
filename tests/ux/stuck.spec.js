@@ -1,4 +1,4 @@
-import { inspectDevice, openDevice } from "./node-list.js";
+import { inspectDevice } from "./node-list.js";
 import { test, expect, capture } from "./fixture.js";
 import { connect, pair } from "./device.js";
 
@@ -11,13 +11,13 @@ for (const width of [390, 1440]) {
     const studio = await connect(site.hub, "studio", await pair(request, "studio"), { harnesses: [{ Harness: "cc", Status: "ready" }] });
     const open = async (name) => {
       await page.goto("/nodes");
-      await openDevice(page, name);
+      await inspectDevice(page, name);
       await expect(page).toHaveURL(/\/nodes\/nod_/);
     };
-    const claude = page.locator("main").getByRole("button").filter({ hasText: "Claude" });
+    const claude = page.locator('main [data-node-runner="cc"]');
 
     await page.goto("/nodes");
-    await expect(page.locator('[data-node-row="local"]').getByLabel("需要关注")).toBeVisible();
+    await expect(page.locator('[data-node-row="local"]'), "清单上就看得出要处理").toContainText("启动没反应");
     await expect(await inspectDevice(page, "local")).toContainText("启动没反应");
     await capture(page, "stuck-list");
     await open("local");

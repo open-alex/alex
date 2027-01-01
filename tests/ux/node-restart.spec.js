@@ -1,4 +1,4 @@
-import { inspectDevice } from "./node-list.js";
+import { deviceMenu, inspectDevice } from "./node-list.js";
 import { spawn } from "node:child_process";
 import { once } from "node:events";
 import { mkdir, realpath, writeFile } from "node:fs/promises";
@@ -49,11 +49,11 @@ test.describe("从设备页重启节点", () => {
         await page.setViewportSize({ width, height: 860 });
         await page.goto("/nodes");
         await inspectDevice(page, "studio");
-        await expect(page.locator('[data-node-service="studio"]:visible')).toContainText("关掉终端就断开");
+        await expect(page.locator('[data-node-service="studio"]:visible')).toContainText("关掉终端就会断开");
         await wide(page);
         await capture(page, "terminal-" + width);
         await page.getByRole("button", { name: "把 studio 装成后台服务" }).click();
-        const install = page.getByRole("dialog", { name: "装成后台服务" });
+        const install = page.getByRole("dialog", { name: "后台运行和远程升级" });
         await expect(install).toContainText("alex node install --node-id '" + node.ID + "' --allow-update");
         await install.getByRole("checkbox", { name: "允许从总台远程升级" }).uncheck();
         await expect(install).not.toContainText("--allow-update");
@@ -61,9 +61,8 @@ test.describe("从设备页重启节点", () => {
         await capture(page, "install-" + width);
         await install.getByRole("button", { name: "关闭", exact: true }).last().click();
 
-        const button = page.getByRole("button", { name: "重启 studio 的节点" });
-        await button.click();
-        const dialog = page.getByRole("dialog", { name: "重启节点" });
+        await deviceMenu(page, "studio", "重启服务");
+        const dialog = page.getByRole("dialog", { name: "重启服务" });
         await expect(dialog.getByRole("button", { name: "确认重启" }), "忙着，不给直接重启").toHaveCount(0);
         await dialog.getByRole("button", { name: "现在重启（打断后自动接着做）" }).click();
         const confirm = page.getByRole("alertdialog");
@@ -75,7 +74,7 @@ test.describe("从设备页重启节点", () => {
         await confirm.getByRole("button", { name: "打断并重启" }).click();
         await expect(dialog).toHaveCount(0);
         const row = page.locator('[data-node-upgrade="studio"]:visible');
-        await expect(row).toContainText("节点已重启", { timeout: 30_000 });
+        await expect(row).toContainText("服务已重启", { timeout: 30_000 });
         await wide(page);
         await capture(page, "restarted-" + width);
 
@@ -92,7 +91,7 @@ test.describe("从设备页重启节点", () => {
 
         await stop();
         await expect.poll(async () => (await seen()).Status).toBe("offline");
-        await button.click();
+        await deviceMenu(page, "studio", "重启服务");
         await expect(dialog).toContainText("设备离线，总台够不着它");
         await expect(dialog).toContainText("alex node install --node-id '" + node.ID + "'");
         await expect(dialog.getByRole("button", { name: /确认重启|现在重启/ })).toHaveCount(0);
@@ -123,10 +122,13 @@ test("旧节点不认重启，写明要先升级，指令不发过去；随总�
     await visit(page, "设备");
     await inspectDevice(page, "local");
     await expect(page.locator('[data-node-version="local"]:visible')).toBeVisible();
-    await expect(page.getByRole("button", { name: "重启 local 的节点" })).toHaveCount(0);
+    await page.getByRole("button", { name: "local，更多操作" }).click();
+    await expect(page.getByRole("menuitem", { name: "名称和别名" })).toBeVisible();
+    await expect(page.getByRole("menuitem", { name: "重启服务" })).toHaveCount(0);
+    await page.keyboard.press("Escape");
     await inspectDevice(page, "studio");
-    await page.getByRole("button", { name: "重启 studio 的节点" }).click();
-    const dialog = page.getByRole("dialog", { name: "重启节点" });
+    await deviceMenu(page, "studio", "重启服务");
+    const dialog = page.getByRole("dialog", { name: "重启服务" });
     await expect(dialog).toContainText("要先升级它");
     await expect(dialog.getByRole("button", { name: "确认重启" })).toHaveCount(0);
     expect((await request.post(`/api/v1/nodes/${device.node.ID}/restart`, { data: { action: "restart" } })).status()).toBe(409);

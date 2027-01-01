@@ -1,4 +1,4 @@
-import { closeDeviceSheet, inspectDevice, openDevice } from "./node-list.js";
+import { closeDeviceSheet, inspectDevice } from "./node-list.js";
 import { test, expect, settledPanel, capture, visit } from "./fixture.js";
 
 // Speaks the device protocol. Without a version it behaves like 3.0.0 did: it
@@ -51,7 +51,7 @@ for (const width of [390, 1440]) {
 
     await page.goto("/");
     await open("设备");
-    await page.getByRole("button", { name: "接入方式" }).click();
+    await page.getByRole("button", { name: /^Alex Hub/ }).click();
     await expect(page.locator("[data-alex-version]")).toContainText(label);
     // Alex itself and its own device say it of the programs that really run here.
     const status = await (await request.get("/api/v1/status")).json();
@@ -60,7 +60,7 @@ for (const width of [390, 1440]) {
     await expect(page.locator("[data-alex-started]")).toHaveText(alex.commit === "dev"
       ? `这次 ${await at(status.started_at)} 启动。`
       : `这一版 ${await at(status.version_since)} 换上，这次 ${await at(status.started_at)} 启动。`);
-    await page.getByRole("button", { name: "接入方式" }).click();
+    await page.getByRole("dialog").getByRole("button", { name: "关闭", exact: true }).last().click();
     for (const [name, build, since] of [
       ["local", label, `程序 ${await at(local.StartedAt)} 启动`],
       ["studio", "版本未知，这台设备要更新", "没有上报程序启动时间"],
@@ -69,11 +69,11 @@ for (const width of [390, 1440]) {
       ["plain", "3.0.0，没有提交号，看不出和 Alex 是不是同一版"],
       ["spare", "版本未知，连上后才知道", null],
     ]) {
-      const panel = await inspectDevice(page, name);
+      await inspectDevice(page, name);
       await expect(version(name)).toHaveText(build);
       if (since === null) await expect(started(name)).toHaveCount(0);
       else if (since) await expect(started(name)).toHaveText(since);
-      expect(await panel.evaluate((p) => p.scrollWidth - p.clientWidth)).toBeLessThanOrEqual(1);
+      expect(await page.locator(".k-detail").evaluate((p) => p.scrollWidth - p.clientWidth)).toBeLessThanOrEqual(1);
       if (name === "spare") {
         await version(name).scrollIntoViewIfNeeded();
         await capture(page, "versions");
@@ -83,12 +83,12 @@ for (const width of [390, 1440]) {
     expect(await page.locator("main").evaluate((m) => m.scrollWidth - m.clientWidth)).toBeLessThanOrEqual(1);
 
     await open("仓库");
-    await page.getByRole("button", { name: "扫描设备", exact: true }).click();
+    await page.getByRole("button", { name: "扫描仓库", exact: true }).click();
     const dialog = page.getByRole("dialog");
     await dialog.getByRole("button", { name: "扫描并更新清单" }).click();
     await expect(page.getByText(/清单已更新/)).toBeVisible();
-    await page.getByRole("button", { name: "扫描设备", exact: true }).click();
-    await expect(dialog.locator("label").filter({ hasText: "studio" })).toContainText("这台设备上的 Alex 版本太旧，更新后再试");
+    await page.getByRole("button", { name: "扫描仓库", exact: true }).click();
+    await expect(dialog.locator('[data-slot="field"]').filter({ hasText: "studio" })).toContainText("这台设备上的 Alex 版本太旧，更新后再试");
     await settledPanel(dialog);
     await capture(page, "scan");
     await dialog.getByRole("button", { name: "取消" }).click();
@@ -99,11 +99,11 @@ for (const width of [390, 1440]) {
     close.push(await connect(baseURL, "studio", tokens.studio, { version: alex.version, commit: alex.commit }));
     await expect(version("studio")).toHaveText(label);
     await closeDeviceSheet(page);
-    await openDevice(page, "laptop");
+    await inspectDevice(page, "laptop");
     await expect(page).toHaveURL(/\/nodes\/nod_/);
     await expect(version("laptop")).toContainText("和 Alex 不是同一版");
     await expect(started("laptop")).toHaveText(`程序 ${await at("2025-03-04T05:06:00Z")} 启动`);
-    await expect(page.getByText(`电脑 ${await at("2025-03-01T02:03:00Z")} 开机`)).toBeVisible();
+    await expect(page.getByText(`设备 ${await at("2025-03-01T02:03:00Z")} 开机`)).toBeVisible();
     await capture(page, "detail");
     for (const leave of close) leave();
     await expect(started("laptop")).toHaveText(`上次连上时，程序是 ${await at("2025-03-04T05:06:00Z")} 启动的`);
@@ -135,14 +135,13 @@ test.describe("从自己的域名进来", () => {
       await closeDeviceSheet(page);
       const panel = await inspectDevice(page, "laptop");
       await expect(row("laptop")).toHaveText("版本未知，" + older);
-      await panel.getByRole("link", { name: "设备详情" }).click();
       await expect(page).toHaveURL(/\/nodes\/nod_/);
       await expect(page.getByText(older)).toBeVisible();
       await capture(page, "refused-detail");
       const leave = await connect(site.hub, "laptop", tokens.laptop, { version: "3.0.1", commit: "dev", started_at: new Date().toISOString() });
       await expect(page.locator('[data-node-started="laptop"]:visible')).toHaveText(/^程序 .+ 启动$/);
       await expect(page.getByText(older)).toHaveCount(0);
-      await expect(page.locator("main").getByText("在线", { exact: true }).locator("visible=true")).not.toHaveCount(0);
+      await expect(panel.getByText(/^(在线|空闲)$/)).toBeVisible();
       const config = await (await request.get("/api/v1/config")).json();
       expect((await request.patch("/api/v1/config", { data: { ...config, language: "en" } })).ok()).toBeTruthy();
       const unknown = "3.0.1, No commit hash, so it can’t be compared with Alex";

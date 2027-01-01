@@ -150,7 +150,7 @@ test("话里说到清单里的仓库，执行器就知道它在这台设备的�
   const dir = join(hubHome, "work", "todo-cli");
   execFileSync("git", ["init", "-q", "-b", "main", dir]);
   await page.goto("/repositories");
-  await button(page, "扫描设备").click();
+  await button(page, "扫描仓库").click();
   await button(page, "扫描并更新清单").click();
   await expect(page.getByText(/1 个仓库 · 1 个工作目录/)).toBeVisible();
   await page.goto("/c");

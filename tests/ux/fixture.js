@@ -274,7 +274,7 @@ export async function openMore(page) {
 }
 /** 调整菜单只列一级入口。用明确的名单，免得漏一项又多一项时数量碰巧相同。 */
 export async function expectMenuChoices(panel) {
-  const names = ["总台", "对话", "事项", "成果", "项目", "设备", "全部进度", "知识库", "自动化", "仓库", "运行", "设置"];
+  const names = ["总台", "对话", "事项", "成果", "项目", "设备", "全部进度", "知识库", "自动化", "运行", "设置"];
   await expect(panel.getByRole("switch")).toHaveCount(names.length);
   for (const name of names) {
     await expect(panel.getByRole("switch", { name: name + " 留在菜单里", exact: true })).toHaveCount(1);
@@ -290,6 +290,9 @@ export async function visit(page, name) {
   } else if (["渠道", "机器人档案", "模型"].includes(name)) {
     await visit(page, "设置");
     await chooseSetting(page, name === "渠道" ? "飞书" : name);
+  } else if (name === "仓库") {
+    await visit(page, "设备");
+    await page.locator("main").getByRole("tab", { name: /^仓库/ }).click();
   } else if (!phone) await (await inMenu(page, name)).click();
   else {
     await bar(page).waitFor();

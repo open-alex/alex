@@ -1,7 +1,7 @@
 import { test, expect, capture } from "./fixture.js";
 
 // 原型没有画的那些页，只换外框、字体和颜色：顶上一条，左边是它在菜单上的图标和名字，右边是这一页能做的。
-const HEADS = [["/missions", "事项"], ["/progress", "全部进度"], ["/repositories", "仓库"], ["/results", "成果"], ["/nodes", "设备"], ["/channels", "渠道"], ["/profiles", "机器人档案"], ["/models", "模型与执行器"]];
+const HEADS = [["/missions", "事项"], ["/progress", "全部进度"], ["/results", "成果"], ["/nodes", "设备"], ["/channels", "渠道"], ["/profiles", "机器人档案"], ["/models", "模型与执行器"]];
 
 for (const [width, theme] of [[1440, "light"], [1066, "dark"], [390, "light"]])
   test.describe(`域名入口 ${width} ${theme}`, () => {
@@ -12,17 +12,16 @@ for (const [width, theme] of [[1440, "light"], [1066, "dark"], [390, "light"]])
       const marks = []; // 最左边那个图标在哪儿
       for (const [path, name] of HEADS) {
         await page.goto(path);
-        const head = page.locator("main .page-head"), title = head.getByRole("heading", { level: 1 });
+        const head = page.locator(path === "/nodes" ? "main .k-head-bar" : "main .page-head"), title = head.getByRole("heading", { level: 1 });
         await expect(title, path).toHaveText(name);
         await expect(page.getByRole("heading", { level: 1 }), path + " 只有一个大标题").toHaveCount(1);
         if (path === "/nodes") {
-          const views = head.getByRole("navigation", { name: "设备视图" });
-          await expect(views.getByRole("link", { name })).toHaveAttribute("aria-current", "page");
-          await expect(views.getByRole("link", { name: "仓库" })).toBeInViewport();
+          await expect(head.getByRole("tab", { name: new RegExp("^" + name) })).toHaveAttribute("aria-selected", "true");
+          await expect(head.getByRole("tab", { name: /^仓库/ })).toBeInViewport();
           await expect(head.getByRole("button", { name: "配对设备" })).toBeInViewport();
         } else {
           const mark = await head.locator("svg").first().boundingBox();
-          const preferences = ["/missions", "/progress", "/models", "/channels", "/repositories", "/results"].includes(path);
+          const preferences = ["/missions", "/progress", "/models", "/channels", "/results"].includes(path);
           const { height, y } = await head.boundingBox();
           marks.push({ path, x: mark.x, y: mark.y + mark.height / 2 - (y + height / 2) });
           expect(height, path).toBe(preferences ? 56 : width === 390 ? 52 : 48);

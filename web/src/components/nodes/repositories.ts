@@ -1,11 +1,21 @@
 import { t } from "@lingui/core/macro";
-import type { NodeInfo, Project, RepositoryMapData } from "@/api/client";
+import { useQuery } from "@tanstack/react-query";
+import { api, type NodeInfo, type Project, type RepositoryMapData } from "@/api/client";
+
+/** 某个仓库的地址。 */
+export const repoAt = (id: string) => "/nodes?view=repo&repo=" + encodeURIComponent(id);
+
+/** 扫到的和项目里登记过的仓库，合成一份清单。 */
+export function useRepositories() {
+  const inventory = useQuery({ queryKey: ["repositoryMap"], queryFn: api.repositoryMap, retry: false, gcTime: 0 });
+  const projects = useQuery({ queryKey: ["projects"], queryFn: api.projects, retry: false });
+  return { inventory, projects, repos: repositories(inventory.data?.Groups ?? [], projects.data ?? []) };
+}
 
 type Repo = NonNullable<RepositoryMapData["Groups"]>[number];
 export type Repository = Repo & { projects: Project[] };
 export type View = "all" | "project" | "device";
 export type Group = {
-  flat?: boolean;
   id: string;
   label: string;
   project?: Project;
@@ -46,7 +56,6 @@ export function repositoryTree(
   const byId = new Map<string, Group>();
   const loose: Group = {
     id: "loose",
-    flat: view === "all",
     label: view === "all" ? "" : view === "project" ? t`未关联项目` : t`暂无可用设备`,
     repos: [],
   };

@@ -1,4 +1,4 @@
-import { openDevice } from "./node-list.js";
+import { inspectDevice } from "./node-list.js";
 import { mkdir } from "node:fs/promises";
 import { join } from "node:path";
 import { test, expect, capture, settledPanel, visit, openSearch, bar, openMore } from "./fixture.js";
@@ -30,7 +30,7 @@ for (const width of [1440, 390, 320]) {
       };
       for (const [name, path] of [
         ["事项", "/missions"], ["成果", "/results"], ["全部进度", "/progress"], ["对话", "/c"], ["项目", "/projects"], ["自动化", "/automations"],
-        ["仓库", "/repositories"], ["设备", "/nodes"], ["知识库", "/knowledge"],
+        ["仓库", "/nodes?view=repo"], ["设备", "/nodes"], ["知识库", "/knowledge"],
         ["设置", "/settings"], ["渠道", "/channels"], ["机器人档案", "/profiles"],
         ["模型", "/models"], ["运行", "/health"], ["用量与额度", "/health?view=use"], ["总台", "/"],
       ]) {
@@ -47,13 +47,13 @@ for (const width of [1440, 390, 320]) {
           await expect(button(page, "新建事项")).toBeVisible();
           await fits(page.locator("main"));
         } else if (name === "仓库") {
-          const views = page.getByRole("navigation", { name: "设备视图" });
-          await expect(views.getByRole("link", { name })).toHaveAttribute("aria-current", "page");
-          await expect(button(page.locator("main"), "扫描设备")).toBeVisible();
-          if (width >= 768) await expect(bar(page).getByRole("link", { name, exact: true })).toHaveAttribute("aria-current", "page");
+          const view = (of) => page.locator("main").getByRole("tab", { name: new RegExp("^" + of) });
+          await expect(view(name)).toHaveAttribute("aria-selected", "true");
+          await expect(button(page.locator("main"), "扫描仓库")).toBeVisible();
+          if (width >= 768) await expect(bar(page).getByRole("link", { name: "设备", exact: true })).toHaveAttribute("aria-current", "page");
           if (width < 768) {
             const more = await openMore(page);
-            await expect(more.getByRole("menuitem", { name: "仓库", exact: true })).toHaveAttribute("aria-current", "page");
+            await expect(more.getByRole("menuitem", { name: "设备", exact: true })).toHaveAttribute("aria-current", "page");
             await expect(more.getByRole("menuitem", { name: /^(用量与额度|每日反馈)$/ })).toHaveCount(0);
             await settledPanel(more, { parentDialog: true });
             await capture(page, "more-on-device");
@@ -62,14 +62,14 @@ for (const width of [1440, 390, 320]) {
           }
           await capture(page, "device-repositories");
           await page.reload();
-          await expect(views.getByRole("link", { name })).toHaveAttribute("aria-current", "page");
-          await views.getByRole("link", { name: "设备" }).click();
+          await expect(view(name)).toHaveAttribute("aria-selected", "true");
+          await view("设备").click();
           await expect(page).toHaveURL("/nodes");
-          await views.getByRole("link", { name: "仓库" }).click();
-          await expect(page).toHaveURL("/repositories");
+          await view("仓库").click();
+          await expect(page).toHaveURL("/nodes?view=repo");
         } else if (name === "设备") {
-          await openDevice(page, "local");
-          await reach("设备详情", /\/nodes\/nod_/, "main .page-head");
+          await inspectDevice(page, "local");
+          await reach("设备详情", /\/nodes\/nod_/, "main .k-detail");
         } else if (name === "设置") {
           // 运行自己是菜单上的一项，设置的分类里不再列它和用量。
           const listed = page.locator("main .k-list").getByRole("button");

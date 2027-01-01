@@ -1,6 +1,6 @@
 import { copyFile, mkdir, readFile, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
-import { nativePairPlatform } from "./device.js";
+import { nativePairPlatform, pairPlatform } from "./device.js";
 import { test, expect, capture } from "./fixture.js";
 
 test.use({ entry: "domain", video: "off", trace: "off" }); // the dialog shows one-time tokens
@@ -34,7 +34,7 @@ for (const width of [390, 1440]) {
     await dialog.getByRole("radio", { name: "先安装再配对" }).click();
     const shown = dialog.locator("[data-package-version]");
 
-    const select = target => dialog.locator(`[data-pair-platform="${target}"]`).click();
+    const select = (target) => pairPlatform(page, target);
     await select(nativePairPlatform);
     await expect(shown).toHaveText(label);
     await expect(dialog.getByText("这个安装包")).toHaveCount(0);

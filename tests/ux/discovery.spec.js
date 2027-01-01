@@ -4,6 +4,10 @@ import { mkdir, symlink } from "node:fs/promises";
 import { execFileSync } from "node:child_process";
 import { join } from "node:path";
 const btn = (page, name) => page.getByRole("button", { name, exact: true });
+const importer = async (page) => {
+  await btn(page, "设备，更多操作").click();
+  await page.getByRole("menuitem", { name: "从目录批量建项目" }).click();
+};
 for (const width of [390, 1440]) {
   for (const entry of ["local", "domain"])
     test.describe(entry + " " + width, () => {
@@ -57,7 +61,7 @@ for (const width of [390, 1440]) {
       }
       await symlink(join(hubHome, "work"), join(hubHome, "alias"));
       await page.goto("/repositories");
-      await btn(page, "按目录导入项目").click();
+      await importer(page);
       await btn(page, "开始扫描").click();
       await expect(page.getByText("alpha", { exact: true })).toBeVisible();
       await expect(page.getByText("beta", { exact: true })).toBeVisible();
@@ -72,14 +76,14 @@ for (const width of [390, 1440]) {
         page.getByRole("switch", { name: "自动导入新仓库" }),
       ).toBeChecked();
       await page.reload();
-      await btn(page, "按目录导入项目").click();
+      await importer(page);
       await expect(
         page.getByRole("switch", { name: "自动导入新仓库" }),
       ).toBeChecked();
       await page.getByText("自动导入新仓库", { exact: true }).click();
       await expect(page.getByText(/已停止自动导入/)).toBeVisible();
       await page.reload();
-      await btn(page, "按目录导入项目").click();
+      await importer(page);
       await btn(page, "开始扫描").click();
       await expect(
         page.getByRole("switch", { name: "自动导入新仓库" }),
