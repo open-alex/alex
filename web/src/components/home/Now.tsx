@@ -151,8 +151,10 @@ const Workspace = ({ of: w }: { of: ProgressItem }) => <Row title={w.title} note
 /** A phone has no pane beside it: one line over the composer says how much there is, and opens the same list. */
 export function NowStrip({ now, releases, open, onOpen }: { now: NowWork; releases: Releases; open: boolean; onOpen: (open: boolean) => void }) {
   const button = useRef<HTMLButtonElement>(null), { needs, doing, workspaces, waiting: { owner } } = now, going = releases.going.length, any = needs + doing + going + workspaces.length > 0;
-  // When all is done, what was said about the last one can still be read, and then the sheet goes by itself.
-  const over = open && !!now.data && !any && !releases.items.length && !owner.rows.length && !owner.problem, told = !!owner.receipt, close = useRef(onOpen);
+  // When all is done, what was said about the last one can still be read, and then the sheet goes by itself. Opened with nothing in it, it stays and says so.
+  const [had, setHad] = useState(false);
+  if (had !== (open && (had || any))) setHad(open && (had || any));
+  const over = had && open && !!now.data && !any && !releases.items.length && !owner.rows.length && !owner.problem, told = !!owner.receipt, close = useRef(onOpen);
   close.current = onOpen;
   useEffect(() => {
     if (!over) return;

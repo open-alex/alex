@@ -48,7 +48,9 @@ export function useItemActs(data?: ProgressSnapshot, go?: ReturnType<typeof useG
     }
     if (act === "shelve" && failed) return void await api.seen(failed.message_id!);
     // Never confirm criteria unseen: with any left the Hub refuses, and says so.
-    if (mission) return void await api.changeMission(mission.ID, mission.CurrentRevisionNo, { action: act, checked: act === "complete" ? [] : undefined });
+    if (mission) return void await api.changeMission(mission.ID, mission.CurrentRevisionNo, {
+      action: act, checked: act === "complete" ? [] : undefined, expected_wait: act === "shelve" ? it.ops.find((op) => op.item.wait_id)?.item.wait_id : undefined, // put away with the wake he saw
+    });
     for (const r of it.results) if (!r.closed) await api.changeResult(r.id, { closed: act === "complete" ? "done" : "dropped" });
   }
   const renew = () => Promise.all([refresh(), ...["results", "result", "item"].map((key) => qc.invalidateQueries({ queryKey: [key] }))]);

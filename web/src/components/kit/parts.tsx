@@ -139,7 +139,7 @@ export interface RowProps {
 export function Row({ title, note, lead, time, end, value, control = [], menu, onOpen, to, opens, leaves, current, expanded, hooks }: RowProps) {
   const inRows = useContext(InRows), list = time !== undefined, Go = leaves ? ArrowUpRight : ChevronRight;
   const acts = control.filter(Boolean), more = menu?.some(Boolean), open = !!onOpen || !!to, last = more || (open && inRows && !list), plain = typeof note === "string";
-  const hit = cn("k-row-hit min-w-0 cursor-pointer text-left outline-none after:absolute after:inset-0 after:rounded-[inherit] focus-visible:after:ring-2 focus-visible:after:ring-ring focus-visible:after:ring-inset", list && "truncate");
+  const hit = cn("k-row-hit min-w-0 cursor-pointer text-left outline-none after:absolute after:inset-0 after:rounded-[inherit] focus-visible:after:ring-2 focus-visible:after:ring-ring focus-visible:after:ring-inset", list && !expanded && "truncate");
   const glyph = (plain || !note) && !!lead && typeof lead === "object" && "type" in lead && lead.type === Glyph;
   return (
     <Item {...hooks} role="listitem" size="xs" data-current={current || undefined} className={cn("k-row relative",
@@ -151,7 +151,7 @@ export function Row({ title, note, lead, time, end, value, control = [], menu, o
         <ItemTitle className={cn("line-clamp-none flex w-full max-w-full", inRows ? "font-normal" : "font-medium")}>
           {to ? <Link href={to} aria-label={opens} aria-current={current || undefined} className={cn(hit, "text-inherit no-underline")}>{title}</Link>
             : onOpen ? <button type="button" aria-label={opens} aria-expanded={expanded} aria-current={current || undefined} onClick={onOpen} className={hit}>{title}</button>
-            : <span className={cn("min-w-0", list && "truncate")}>{title}</span>}
+            : <span className={cn("min-w-0", list && !expanded && "truncate")}>{title}</span>}
           {time && <span className="ml-auto shrink-0 text-xs font-normal text-faint tabular-nums">{time}</span>}
         </ItemTitle>
         {(note || end) && (plain || !note
