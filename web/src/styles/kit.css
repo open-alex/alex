@@ -11,8 +11,11 @@
   --sc-muted: var(--skin-panel); --sc-muted-foreground: var(--ink-2);
   --sc-accent: var(--skin-panel); --sc-accent-foreground: var(--ink);
   --sc-destructive: var(--danger); --sc-border: var(--skin-rule); --sc-input: var(--skin-strong); --sc-ring: var(--ink-3);
-  --sc-chart-1: #4a7bd8; --sc-chart-2: #c9734f;
+  /* Blue, clay, teal, ochre, violet, and grey for the rest. On white: lightness, chroma, color blindness (worst neighbours 9.0), contrast all pass. */
+  --sc-chart-1: #4a7bd8; --sc-chart-2: #c9734f; --sc-chart-3: #1f9d8a; --sc-chart-4: #b8860b; --sc-chart-5: #8b6fd6; --sc-chart-6: #8c8c94;
 }
+/* Steps of their own for the dark ground, checked on #1a1a1b. */
+[data-theme="dark"] { --sc-chart-1: #5585e0; --sc-chart-2: #cf7a56; --sc-chart-3: #25a592; --sc-chart-4: #bd8d1a; --sc-chart-5: #9479dc; --sc-chart-6: #7d7d85; }
 @theme inline {
   --color-background: var(--sc-background); --color-foreground: var(--sc-foreground);
   --color-card: var(--sc-card); --color-card-foreground: var(--sc-card-foreground);

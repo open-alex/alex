@@ -227,7 +227,7 @@ for (const width of [1440, 390])
       const office = await connect(site.hub, "office", await pair(request, "office"), { harnesses: ["codex", "cc", "agy"].map((Harness) => ({ Harness, Status: "ready" })) });
       try {
         await page.goto("/c");
-        await visit(page, "可观测");
+        await visit(page, "用量与额度");
         const card = page.locator("[data-quotas]"), of = (kind) => card.locator(`[data-quota=${kind}]`);
         for (const kind of ["codex", "cc", "agy"]) await expect(of(kind)).toHaveText(/没报过$/);
         await capture(page, "nothing-told");
@@ -245,11 +245,11 @@ for (const width of [1440, 390])
         office.report(turn, "session.completed", {});
         await expect(page.getByText("看完了")).toBeVisible();
 
-        await visit(page, "可观测");
+        await visit(page, "用量与额度");
         await expect(of("codex")).toHaveCount(3);
-        await expect(of("codex").nth(0)).toHaveText(/^Codex5 小时额度剩 58%(\d+\/\d+ )?\d\d:\d\d 恢复\d\d:\d\d 报的$/);
-        await expect(of("codex").nth(1)).toHaveText(/^每周额度剩 93%\d+\/\d+ \d\d:\d\d 恢复\d\d:\d\d 报的$/);
-        await expect(of("codex").nth(2)).toHaveText(/^每周额度（小号模型）剩 0%报的是 .*\d\d:\d\d 恢复，之后没再报\d\d:\d\d 报的$/);
+        await expect(of("codex").nth(0)).toHaveText(/^Codex 5 小时额度(\d+\/\d+ )?\d\d:\d\d 恢复，\d\d:\d\d 报的剩 58%$/);
+        await expect(of("codex").nth(1)).toHaveText(/^Codex 每周额度\d+\/\d+ \d\d:\d\d 恢复，\d\d:\d\d 报的剩 93%$/);
+        await expect(of("codex").nth(2)).toHaveText(/^Codex 每周额度（小号模型）报的是 .*\d\d:\d\d 恢复，之后没再报，\d\d:\d\d 报的剩 0%$/);
         await expect(of("cc")).toHaveText(/没报过$/);
         await fits(page);
         await card.scrollIntoViewIfNeeded();

@@ -5,6 +5,13 @@ import { runBy } from "./home.js";
 // What the owner reads about usage. The device below says what Claude Code and
 // Antigravity say: totals of the whole conversation, again after every turn.
 test.use({ entry: "domain" });
+const spent = (page) => page.locator("[data-budget-spent]"), stopped = (page) => page.locator("[data-budget-stopped]");
+/** 没停的时候上面没有那一条，预算那一行也不写暂停。 */
+async function runs(page) {
+  await expect(spent(page)).toBeVisible();
+  await expect(stopped(page)).toHaveCount(0);
+  await expect(spent(page)).not.toContainText("已暂停");
+}
 const button = (page, name) => page.getByRole("button", { name, exact: true });
 const box = (page) => page.locator("main textarea:visible");
 const foot = (page) => page.getByTitle("查看可观测", { exact: true });
@@ -68,7 +75,7 @@ test("对话底部每一轮只算一次，换了执行器两家都在；上下�
   await widths(page, "both");
 });
 
-test("预算按真花掉的停，恢复后再花满一份才停；用量页先看 token 和缓存，累计变小过会写明", async ({ page, request }) => {
+test("预算按真花掉的停，恢复后再花满一份才停；用量先看输入输出和缓存，累计变小过会写明", async ({ page, request }) => {
   test.setTimeout(60_000);
   // One independent, priced title. The conversation reports cumulative
   // totals, so its first three reports are worth 30 cents, not 60.
@@ -82,12 +89,13 @@ test("预算按真花掉的停，恢复后再花满一份才停；用量页先�
   } });
   expect(tier.ok(), await tier.text()).toBeTruthy();
   await stopLearning(request);
-  await page.goto("/telemetry");
-  await expect(page.getByText(/Codex 和 Antigravity 不报价格/)).toBeVisible(); // so nobody counts on the limit there
-  await button(page, "调整上限").click();
-  await page.getByLabel("每日费用上限").fill("0.35");
-  await button(page, "保存上限").click();
-  await expect(page.getByText("— / $0.35")).toBeVisible();
+  await page.goto("/health?view=use");
+  await button(page, "改上限").click();
+  const dialog = page.getByRole("dialog", { name: "每日预算" });
+  await expect(dialog).toContainText(/Codex 和 Antigravity 不报价格/); // so nobody counts on the limit there
+  await dialog.getByLabel("每日费用上限（美元）").fill("0.35");
+  await button(dialog, "保存").click();
+  await expect(spent(page)).toContainText("今天 — / $0.35");
   await expect(page.getByText(/变小过/)).toHaveCount(0);
 
   await page.goto("/c");
@@ -102,41 +110,42 @@ test("预算按真花掉的停，恢复后再花满一份才停；用量页先�
   await turn(page, "第二遍", said(0.2));
   await turn(page, "第三遍", said(0.3));
   const here = page.url();
-  await page.goto("/telemetry");
+  await page.goto("/health?view=use");
   const report = await (await request.get("/api/v1/telemetry/usage?range=7d")).json();
   expect(report.by_work.find(r => r.key === first.thread_id).cost_usd).toBeCloseTo(0.30, 6);
   expect(report.by_work.find(r => r.key === "thread-title")).toMatchObject({ cost_usd: 0.02, runs: 1 });
-  await expect(page.getByText("$0.3200 / $0.35")).toBeVisible();
-  await expect(page.getByText("护栏正常")).toBeVisible();
+  await expect(spent(page)).toContainText("今天 $0.3200 / $0.35");
+  await runs(page);
 
   await page.goto(here);
   // 34 cents alone would not pause. With the title it crosses the limit.
   await turn(page, "第四遍", said(0.34));
-  await page.goto("/telemetry");
-  await expect(page.getByText("$0.3600 / $0.35")).toBeVisible();
-  await expect(page.getByText("已自动暂停")).toBeVisible();
+  await page.goto("/health?view=use");
+  await expect(spent(page)).toContainText("今天 $0.3600 / $0.35");
+  await expect(stopped(page)).toContainText("已自动暂停");
   await button(page, "恢复自动派发").click();
-  await expect(page.getByText("护栏正常")).toBeVisible();
+  await runs(page);
 
   await page.goto(here);
   await turn(page, "第五遍", said(0.05));
-  await page.goto("/telemetry");
-  await expect(page.getByText("护栏正常")).toBeVisible();
-  await expect(page.getByText("$0.4100 / $0.35")).toBeVisible();
+  await page.goto("/health?view=use");
+  await runs(page);
+  await expect(spent(page)).toContainText("今天 $0.4100 / $0.35");
   const fell = page.getByText("Claude Code 报的累计用量变小过 1 次，已从能对上的那次接着算。经常出现时，这里的数可能不准。");
   await expect(fell).toBeVisible();
-  const order = await page.getByText(/^(总计 Token|输入缓存命中率|用量记录|预估费用)$/).allTextContents();
-  expect(order).toEqual(["总计 Token", "输入缓存命中率", "用量记录", "预估费用"]);
+  expect((await page.locator("[data-totals] dt").allTextContents()).slice(0, 4)).toEqual(["输入", "输出", "费用", "结果"]);
+  await expect(page.locator("[data-totals] dl > div").first()).toContainText("缓存命中");
+  await expect(page.locator("[data-totals] dl > div").nth(1)).toContainText("条用量记录");
   await widths(page, "usage");
   await widths(page, "fell", fell);
 
   // After resuming, only the next 35 cents count towards a second pause.
-  for (const [text, cost, total, status] of [["第六遍", 0.34, "0.7000", "护栏正常"], ["第七遍", 0.36, "0.7200", "已自动暂停"]]) {
+  for (const [text, cost, total, paused] of [["第六遍", 0.34, "0.7000", false], ["第七遍", 0.36, "0.7200", true]]) {
     await page.goto(here);
     await turn(page, text, said(cost));
-    await page.goto("/telemetry");
-    await expect(page.getByText(`$${total} / $0.35`)).toBeVisible();
-    await expect(page.getByText(status)).toBeVisible();
+    await page.goto("/health?view=use");
+    await expect(spent(page)).toContainText(`今天 $${total} / $0.35`);
+    if (paused) await expect(stopped(page)).toContainText("已自动暂停"); else await runs(page);
   }
   expect(titles).toHaveLength(1);
 });

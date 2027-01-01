@@ -3,6 +3,7 @@ import { measure } from "./geometry.js";
 
 // Every page made from components/kit, with what its addresses open. A page joins the list with the change that moves it to the kit.
 const PAGES = ["/automations", "/automations?view=waits", "/automations?view=waits&state=ended",
+  "/health", "/health?view=use", "/health?view=day",
   ...["profile", "scope", "appearance", "language", "menu", "identity", "instructions", "desk", "permission", "skills", "market", "mcp", "hooks", "login", "backup", "migration"].map((part) => "/settings?section=" + part)];
 
 test.use({ entry: "domain", volume: true });

@@ -9,7 +9,7 @@ const line = (page, name) => nav(page).getByRole("link", { name, exact: true });
 const panel = (page) => page.getByRole("dialog", { name: "调整菜单" });
 const names = (page, part) => nav(page).locator(`[data-l=${part}] .act[href] .act-t`).allTextContents();
 const top = async (page) => (await names(page, "top")).join(" "), rest = async (page) => (await names(page, "rest")).join(" ");
-const USUAL = "总台 对话 事项 成果 项目 设备", USUAL_REST = "全部进度 知识库 自动化 仓库 设置";
+const USUAL = "总台 对话 事项 成果 项目 设备", USUAL_REST = "全部进度 知识库 自动化 仓库 运行 设置";
 const middle = async (page, at) => {
   await still(page);
   const { x, y, width, height } = await at.boundingBox();
@@ -39,7 +39,7 @@ test.describe("域名入口", () => {
     await page.goto("/progress?show=owner");
     await expect(line(page, "全部进度")).toHaveAttribute("aria-current", "page");
     expect(await top(page)).toBe("项目 总台 全部进度 对话 自动化");
-    expect(await rest(page)).toBe("设置 知识库 设备 事项 成果 仓库");
+    expect(await rest(page)).toBe("设置 知识库 设备 事项 成果 仓库 运行");
     await expect(page.locator(".hm-pins [data-thread]")).toHaveAttribute("data-thread", "thr_book");
     await page.getByRole("button", { name: "外观和退出登录" }).click();
     await page.getByRole("menuitemradio", { name: "深色", exact: true }).click();
@@ -110,10 +110,10 @@ test.describe("域名入口", () => {
     } finally { await other.close(); }
 
     const search = searchBox(page);
-    for (const [word, to] of [["仓库", "/repositories"], ["自动化", "/automations"], ["知识库", "/knowledge"], ["运行状况", "/health"], ["可观测", "/telemetry"], ["渠道", "/channels"]]) {
+    for (const [word, to, name = word] of [["仓库", "/repositories"], ["自动化", "/automations"], ["知识库", "/knowledge"], ["运行状况", "/health", "运行"], ["可观测", "/health?view=use", "用量与额度"], ["每日反馈", "/health?view=day"], ["渠道", "/channels"]]) {
       await page.keyboard.press("ControlOrMeta+k");
       await search.fill(word);
-      await page.locator("[cmdk-group]").filter({ has: page.getByText("页面", { exact: true }) }).getByRole("option", { name: word }).click();
+      await page.locator("[cmdk-group]").filter({ has: page.getByText("页面", { exact: true }) }).getByRole("option", { name }).click();
       await expect(page).toHaveURL(site.url + to);
       await expect(search).toHaveCount(0);
     }
@@ -285,14 +285,15 @@ test("键盘、右键和调整面板都能排，恢复默认能撤销", async ({
 });
 
 test("全都留在菜单里就没有更多；正看着的页在更多里它自己打开；待处理数留在总台", async ({ page }) => {
-  const all = ["/", "/progress", "/c", "/missions", "/results", "/projects", "/automations", "/repositories", "/nodes", "/knowledge", "/settings", "/health", "/telemetry"];
+  const all = ["/", "/progress", "/c", "/missions", "/results", "/projects", "/automations", "/repositories", "/nodes", "/knowledge", "/health", "/settings", "/telemetry"];
   const { layout } = await sample(page, { layout: { menu: { order: all, more: [], open: false } } });
   await page.goto("/");
   await expect(line(page, "设置")).toBeVisible();
   await expect(more(page)).toBeHidden();
   await expect(line(page, "仓库")).toBeVisible();
   await expect(nav(page).getByRole("button", { name: "调整菜单" })).toBeVisible();
-  await expect(nav(page).locator('a[href="/health"], a[href="/telemetry"]')).toHaveCount(0);
+  await expect(line(page, "运行"), "运行自己是一项").toBeVisible();
+  await expect(nav(page).locator('a[href="/telemetry"], a[href*="view="]'), "它里面的视图不在菜单上").toHaveCount(0);
   const [x, y] = await middle(page, line(page, "设置"));
   await page.mouse.move(x, y);
   await page.mouse.down();

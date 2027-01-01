@@ -1,5 +1,5 @@
 import { t } from "@lingui/core/macro";
-import { Bot, Cpu, MessageCircle, Palette, Server, UserRound, Wrench, type LucideIcon } from "lucide-react";
+import { Bot, Contact, Cpu, MessageCircle, Palette, Server, UserRound, Wrench, type LucideIcon } from "lucide-react";
 import { useState, type ComponentType } from "react";
 import { useLocation, useSearch } from "wouter";
 import { Find } from "@/components/kit/form";
@@ -43,6 +43,7 @@ const GROUPS: Group[] = [
   ] },
   { id: "model", name: t`模型`, icon: Cpu, to: "/models", of: [] },
   { id: "feishu", name: t`飞书`, icon: MessageCircle, to: "/channels", of: [] },
+  { id: "bots", name: t({ message: "机器人档案", context: "导航" }), icon: Contact, to: "/profiles", of: [] },
   { id: "sys", name: t`系统`, icon: Server, of: [
     { id: "login", name: t`登录与访问`, body: Login, holds: [t`退出登录`, t`用令牌登录`] },
     { id: "backup", name: t`备份`, body: Backup, holds: [t`持续备份`] },
