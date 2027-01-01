@@ -32,8 +32,8 @@ for (const width of [390, 1440]) {
     const rows = card.locator("[data-device-session]");
     await expect(card).toContainText("还没有扫描过");
     await card.getByRole("button", { name: "扫描并登记" }).click();
-    await expect(rows).toHaveCount(20);
-    await card.getByRole("button", { name: "还有 4 条，再看一些" }).click();
+    await expect(rows).toHaveCount(6);
+    await card.getByRole("button", { name: "还有 18 条，再看一些" }).click();
     await expect(rows).toHaveCount(24);
 
     await card.getByRole("radio", { name: "Cursor 1" }).click();
@@ -126,7 +126,7 @@ for (const width of [390, 1440]) {
     await expect(tree.locator("[data-outside]")).toHaveCount(1);
     await row("看一下报警").click();
     await expect(page).toHaveURL(/\/nodes\/[^/]+\/sessions\/codex\/alarm$/);
-    const one = page.getByRole("region", { name: "看一下报警" });
+    const one = page.locator("[data-outside-talk]").getByRole("region", { name: "看一下报警" });
     const talk = page.locator('[data-outside-talk="alarm"]');
     await expect(talk.locator("[data-user-message]")).toHaveText("看一下报警");
     await expect(talk).toContainText("回答：看一下报警");
@@ -220,10 +220,10 @@ for (const width of [390, 1440]) {
     await expect(talk.getByText("第 150 答"), "停在最后一句").toBeInViewport();
     await expect(talk.locator("table").last()).toBeVisible();
     await expect(talk.locator("[data-user-message]")).toHaveCount(100);
-    const head = page.locator("main .page-head");
+    const head = page.locator("main .k-head-bar");
     if (width === 1440) {
       await page.setViewportSize({ width, height: 900 });
-      const device = head.getByRole("button", { name: computer, exact: true }).locator("[data-label]");
+      const device = head.getByRole("link", { name: computer, exact: true });
       await expect(device).toBeInViewport();
       expect(await device.evaluate(el => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
     }
@@ -234,7 +234,7 @@ for (const width of [390, 1440]) {
     await talk.getByRole("region", { name: "对话记录" }).evaluate((el) => (el.scrollTop = 0));
     await expect(talk.locator("[data-user-message]")).toHaveCount(150);
     await talk.getByRole("region", { name: "对话记录" }).evaluate((el) => (el.scrollTop = 0));
-    await expect(page.getByRole("region", { name: "第 1 问" })).toBeInViewport();
+    await expect(talk.getByRole("region", { name: "第 1 问" })).toBeInViewport();
     await capture(page, "transcript-top-" + width);
   });
 }
@@ -251,7 +251,7 @@ for (const width of [390, 1440]) {
     await page.setViewportSize({ width, height: 900 });
     await page.goto("/nodes/" + node.ID);
     const card = page.getByRole("region", { name: "其他工具里的会话" });
-    await card.getByRole("link", { name: "排查超时" }).click();
+    await card.getByRole("button", { name: "排查超时", exact: true }).click();
     const talk = page.locator('[data-outside-talk="gone"]');
     await expect(talk).toContainText("设备上找不到这段记录了");
     await expect(talk).toContainText("只剩登记信息");
@@ -261,7 +261,7 @@ for (const width of [390, 1440]) {
     await codex(hubHome, "gone", "排查超时");
     await card.getByRole("button", { name: "重新扫描" }).click();
     await expect(card.getByRole("button", { name: "重新扫描" })).toBeEnabled();
-    await card.getByRole("link", { name: "排查超时" }).click();
+    await card.getByRole("button", { name: "排查超时", exact: true }).click();
     await expect(talk).toContainText("回答：排查超时");
     await expect(talk).not.toContainText("只剩登记信息");
   });

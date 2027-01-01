@@ -13,7 +13,7 @@ import { Empty, Glyph, Row, Tag, type Tone } from "@/components/kit/parts";
 import { useRefreshWork } from "@/components/MissionActions";
 import { directoryKind } from "@/components/ProjectDirectoryBrowser";
 import { Reading } from "@/components/Unread";
-import { useDoing } from "@/lib/useDoing";
+import { useDoing } from "@/components/kit/useDoing";
 import { leading, same, short, withoutFolder, withoutRepository, type Places } from "../ProjectPlaces";
 import { ProjectForm } from "../ProjectForm";
 import { Recognize } from "./Recognize";
@@ -56,7 +56,7 @@ export function Place({ project: p }: { project: Project }) {
         control={[only ? ready && <Button key="use" loading={doing === s.key} disabled={busy} onClick={() => run(() => save({ ...now, repos: now.repos.map((o) => o.id === r.id ? { ...o, metadata_only: false } : o) }, [r.id]), t`现在能在「${name}」里做了`, s.key)}>{t`改成能在那里做`}</Button>
           : dir && able > 1 && s !== first && <Button key="lead" variant="ghost" loading={doing === s.key} disabled={busy} onClick={() => run(() => save(leading(now, dir)), t`以后默认在「${name}」里做`, s.key)}>{t`设为默认`}</Button>]}
         menu={[
-          r && { label: t`打开仓库`, onSelect: () => navigate("/repositories?repo=" + encodeURIComponent(r.id)) },
+          r && { label: t`打开仓库`, onSelect: () => navigate("/nodes?view=repo&repo=" + encodeURIComponent(r.id)) },
           r && { label: t`改叫法`, onSelect: () => setAsk({ what: "alias", repo: r }) },
           { label: t`移除`, danger: true, divider: !!r, onSelect: () => setAsk({ what: "drop", spot: s }) },
         ]} />

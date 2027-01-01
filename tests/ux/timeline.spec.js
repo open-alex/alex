@@ -668,7 +668,7 @@ for (const [entry, width] of [["local", 1440], ["domain", 390], ["domain", 1440]
       }
     });
 
-    test("到点的提醒和办好的事也在线上；飞书出了问题顶上写一行，点了去渠道页", async ({ page, request }) => {
+    test("到点的提醒和办好的事也在线上；飞书出了问题顶上写一行，点了去飞书连接", async ({ page, request }) => {
       await page.goto("/");
       await say(page, asks("提醒我 1 秒后喝水", "schedule", { what: "remind", seconds: 1, then: "喝水", name: "喝水" }));
       await expect(page.locator("[data-owner-receipt]")).toContainText("提醒你「喝水」");
@@ -684,6 +684,6 @@ for (const [entry, width] of [["local", 1440], ["domain", 390], ["domain", 1440]
       await fits(page);
       await capture(page, "trouble");
       await page.locator("[data-trouble]").click();
-      await expect(page).toHaveURL("/channels");
+      await expect(page).toHaveURL("/settings?section=feishu");
     });
   });

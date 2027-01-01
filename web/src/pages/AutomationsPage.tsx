@@ -191,7 +191,7 @@ function About({ tr, now, next, project, tier }: { tr: TriggerInfo; now: number;
 function FeishuState() {
   const q = useQuery({ queryKey: ["feishuStatus"], queryFn: api.feishuStatus }), at = q.data;
   const words = at ? at.running ? t`飞书监听中，结果能发到私聊` : at.last_error ? t`飞书异常：${at.last_error}` : at.configured ? t`飞书已停止` : t`飞书未接入，结果只在网页看得到` : isUnread(q) ? t`没读到飞书状态` : "";
-  return !!words && <><Text size="xs" tone={at && !at.running && at.configured ? "warn" : "soft"}>{words}</Text><Go to="/channels" size="xs">{t`飞书设置`}</Go></>;
+  return !!words && <><Text size="xs" tone={at && !at.running && at.configured ? "warn" : "soft"}>{words}</Text><Go to="/settings?section=feishu" size="xs">{t`飞书设置`}</Go></>;
 }
 
 const PENDING = ["waiting", "paused"];

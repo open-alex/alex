@@ -1,12 +1,12 @@
 import { t } from "@lingui/core/macro";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { ArrowUpCircle } from "lucide-react";
 import { useState } from "react";
 import type { NodeInfo, VersionInfo } from "@/api/client";
 import { useOwnerPage } from "@/api/webAccess";
-import { Button } from "@/components/affect/button-clean";
-import { Checkbox } from "@/components/affect/checkbox-clean";
-import { Dialog } from "@/components/affect/dialog-clean";
+import { Button, Spinner } from "@/components/kit/button";
+import { Dialog } from "@/components/kit/dialog";
+import { CheckField } from "@/components/kit/form";
+import { Flex, Stack, Text } from "@/components/kit/layout";
 import { getUpgradePlan, installUpgrade, upgrading, type Plan } from "./NodeUpgrade";
 import { buildLabel } from "./NodeVersion";
 
@@ -73,52 +73,41 @@ function BatchDialog({ nodes, alex, close }: Batch & { close: () => void }) {
   const locked = install.isPending || plans.isFetching || !!failed;
   const target = buildLabel(alex.version, alex.commit);
 
-  return <Dialog open onOpenChange={open => { if (!open && !install.isPending) close(); }}
-    title={t`批量升级`} description={t`升级到 ${target}。所选设备会短暂断开并重启，忙碌设备会跳过。`}
-    width={480} closeLabel={t`关闭`} closeButton={!install.isPending}
-    footer={<div className="flex flex-wrap items-center justify-end gap-2">
-      <Button size="sm" variant="ghost" disabled={install.isPending} onClick={close}>{t`取消`}</Button>
-      <Button size="sm" variant="secondary" disabled={install.isPending || plans.isFetching}
-        onClick={() => { install.reset(); void plans.refetch(); }}>{t`重新核对`}</Button>
-      <Button size="sm" disabled={locked || !count} loading={install.isPending}
-        onClick={() => install.mutate()}>{t`升级 ${count} 台`}</Button>
-    </div>}>
-    {plans.isFetching && <div role="status">{t`正在核对设备和可用安装包…`}</div>}
-    {failed && <p role="alert" className="mb-3 break-words text-[13px] text-[var(--danger-fg)]">
-      {t`${failed} 未确认提交，请重新核对。其他设备的进度见设备列表。`}
-    </p>}
-    {!!rows.length && <div className="divide-y divide-[var(--hairline)]">
-      <Checkbox className="pb-2" label={t`全选`} disabled={locked || !ready.length}
-        checked={!!count && count === ready.length} indeterminate={count > 0 && count < ready.length}
-        onChange={e => setExcluded(e.target.checked ? new Set() : new Set(ready.map(r => r.node.ID)))} />
+  return <Dialog open hold onOpenChange={(open) => { if (!open && !install.isPending) close(); }}
+    title={t`批量升级`} note={t`升级到 ${target}。所选设备会短暂断开并重启，忙碌设备会跳过。`}
+    foot={<>
+      <Button variant="ghost" disabled={install.isPending} onClick={close}>{t`取消`}</Button>
+      <Button disabled={install.isPending || plans.isFetching} onClick={() => { install.reset(); void plans.refetch(); }}>{t`重新核对`}</Button>
+      <Button variant="primary" disabled={locked || !count} loading={install.isPending} onClick={() => install.mutate()}>{t`升级 ${count} 台`}</Button>
+    </>}>
+    {plans.isFetching && <Spinner label={t`正在核对设备和可用安装包…`} />}
+    {failed && <Text block role="alert" tone="bad" className="break-words">{t`${failed} 未确认提交，请重新核对。其他设备的进度见设备列表。`}</Text>}
+    {!!rows.length && <Stack className="gap-3">
+      <CheckField name={t`全选`} disabled={locked || !ready.length} checked={!!count && count === ready.length} some={count > 0 && count < ready.length}
+        onChange={(on) => setExcluded(on ? new Set() : new Set(ready.map((r) => r.node.ID)))} />
       {rows.map(({ node, plan, reason }) => {
-        const note = accepted.has(node.ID) ? t`已提交升级` : reason;
-        return <div key={node.ID} className="flex items-center justify-between gap-3 py-2">
-          <Checkbox className="min-w-0" aria-label={node.Name} label={<span className="break-all">{node.Name}</span>}
-            description={plan?.version || node.Version || t`版本未知`}
-            disabled={locked || !!note} checked={!note && !excluded.has(node.ID)}
-            onChange={e => {
+        const why = accepted.has(node.ID) ? t`已提交升级` : reason;
+        return <Flex key={node.ID} className="items-start justify-between gap-3">
+          <CheckField name={node.Name} note={plan?.version || node.Version || t`版本未知`} disabled={locked || !!why} checked={!why && !excluded.has(node.ID)}
+            onChange={(on) => {
               const next = new Set(excluded);
-              if (e.target.checked) next.delete(node.ID);
-              else next.add(node.ID);
+              if (on) next.delete(node.ID); else next.add(node.ID);
               setExcluded(next);
             }} />
-          {note && <span className="max-w-1/2 text-right text-[12px] text-[var(--ink-2)]">{note}</span>}
-        </div>;
+          {why && <Text size="xs" tone="soft" className="max-w-1/2 shrink-0 text-right">{why}</Text>}
+        </Flex>;
       })}
-    </div>}
+    </Stack>}
   </Dialog>;
 }
 
+/** 有落后的才有这个按钮。 */
 export function NodeBatchUpgrade({ nodes, alex }: Batch) {
-  const owner = useOwnerPage();
-  const [batch, setBatch] = useState<Batch>();
+  const owner = useOwnerPage(), [batch, setBatch] = useState<Batch>();
   if (!owner) return null;
-  const candidates = nodes.filter(n => n.Status === "online" && !n.InHub && !upgrading(n)
-    && (n.Version !== alex.version || n.Commit !== alex.commit));
+  const candidates = nodes.filter((n) => n.Status === "online" && !n.InHub && !upgrading(n) && (n.Version !== alex.version || n.Commit !== alex.commit));
   return <>
-    {!!candidates.length && <Button variant="secondary" size="sm" icon={<ArrowUpCircle />}
-      onClick={() => setBatch({ nodes: candidates, alex })}>{t`批量升级`}</Button>}
+    {!!candidates.length && <Button variant="ghost" onClick={() => setBatch({ nodes: candidates, alex })}>{t`批量升级`}</Button>}
     {batch && <BatchDialog {...batch} close={() => setBatch(undefined)} />}
   </>;
 }

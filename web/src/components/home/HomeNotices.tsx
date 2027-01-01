@@ -48,7 +48,7 @@ export function Banner({ icon, title, sub, acts, ...rest }: { icon: ReactNode; t
   );
 }
 
-/** 线上面的几条，没有事就什么都没有：连不上、没有设备、自动任务停着、设备或渠道出了问题。 */
+/** 线上面的几条，没有事就什么都没有：连不上、没有设备、自动任务停着、设备或飞书出了问题。 */
 export function useHomeNotices() {
   const [, navigate] = useLocation();
   const status = useQuery({ queryKey: ["status"], queryFn: api.status });
@@ -64,7 +64,7 @@ export function useHomeNotices() {
 
   const paused = triggers.filter((it) => it.kind !== "condition" && it.paused_by_restore).length;
   const troubles = [
-    ...(feishu?.configured && !feishu.running && feishu.last_error ? [{ text: t`飞书没连上：${feishu.last_error}`, href: "/channels" }] : []),
+    ...(feishu?.configured && !feishu.running && feishu.last_error ? [{ text: t`飞书没连上：${feishu.last_error}`, href: "/settings?section=feishu" }] : []),
     ...nodes.filter((n) => n.Status === "online").flatMap((n) => (n.Harnesses ?? []).filter((h) => !harnessUsable(h) && h.Status !== "missing").map((h) => ({
       text: wrong(HARNESS_DISPLAY[h.Harness]?.label ?? harnessDisplayName(h.Harness), n.Name, h),
       href: `/nodes/${encodeURIComponent(n.ID)}`,

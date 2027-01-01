@@ -3,6 +3,7 @@ import { test as base, expect, settledPanel, capture } from "./fixture.js";
 import { connect, pair } from "./device.js";
 import { checkCardWidth } from "./card-width.js";
 import { openBar, more } from "./home.js";
+import { part } from "./items.js";
 
 const test = base.extend({
   reviewDevice: async ({ request, site }, use) => {
@@ -282,10 +283,12 @@ test.describe("阅读实际回复", () => {
     await expect(button(out,"查看完整表格")).toHaveCount(0);
     await page.unroute("**/api/v1/threads/" + tid + "?reply=*");
     await page.goto("/missions/"+info.mission.ID);
+    await part(page, "成果");
     const latest = page.locator("[data-execution-result]").first();
     await button(latest,"读取完整回复").click();
     await table(latest);
-    await page.getByText("执行记录",{exact:true}).first().click();
+    const mails = (await part(page, "进展")).locator("[data-mail]");
+    for (const one of await mails.all()) await button(one,"执行详情").click();
     const historic = page.locator("[data-execution-result]").last();
     await button(historic,"读取完整回复").click();
     await table(historic);

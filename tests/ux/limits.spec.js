@@ -3,6 +3,7 @@ import { feishuTown, ownerInFeishu } from "./feishu-town.js";
 import { test, expect, capture, visit } from "./fixture.js";
 import { answers, count, mine, openBar, place, runBy, settled } from "./home.js";
 import { asks } from "./tools.js";
+import { group, inGroup, nextStep, openedItem } from "./items.js";
 
 // 额度用完、又没有别家能接的，到它自己报的时刻接着做。替身几秒后就恢复，或者两小时后才恢复。
 test.use({ initialPermission: "auto", entry: "domain" });
@@ -45,7 +46,7 @@ for (const { from, width, entry } of [
         对话: async () => { await page.goto("/"); await settled(page); await place(page, "整理值班手册").click(); await expect(page).toHaveURL(/\/c\//); },
         进度页: () => page.goto("/progress?show=waiting"),
       };
-      const lane = page.locator("[data-progress-lane=waiting]");
+      const lane = group(page, "wait");
       for (const where of ["时间线", "对话"]) {
         await see[where]();
         await expect(stopped(page)).toContainText(waitsLine);
@@ -55,18 +56,23 @@ for (const { from, width, entry } of [
         await capture(page, "waits-" + where);
       }
       await see.进度页();
-      await expect(lane.locator("[data-progress-card]")).toHaveCount(1);
+      await expect(lane.locator("[data-item]")).toHaveCount(1);
       await expect(lane).toContainText(/额度用完了，约 .+ 恢复，到点自己接着做/);
+      await lane.getByRole("button", { name: /整理值班手册/ }).click();
+      await expect(nextStep(page)).toContainText(/额度用完了，约 .+ 恢复，到点自己接着做/);
       await expect(noNeed(page)).toBeVisible();
       await fits(page);
       await capture(page, "waits-lane");
       expect((await progress(request)).owner ?? [], "不算等他的").toEqual([]);
 
       await see[from]();
+      if (from === "进度页") await lane.getByRole("button", { name: /整理值班手册/ }).click();
       await noNeed(page).click();
       if (from === "进度页") {
         await expect(page.getByRole("status").filter({ hasText: "好，到点不接着做了。" })).toBeVisible();
-        await expect(lane.locator("[data-progress-card]")).toHaveCount(0);
+        await see.进度页();
+        await expect(page.locator("[data-items]")).toBeVisible();
+        await expect(lane.locator("[data-item]")).toHaveCount(0);
       }
       for (const where of from === "对话" ? ["对话", "时间线"] : ["时间线", "对话"]) {
         if (where !== from) await see[where](); // 点的那一处不用重开就变
@@ -165,11 +171,12 @@ for (const width of [1440, 390])
       await say(page, asks("等依赖升级那条做完，再发新版", "wait", { until: "conversation", thread_id: first, then: "发新版" }));
       await expect(page.getByText("那条做完，做完就开始这一件。它要是没做成，我会来问你。").first()).toBeVisible();
       const next = page.url();
-      await page.goto("/progress");
-      const row = page.locator("[data-progress-lane=waiting] article").filter({ hasText: "在等《依赖升级》那条做完" });
+      await page.goto("/progress?show=waiting");
+      await expect(inGroup(page, "wait")).toHaveCount(2);
+      await inGroup(page, "wait").filter({ hasText: "在等《依赖升级》那条做完" }).getByRole("button").click();
+      const row = openedItem(page);
       await expect(row).toContainText("再发新版");
       await expect(row).toContainText(/《依赖升级》额度用完了，约 .+ 恢复，到点自己接着做/);
-      await expect(page.locator("[data-progress-lane=waiting] article")).toHaveCount(2);
       await fits(page);
       await capture(page, "next-waits-too");
       const before = await progress(request);

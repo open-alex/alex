@@ -1,9 +1,24 @@
-import { openDevice } from "./node-list.js";
+import { deviceMenu, inspectDevice } from "./node-list.js";
 import { test, expect, capture, visit } from "./fixture.js";
 import { writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { count, tally } from "./home.js";
 import { connect, pair } from "./device.js";
+import { inGroup, view } from "./items.js";
+
+async function capacity(page, name) {
+  await deviceMenu(page, name, "并发上限");
+  const dialog = page.getByRole("dialog", { name: "并发上限" });
+  const save = async () => {
+    await dialog.getByRole("button", { name: "保存", exact: true }).click();
+    await expect(dialog).toHaveCount(0);
+  };
+  return {
+    dialog, save, how: (name) => dialog.getByRole("radio", { name, exact: true }), limit: dialog.getByRole("combobox", { name: "同时最多做几件" }),
+    close: () => dialog.getByRole("button", { name: "取消", exact: true }).click(),
+    async pick(turns) { await this.limit.click(); await page.getByRole("option", { name: String(turns), exact: true }).click(); },
+  };
+}
 
 // How much a device does at once: what waits says so, and the owner can change it.
 // The stand-in works until the file "go" exists, and ends with the case that wrote it.
@@ -36,30 +51,35 @@ for (const [entry, width] of [["local", 390], ["local", 1440], ["domain", 1440]]
         const sent = await request.post("/api/v1/chat/send", { data: { prompt: "整理资料" + what, harness: "cc" } });
         expect((await sent.json()).queued ?? false).toBe(what === "五");
       }
-      const doing = page.locator("[data-progress-lane=doing] article");
+      const doing = inGroup(page, "doing");
       await page.goto("/");
       await expect(count(page, "doing")).toHaveText(tally("在做", 5));
-      await page.goto("/progress");
+      await page.goto("/progress?show=doing");
       await expect(doing).toHaveCount(5);
-      await expect(doing.last()).toContainText("整理资料五");
-      await expect(doing.last()).toContainText("排队中，第 1 个");
+      // 最新交代的在最上面。
+      await expect(doing.first()).toContainText("整理资料五");
+      await expect(doing.first()).toContainText("排队中，第 1 个");
       await expect(doing.filter({ hasText: "排队中" })).toHaveCount(1);
       await capture(page, "waits-" + entry);
 
       await visit(page, "设备");
-      await openDevice(page, "local");
-      const limit = page.getByRole("combobox", { name: "同时最多做几件" });
-      await expect(limit).toHaveText("4");
-      await expect(page.getByText("4/4", { exact: true })).toBeVisible();
-      await expect(page.getByText("其中 1 个位置留给你刚说的话")).toBeVisible();
-      await limit.click();
-      await page.getByRole("option", { name: "5", exact: true }).click();
-      await expect(page.getByText("5/5", { exact: true })).toBeVisible();
+      await inspectDevice(page, "local");
+      const facts = page.locator(".k-facts");
+      await expect(facts).toContainText("4 / 4");
+      const set = await capacity(page, "local");
+      await expect(set.limit).toHaveText("4");
+      await expect(set.dialog.getByText("其中 1 个位置留给你刚说的话")).toBeVisible();
+      await set.pick(5);
+      await set.save();
+      await expect(facts).toContainText("5 / 5");
       expect(await page.locator("main").evaluate((m) => m.scrollWidth - m.clientWidth)).toBeLessThanOrEqual(1);
       await capture(page, "raised-" + entry);
       await page.reload();
-      await expect(limit).toHaveText("5");
-      await visit(page, "全部进度");
+      const again = await capacity(page, "local");
+      await expect(again.limit).toHaveText("5");
+      await again.close();
+      await visit(page, "事项");
+      await view(page, "进行中");
       await expect(doing).toHaveCount(5);
       await expect(doing.filter({ hasText: "排队中" })).toHaveCount(0);
       await writeFile(join(hubHome, "go"), "");
@@ -82,27 +102,30 @@ test.describe("按设备计算并发", () => {
       try {
         await page.goto("/");
         await visit(page, "设备");
-        await openDevice(page, "laptop");
+        await inspectDevice(page, "laptop");
+        let set = await capacity(page, "laptop");
         const tile = page.locator("[data-slot-capacity]");
-        const limit = tile.getByRole("combobox", { name: "同时最多做几件" });
-        await expect(limit).toHaveText("自动 · 3");
-        await tile.locator("summary").click();
+        await expect(set.how("自动")).toBeChecked();
+        await expect(tile.getByText("3 件", { exact: true })).toBeVisible();
         await expect(tile.getByText("8 核 CPU · 12 GiB 内存")).toBeVisible();
         await expect(tile.getByText("已计入容器限制")).toBeVisible();
         await expect(tile.getByText(/每 2 核、每 4 GiB/)).toBeVisible();
         await expect(tile.getByText("其中 1 个位置留给你刚说的话")).toBeVisible();
         await capture(page, "capacity-auto-" + width);
-        await limit.click();
-        await page.getByRole("option", { name: "1", exact: true }).click();
-        await expect(limit).toHaveText("1");
-        await expect(tile.getByText("手动上限")).toBeVisible();
+        await set.how("手动").click();
+        await set.pick(1);
+        await expect(set.limit).toHaveText("1");
         await expect(tile.getByText("其中 1 个位置留给你刚说的话")).toHaveCount(0);
+        await set.save();
         device.leave();
         await site.restart();
         device = await start(4, 24);
         await page.reload();
-        await expect(limit).toHaveText("1");
-        await expect(tile.getByText("自动建议 2 件")).toBeVisible();
+        set = await capacity(page, "laptop");
+        await expect(set.how("手动")).toBeChecked();
+        await expect(set.limit).toHaveText("1");
+        await expect(tile.getByText("2 件", { exact: true })).toBeVisible();
+        await set.close();
         const send = async (prompt) => {
           const response = await request.post("/api/v1/chat/send", { data: { node: name, harness: "fake", prompt } });
           expect(response.ok(), await response.text()).toBeTruthy();
@@ -113,12 +136,16 @@ test.describe("按设备计算并发", () => {
         const second = await send("核对第二份");
         expect(second.queued).toBeTruthy();
         expect(await view()).toMatchObject({ SlotSource: "manual", SlotCap: 1, AutoSlotCap: 2, ActiveSlots: 1 });
-        await limit.click();
-        await page.getByRole("option", { name: "自动 · 2", exact: true }).click();
+        set = await capacity(page, "laptop");
+        await set.how("自动").click();
+        await set.save();
         expect((await device.turn()).session_id).toBe(second.session_id);
-        await expect(limit).toHaveText("自动 · 2");
+        await expect(page.locator(".k-facts")).toContainText("2 / 2");
         await page.reload();
-        await expect(limit).toHaveText("自动 · 2");
+        set = await capacity(page, "laptop");
+        await expect(set.how("自动")).toBeChecked();
+        await expect(tile.getByText("2 件", { exact: true })).toBeVisible();
+        await set.close();
         expect(await view()).toMatchObject({ SlotSource: "hardware", SlotCap: 2, AutoSlotCap: 2 });
         expect(await page.locator("main").evaluate((m) => m.scrollWidth - m.clientWidth)).toBeLessThanOrEqual(1);
       } finally {

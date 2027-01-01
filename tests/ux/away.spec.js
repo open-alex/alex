@@ -1,10 +1,11 @@
-import { openDevice } from "./node-list.js";
+import { inspectDevice } from "./node-list.js";
 import { test, expect, capture, visit } from "./fixture.js";
 import { connect, pair } from "./device.js";
 import { join } from "node:path";
 import { openFixtureDatabase } from "./fixture-db.js";
 import { count, mine, openBar, tally } from "./home.js";
 import { talk } from "./sidebar.js";
+import { inGroup } from "./items.js";
 
 // A device that is gone, as the owner meets it: what ran there says so wherever it
 // is shown, other work goes on, and its result still arrives.
@@ -46,11 +47,11 @@ for (const [entry, width] of [["local", 390], ["domain", 1440]])
       await expect(count(page, "doing")).toHaveText(tally("在做", 1));
       await openBar(page);
       await expect(page.locator("[data-doing-card] article")).toContainText(lost);
-      await page.goto("/progress");
-      await expect(page.locator("[data-progress-lane=doing] article").filter({ hasText: "生成压测报表" })).toContainText(lost);
+      await page.goto("/progress?show=doing");
+      await expect(inGroup(page, "doing").filter({ hasText: "生成压测报表" })).toContainText(lost);
       await capture(page, "progress");
       await visit(page, "设备");
-      await openDevice(page, "laptop");
+      await inspectDevice(page, "laptop");
       await expect(page.locator("main")).toContainText("还不知道做到哪了");
       await expect(page.locator("main")).not.toContainText("运行中");
       expect(await page.locator("main").evaluate((m) => m.scrollWidth - m.clientWidth)).toBeLessThanOrEqual(1);

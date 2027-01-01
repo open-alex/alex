@@ -142,8 +142,8 @@ function flows(entry, width) {
       await expect((await models(page)).getByRole("option").first()).toContainText("上次用不了");
       await page.keyboard.press("Escape");
       await say(page, "点名再试一次，用默认的");
-      await button(card, "到模型页改").click();
-      await expect(page).toHaveURL("/models");
+      await button(card, "到设置里改").click();
+      await expect(page).toHaveURL("/settings?section=executors");
     });
 
     test(name("只动一项，别的沿用这条对话的"), async ({ page, request }) => {

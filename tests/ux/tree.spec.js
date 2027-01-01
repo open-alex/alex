@@ -465,7 +465,7 @@ test.describe("对话状态与项目顺序", () => {
     await expect(node(page, "thr_read")).toContainText("等你 2");
     await expect(node(page, "thr_bad")).toContainText("失败");
     await expect(node(page, "thr_photo")).toContainText("没做完");
-    await expect(page.locator(".hm-tree-list")).toContainText("还有 1 件在「全部进度」里");
+    await expect(page.locator(".hm-tree-list")).toContainText("还有 1 件在「事项」里");
     await arrange(page, "已完成");
     await expect(tree(page)).toContainText("还没有做完的");
     await expect(node(page, "thr_bad")).toHaveCount(0);

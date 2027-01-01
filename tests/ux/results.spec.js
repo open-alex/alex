@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test as base, expect, capture, settledPanel } from "./fixture.js";
 import { openBar } from "./home.js";
+import { group, inGroup, itemRow, more, nextStep, noteOf, openedItem, part, view } from "./items.js";
 
 const test = base.extend({
   // 不放在 Alex 自己的数据目录里，那里的文件设备不交出来。
@@ -18,6 +19,7 @@ test.use({ entry: "domain" });
 
 for (const width of [390, 1440]) {
   test(width + "px 一条对话做出两件事项：先看到做出了什么，图比前后，代码看差异，要改的送回原对话", async ({ page, request, hubHome, repo }) => {
+    test.setTimeout(60_000);
     const git = (...args) => execFileSync("git", ["-C", repo, "-c", "user.name=a", "-c", "user.email=a@example.org", ...args]).toString().trim();
     git("init", "-q");
     await writeFile(join(repo, "cart.css"), ".pay { margin-left: 8px; }\n");
@@ -55,55 +57,59 @@ for (const width of [390, 1440]) {
     await capture(page, "desk-commit-" + width);
 
     // 概览里直接看得到东西；全部事项也是它。
-    await page.goto("/progress");
-    const row = (title) => page.locator("[data-result]").filter({ hasText: title });
-    await expect(row("结算按钮不再错开")).toContainText("前后对比");
-    await expect.poll(() => row("结算按钮不再错开").locator("img").evaluate((el) => el.naturalWidth)).toBeGreaterThan(0);
+    const row = (title) => itemRow(page, title);
+    await page.goto("/results?as=out");
+    const shots = page.locator("[data-gallery] [data-item]");
+    await expect(shots).toHaveCount(3);
+    const shot = shots.filter({ hasText: "结算页" });
+    await expect(shot).toContainText("结算按钮不再错开");
+    await expect.poll(() => shot.locator("img").evaluate((el) => el.naturalWidth)).toBeGreaterThan(0);
     await capture(page, "results-overview-" + width);
-    await page.getByRole("navigation", { name: "事项视图" }).getByRole("link", { name: /全部事项/ }).click();
-    await expect(page.locator("[data-result]")).toHaveCount(2);
-    await page.getByRole("searchbox", { name: "搜索事项" }).fill(commit.slice(0, 16));
-    await expect(page.locator("[data-result]")).toHaveCount(1);
-    await page.locator("main").getByRole("button", { name: "清除搜索", exact: true }).click();
-    await expect(page.getByRole("searchbox", { name: "搜索事项" })).toHaveValue("");
-    await expect(page.locator("[data-result]")).toHaveCount(2);
+    await page.getByRole("button", { name: "回到清单" }).click();
+    await expect(itemRow(page)).toHaveCount(2);
+    const search = page.getByRole("searchbox", { name: "搜标题、编号、成果或原话" });
+    await search.fill(commit.slice(0, 16));
+    await expect(itemRow(page)).toHaveCount(1);
+    await search.fill("");
+    await expect(itemRow(page)).toHaveCount(2);
     await row("结算按钮不再错开").click();
 
-    const main = page.locator("[data-result-page]");
+    const main = openedItem(page), shown = page.locator("[data-product-view]");
     await expect(main.getByRole("heading", { name: "结算按钮不再错开" })).toBeVisible();
-    await expect(main).toContainText("结算按钮错开了，顺便查一下为什么会错开");
-    await expect(main).toContainText("两种宽度都看过");
-    await expect(main).toContainText("没验证：真手机");
+    await expect(main.getByRole("region", { name: "靠得住吗" }).getByRole("listitem").filter({ hasText: "两种宽度都看过" })).toContainText("验证过");
+    await expect(main.getByRole("region", { name: "靠得住吗" }).getByRole("listitem").filter({ hasText: "真手机" })).toContainText("没验证");
+    await expect((await part(page, "对话与来源")).locator("[data-said]")).toContainText("结算按钮错开了，顺便查一下为什么会错开");
+    await part(page, "成果");
     await main.getByRole("tab", { name: /结算页/ }).click();
-    await expect(main.getByRole("tabpanel").locator("img")).toHaveCount(2);
-    await expect.poll(() => main.getByRole("tabpanel").locator("img").evaluateAll((all) => all.every((el) => el.naturalWidth > 0))).toBe(true);
+    await expect(shown.locator("img")).toHaveCount(2);
+    await expect(shown).toContainText("改前");
+    await expect.poll(() => shown.locator("img").evaluateAll((all) => all.every((el) => el.naturalWidth > 0))).toBe(true);
     await capture(page, "results-picture-" + width);
     await main.getByRole("tab", { name: /对齐按钮/ }).click();
     await main.getByRole("button", { name: /cart\.css/ }).click();
-    await expect(main.getByRole("tabpanel")).toContainText("margin-left: 0;");
-    await expect(main.getByRole("tabpanel")).toContainText("margin-left: 8px;");
+    await expect(shown).toContainText("margin-left: 0;");
+    await expect(shown).toContainText("margin-left: 8px;");
     await capture(page, "results-code-" + width);
 
     // 发布工具写了什么，页面自己跟上。
     const board = async (state, more) => { await mkdir(join(hubHome, "publishing"), { recursive: true }); await writeFile(join(hubHome, "publishing", "shop.json"), JSON.stringify({ items: [{ commit, title: "align", state, ...more }] })); };
     await board("queued");
-    await expect(main.locator(".res-now")).toContainText("排队上线", { timeout: 10_000 });
+    await expect(shown).toContainText("排队上线", { timeout: 10_000 });
     await expect(main).toContainText("对齐按钮：排队上线");
     await page.goto("/");
     await openBar(page);
     await expect(code).toHaveAttribute("data-state", "undelivered");
     await page.getByRole("link", { name: "打开事项页" }).click();
-    const pending = page.locator("[data-progress-group=undelivered]");
-    await expect(pending).toContainText("结算按钮不再错开");
-    await expect(pending).toContainText("正在等待发布");
-    await expect(page.locator("[data-progress-board]")).not.toContainText("没有等你的事，也没有在做的");
-    await expect(page.locator("[data-progress-group=delivered]")).toContainText("查清为什么会错开");
+    await view(page, "全部");
+    await expect(inGroup(page, "doing"), "排着队的还在路上").toContainText("结算按钮不再错开");
+    await expect(noteOf(inGroup(page, "doing"))).toContainText("正在等待发布");
+    await expect(group(page, "review")).toContainText("查清为什么会错开");
     await expect(row("结算按钮不再错开")).toHaveCount(1);
     await capture(page, "progress-pending-" + width);
     await row("结算按钮不再错开").click();
     await board("live", { version: "3.1.4", at: new Date().toISOString() });
-    await expect(main.locator(".res-now")).toContainText("已上线", { timeout: 10_000 });
-    await expect(main.getByRole("tabpanel")).toContainText("上线 3.1.4");
+    await expect(shown).toContainText("上线 3.1.4", { timeout: 10_000 });
+    await expect(shown.getByRole("group", { name: "已经上线" }).or(shown.locator("[data-track=live]")).first()).toBeVisible();
 
     await page.goto("/");
     await openBar(page);
@@ -114,12 +120,19 @@ for (const width of [390, 1440]) {
     // 上线了的也收得掉，不用等它自己消失。
     for (const name of ["完成", "放下"]) await code.getByRole("button", { name, exact: true }).click({ trial: true });
     await page.getByRole("link", { name: "打开事项页" }).click();
-    const delivered = page.locator("[data-progress-group=delivered]");
-    await expect(delivered).toContainText("结算按钮不再错开");
-    await expect(row("结算按钮不再错开")).toContainText(/上线前的回复.*\d+:\d+.*手机和桌面都对齐了，还没上线/);
-    await expect(row("查清为什么会错开")).not.toContainText("上线前的回复");
-    await expect(row("结算按钮不再错开")).toContainText("还没验证：真手机");
-    await expect(row("查清为什么会错开")).not.toContainText("还没验证");
+    await expect(group(page, "review")).toContainText("结算按钮不再错开");
+    await expect(noteOf(row("结算按钮不再错开"))).toContainText(/上线前的回复.*\d+:\d+.*手机和桌面都对齐了，还没上线/);
+    await expect(noteOf(row("查清为什么会错开"))).not.toContainText("上线前的回复");
+    await row("查清为什么会错开").click();
+    await expect(nextStep(page)).toBeVisible();
+    await expect(main).not.toContainText("真手机");
+    await expect(main).not.toContainText("上线前的回复");
+    await page.goto("/missions");
+    await row("结算按钮不再错开").click();
+    await expect(nextStep(page)).toContainText("有一处没验证");
+    await expect(nextStep(page)).toContainText("真手机");
+    await expect(main.locator("dl")).toContainText("已上线");
+    await expect(main.getByRole("region", { name: "说明" })).toContainText(/上线前写的.*手机和桌面都对齐了，还没上线/);
     await capture(page, "progress-live-" + width);
     await page.goto("/");
     await openBar(page);
@@ -127,21 +140,23 @@ for (const width of [390, 1440]) {
     await expect(main).toBeVisible();
 
     // 要改的送回做它的那条对话。
-    await main.getByRole("button", { name: "还要改" }).click();
     await main.getByRole("textbox", { name: "哪里要改" }).fill("再往右 2px");
     await main.getByRole("button", { name: "发送" }).click();
-    await expect(main).toContainText("已送到原来的对话");
+    await expect(page.locator(".toast")).toContainText("已送到原来的对话");
     await expect.poll(async () => JSON.stringify((await (await request.get("/api/v1/threads/" + thread_id)).json()).messages)).toContain("里的「对齐按钮」要改：再往右 2px");
 
     // 改名，再去同一条对话的另一件，不要它了。
-    await main.getByRole("button", { name: "改名" }).click();
+    await more(page, "改名");
     await page.getByRole("textbox", { name: "事项名称" }).fill("结算按钮对齐了");
     await page.getByRole("button", { name: "保存" }).click();
     await expect(main.getByRole("heading", { name: "结算按钮对齐了" })).toBeVisible();
-    await main.getByRole("link", { name: "查清为什么会错开" }).click();
+    await (await part(page, "对话与来源")).getByRole("link", { name: "查清为什么会错开" }).click();
+    await expect(main.getByRole("heading", { name: "查清为什么会错开" })).toBeVisible();
+    await part(page, "成果");
     await expect(main).toContainText("全局样式给按钮加了 8px 边距");
-    await main.getByRole("button", { name: "不要了" }).click();
-    await expect(main.getByRole("button", { name: "重新打开" })).toBeVisible();
+    await more(page, "不要了");
+    await expect(main).toHaveAttribute("data-state", "off");
+    await expect(nextStep(page).getByRole("button", { name: "恢复" })).toBeVisible();
     await expect.poll(async () => (await results()).length).toBe(1);
     expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(0);
   });
@@ -181,16 +196,16 @@ test("合批发布只算线上版本实际包含的提交，首页和结果页�
   await expect(row).toHaveAttribute("data-state", "failed", { timeout: 10000 });
   await expect(row).toContainText(failed.reason);
   await page.getByRole("link", { name: "打开事项页" }).click();
-  await expect(page.locator("[data-progress-group=failed]")).toContainText(failed.reason);
-  await expect(page.locator("[data-progress-group=owner]")).toHaveCount(0);
+  await expect(group(page, "stuck")).toContainText(failed.reason);
+  await expect(group(page, "you")).toHaveCount(0);
   await page.goto("/");
   await openBar(page);
   await publish(batch, "2.0", failed);
   await expect(row).toHaveAttribute("data-state", "delivered", { timeout: 10000 });
   await capture(page, "batch-delivered");
   await row.getByRole("link").click();
-  await expect(page.locator("[data-result-page] .res-now")).toContainText("已上线");
-  await expect(page.getByRole("tabpanel")).toContainText("上线 2.0");
+  await expect(openedItem(page).locator("dl")).toContainText("已上线");
+  await expect(page.locator("[data-product-view]")).toContainText("上线 2.0");
 });
 
 for (const width of [1440, 390]) {
@@ -234,22 +249,23 @@ for (const width of [1440, 390]) {
     expect(await notes.evaluateAll(all => all.every(el => el.offsetWidth >= 60 && el.offsetTop === all[0].offsetTop))).toBe(true);
     await shots("evidence-home");
     await page.getByRole("link", { name: "打开事项页" }).click();
-    const result = page.locator("[data-progress-board] [data-result]").filter({ hasText: title });
-    await expect(result).toContainText(summary);
-    await expect(result).toContainText("还没验证：" + unchecked);
-    await shots("evidence-progress");
-    await result.click();
-    const evidence = page.locator("[data-milestone-evidence]");
-    await expect(evidence).toContainText(summary);
-    await expect(evidence).toContainText(report.milestones[3].reason);
-    await expect(evidence).not.toContainText("已核对");
-    await expect(page.locator("[data-result-page]")).toContainText(unchecked);
+    await expect(itemRow(page, title)).toHaveAttribute("data-state", "review");
+    await itemRow(page, title).click();
+    await expect(nextStep(page)).toContainText("还缺 1 条证据");
+    await expect(nextStep(page)).toContainText(missing);
+    const trust = openedItem(page).getByRole("region", { name: "靠得住吗" });
+    await expect(trust).toContainText("3 / 4 条标准有证据");
+    await expect(trust).toContainText("缺：4. " + missing);
+    await expect(trust.getByRole("listitem").filter({ hasText: unchecked })).toContainText("没验证");
     await shots("evidence-result");
-    await page.goto("/missions/" + mission);
+    await trust.getByRole("button", { name: "看完成标准" }).click();
     const review = page.locator("[data-mission-review]");
-    await expect(review.locator("[data-milestone-evidence]")).toContainText(summary);
-    await expect(review.locator("label").filter({ hasText: missing })).toContainText(report.milestones[3].reason);
-    await expect(page.locator("[data-mission-review] input:checked")).toHaveCount(0);
+    await expect(review).toHaveAttribute("data-milestone-evidence", "");
+    await expect(review).toContainText("3/4 条有证据");
+    await expect(review, "执行器给的证据，不算本人核对过").toContainText("你已核对 0 / 4");
+    await expect(review.getByRole("listitem").filter({ hasText: missing })).toContainText(report.milestones[3].reason);
+    await expect(review.getByRole("listitem").filter({ hasText: milestones[2] })).toContainText("4 + 6 = 10");
+    await expect(review.locator("input:checked, [role=checkbox][aria-checked=true]")).toHaveCount(0);
     await expect(page.getByRole("checkbox", { name: missing, exact: true })).not.toBeChecked();
     await review.scrollIntoViewIfNeeded();
     await shots("evidence-review");
@@ -258,10 +274,12 @@ for (const width of [1440, 390]) {
       data: { goal: title, milestones: [milestones[2], "核对批次"] },
     });
     expect(changed.ok()).toBeTruthy();
-    for (const region of [review, page.locator("[data-result-page]")]) {
-      await expect(region).toContainText("1/2 条有证据，缺：2. 核对批次");
-      await expect(region).toContainText("4 + 6 = 10");
-    }
+    await expect(review).toContainText("1/2 条有证据");
+    await expect(review.getByRole("listitem").filter({ hasText: milestones[2] })).toContainText("4 + 6 = 10");
+    await expect(review.getByRole("listitem").filter({ hasText: "核对批次" })).toContainText("未提供证据");
+    await part(page, "成果");
+    await expect(trust).toContainText("1 / 2 条标准有证据");
+    await expect(trust).toContainText("缺：2. 核对批次");
   });
 }
 
@@ -326,40 +344,36 @@ for (const width of [1440, 390]) {
     const sent = [];
     page.on("response", async (res) => { if (new URL(res.url()).pathname === "/api/v1/results") sent.push((await res.json()).results.length); });
     await page.setViewportSize({ width, height: 900 });
-    await page.goto("/progress");
-    const rows = page.locator("[data-result]"), total = page.locator("[data-result-total]");
-    await expect(page.locator("[data-progress-group=made]")).toContainText("做出来的" + many);
-    await expect(rows).toHaveCount(6);
-    await expect(total).toHaveText(String(many));
-    await page.getByRole("link", { name: "查看全部 · " + many }).click();
+    await page.goto("/missions?view=done");
+    const rows = itemRow(page);
+    await expect(rows.first()).toContainText(name(many - 1));
     await expect(rows).toHaveCount(40);
-    await expect(page.locator("[data-result-group=done] h2")).toHaveText("做完了" + many);
     await capture(page, "results-many-" + width);
     expect(sent.length).toBeGreaterThan(0);
     expect(Math.max(...sent)).toBeLessThanOrEqual(40);
 
-    const search = page.getByRole("searchbox", { name: "搜索事项" });
+    const search = page.getByRole("searchbox", { name: "搜标题、编号、成果或原话" });
     await search.fill("receipt");
     await expect(rows).toHaveCount(1);
     await expect(rows).toContainText(name(0));
     await search.fill("没有这回事");
-    await expect(page.getByText("没有匹配的事项。")).toBeVisible();
+    await expect(page.getByText("没有匹配的事项")).toBeVisible();
     await search.fill("");
     await expect(rows).toHaveCount(40);
-    await page.getByRole("button", { name: "再看一些" }).click();
-    await expect(rows).toHaveCount(many);
-    await expect(page.getByRole("button", { name: "再看一些" })).toHaveCount(0);
+    await rows.last().scrollIntoViewIfNeeded();
+    await expect(rows, "拉到底就接着读").toHaveCount(many);
+    await expect(page.locator("[data-older]")).toHaveCount(0);
 
     // 最早那件是最后一件：没有下一件，往上一件件走得回去。
     await rows.last().click();
-    const main = page.locator("[data-result-page]"), up = page.getByRole("link", { name: /^上一件/ });
+    const main = openedItem(page), up = page.getByRole("button", { name: "上一件" }), down = page.getByRole("button", { name: "下一件" });
     await expect(main).toContainText("差了一张 Receipt");
-    await expect(page.getByRole("link", { name: /^下一件/ })).toHaveCount(0);
+    await expect(down).toBeDisabled();
     for (const i of [1, 2]) {
       await up.click();
       await expect(main.getByRole("heading", { name: name(i) })).toBeVisible();
     }
-    await page.getByRole("link", { name: "下一件：" + name(1) }).click();
+    await down.click();
     await expect(main.getByRole("heading", { name: name(1) })).toBeVisible();
   });
 }
@@ -369,9 +383,9 @@ async function opened(page, request, many) {
   await bills(request, many);
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto("/results");
-  const url = "**/api/v1/results?*", cut = (route) => route.abort(), lost = page.locator("[data-unread]");
+  const url = "**/api/v1/results?*", cut = (route) => route.abort(), lost = page.locator("[data-older], [role=alert]").filter({ has: page.getByRole("button", { name: "重试" }) });
   const at = {
-    url, lost, rows: page.locator("[data-result]"), search: page.getByRole("searchbox", { name: "搜索事项" }), none: page.getByText("没有匹配的事项。"),
+    url, lost, rows: itemRow(page), search: page.getByRole("searchbox", { name: "搜标题、编号、成果或原话" }), none: page.getByText("没有匹配的事项"),
     cut: () => page.route(url, cut),
     again: async () => { await page.unroute(url, cut); await lost.getByRole("button", { name: "重试" }).click(); },
   };
@@ -382,8 +396,8 @@ async function opened(page, request, many) {
 test("390px 再看一些没读到时，看到的那些还在，重试接着看", async ({ page, request }) => {
   const { cut, again, lost, rows } = await opened(page, request, 45);
   await cut();
-  await page.getByRole("button", { name: "再看一些" }).click();
-  await expect(lost).toBeVisible();
+  await rows.last().scrollIntoViewIfNeeded();
+  await expect(lost).toBeVisible({ timeout: 15_000 });
   await expect(rows).toHaveCount(40);
   await capture(page, "results-more-lost");
   await again();
@@ -397,7 +411,7 @@ test("390px 搜索没读到时，搜索框、打的字和原来的列表都还�
   await search.fill("receipt");
   await expect(lost).toBeVisible();
   await expect(search).toHaveValue("receipt");
-  await expect(rows).toHaveCount(3);
+  await expect(rows, "已经读到的里面照样找得到").toHaveCount(1);
   await expect(none).toHaveCount(0);
   await capture(page, "results-search-lost");
   await again();
@@ -411,20 +425,25 @@ test("390px 上一个词没找到，换个词还在找时不说没有", async ({
   await expect(none).toBeVisible();
   let answer;
   const asked = new Promise((asks) => page.route(url, (route) => { answer = () => route.fallback(); asks(); }));
-  await search.fill("账单");
+  await search.fill("也没有这回事");
   await asked;
   await expect(none).toHaveCount(0);
   await expect(page.getByText("正在找…")).toBeVisible();
   await answer();
-  await expect(rows).toHaveCount(3);
+  await expect(none).toBeVisible();
+  await search.fill("账单");
+  await expect(rows, "读到过的不用等").toHaveCount(3);
 });
 
-test("390px 下一件还没读到时连按，不会在历史里留下重复的一页", async ({ page, request }) => {
+test("390px 下一件还没读到时连按，走到哪件就是哪件，返回一次就回到清单", async ({ page, request }) => {
   await bills(request, 4);
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto("/results");
-  await page.locator("[data-result]").first().click();
-  const down = page.getByRole("link", { name: /^下一件/ }), heading = (i) => page.locator("[data-result-page]").getByRole("heading", { name: name(i) });
+  await expect(itemRow(page)).toHaveCount(4);
+  const list = page.url();
+  await itemRow(page).first().click();
+  const down = page.getByRole("button", { name: "下一件" }), heading = (i) => openedItem(page).getByRole("heading", { name: name(i) });
+  await expect(heading(3)).toBeVisible();
   const first = page.url();
   await expect(down).toBeVisible();
   let answer;
@@ -432,19 +451,21 @@ test("390px 下一件还没读到时连按，不会在历史里留下重复的�
   await page.route("**/api/v1/results/*", async (route) => { await held; await route.fallback(); });
   for (let i = 0; i < 3; i++) await down.click();
   answer();
-  await expect(page.locator("[data-result-page]")).toBeVisible();
+  await expect(heading(0), "按了三下就往下走了三件").toBeVisible();
+  await expect(openedItem(page)).toContainText("差了一张 Receipt");
   expect(page.url()).not.toBe(first);
   await page.goBack();
-  await expect(page).toHaveURL(first);
-  await expect(heading(3)).toBeVisible();
+  await expect(page).toHaveURL(list);
+  await expect(itemRow(page)).toHaveCount(4);
 });
 
 test("进度页开着时在别处关掉总台，做出来的那些马上补上", async ({ page, request }) => {
   await bills(request, 2);
   const desk = async (on) => expect((await request.put("/api/v1/desk", { data: { on } })).ok()).toBeTruthy();
   await desk(true);
-  await page.goto("/progress");
-  await expect(page.locator("[data-desk-matter]").first()).toBeVisible();
+  await page.goto("/missions?view=all");
+  await expect(inGroup(page, "review"), "总台开着时等他看过").toHaveCount(2);
   await desk(false);
-  await expect(page.locator("[data-progress-group=made] [data-result]")).toHaveCount(2);
+  await expect(inGroup(page, "done")).toHaveCount(2);
+  await expect(itemRow(page)).toHaveCount(2);
 });

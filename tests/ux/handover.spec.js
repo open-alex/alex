@@ -5,6 +5,7 @@ import { asks } from "./tools.js";
 import { execFileSync } from "node:child_process";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { group, inGroup as among, itemRow } from "./items.js";
 
 test.use({ initialPermission: "auto" });
 
@@ -137,9 +138,9 @@ test("说完就离开，回来时已经做完，要批准的那件还等着，�
   if (desktop) {
     await expect(inGroup(page, "s:run").locator(`[data-thread="${at.split("/").at(-1)}"]`)).toHaveAttribute("title", /正在接着做没完成的/);
   }
-  await page.goto("/progress");
-  await expect(page.locator("[data-progress-lane=doing]")).toContainText("正在接着做没完成的");
-  await expect(page.locator("main").getByText("没完成的都做掉，我去睡了")).toHaveCount(1); // and not as just done as well
+  await page.goto("/missions?view=all");
+  await expect(group(page, "doing")).toContainText("正在接着做没完成的");
+  await expect(itemRow(page, "没完成的都做掉，我去睡了")).toHaveCount(1); // and not as just done as well
   await capture(page, "progress");
   const thread = async () => (await request.get("/api/v1/threads/" + at.split("/").at(-1))).json();
   await expect.poll(async () => (await thread()).handover.state, { timeout: 30_000 }).toBe("ended");
@@ -166,9 +167,9 @@ test("先记着不开工：建成一件待开始的事，说都做掉时才开�
   await receipt.getByRole("link", { name: "事项页" }).click();
   await expect(page).toHaveURL(/\/missions\/mis_/);
   await expect(page.locator("main")).toContainText("month 加 --json");
-  await page.goto("/progress");
-  await page.getByText("其他 · 1").click();
-  await expect(page.locator("[data-progress-state=idle] article")).toContainText("month 加 --json");
+  await page.goto("/progress?show=idle");
+  await expect(among(page, "todo")).toHaveCount(1);
+  await expect(among(page, "todo")).toContainText("month 加 --json");
   await page.goto("/c");
   await says(page, asks("把前面没做完的都做掉", "take_over"));
   await expect(receipt.first()).toContainText("还没开始");

@@ -7,10 +7,10 @@ import { useLocation } from "wouter";
 import { Plus } from "lucide-react";
 import { api, type ThreadInfo } from "@/api/client";
 import type { Tone } from "@/components/kit/parts";
-import { Button } from "@/components/affect/button-clean";
-import { Dialog } from "@/components/affect/dialog-clean";
-import { TextArea } from "@/components/affect/text-area-clean";
-import { TextField } from "@/components/affect/text-field-clean";
+import { Button } from "@/components/kit/button";
+import { Dialog } from "@/components/kit/dialog";
+import { AreaField, PickField, TextField } from "@/components/kit/form";
+import { Grow, Text } from "@/components/kit/layout";
 
 export const field =
   "block w-full min-w-0 max-w-full truncate rounded-lg border border-[var(--border-strong)] bg-[var(--surface)] px-2.5 py-2 text-[13px] text-[var(--ink)]";
@@ -83,70 +83,22 @@ export function NewMission({
         if (!v && !create.isPending) onClose();
       }}
       title={source ? t`将对话转为事项` : t`新建事项`}
-      description={
-        source
-          ? t`保留原对话。保存后可从事项继续执行，不会自动发送消息。`
-          : t`适合需要多轮推进和验收的目标。保存不执行任务，修订历史将保留。`
-      }
-      footer={
-        <div className="flex justify-end gap-2">
-          <Button
-            variant="secondary"
-            disabled={create.isPending}
-            onClick={onClose}
-          >{t`取消`}</Button>
-          <Button
-            loading={create.isPending}
-            disabled={!goal.trim()}
-            onClick={() => create.mutate()}
-          >{t`创建事项`}</Button>
-        </div>
-      }
+      note={source ? t`保留原对话。保存后可从事项继续执行，不会自动发送消息。` : t`适合需要多轮推进和验收的目标。保存不执行任务，修订历史将保留。`}
+      foot={<>
+        <Button size="md" disabled={create.isPending} onClick={onClose}>{t`取消`}</Button>
+        <Button size="md" variant="primary" loading={create.isPending} disabled={!goal.trim()} onClick={() => create.mutate()}>{t`创建事项`}</Button>
+      </>}
     >
-      <div className={stack}>
-        <TextArea
-          label={t`目标`}
-          aria-label={t`初始目标描述`}
-          placeholder={t`希望完成什么？`}
-          value={goal}
-          onChange={(e) => setGoal(e.target.value)}
-          minRows={2}
-        />
-        <TextField
-          label={t`事项标题`}
-          optional
-          labels={{ optional: t`可选` }}
-          placeholder={t`留空时取目标开头`}
-          value={title}
-          onChange={(e) => setTitle(e.target.value)}
-        />
-        <TextArea
-          label={t`验收条件（每行一条，可选）`}
-          placeholder={t`例如，换设备后能接着上轮回答`}
-          value={checks}
-          onChange={(e) => setChecks(e.target.value)}
-          minRows={2}
-        />
-        <label>{t`所属项目`}<select
-            aria-label={t`所属项目`}
-            className={field + " mt-1"}
-            value={project}
-            onChange={(e) => setProject(e.target.value)}
-          >
-            <option value="">{t`独立事项`}</option>
-            {projects.data?.map((p) => (
-              <option key={p.id} value={p.id}>
-                {p.name}
-              </option>
-            ))}
-          </select>
-        </label>
-        <Issue error={create.error || projects.error} />
-      </div>
+      <AreaField name={t`目标`} aria-label={t`初始目标描述`} placeholder={t`希望完成什么？`} value={goal} onChange={setGoal} />
+      <TextField name={t`事项标题`} placeholder={t`留空时取目标开头`} value={title} onChange={setTitle} />
+      <AreaField name={t`验收条件（每行一条，可选）`} placeholder={t`例如，换设备后能接着上轮回答`} value={checks} onChange={setChecks} rows={2} />
+      <PickField name={t`所属项目`} value={project} onChange={setProject} of={[{ value: "", label: t`独立事项` }, ...(projects.data ?? []).map((p) => ({ value: p.id, label: p.name }))]} />
+      <Wrong error={create.error || projects.error} />
     </Dialog>
   );
 }
 const TONES: Record<string, Tone> = { owner: "warn", interrupted: "bad", failed: "bad", blocked: "bad", doing: "live", completed: "good", replied: "good" };
+const Wrong = ({ error }: { error: Error | null }) => error && <Text size="xs" tone="bad" role="alert" block>{error.message}</Text>;
 /** 一条对话归在哪件事里：归了就是去那件事的地址，没归就能打开挑一件的窗口。 */
 export function useThreadMission(thread?: ThreadInfo) {
   const [mode, setMode] = useState<"link" | "new" | null>(null);
@@ -176,41 +128,15 @@ export function useThreadMission(thread?: ThreadInfo) {
       <Dialog
         open={mode === "link"}
         title={t`关联事项`}
-        description={t`将这段对话归入一个已有事项，或转为新事项。关联不会启动执行。`}
+        note={t`将这段对话归入一个已有事项，或转为新事项。关联不会启动执行。`}
         onOpenChange={(v) => {
           if (!v) setMode(null);
         }}
+        foot={<><Button size="md" variant="ghost" icon={<Plus />} onClick={() => setMode("new")}>{t`转为新事项`}</Button><Grow /><Button size="md" variant="primary" disabled={!id} loading={link.isPending} onClick={() => link.mutate()}>{t`确认关联`}</Button></>}
       >
-        <div className={stack}>
-          <select
-            aria-label={t`选择已有事项`}
-            className={field}
-            value={id}
-            onChange={(e) => setId(e.target.value)}
-          >
-            <option value="">{t`选择已有事项`}</option>
-            {list.data
-              ?.filter((m) => !["completed", "archived"].includes(m.Status))
-              .map((m) => (
-                <option key={m.ID} value={m.ID}>
-                  {missionDisplay(m,progress).title}
-                </option>
-              ))}
-          </select>
-          <Issue error={link.error || list.error} />
-          <div className="flex flex-wrap justify-between gap-2">
-            <Button
-              variant="secondary"
-              icon={<Plus size={14} />}
-              onClick={() => setMode("new")}
-            >{t`转为新事项`}</Button>
-            <Button
-              disabled={!id}
-              loading={link.isPending}
-              onClick={() => link.mutate()}
-            >{t`确认关联`}</Button>
-          </div>
-        </div>
+        <PickField name={t`选择已有事项`} value={id || undefined} onChange={setId} placeholder={t`选择已有事项`}
+          of={(list.data ?? []).filter((m) => !["completed", "archived"].includes(m.Status)).map((m) => ({ value: m.ID, label: missionDisplay(m, progress).title }))} />
+        <Wrong error={link.error || list.error} />
       </Dialog>
     </>
   );

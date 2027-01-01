@@ -4,6 +4,7 @@ import { test, expect, capture } from "./fixture.js";
 import { decider, useDecider } from "./decider.js";
 import { mine, answers, place, openBar } from "./home.js";
 import { seek, showAll } from "./sidebar.js";
+import { inGroup, nextStep, openItem } from "./items.js";
 
 // 空闲时总台接着听下一句，派出去的会回来，内部处置留在收件箱。忙时换接待的场景见 busy-followups。
 const box = (page) => page.locator("main textarea:visible");
@@ -157,14 +158,17 @@ for (const [entry, width] of [["local", 1440], ["domain", 390]]) {
       await expect(pick).toBeEnabled();
       await capture(page, "desk-choice");
       await page.getByRole("link", { name: "打开事项页" }).click();
-      const owner = page.locator("[data-progress-group=owner]");
-      await expect(owner.getByRole("heading", { level: 2 })).toHaveText("等你1");
+      const owner = inGroup(page, "you"), failed = inGroup(page, "stuck");
+      await expect(owner).toHaveCount(1);
       await expect(owner).toContainText(question);
-      await expect(owner.getByRole("button", { name: "表格" })).toBeVisible();
-      const failed = page.locator("[data-progress-group=failed]");
-      await expect(failed.getByRole("heading", { level: 2 })).toHaveText("没做完1");
+      await expect(failed).toHaveCount(1);
       await expect(failed).toContainText("核对报表");
-      await expect(failed.getByRole("button", { name: "接着做" })).toBeVisible();
+      await openItem(page, "核对报表", { view: "mine", state: "stuck" });
+      await expect(nextStep(page).getByRole("button", { name: /^(接着做|继续)$/ }).first()).toBeVisible();
+      await page.goto("/missions");
+      await owner.getByRole("button").click();
+      await expect(nextStep(page)).toContainText(question);
+      await expect(nextStep(page).getByRole("radio", { name: /^表格/ })).toBeVisible();
       await capture(page, "progress-choice-failure");
       await page.goto("/");
       await openBar(page);

@@ -10,6 +10,7 @@ import { join, resolve } from "node:path";
 import { openFixtureDatabase } from "./fixture-db.js";
 import { inMenu, openAccount, settingsSection, signOut, visit } from "./fixture.js";
 import { count, mine, tally } from "./home.js";
+import { openedItem, part } from "./items.js";
 
 const LIVE = "/api/v1/events";
 const ACCESS = "/api/v1/web/access";
@@ -401,11 +402,11 @@ test("事项开着时断开过，接上后没读到列表或详情，页面不�
   const { mission } = await site.post("/api/v1/missions", { title: "核对发布清单", goal: "核对发布清单" });
   await page.goto(site.origin + "/missions/" + mission.ID);
   await login(page, site);
-  const chats = button(page, "相关对话");
-  await chats.click();
+  await part(page, "对话与来源");
+  const chats = openedItem(page).getByRole("tab", { name: "对话与来源" });
   for (const path of ["/api/v1/missions", "/api/v1/missions/" + mission.ID]) {
     await cutAndFail(page, site, path, 2);
-    await expect(chats).toHaveAttribute("aria-pressed", "true");
+    await expect(chats).toHaveAttribute("aria-selected", "true");
   }
 });
 
@@ -503,11 +504,11 @@ for (const width of [390, 1440]) {
     await shot(page, "lost-" + width);
     // 断着的时候点开没读过的页，也只说没读到。项目左栏一直读着，所以换仓库这一页。
     if (width === 1440) {
-      // 设备页内的仓库视图和菜单直达是两条路径，返回时分别回到设备和总台。
+      // 仓库是设备页里的一个视图，返回时先回到设备，再回到总台。
       await visit(page, "设备");
       await expect(page).toHaveURL(site.origin + "/nodes");
-      await page.getByRole("navigation", { name: "设备视图" }).getByRole("link", { name: "仓库" }).click();
-      await expect(page).toHaveURL(site.origin + "/repositories");
+      await page.getByRole("tab", { name: /^仓库/ }).click();
+      await expect(page).toHaveURL(site.origin + "/nodes?view=repo");
       await expect(page.locator("main")).toContainText("没读到");
       await expect(page.locator("main")).not.toContainText("还没有发现仓库");
       await shot(page, "lost-repositories");
@@ -515,8 +516,8 @@ for (const width of [390, 1440]) {
       await expect(page).toHaveURL(site.origin + "/nodes");
       await page.goBack();
       await expect(page).toHaveURL(site.origin + "/");
-      await visit(page, "仓库");
-      await expect(page).toHaveURL(site.origin + "/repositories");
+      await page.evaluate(() => { history.pushState(null, "", "/repositories"); });
+      await expect(page, "旧地址也落在这里").toHaveURL(site.origin + "/nodes?view=repo");
       await expect(page.locator("main")).toContainText("没读到");
       await page.goBack();
       await expect(page).toHaveURL(site.origin + "/");
@@ -559,7 +560,7 @@ test("各页读不到时都写没读到，不写成没有，重试能读回来",
   const nothing = /暂无|还没有|尚未|当前没有|没有未完结|没有需要|未接入|未开启|找不到|把一次讨论|把相关工作|没有匹配|没有可用|没有人|\b0\/0\b|0 启用|0 触发器|boom/;
   const api = (url) => url.pathname.startsWith("/api/v1/") && ![LIVE, ACCESS].includes(url.pathname);
   const wrong = [];
-  for (const path of ["/", "/progress", "/missions", "/projects", "/nodes", "/models", "/repositories", "/channels", "/knowledge", "/health", "/health?view=use", "/automations", "/profiles"]) {
+  for (const path of ["/", "/progress", "/missions", "/projects", "/nodes", "/models", "/settings?section=executors", "/settings?section=judge", "/repositories", "/channels", "/knowledge", "/health", "/health?view=use", "/automations", "/profiles"]) {
     await page.route(api, (r) => r.fulfill({ status: 500, body: "boom" }));
     await page.goto(site.origin + path);
     const retry = page.locator("main").getByRole("button", { name: "重试" });

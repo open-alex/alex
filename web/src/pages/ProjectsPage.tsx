@@ -44,7 +44,7 @@ export function ProjectsPage() {
       action={<Button variant="primary" icon={<Plus />} onClick={make}>{t`创建第一个项目`}</Button>} />
   );
   return (
-    <Page pane name={t`项目`} act={<Button variant="ghost" icon={<Plus />} onClick={make}>{t`新建项目`}</Button>} menu={[{ label: t`从目录批量建项目`, note: t`在「仓库」里扫一个目录，每个仓库建一个`, onSelect: () => navigate("/repositories") }]}>
+    <Page pane name={t`项目`} act={<Button variant="ghost" icon={<Plus />} onClick={make}>{t`新建项目`}</Button>} menu={[{ label: t`从目录批量建项目`, note: t`在「仓库」里扫一个目录，每个仓库建一个`, onSelect: () => navigate("/nodes?view=repo") }]}>
       <Split open={!!asked} back={t`项目`} onBack={() => navigate("/projects")}
         tools={list.length > 0 && <Tools pane><Find grow hint={t`搜项目`} value={word} onChange={setWord} /></Tools>}
         list={<>

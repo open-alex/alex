@@ -1,5 +1,6 @@
 import { test, expect, capture } from "./fixture.js";
 import { openBar } from "./home.js";
+import { inGroup, openItem } from "./items.js";
 
 // 审批卡在总台右栏、总台正在做的那一行、事项页和会话里是同一张。只有本人点了才算数。
 const headers = { "X-Alex-Web": "1" };
@@ -27,8 +28,9 @@ for (const width of [1440, 390]) for (const theme of ["light", "dark"])
 
     test("几处是同一张卡，Esc 和 ⌘↵ 都不替他答，用键盘走到按钮上才批准", async ({ page, request }) => {
       const thread = await ask(request), sent = answers(page);
-      for (const [path, where, name] of [["/", row, "home"], ["/progress", row, "progress"], ["/c/" + thread, card, "chat"]]) {
-        await page.goto(path);
+      for (const [path, where, name] of [["/", row, "home"], ["/missions", row, "item"], ["/c/" + thread, card, "chat"]]) {
+        if (path === "/missions") await openItem(page, "", { view: "mine", state: "you" });
+        else await page.goto(path);
         if (path === "/") await openBar(page);
         const it = where(page);
         await expect(it).toContainText("git push origin main");
@@ -75,16 +77,24 @@ for (const width of [1440, 390]) for (const theme of ["light", "dark"])
         const drawn = (n) => { const css = getComputedStyle(n); return css.boxShadow !== "none" || parseFloat(css.borderLeftWidth) > 0; };
         return { own: drawn(el), inside: [...el.querySelectorAll("*")].filter(drawn).map((n) => n.className), line: getComputedStyle(el).borderTopWidth };
       });
-      for (const [path, name] of [["/", "home"], ["/progress", "progress"]]) {
-        await page.goto(path);
-        if (path === "/" && width === 1440) expect(await look(card(page).first())).toMatchObject({ own: true, inside: [] });
-        if (path === "/") await openBar(page);
-        await expect(row(page)).toHaveCount(2);
-        await ready(row(page).first());
-        expect(await look(row(page).first())).toEqual({ own: false, inside: [], line: "0px" });
-        expect(await look(row(page).last())).toEqual({ own: false, inside: [], line: "1px" });
-        await capture(page, "two-" + name);
+      await page.goto("/");
+      if (width === 1440) expect(await look(card(page).first())).toMatchObject({ own: true, inside: [] });
+      await openBar(page);
+      await expect(row(page)).toHaveCount(2);
+      await ready(row(page).first());
+      expect(await look(row(page).first())).toEqual({ own: false, inside: [], line: "0px" });
+      expect(await look(row(page).last())).toEqual({ own: false, inside: [], line: "1px" });
+      await capture(page, "two-home");
+      // 事项页上各是一件，打开哪件就是哪件的那张卡。
+      await page.goto("/missions");
+      await expect(inGroup(page, "you")).toHaveCount(2);
+      for (const id of await inGroup(page, "you").evaluateAll((all) => all.map((el) => el.dataset.item))) {
+        await page.goto("/missions/" + id);
+        await expect(row(page)).toHaveCount(1);
+        await ready(row(page));
+        expect((await look(row(page))).inside).toEqual([]);
       }
+      await capture(page, "two-item");
       await page.goto("/c/" + thread);
       await ready(card(page));
       expect(await look(card(page))).toMatchObject({ own: true, inside: [] });

@@ -99,7 +99,7 @@ function Now({ lost }: { lost: boolean }) {
   const devices = !st ? "" : lost ? t`连不上` : st.nodes_online < st.nodes_total ? t`${st.nodes_online}/${st.nodes_total} 台设备在线` : "";
   if (!devices && !feishu) return null;
   const line = (name: string, to: string, title: string) => <button type="button" className="hm-now" title={title} onClick={() => navigate(to)}><Mark tone="warn" /><span className="ell">{name}</span><Icon name="chev" className="xs" /></button>;
-  return <div className="hm-nows">{devices && line(devices, "/nodes", t`查看设备`)}{feishu && line(feishu, "/channels", t`查看飞书连接`)}</div>;
+  return <div className="hm-nows">{devices && line(devices, "/nodes", t`查看设备`)}{feishu && line(feishu, "/settings?section=feishu", t`查看飞书连接`)}</div>;
 }
 function feishuTrouble(at?: FeishuRuntimeStatus) {
   if (!at?.configured) return "";

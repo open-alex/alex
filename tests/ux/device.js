@@ -1,4 +1,14 @@
+import { expect } from "./fixture.js";
+
 export const nativePairPlatform = `${process.platform}/${process.arch === "x64" ? "amd64" : process.arch}`;
+const PLATFORMS = { "darwin/arm64": "macOS · Apple Silicon", "darwin/amd64": "macOS · Intel", "linux/amd64": "Linux · x86_64", "linux/arm64": "Linux · ARM64" };
+/** 配对窗口里换一种系统。 */
+export async function pairPlatform(page, target) {
+  const pick = page.getByRole("dialog").getByRole("combobox", { name: "系统" });
+  await pick.click();
+  await page.getByRole("option", { name: PLATFORMS[target] }).click();
+  await expect(pick).toHaveAttribute("data-pair-platform", target);
+}
 
 // Speaks the device protocol, so that a test decides what the device says and
 // when it is gone. It answers requests through answers[method](params).

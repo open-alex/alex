@@ -48,7 +48,7 @@ for (const width of [390, 1440])
         ).json();
       // 清单在「仓库」页更新，不在新建项目里。
       await visit(page, "仓库");
-      await click("扫描设备");
+      await click("扫描仓库");
       await click("扫描并更新清单");
       await expect(page.getByText(/3 个仓库 · 4 个工作目录/)).toBeVisible();
       await page.goto("/projects");
@@ -168,7 +168,7 @@ test.describe("项目建议", () => {
     await page.goto("/projects");
     const button = (n) => page.getByRole("button", { name: n, exact: true });
     await visit(page, "仓库");
-    await button("扫描设备").click();
+    await button("扫描仓库").click();
     await button("扫描并更新清单").click();
     await expect(page.getByText(/2 个仓库 · 2 个工作目录/)).toBeVisible();
     const opts = { headers: { "X-Alex-Web": "1" } };

@@ -1,0 +1,65 @@
+import { expect } from "./fixture.js";
+
+/* 事项页：左边是清单，右边是打开的那一件。手机上先清单，再那一件。 */
+
+/** 清单里的一行，写着它是哪种状态（data-state）。 */
+export const itemRow = (page, text) => page.locator("[data-items] [data-item]").filter(text ? { hasText: text } : {});
+/** 打开着的那一件，和它上面「下一步」那一块。 */
+export const openedItem = (page) => page.locator("[data-item-page]");
+export const nextStep = (page) => page.locator("[data-next]");
+/** 换一个视图：「要你处理」「进行中」「完成」「全部」。 */
+export async function view(page, name) {
+  const tab = page.getByRole("tablist", { name: "事项的视图" }).getByRole("tab", { name: new RegExp("^" + name) });
+  await tab.click();
+  await expect(tab).toHaveAttribute("aria-selected", "true");
+  return tab;
+}
+/** 一行里标题下面那一句。 */
+export const noteOf = (row) => row.locator("[data-slot=item-description] > span").first();
+/** 清单里一组的每一行。手机上没点开哪件时，看得见的就是清单。 */
+export const group = (page, state) => page.locator(`[data-item-group=${state}]`);
+export const inGroup = (page, state) => group(page, state).locator("[data-item]");
+/** 从清单里点开一件。view 是哪个视图，state 是它应该在哪一组。 */
+export async function openItem(page, text, { view = "all", state, site = "", path } = {}) {
+  const at = path ?? site + "/missions" + (view === "mine" ? "" : "?view=" + view);
+  await page.goto(at);
+  const row = itemRow(page, text).first();
+  await expect(row).toBeVisible();
+  if (state) await expect(row).toHaveAttribute("data-state", state);
+  const id = await row.getAttribute("data-item");
+  await row.getByRole("button").first().click();
+  await expect(page).toHaveURL(new RegExp("/missions/" + id.replace(/[^\w]/g, ".")));
+  await expect(openedItem(page)).toBeVisible();
+  return openedItem(page);
+}
+/** 手机上从那一件回到清单。 */
+export const back = (page) => page.getByRole("button", { name: "事项", exact: true }).click();
+/** 换到「成果」「验收」「进展」「对话与来源」。 */
+export async function part(page, name) {
+  const tab = openedItem(page).getByRole("tablist", { name: "事项内容" }).getByRole("tab", { name: new RegExp("^" + name) });
+  await tab.click();
+  await expect(tab).toHaveAttribute("aria-selected", "true");
+  return openedItem(page).getByRole("tabpanel");
+}
+/** 「更多操作」里的一项。 */
+export async function more(page, name) {
+  // 手机上它在顶上那一条里。
+  await page.getByRole("button", { name: "这件事，更多操作", exact: true }).click();
+  await page.getByRole("menuitem", { name }).click();
+}
+/** 问他选哪个做法：点一个，再说「就这么定」。 */
+export async function choose(card, name) {
+  await card.getByRole("radio", { name: new RegExp("^" + name) }).check();
+  await card.getByRole("button", { name: "就这么定", exact: true }).click();
+}
+/** 打开「交代下一步」，写好，要的话就交出去。 */
+export async function instruct(page, words, { send = true } = {}) {
+  const run = await part(page, "进展");
+  await run.getByRole("button", { name: /^(交代下一步|恢复并接着做)$/ }).click();
+  const dialog = page.getByRole("dialog", { name: "交代下一步" });
+  await dialog.getByLabel("下一步指令").fill(words);
+  if (!send) return dialog;
+  await dialog.getByRole("button", { name: /^(开始执行|恢复并执行)$/ }).click();
+  await expect(dialog).toHaveCount(0);
+  return run;
+}

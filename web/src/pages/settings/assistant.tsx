@@ -187,17 +187,18 @@ export function Permission() {
   return (
     <>
       <Stack data-permission={chosen}>
-        <Sec name={t`新对话默认`} note={t`已有对话和任务保留原权限`} bare>
+        <Sec name={t`新对话默认`} note={t`用于你在网页、已绑定的飞书私聊中新开的对话，以及你新建的任务。已有对话保留原权限。`} bare>
           <Stack className="gap-3 pt-1">
             {shown && <Chips label={t`权限`} value={shown} disabled={save.isPending} onChange={(tier) => pick(tier as Tier)} of={permissionTiers.map(({ id, name }) => ({ value: id, label: name }))} />}
             <Text size="xs" tone="soft" className="leading-5">{permissionTiers.find(({ id }) => id === shown)?.text}</Text>
+            <Text size="xs" tone="soft" className="leading-5">{t`用于你在网页、已绑定的飞书私聊中新开的对话，以及你新建的任务。已有对话保留原权限。`}</Text>
             <Problem error={save.error ?? config.error} />
           </Stack>
         </Sec>
       </Stack>
       <Sec name={t`三档有什么不同`} bare>
         <Stack className="gap-2 pt-1 text-sm leading-6 text-foreground/85">
-          <Text>{t`完全放开时，执行器可直接运行命令、读写账号能访问的文件。可在模型页移除不信任的执行器或模型。`}</Text>
+          <Text>{t`完全放开时，执行器可直接运行命令、读写账号能访问的文件。可在「执行器与目录」里移除不信任的执行器或模型。`}</Text>
           <Text>{t`「自动」可能不问你就推送到当前仓库。想在动手前批准，选「询问」。`}</Text>
           <Text>{t`选「完全放开」后，托管项目不会自动检查和交付，可以在对话里让它检查并提交。`}</Text>
           <Text>{t`群聊和外人始终只读。限定了目录的设备需要单独许可「完全放开」。其他档位下，Codex 要出目录时，「询问」来问你，「自动」由它自己审。`}</Text>

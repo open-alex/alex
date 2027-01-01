@@ -1,7 +1,7 @@
-import { nativePairPlatform } from "./device.js";
+import { nativePairPlatform, pairPlatform } from "./device.js";
 import { test, expect, capture, settledPanel, visit } from "./fixture.js";
 import { enter, tiers as openTiers } from "./home.js";
-import { inspectDevice } from "./node-list.js";
+import { deviceMenu, inspectDevice } from "./node-list.js";
 
 const button = (p, name) => p.getByRole("button", { name, exact: true });
 const nodes = async (request) => (await (await request.get("/api/v1/nodes")).json()).nodes ?? [];
@@ -18,40 +18,44 @@ test("接入摘要、在线筛选、刷新目录、进入执行器与技术细�
   for (const node of listed) {
     expect(Object.keys(node).filter((key) => /^auth_?token_?hash$/i.test(key))).toEqual([]);
   }
-  const main = page.locator("main"), access = button(main, "接入方式");
-  await expect(access).toHaveAttribute("aria-expanded", "false");
-  await expect(main.getByRole("link", { name: /飞书/ })).toHaveAttribute("href", "/channels");
-  await expect(main.getByRole("link", { name: /Alex Hub/ })).toHaveAttribute("href", "/health");
+  const main = page.locator("main"), access = main.getByRole("button", { name: /^Alex Hub/ }), ways = page.getByRole("dialog", { name: "接入方式和 Hub" });
+  await expect(access).toContainText("飞书");
   await access.click();
-  await expect(access).toHaveAttribute("aria-expanded", "true");
-  await expect(main.locator("[data-alex-started]")).toBeVisible();
-  await access.click();
-  await expect(main.locator("[data-alex-started]")).toBeHidden();
+  await expect(ways.locator("[data-alex-started]")).toBeVisible();
+  for (const [name, to] of [["飞书", /section=feishu/], ["Alex Hub", /section=health|\/health/]]) {
+    await button(ways, name).click();
+    await expect(page).toHaveURL(to);
+    await page.goBack();
+    await button(page, "设备，更多操作").click();
+    await page.getByRole("menuitem", { name: "接入方式和 Hub" }).click();
+  }
+  await button(ways, "关闭").last().click();
+  await expect(ways).toHaveCount(0);
   await page.getByRole("radio", { name: /离线/ }).click();
-  await expect(page.getByText("当前筛选下没有设备")).toBeVisible();
+  await expect(page.getByText("没有离线的设备")).toBeVisible();
   await expect(main.locator("[data-inspecting]")).toHaveCount(0);
   await page.getByRole("radio", { name: /在线/ }).click();
   const panel = await inspectDevice(page, "local");
   const refresh = page.waitForResponse(/refresh-catalog/);
-  await button(panel, "刷新模型目录").click();
+  await button(panel, "刷新目录").click();
   expect((await refresh).ok()).toBeTruthy();
-  await panel.getByRole("link", { name: "设备详情" }).click();
-  await expect(page).toHaveURL(/\/nodes\/nod_/);
-  await page.getByRole("button", { name: /^fake 0/ }).click();
+  await panel.locator('[data-node-runner="fake"]').getByRole("button").click();
   await button(page, "打开完整搜索目录").click();
   await page.getByLabel("搜索完整模型目录").fill("fake-default");
   await expect(page.getByRole("dialog").getByText("共 1 个模型")).toBeVisible();
   await page.keyboard.press("Escape");
   await expect(page.getByLabel("搜索完整模型目录")).toBeHidden();
   await button(page, "关闭抽屉").click();
-  await page.getByRole("tab", { name: "技术细节" }).click();
-  await expect(page.getByText(/脱敏诊断快照/)).toBeVisible();
+  await deviceMenu(page, "local", "诊断快照");
+  await expect(page.getByRole("dialog", { name: "诊断快照" })).toContainText('"alex_version"');
   await capture(page, "node-details");
-  await button(page, "断开并删除").click();
-  await button(page.getByRole("dialog"), "取消").click();
-  await expect(page.getByRole("dialog")).toBeHidden();
-  await button(page, "设备").click();
-  await expect(page).toHaveURL("/nodes");
+  await button(page.getByRole("dialog"), "关闭").last().click();
+  await deviceMenu(page, "local", "移除设备");
+  await expect(button(page.getByRole("alertdialog"), "断开并移除")).toBeVisible();
+  await button(page.getByRole("alertdialog"), "取消").click();
+  await expect(page.getByRole("alertdialog")).toBeHidden();
+  await main.getByRole("tab", { name: /^设备/ }).click();
+  await expect(panel).toBeVisible();
 });
 
 for (const width of [1440, 390]) {
@@ -64,7 +68,7 @@ for (const width of [1440, 390]) {
       const { thread_id } = await sent.json();
       await page.goto("/");
       await visit(page, "设备");
-      const list = page.getByRole("region", { name: "设备清单" });
+      const list = page.getByRole("list", { name: "设备清单" });
       const rows = list.locator("[data-node-row]"), panel = page.locator("[data-inspecting]");
       const away = list.locator('[data-node-row="旧笔记本"]'), busy = list.locator('[data-node-row="书房台式机"]');
       await expect(rows).toHaveCount(4);
@@ -72,45 +76,44 @@ for (const width of [1440, 390]) {
       await expect(busy).toContainText("运行中");
       await expect(page.getByText("入口和设备怎么连着")).toHaveCount(0);
       // Wait for the responsive layout before measuring either column.
-      if (!phone) await expect(panel).toBeVisible();
+      if (!phone) await expect(page.locator(".k-detail")).toBeVisible();
       await settledPanel(list);
       expect(await list.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
       if (phone) {
         await expect(panel).toHaveCount(0);
         await capture(page, "device-list");
         await away.tap();
-        const sheet = page.getByRole("dialog", { name: "旧笔记本" });
-        await settledPanel(sheet);
-        const rect = await sheet.locator(".ui-dlgc__panel").boundingBox();
-        expect(Math.abs(rect.y + rect.height - page.viewportSize().height), "抽屉贴底").toBeLessThanOrEqual(1);
-        expect(rect.width).toBeCloseTo(width, 0);
+        await expect(list, "详情占满整屏").toHaveCount(0);
+        expect((await page.locator(".k-detail").boundingBox()).width).toBeCloseTo(width, 0);
       } else {
-        const [left, right] = await Promise.all([list.boundingBox(), panel.boundingBox()]);
+        const [left, right] = await Promise.all([list.boundingBox(), page.locator(".k-detail").boundingBox()]);
         expect(left.x + left.width).toBeLessThanOrEqual(right.x + 1);
         await rows.first().click();
         for (const [key, index] of [["ArrowDown", 1], ["End", 3], ["ArrowUp", 2], ["Home", 0]]) {
           await page.keyboard.press(key);
-          await expect(rows.nth(index)).toBeFocused();
-          await expect(rows.nth(index)).toHaveAttribute("aria-pressed", "true");
+          const hit = rows.nth(index).locator(".k-row-hit");
+          await expect(hit).toBeFocused();
+          await page.keyboard.press("Enter");
+          await expect(hit).toHaveAttribute("aria-current", "true");
+          await expect(hit, "打开以后还能接着按").toBeFocused();
           await expect(panel).toHaveAttribute("data-inspecting", await rows.nth(index).getAttribute("data-device"));
         }
         await away.click();
       }
-      await expect(page).toHaveURL("/nodes");
+      await expect(page).toHaveURL("/nodes/" + await panel.getAttribute("data-inspecting"));
       await expect(panel).toContainText("最后在线");
-      expect(await panel.evaluate(el => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
-      await expect(button(panel, "刷新模型目录")).toBeDisabled();
-      await expect(panel.locator('a[href^="/c/"]')).toHaveCount(0);
+      expect(await page.locator(".k-detail").evaluate(el => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
+      await expect(button(panel, "刷新目录")).toBeDisabled();
+      await expect(panel.locator("[data-node-job]")).toHaveCount(0);
       if (!phone) await settledPanel(list);
       await capture(page, "device-offline");
       if (phone) {
-        await button(page.getByRole("dialog", { name: "旧笔记本" }), "关闭").tap();
+        await button(page.locator("main"), "设备").tap();
         await expect(panel).toHaveCount(0);
         await expect(away).toBeInViewport();
         await busy.tap();
-        await settledPanel(page.getByRole("dialog", { name: "书房台式机" }));
       } else await busy.click();
-      const work = panel.locator(`a[href="/c/${thread_id}"]`);
+      const work = panel.locator(`[data-node-job="${thread_id}"]`);
       await expect(work).toContainText("核对商品搜索耗时");
       if (!phone) await settledPanel(list);
       await capture(page, "device-active");
@@ -133,7 +136,8 @@ test.describe("设备清单 · 滚动和旋转", () => {
     const rows = page.locator("[data-node-row]");
     await rows.first().click();
     await page.keyboard.press("End");
-    await expect(rows.last()).toBeFocused();
+    await expect(rows.last().locator(".k-row-hit")).toBeFocused();
+    await page.keyboard.press("Enter");
     await expect(rows.last()).toBeInViewport();
     const detail = page.locator("[data-inspecting]");
     await expect(detail.getByRole("heading", { name: "runner-23" })).toBeInViewport({ ratio: 1, timeout: 4000 });
@@ -142,21 +146,20 @@ test.describe("设备清单 · 滚动和旋转", () => {
 
   test.describe("触屏", () => {
     test.use({ viewport: { width: 390, height: 700 }, hasTouch: true, isMobile: true });
-    test("横屏后详情抽屉仍然贴底，可以滚到维护操作再关闭", async ({ page }) => {
+    test("横屏后详情仍占满一屏，可以滚到维护操作再回清单", async ({ page }) => {
       await page.goto("/nodes");
       await page.locator('[data-node-row="local"]').tap();
-      const sheet = page.getByRole("dialog", { name: "local" });
-      await settledPanel(sheet);
+      const sheet = page.locator(".k-detail");
+      await expect(sheet).toBeVisible();
       await page.setViewportSize({ width: 700, height: 390 });
-      await settledPanel(sheet);
-      const bounds = await sheet.locator(".ui-dlgc__panel").boundingBox();
-      expect(Math.abs(bounds.y + bounds.height - 390)).toBeLessThanOrEqual(1);
+      const bounds = await sheet.boundingBox();
+      expect(bounds.y + bounds.height).toBeLessThanOrEqual(391);
       expect(bounds.width).toBeCloseTo(700, 0);
-      const refresh = button(sheet, "刷新模型目录");
+      const refresh = button(sheet, "刷新目录");
       await refresh.scrollIntoViewIfNeeded();
       await expect(refresh).toBeInViewport();
       await capture(page, "device-landscape");
-      await button(sheet, "关闭").tap();
+      await button(page.locator("main"), "设备").tap();
       await expect(sheet).toHaveCount(0);
     });
   });
@@ -164,17 +167,18 @@ test.describe("设备清单 · 滚动和旋转", () => {
 
 test("修改设备名和能力标签后刷新可见，不接受损坏的标签", async ({ page, request }) => {
   await page.goto("/nodes/" + (await nodes(request))[0].ID);
-  await button(page, "名称和别名").click();
-  await page.getByLabel("新设备名称").fill("ci-runner");
+  await deviceMenu(page, "local", "名称和别名");
+  await page.getByLabel("名称", { exact: true }).fill("ci-runner");
   await button(page, "保存").click();
   await expect(page.getByRole("heading", { name: "ci-runner" })).toBeVisible();
-  await button(page, "编辑标签").click();
-  const field = page.getByRole("textbox", { name: "设备能力标签" });
+  const edit = page.getByRole("listitem").filter({ hasText: "标签" }).getByRole("button", { name: "编辑", exact: true });
+  await edit.click();
+  const field = page.getByRole("textbox", { name: "标签", exact: true });
   await field.fill("arch=arm64,role=build");
   await button(page, "保存标签").click();
   await expect(page.getByText("role=build")).toBeVisible();
   await page.reload();
-  await button(page, "编辑标签").click();
+  await edit.click();
   await expect(field).toHaveValue(/role=build/);
   await field.fill("role=build,broken");
   await expect(button(page, "保存标签")).toBeDisabled();
@@ -187,10 +191,9 @@ test("临时设备确认删除后从列表消失，旧链接给出返回入口",
   expect(pair.ok()).toBeTruthy();
   const id = (await nodes(request)).find((n) => n.Name === "retired").ID;
   await page.goto("/nodes");
-  const panel = await inspectDevice(page, "retired");
-  await button(panel, "更多操作").click();
-  await button(panel, "删除设备").click();
-  await button(page, "确认删除").click();
+  await inspectDevice(page, "retired");
+  await deviceMenu(page, "retired", "移除设备");
+  await button(page.getByRole("alertdialog"), "移除").click();
   await expect(page.locator('[data-node-row="retired"]')).toHaveCount(0);
   await page.goto("/nodes/" + id);
   await button(page, "返回设备列表").click();
@@ -205,29 +208,29 @@ test("配对命令、自定义 Hub、备选安装、刷新和重新打开", asyn
   await button(page, "生成配对命令").click();
   const dialog = page.getByRole("dialog");
   await expect(dialog.locator('[data-pair-state="waiting"]')).toBeVisible();
-  await button(dialog, "自定义地址").click();
-  await page.getByLabel("自定义 Hub 地址").fill("https://qa.invalid");
-  await button(dialog, "应用").click();
-  await expect(dialog.locator("pre").first()).toContainText("https://qa.invalid");
+  await dialog.getByRole("combobox", { name: "连接地址" }).click();
+  await page.getByRole("option", { name: "自己填一个" }).click();
+  await dialog.getByLabel("自定义地址").fill("https://qa.invalid");
+  await button(dialog, "用这个地址").click();
+  await expect(dialog.locator("[data-pair-run]")).toContainText("https://qa.invalid");
   await dialog.getByRole("radio", { name: "先安装再配对" }).click();
   const other = nativePairPlatform === "linux/amd64" ? "darwin/arm64" : "linux/amd64";
-  const alternate = dialog.locator(`[data-pair-platform="${other}"]`);
-  await alternate.click();
-  await expect(alternate).toBeChecked();
-  await expect(dialog.getByText(/已切换为备选安装方式/)).toBeVisible();
-  await dialog.locator(`[data-pair-platform="${nativePairPlatform}"]`).click();
+  await pairPlatform(page, other);
+  await expect(dialog.getByText(/这里没有 .+ 的安装包/)).toBeVisible();
+  await expect(dialog.getByRole("radio", { name: "从已有主机拷贝" })).toBeVisible();
+  await pairPlatform(page, nativePairPlatform);
   await expect(dialog.locator("[data-pair-audit-details]")).toHaveCount(1);
   await page.clock.setFixedTime(new Date(Date.now() + 9 * 60000));
   const token = page.waitForResponse(/pair\/tokens/);
   await button(dialog, "刷新令牌").click();
   expect((await token).ok()).toBeTruthy();
-  await button(dialog, "关闭").click();
+  await button(dialog, "关闭").last().click();
   await button(page, "查看命令").click();
   await expect(dialog.locator('[data-pair-state="waiting"]')).toBeVisible();
 });
 
-test("模型矩阵按权限和推理切换、刷新、目录筛选与无结果", async ({ page }) => {
-  await page.goto("/models");
+test("执行器对照按权限和推理切换、刷新、目录筛选与无结果", async ({ page }) => {
+  await page.goto("/settings?section=executors");
   const refresh = page.waitForResponse(/refresh-catalog/);
   await button(page, "全部设备刷新").click();
   expect((await refresh).ok()).toBeTruthy();
@@ -248,45 +251,46 @@ test("模型矩阵按权限和推理切换、刷新、目录筛选与无结果",
 });
 
 test("缺少执行器时不会展示其他执行器的默认模型", async ({ page }) => {
-  await page.goto("/models");
-  await page.locator("summary").filter({ hasText: "高级设置" }).click();
-  const unavailable = page.getByRole("button", { name: /最强推理 frontier/ });
+  await page.goto("/settings?section=tiers");
+  const unavailable = page.locator("[data-tier-row=frontier]");
   await expect(unavailable).toContainText("暂无可用");
   await expect(unavailable).not.toContainText("fake-default");
-  await unavailable.click();
+  await button(unavailable, "编辑最强推理").click();
   await expect(page.locator("[data-tier-candidate]").first()).not.toContainText("fake-default");
 });
 
 test("档位自定义模型、备用增删排序、限定设备、持久化", async ({ page, request }) => {
-  await page.goto("/models");
-  await button(page, "管理备用模型").click();
+  await page.goto("/settings?section=tiers");
+  await button(page, "编辑日常主力").click();
   await page.getByPlaceholder("例如：日常主力").fill("回归专用");
   await page.getByPlaceholder("说明适合哪类任务").fill("测试优先级");
-  await page.getByLabel("搜索候选 #1 的模型").fill("qa-fake");
-  await page.getByRole("button", { name: /使用自定义 ID/ }).click();
+  await button(page, "展开候选 1").click();
+  await page.getByLabel("搜索模型").fill("qa-fake");
+  await page.getByRole("option", { name: "使用自定义: qa-fake" }).click();
   await page.getByText("自动选择设备", { exact: true }).click();
   await button(page, "添加备用").click();
   await page.locator('[data-tier-candidate="1"]').getByRole("button", { name: "上移" }).click();
-  await page.locator('[data-tier-candidate="0"]').getByRole("button", { name: "删除候选" }).click();
+  await page.locator('[data-tier-candidate="0"]').getByRole("button", { name: /更多操作/ }).click();
+  await page.getByRole("menuitem", { name: "删除候选" }).click();
   await button(page, "保存档位").click();
   await expect(button(page, "保存档位")).toHaveCount(0);
   await page.reload();
-  await page.locator("summary").filter({ hasText: "高级设置" }).click();
-  await expect(page.getByRole("button", { name: /回归专用 workhorse/ })).toContainText("qa-fake");
+  await expect(page.locator("[data-tier-row=workhorse]")).toContainText("回归专用");
+  await expect(page.locator("[data-tier-row=workhorse]")).toContainText("qa-fake");
   const tiers = (await (await request.get("/api/v1/tiers")).json()).tiers;
   const tier = tiers.find((t) => t.id === "workhorse");
   expect(tier.candidates).toHaveLength(1);
   expect(tier.candidates[0].allowed_node_ids).toEqual([(await nodes(request))[0].ID]);
-  await button(page, "管理备用模型").click();
+  await button(page, "编辑回归专用").click();
   await button(page, "取消").click();
   await expect(button(page, "保存档位")).toHaveCount(0);
 });
 
 test("改变默认档位、切换执行器后总台跟随新选择", async ({ page, request }) => {
-  await page.goto("/models");
-  await page.locator("summary").filter({ hasText: "高级设置" }).click();
-  await page.locator('[data-tier-row="fast"]').click();
+  await page.goto("/settings?section=tiers");
+  await button(page, "编辑便宜快速").click();
   await page.getByText("设为默认档位", { exact: true }).click();
+  await button(page, "展开候选 1").click();
   await page.getByRole("combobox", { name: "候选 #1 执行器" }).click();
   await page.getByRole("option", { name: /Fake/ }).click();
   await button(page, "保存档位").click();
@@ -310,15 +314,16 @@ test.describe("域名设备清单", () => {
     const list = await nodes(request);
     const online = list.filter((n) => n.Status === "online");
     const main = page.locator("main");
-    await expect(main.getByRole("radio", { name: "在线 " + online.length, exact: true })).toBeVisible();
-    await button(main, "接入方式").click();
-    await expect(main.getByText(online.length + " / " + list.length + " 在线", { exact: true })).toBeVisible();
+    await main.getByRole("radio", { name: "在线", exact: true }).click();
+    await expect(main.locator("[data-node-row]")).toHaveCount(online.length);
+    await main.getByRole("button", { name: /^Alex Hub/ }).click();
+    await expect(page.getByRole("dialog").getByText(online.length + " / " + list.length + " 在线", { exact: true })).toBeVisible();
     const local = online.find((n) => n.Name === "local");
     expect(["gui", "headless"]).toContain(local.Labels.display);
+    await button(page.getByRole("dialog"), "关闭").last().click();
     const panel = await inspectDevice(page, local.Name);
-    await panel.getByRole("link", { name: "设备详情" }).click();
     await expect(page).toHaveURL("/nodes/" + local.ID);
-    await expect(page.getByTitle("display=" + local.Labels.display, { exact: true })).toBeVisible();
+    await expect(panel.getByText("display=" + local.Labels.display)).toBeVisible();
     await capture(page, "auto-labels");
   });
 });

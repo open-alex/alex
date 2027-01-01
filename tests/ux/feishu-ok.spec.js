@@ -6,11 +6,11 @@ import { feishuTown, ownerInFeishu } from "./feishu-town.js";
 test.use({ entry: "domain", sealed: true });
 
 test("手动连接飞书写明 OK 表情订阅和批准的区别", async ({ page }) => {
-  await page.goto("/channels");
-  await page.getByRole("button", { name: "手动填写凭证" }).click();
-  await expect(page.locator("main")).toContainText("im.message.reaction.created_v1");
-  await expect(page.locator("main")).toContainText("im:message.reactions:read");
-  await expect(page.locator("main")).toContainText("点 OK 不会批准操作");
+  await page.goto("/settings?section=feishu");
+  await page.getByRole("button", { name: "手动接入" }).click();
+  await expect(page.getByRole("dialog")).toContainText("im.message.reaction.created_v1");
+  await expect(page.getByRole("dialog")).toContainText("im:message.reactions:read");
+  await expect(page.getByRole("dialog")).toContainText("点 OK 不会批准操作");
   await capture(page, "ok-subscription");
 });
 

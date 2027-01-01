@@ -216,7 +216,7 @@ export function checks(r: Report) {
       [t`连接`, f?.Connected == null ? missing : f.Connected ? t`已连接` : t`未连接`],
       [t`缺少权限或事件`, !f?.Checked ? missing : lacks.join(" · ") || t`无`],
     ],
-    { at: { to: "/channels", name: t`去飞书设置` } },
+    { at: { to: "/settings?section=feishu", name: t`去飞书设置` } },
   );
   const rate = m && m.Sent + m.Failed ? (m.Sent * 100) / (m.Sent + m.Failed) : null;
   service(
@@ -296,7 +296,7 @@ export function checks(r: Report) {
       d.Name,
       d.Executors?.map((a) => a.Name + " · " + stateText(a.State)).join(" / ") || missing,
     ]),
-    { notify: all.some((a) => a.State !== "healthy" && a.State !== "offline"), list: true, at: { to: "/models", name: t`去模型与执行器` } },
+    { notify: all.some((a) => a.State !== "healthy" && a.State !== "offline"), list: true, at: { to: "/settings?section=executors", name: t`去模型与执行器` } },
   );
   service(
     t`数据备份`,

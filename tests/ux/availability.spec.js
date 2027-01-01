@@ -58,13 +58,13 @@ async function paired(site, request) {
 }
 
 for (const width of [390, 1440]) {
-  test(width + "px 从模型页移除和恢复模型与执行器，档位和对话不再选用，跨标签、刷新及重启保持", async ({ page, site, request }) => {
+  test(width + "px 从执行器设置里移除和恢复模型与执行器，档位和对话不再选用，跨标签、刷新及重启保持", async ({ page, site, request }) => {
     test.setTimeout(75_000);
     await page.setViewportSize({ width, height: 870 });
     const device = await paired(site, request);
     const draft = await page.context().newPage();
     await draft.setViewportSize({ width, height: 870 });
-    const open = (tab = page) => tab.locator("summary").filter({ hasText: "管理可用的执行器和模型" }).click();
+    const open = async (tab = page) => { await settingsSection(tab, "executors", "执行器与目录"); await button(tab, "管理可用的执行器和模型").click(); };
     const edit = async (action, name) => {
       await button(page, action + " " + name).click();
       await expect(button(page, (action === "移除" ? "恢复" : "移除") + " " + name)).toBeEnabled();
@@ -137,14 +137,17 @@ for (const width of [390, 1440]) {
       await expect(button(page, "恢复 " + main)).toBeVisible();
       await expect(button(page, "恢复 Claude Code")).toBeVisible();
       await captureProof(page, "availability-" + width);
-      await button(page, "管理备用模型").click();
+      await page.keyboard.press("Escape");
+      await settingsSection(page, "tiers", "默认与档位");
+      await button(page, "编辑日常主力").click();
       await expect(button(page, "保存档位")).toBeDisabled();
+      await button(page, "展开候选 1").click();
       await page.getByRole("combobox", { name: "候选 #1 执行器" }).click();
       await expect(page.getByRole("option", { name: /Codex/ })).toBeVisible();
       await expect(page.getByRole("option", { name: /Claude/ })).toHaveCount(0);
       await page.keyboard.press("Escape");
-      await page.getByLabel("搜索候选 #1 的模型").fill("GPT-5.4");
-      await expect(page.getByRole("button", { name: /使用自定义 ID/ })).toHaveCount(0);
+      await page.getByRole("dialog").getByLabel("搜索模型").fill("GPT-5.4");
+      await expect(page.getByRole("option", { name: /使用自定义/ })).toHaveCount(0);
       await expect(button(page, "保存档位")).toBeDisabled();
       await button(page, "取消").click();
       await device.restart();
@@ -238,10 +241,10 @@ for (const width of [390, 1440]) {
       await settingsSection(page, "permission", "权限");
       await expect(page.locator('[data-permission="bypass"]')).toBeVisible();
       await expect(page.getByText(/已绑定的飞书私聊中新开的对话/)).toBeVisible();
-      await expect(page.getByText(/可在模型页移除不信任的执行器或模型/)).toBeVisible();
+      await expect(page.getByText(/可在「执行器与目录」里移除不信任的执行器或模型/)).toBeVisible();
       await captureProof(page, "initial-permission-" + width);
       for (const tier of ["auto", "default", "bypass"]) {
-        await page.locator('[data-tier="' + tier + '"]').click();
+        await page.getByRole("radiogroup", { name: "权限", exact: true }).getByRole("radio", { name: { auto: "自动", default: "询问", bypass: "完全放开" }[tier], exact: true }).click();
         if (tier === "bypass") await button(page.getByRole("alertdialog"), "换到「完全放开」").click();
         const selected = page.locator('[data-permission="' + tier + '"]');
         await expect(selected).toBeVisible();

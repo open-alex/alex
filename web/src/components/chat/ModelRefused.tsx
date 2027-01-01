@@ -35,7 +35,7 @@ export function ModelRefused({ harness, model, content, others, onTake }: {
             const other = harnessDisplayName(h);
             return <Button key={h} onClick={() => onTake(h)}>{t`改用 ${other}`}</Button>;
           })}
-          {!model && <Go to="/models">{t`到模型页改`}</Go>}
+          {!model && <Go to="/settings?section=executors">{t`到设置里改`}</Go>}
         </>
       )} />
   );

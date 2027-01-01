@@ -3,6 +3,7 @@ import { showAll, arrange, inGroup, openTree, seek, talk } from "./sidebar.js";
 import { asks } from "./tools.js";
 import { openFixtureDatabase } from "./fixture-db.js";
 import { join } from "node:path";
+import { group, inGroup as among, instruct, nextStep, openedItem, part } from "./items.js";
 const headers = { "X-Alex-Web": "1" };
 const button = (el, name) => el.getByRole("button", { name, exact: true });
 async function post(request, baseURL, path, data) {
@@ -75,9 +76,9 @@ for (const width of [1440, 390])
       await expect(
         context.getByRole("link", { name: /修复移动端目录选择/ }),
       ).toHaveAttribute("href", "/missions/" + dep);
-      // 首页只列等他的和在做的。等条件的在「进度概览」，那一栏写着在等哪件。
-      await page.goto("/progress");
-      const row = page.locator("[data-progress-lane=waiting]");
+      // 首页只列等他的和在做的。等条件的在事项的「进行中」，那一组写着在等哪件。
+      await page.goto("/progress?show=waiting");
+      const row = among(page, "wait");
       await expect(row).toContainText("在等你确认《修复移动端目录选择》做完");
       await page.goto("/automations?view=waits");
       const list = page.locator("[data-mission-waits]");
@@ -90,11 +91,8 @@ for (const width of [1440, 390])
         await expect(list.getByRole("button", { name: n })).toHaveCount(0);
       await capture(page, "automatic-wait");
       await page.goto("/progress?show=waiting");
-      const entry = page
-        .locator("[data-progress-lane=waiting] article")
-        .first();
-      await entry.getByRole("button", { name: "详情", exact: true }).click();
-      await entry.getByRole("link", { name: /修复移动端目录选择/ }).click();
+      await row.first().getByRole("button").click();
+      await nextStep(page).getByRole("link", { name: /修复移动端目录选择/ }).click();
       await expect(page).toHaveURL("/missions/" + dep);
     },
   );
@@ -132,7 +130,7 @@ test("等待结束后恢复原话，事项最新和历史结果按 Markdown 显�
   } finally {
     db.close();
   }
-  await page.goto("/missions/" + m);
+  await page.goto("/missions/" + m + "?tab=out");
   const output = page.locator("[data-execution-result]").first();
   await expect(output.locator("strong")).toHaveText("核对完成");
   await expect(output.locator("table")).toContainText("浏览器");
@@ -145,10 +143,13 @@ test("等待结束后恢复原话，事项最新和历史结果按 Markdown 显�
   await expect(page.locator("main")).not.toContainText(
     "登记的等待条件已满足。按原要求",
   );
-  await expect(page.locator("[data-wait-context]").first()).toContainText(
+  await capture(page, "markdown");
+  const run = await part(page, "进展");
+  await expect(run).not.toContainText("登记的等待条件已满足。按原要求");
+  await run.getByText("早先等过的").click();
+  await expect(run.locator("[data-wait-context]").first()).toContainText(
     "已满足",
   );
-  await capture(page, "markdown");
   await page.goto("/automations?view=waits");
   const events = page.locator("[data-mission-waits]");
   await events.getByRole("radio", { name: /^已结束/ }).click();
@@ -163,12 +164,11 @@ test("等待结束后恢复原话，事项最新和历史结果按 Markdown 显�
   );
   await capture(page, "finished");
   await events.getByRole("link", { name: "查看结果" }).click();
-  await page.getByLabel("下一步指令").fill("仅确认上次回复可见");
-  await button(page, "开始执行").click();
-  await button(page,"执行记录").click();
-  await expect(page.locator("[data-execution-result]")).toHaveCount(2, {
-    timeout: 14000,
-  });
+  const mails = (await instruct(page, "仅确认上次回复可见")).locator("[data-mail]");
+  await expect(mails).toHaveCount(2);
+  await expect(mails.first()).toContainText("有结果", { timeout: 14000 });
+  for (const one of await mails.all()) await button(one, "执行详情").click();
+  await expect(page.locator("[data-execution-result]")).toHaveCount(2);
   const oldReply = page.locator("[data-execution-result]").last();
   await expect(oldReply.locator("strong")).toHaveText("核对完成");
   await expect(oldReply.locator("table")).toContainText("浏览器");
@@ -226,16 +226,14 @@ test("旧等待不会被五十条新对话挤走，五十条之外的也都在�
   await seek(page, "第 7 个核对");
   await expect(all).toHaveCount(1);
   await page.goto("/progress?show=outcome_unknown");
-  const stopped = page.locator("[data-progress-state=outcome_unknown]");
-  await expect(stopped.locator("article")).toBeInViewport();
-  await expect(stopped).toContainText("不会自动重发");
-  await expect(stopped.getByRole("button", { name: "接着做", exact: true })).toHaveCount(0); // 这一条是直接写进库里的，没有说过话
-  await expect(page.locator("[data-progress-lane=owner] article")).toHaveCount(
-    0,
-  );
-  await expect(
-    page.locator("[data-progress-lane=waiting] article"),
-  ).toHaveCount(1);
+  await expect(among(page, "stuck")).toHaveCount(1);
+  await expect(among(page, "stuck")).toBeInViewport();
+  await expect(among(page, "you")).toHaveCount(0);
+  await among(page, "stuck").getByRole("button").click();
+  await expect(nextStep(page)).toContainText("不会自动重发");
+  await expect(nextStep(page).getByRole("button", { name: "接着做", exact: true })).toHaveCount(0); // 这一条是直接写进库里的，没有说过话
+  await page.goto("/progress?show=waiting");
+  await expect(among(page, "wait")).toHaveCount(1);
   await capture(page, "old-active");
 });
 
@@ -261,8 +259,8 @@ test("旁观事项明确预览范围，从原对话定位回复，仓库文件�
   const id = created.mission.ID;
   await page.goto("/missions/" + id);
   const path = ".alex-test/report/README.md";
-  await page.getByLabel("下一步指令").fill("[核对报告](" + path + ")");
-  await button(page, "开始执行").click();
+  await instruct(page, "[核对报告](" + path + ")");
+  await part(page, "成果");
   const output = page.locator("[data-execution-result]").first();
   await expect(output).toContainText("核对报告");
   await expect(output.locator("a")).toHaveCount(0);
@@ -293,12 +291,15 @@ test("旁观事项明确预览范围，从原对话定位回复，仓库文件�
   );
   try {
     await page.reload();
+    await expect(openedItem(page)).toBeVisible();
+    await expect(page.locator("[data-execution-result]")).toHaveCount(0);
+    await part(page, "进展");
     await expect(page.locator("[data-execution-result]")).toHaveCount(0);
     const hint = page.locator("[data-reply-source]");
     await expect(hint).toContainText("本人可在此预览");
     await expect(hint).toContainText("原对话");
     await capture(page, "observer");
-    await hint.getByRole("link", { name: /定位回复/ }).click();
+    await page.locator("[data-mail]").getByRole("link", { name: /定位回复/ }).click();
     await expect(page).toHaveURL(
       "/c/" + item.thread_id + "?reply=" + item.reply_message_id,
     );
@@ -332,8 +333,8 @@ test.describe("域名入口", () => {
     await expect(row(answered.thread_id)).toHaveAttribute("title", /已回复/);
     await expect(row(cut.thread_id)).toHaveAttribute("title", /已停止/);
     await capture(page, "answered-and-cut");
-    await page.goto("/progress");
-    const done = page.locator("[data-progress-lane=done]");
+    await page.goto("/missions?view=done");
+    const done = group(page, "done");
     await expect(done).toContainText("整理值班手册");
     await expect(done).not.toContainText("查一下日志");
   });

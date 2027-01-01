@@ -22,21 +22,24 @@ export const dailyPage: Page = { path: "/health?view=day", name: t`每日反馈`
 export const PAGES: Page[] = [
   { path: HOME, name: t`总台`, icon: "home" },
   { path: TALKS, name: t`对话`, icon: "chat" },
-  { path: "/missions", name: t`事项`, icon: "spec", words: [t`全部事项`, t`目标`, t`推进记录`, t`成果`, t`交付物`, t`全部进度`, t`正在做`, t`等你`, t`刚完成`] },
+  { path: "/missions", name: t`事项`, icon: "spec", words: [t`全部事项`, t`全部进度`, t`目标`, t`推进记录`, t`成果`, t`交付物`, t`正在做`, t`等你`, t`等条件`, t`需要我`, t`刚完成`] },
   { path: "/projects", name: t`项目`, icon: "folder" },
   { path: "/knowledge", name: t`知识库`, icon: "context", words: [t`长期记忆`, t`文档`, t`归档`, t`回收区`] },
-  { path: "/nodes", name: t({ message: "设备", context: "导航" }), icon: "monitor" },
+  { path: "/nodes", name: t({ message: "设备", context: "导航" }), icon: "monitor", words: [t`配对`, t`执行器`, t`并发`] },
   { path: "/automations", name: t`自动化`, icon: "calendarClock" },
+  { path: "/repositories", name: t`仓库`, icon: "branch", words: [t`工作目录`], under: "/nodes" },
   { path: RUN, name: t({ message: "运行", context: "导航" }), icon: "bolt", words: [t`运行状况`, t`告警`, t`延迟`, t`巡检`] },
   { path: SETTINGS, name: t`设置`, icon: "gear", words: [t`偏好`, t`人格`, t`记忆`, t`称呼`] },
-  { path: "/results", name: t`成果`, icon: "file", words: [t`全部事项`, t`交付物`], under: "/missions" },
-  { path: "/progress", name: t`全部进度`, icon: "target", words: [t`事项 · 进度概览`, t`正在做`, t`等你`, t`等条件`, t`需要我`, t`刚完成`], under: "/missions" },
-  { path: "/repositories", name: t`仓库`, icon: "branch", under: "/nodes" },
-  { path: "/channels", name: t`渠道`, icon: "globe", under: SETTINGS },
-  { path: "/profiles", name: t({ message: "机器人档案", context: "导航" }), icon: "user", words: [t`飞书机器人`], under: SETTINGS },
-  { path: "/models", name: t({ message: "模型", context: "导航" }), icon: "sparkles", full: t`模型与执行器`, under: SETTINGS },
+  { path: "/settings?section=feishu", name: t({ message: "飞书", context: "导航" }), icon: "globe", full: t`飞书连接`, words: [t`渠道`, "Lark"], under: SETTINGS },
+  { path: "/settings?section=bots", name: t({ message: "机器人档案", context: "导航" }), icon: "user", words: [t`飞书机器人`], under: SETTINGS },
+  { path: "/settings?section=tiers", name: t({ message: "模型", context: "导航" }), icon: "sparkles", full: t`模型与执行器`, under: SETTINGS },
   { path: "/telemetry", name: t`用量与额度`, icon: "target", words: [t`可观测`, t`用量`, t`预算`, "token"], under: RUN },
 ];
+
+/** 这几页搬进了设置，旧地址照旧打开。 */
+const IN_SETTINGS = ["/models", "/channels", "/profiles"];
+/** 并进别的页的那些：旧链接打开的是并成的那一页，他在菜单里排过的位置也留给它。 */
+const JOINED: Record<string, string> = { "/progress": "/missions", "/results": "/missions", "/repositories": "/nodes" };
 
 const IN_MENU = PAGES.filter((p) => !p.under).map((p) => p.path);
 /** 手机的底栏放菜单的前这么几项，第五格是「更多」。 */
@@ -49,7 +52,7 @@ export const pageOf = (path: string) => PAGES.find((p) => p.path === path)!;
 /** 这个地址是哪一页。没有这一页的都打开总台，和路由一致。 */
 export function pageAt(pathname: string): Page {
   const root = "/" + (pathname.split("/")[1] ?? "");
-  return PAGES.find((p) => p.path === root) ?? pageOf(HOME);
+  return PAGES.find((p) => p.path === (JOINED[root] ?? root)) ?? pageOf(IN_SETTINGS.includes(root) ? SETTINGS : HOME);
 }
 
 /** 对话的地址里写着是哪一条。 */
@@ -66,9 +69,6 @@ export function cut(list: string[]) {
   const at = list.indexOf(CUT);
   return [list.slice(0, at), list.slice(at + 1)] as const;
 }
-
-/** 并进别的页的那些，他排过的位置留给并成的那一页。 */
-const JOINED: Record<string, string> = { "/progress": "/missions", "/results": "/missions", "/repositories": "/nodes" };
 
 /** 照他存下来的排。现在没有的页去掉，后来新加的接在最后，总台不会收起来。 */
 export function arranged(menu?: { order: string[]; more: string[] }): string[] {

@@ -20,7 +20,7 @@ for (const [url, width] of [["/c", 1440], ["/", 390]]) {
       await page.setViewportSize({ width, height: 844 });
       if (width === 390) {
         await page.goto("/settings?section=appearance");
-        await page.getByRole("radio", { name: "深色", exact: true }).click();
+        await page.getByRole("radiogroup", { name: "主题", exact: true }).getByRole("radio", { name: "深色", exact: true }).click();
       }
       await page.goto(url);
       const draft = page.locator("main textarea:visible");
