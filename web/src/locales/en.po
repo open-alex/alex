@@ -89,6 +89,7 @@ msgstr ". Missing evidence for {missing}"
 #: src/components/home/TaskPane.tsx
 #: src/components/OwnerList.tsx
 #: src/pages/health/Board.tsx
+#: src/pages/health/model.ts
 #: src/pages/NodeDirectories.tsx
 #: src/pages/ProjectPlaces.tsx
 #: src/pages/settings/market.tsx
@@ -542,6 +543,13 @@ msgstr "{0} turns"
 #: src/pages/health/RunPage.tsx
 msgid "{0} 采样"
 msgstr "sampled {0}"
+
+#. placeholder {0}: stamp(r.At)
+#. placeholder {1}: r.HubVersion
+#. placeholder {2}: stamp(r.Started)
+#: src/pages/health/Analyze.tsx
+msgid "{0} 采样，Alex 版本 {1}，最近启动 {2}："
+msgstr "Sampled {0}, Alex version {1}, last started {2}:"
 
 #. placeholder {0}: buttons.length
 #: src/components/home/DeskList.tsx
@@ -4348,6 +4356,10 @@ msgstr "Try again"
 msgid "再读一次"
 msgstr "Read again"
 
+#: src/pages/health/Analyze.tsx
+msgid "最后先给结论，再逐条写原因、依据、做了什么、还要我定什么。"
+msgstr "End with the conclusion first, then the cause, evidence, what was done and what I still have to decide for each."
+
 #: src/components/nodes/DeviceWorkspace.tsx
 msgid "最后在线"
 msgstr "Last online"
@@ -4623,6 +4635,15 @@ msgstr "Branch {0}"
 #: src/components/home/Reply.tsx
 msgid "分支到新对话"
 msgstr "Branch into a new conversation"
+
+#. placeholder {0}: alerts.length
+#: src/pages/health/Analyze.tsx
+msgid "分析「运行」页现在的 {0} 条告警，能优化的直接优化。"
+msgstr "Analyze the {0} current alerts on the Status page, and fix what can be fixed."
+
+#: src/pages/health/Analyze.tsx
+msgid "分析并优化"
+msgstr "Analyze and fix"
 
 #: src/pages/PrivateNoticesSwitch.tsx
 msgid "分类和免打扰只管主动提醒。原对话的回复、定时结果和你特意要求的提醒仍照常发送。"
@@ -5689,6 +5710,10 @@ msgstr "Also import the last {0} days of chat history. Retention must cover this
 #: src/pages/projects/Recognize.tsx
 msgid "另开一条只读的对话来找。项目说明、仓库信息和依赖线索会交给当前模型服务，可能消耗订阅额度。"
 msgstr "A separate read-only conversation does the search. The description, repository details and dependency hints go to the current model service and may use up quota."
+
+#: src/pages/health/Analyze.tsx
+msgid "另开一条对话，查清原因并处理"
+msgstr "Start a conversation that finds the causes and deals with them"
 
 #: src/components/home/SaidRow.tsx
 msgid "另开对话"
@@ -6956,6 +6981,7 @@ msgstr "Waiting for the model to go on, nothing for {silence}"
 #: src/components/models/TierSheet.tsx
 #: src/components/nodes/DeviceWorkspace.tsx
 #: src/components/nodes/NodeVersion.tsx
+#: src/pages/health/model.ts
 #: src/pages/NodesPage.tsx
 #: src/pages/ProfileEditor.tsx
 #: src/pages/RepositoryScanDialog.tsx
@@ -11594,6 +11620,10 @@ msgstr "no reading where the line breaks"
 msgid "断开并删除"
 msgstr "Disconnect and delete"
 
+#: src/pages/health/model.ts
+msgid "断开的时刻"
+msgstr "Disconnected at"
+
 #: src/lib/routes.ts
 msgid "新事"
 msgstr "New request"
@@ -14114,6 +14144,11 @@ msgstr "Nothing matches"
 #: src/pages/knowledge/Sources.tsx
 msgid "没有开"
 msgstr "Off"
+
+#. placeholder {0}: e.message
+#: src/pages/health/Analyze.tsx
+msgid "没有开始分析：{0}"
+msgstr "Analysis did not start: {0}"
 
 #: src/pages/health/Board.tsx
 msgid "没有异常的设备"
@@ -17860,6 +17895,10 @@ msgstr "Ultra"
 msgid "超高 (ultra)"
 msgstr "Ultra (ultra)"
 
+#: src/pages/health/model.ts
+msgid "越线时刻"
+msgstr "Crossed the limit at"
+
 #. placeholder {0}: saved.check
 #: src/pages/projects/Setup.tsx
 msgid "跑「{0}」，通过后不提交。"
@@ -19405,6 +19444,10 @@ msgstr "Choose a device"
 msgid "选用"
 msgstr "Use"
 
+#: src/pages/health/Analyze.tsx
+msgid "逐条用线上记录和日志找原因，分清是真故障还是告警算得不准，同一个原因的合在一起说。"
+msgstr "Find the cause of each from live records and logs. Tell real faults from alerts that count wrongly, and group those with the same cause."
+
 #: src/components/home/TaskPane.tsx
 msgid "逐项验收"
 msgstr "Review items"
@@ -19715,6 +19758,10 @@ msgstr "Paused by rate limit"
 #: src/components/nodes/NodeBatchUpgrade.tsx
 msgid "随总台更新"
 msgstr "Updates with the Hub"
+
+#: src/pages/health/Analyze.tsx
+msgid "随时能撤回、又不影响别的任务的，直接做，做完核对效果。改代码、重启、换版、删数据、改密钥或权限，先写清做法，等我同意。"
+msgstr "Do what can be undone at any time and does not affect other work, then check the effect. For code changes, restarts, updates, deleting data, or changing keys or permissions, describe what you would do and wait for my approval."
 
 #: src/pages/knowledge/Wishes.tsx
 msgid "随时能改回私密"
