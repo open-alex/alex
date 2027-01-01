@@ -62,6 +62,8 @@ FEATURE_FLOWS = {
 AREAS = {
     **FEATURE_FLOWS,
     r"/(?:products?|results?)(?:page|row|detail|view|_test)?[.](?:go|tsx|css)|/commit_facts|/publishing[.]go": {"products", "results"},
+    r"/hand_in(?:_test)?[.]go|/projects/setup[.]tsx|/products?[.]tsx|/commit_facts|/store/products[.]go": {"hand-in"},
+    r"/home/homenotices[.]tsx|/failure_reason[.]go": {"chat", "timeline-place"},
     r"/(?:devicesessions|outsidepage|projectsessions)[.]tsx|/useoutside[.]ts|/device_sessions(?:_test)?[.]go|/history/": {"device-sessions"},
     r"/nodes/(?:noderestart|pairing|pairnodedialog)|device_restart|/node_(?:service|keeper|login)": {"node-restart", "pairing"},
     r"/components/items/|/itemspage[.]tsx|/lib/(?:items|itemwords|useitems|useitemacts)[.]": {"items", "progress", "results", "owner-rows"},

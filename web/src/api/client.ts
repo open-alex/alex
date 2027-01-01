@@ -955,6 +955,8 @@ export interface Stopping {
   fresh_session?: boolean;
   /** Going on fails again until someone has signed in on the device. */
   sign_in?: boolean;
+  /** Which device and executor that is, with a space between. */
+  sign_in_at?: string;
   /** Only the report tells what happened, so it is not folded. */
   open?: boolean;
   /** The turn that goes on by itself when its quota is back, to call that off. */
@@ -1034,6 +1036,7 @@ export interface DirectoryListing {
 
 export type RepoSelection={reason?:string;metadata_only?:boolean;id:string;alias:string;primary:boolean;name?:string;remote?:string}
 export type ProjectDraft={project_id:string;name:string;description:string;repository_ids:string[];revision:number;primary_id:string;reasons:Record<string,string>}
+export interface HandIn { to: "" | "pr" | "release"; how?: string }
 export interface Project {
   repositories?:RepoSelection[];
   revision?:string;
@@ -1042,6 +1045,8 @@ export interface Project {
   description: string;
   folders: { node_id: string; path: string; repository_id?:string;remote?:string;workdir_id?:string; git_root?:string; vcs?:string }[];
   mission_ids: string[];
+  /** 做完以后怎么交。没有就是只提交。 */
+  hand_in?: HandIn;
 }
 
 /** Go names the project in capitals, the rest as it is sent back. */
@@ -1102,6 +1107,8 @@ export interface Product {
   state: string;
   /** Alex found the state out. Otherwise the executor said so. */
   known: boolean;
+  /** The repository has a remote, and the commit was not there when the device was asked. */
+  unpushed?: boolean;
   version?: string;
   reason?: string;
   checked?: string;
@@ -2238,6 +2245,8 @@ export const api = {
   projectPolicies: () => reqJSON<ProjectPolicy[]|null>("/api/v1/projects/policy", { headers: webHeaders }).then((r) => r ?? []),
   saveProjectPolicy: (project_id: string, policy: Omit<ProjectPolicy, "ID"> | null) =>
     reqJSON<unknown>("/api/v1/projects/policy", { method: "PUT", headers: webHeaders, body: JSON.stringify(policy ? { project_id, policy } : { project_id, disable: true }) }),
+  saveHandIn: (project_id: string, { to, how }: HandIn) =>
+    reqJSON<unknown>("/api/v1/projects/hand-in", { method: "PUT", headers: webHeaders, body: JSON.stringify({ project_id, to, how }) }),
   projectSpares: (id: string) => reqJSON<ProjectSpares>("/api/v1/projects/spares?project=" + encodeURIComponent(id), { headers: webHeaders, cache: "no-store" }),
   saveProjectSpares: (project_id: string, nodes: string[], branch: string) =>
     reqJSON<ProjectSpares>("/api/v1/projects/spares", { method: "PUT", headers: webHeaders, body: JSON.stringify({ project_id, nodes, branch }) }),

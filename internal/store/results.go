@@ -53,6 +53,9 @@ func (s *Store) migrateResults(ctx context.Context) error {
 	if err := s.ensureColumn(ctx, "products", "before_asset", `ALTER TABLE products ADD COLUMN before_asset TEXT NOT NULL DEFAULT ''`); err != nil {
 		return err
 	}
+	if err := s.ensureColumn(ctx, "products", "unpushed", `ALTER TABLE products ADD COLUMN unpushed INTEGER NOT NULL DEFAULT 0`); err != nil {
+		return err
+	}
 	// guessed is for one that nobody named: it is there because something was made, and goes
 	// away when that turns out to belong to another. What is on record from before has one
 	// for each conversation, as nobody can tell any more what belonged together.
@@ -172,7 +175,7 @@ func (s *Store) Results(ctx context.Context, ids ...string) ([]Result, error) {
 // ResultOutlines are all of them, the latest first, to tell how far each is. The long texts
 // are left out, and so are the products and the conversations of those that he has closed.
 func (s *Store) ResultOutlines(ctx context.Context) ([]Result, error) {
-	return s.results(ctx, `''`, ``, `'',thread_id,'','','',kind,'','','','','','','','[]',0,0,0,'','',state,0,'','','','',created_at,'',result_id,''`, `SELECT id FROM results WHERE closed=''`, `[]`)
+	return s.results(ctx, `''`, ``, `'',thread_id,'','','',kind,'','','','','','','','[]',0,0,0,'','',state,0,'','','','',created_at,'',result_id,'',0`, `SELECT id FROM results WHERE closed=''`, `[]`)
 }
 
 // results reads his results where that holds, with these fields of the products and with

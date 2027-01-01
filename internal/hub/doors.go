@@ -70,6 +70,7 @@ var doors = map[string]door{
 	"POST /api/v1/projects/repositories":         {who: onlyTheOwner},
 	"POST /api/v1/projects/browse":               {who: onlyTheOwner},
 	"PUT /api/v1/projects/policy":                {who: onlyTheOwner},
+	"PUT /api/v1/projects/hand-in":               {who: theOwnersHand},
 	"PUT /api/v1/projects/spares":                {who: onlyTheOwner},
 	"PUT /api/v1/settings/daily":                 {who: onlyTheOwner},
 	"PUT /api/v1/desk":                           {who: ownerSettingsPage, say: settingsAreHis},

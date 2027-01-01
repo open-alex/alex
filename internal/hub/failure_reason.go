@@ -126,6 +126,7 @@ type stopping struct {
 	ChangeInput  bool   `json:"change_input,omitempty"`  // repeating the same input cannot help
 	FreshSession bool   `json:"fresh_session,omitempty"` // only the summary, without the rejected pictures
 	SignIn       bool   `json:"sign_in,omitempty"`       // going on fails again until someone has signed in on the device
+	SignInAt     string `json:"sign_in_at,omitempty"`    // the device and the executor, which the page leaves out of its other warnings
 	Wait         string `json:"wait,omitempty"`          // the turn that goes on by itself when its quota is back, unless he calls that off
 }
 
@@ -253,6 +254,7 @@ func (s stopping) signInAt(ctx context.Context, h *Hub, id domain.SessionID) sto
 	if err != nil {
 		return s
 	}
+	s.SignInAt = string(sess.NodeID) + " " + string(sess.Harness)
 	if s.Why = say.T("%s 在「%s」上的登录失效了", feishu.FriendlyHarnessName(string(sess.Harness)), node.Name); s.Next != "" {
 		s.Next = say.T("先在「%s」上登录好，再接着做", node.Name)
 	}

@@ -1877,6 +1877,7 @@ msgstr "上移"
 
 #: src/components/items/One.tsx
 #: src/components/items/Product.tsx
+#: src/pages/projects/Setup.tsx
 msgid "上线"
 msgstr "上线"
 
@@ -2126,6 +2127,10 @@ msgstr "不支持"
 #: src/pages/settings/market.tsx
 msgid "不支持此启动配置，请检查地址、参数和环境变量引用"
 msgstr "不支持此启动配置，请检查地址、参数和环境变量引用"
+
+#: src/pages/projects/Setup.tsx
+msgid "不改了"
+msgstr "不改了"
 
 #: src/components/topics/TopicAdvice.tsx
 #: src/components/topics/TopicMenu.tsx
@@ -2739,6 +2744,10 @@ msgstr "从上往下试，限流或离线时换下一个"
 #: src/components/models/TierSheet.tsx
 msgid "从上往下试，限流或离线时换下一个。在命令行里写作 {0}。"
 msgstr "从上往下试，限流或离线时换下一个。在命令行里写作 {0}。"
+
+#: src/pages/projects/Setup.tsx
+msgid "从下一句起照这个交"
+msgstr "从下一句起照这个交"
 
 #: src/components/MeetPortrait.tsx
 msgid "从你说过的话里归纳的"
@@ -3450,6 +3459,10 @@ msgstr "例如：mbp、笔记本"
 msgid "例如：发布前要核对版本号"
 msgstr "例如：发布前要核对版本号"
 
+#: src/pages/projects/Setup.tsx
+msgid "例如：合进 main 以后运行 make deploy，再打开首页确认"
+msgstr "例如：合进 main 以后运行 make deploy，再打开首页确认"
+
 #: src/components/models/TierSheet.tsx
 msgid "例如：日常主力"
 msgstr "例如：日常主力"
@@ -3475,6 +3488,7 @@ msgstr "便宜快速"
 #: src/pages/health/Use.tsx
 #: src/pages/knowledge/dialogs.tsx
 #: src/pages/projects/Place.tsx
+#: src/pages/projects/Setup.tsx
 #: src/pages/settings/bot.tsx
 #: src/pages/settings/feishu.tsx
 #: src/pages/settings/judge.tsx
@@ -3711,6 +3725,10 @@ msgstr "做出来的网页、图片、代码和结论会列在这里。"
 msgid "做出来的都在，交付还差一步。"
 msgstr "做出来的都在，交付还差一步。"
 
+#: src/pages/projects/Setup.tsx
+msgid "做到"
+msgstr "做到"
+
 #: src/components/Products.tsx
 msgid "做好了"
 msgstr "做好了"
@@ -3748,6 +3766,10 @@ msgstr "做完告诉你"
 #: src/components/items/Next.tsx
 msgid "做完就自动开始"
 msgstr "做完就自动开始"
+
+#: src/pages/projects/Setup.tsx
+msgid "做完怎么交"
+msgstr "做完怎么交"
 
 #: src/pages/knowledge/records.ts
 #: src/pages/knowledge/Sources.tsx
@@ -4701,6 +4723,10 @@ msgstr "写出来的都在上面，按「继续」就接着做。"
 #: src/pages/settings/judge.tsx
 msgid "写到接口为止，以 /v1/systemone 或 /v1/chat/completions 结尾。Jev 是 {JEV}"
 msgstr "写到接口为止，以 /v1/systemone 或 /v1/chat/completions 结尾。Jev 是 {JEV}"
+
+#: src/pages/projects/Setup.tsx
+msgid "写命令或步骤，也可以写「照仓库里某个文件做」。凭据只写放在哪，不写值。"
+msgstr "写命令或步骤，也可以写「照仓库里某个文件做」。凭据只写放在哪，不写值。"
 
 #: src/components/TriggerDrawer.tsx
 msgid "写在你定它的那条对话里"
@@ -6055,6 +6081,10 @@ msgstr "只按文件读取。要允许发送只读文本，请撤销后重新启
 #: src/components/nodes/NodeRestart.tsx
 msgid "只换进程，通常几秒内重新连上。配对、设置和版本都不变。"
 msgstr "只换进程，通常几秒内重新连上。配对、设置和版本都不变。"
+
+#: src/pages/projects/Setup.tsx
+msgid "只提交"
+msgstr "只提交"
 
 #: src/pages/projects/Setup.tsx
 msgid "只提交，不推送。"
@@ -8521,6 +8551,10 @@ msgstr "已延后至 {0}"
 msgid "已延长等待"
 msgstr "已延长等待"
 
+#: src/components/Products.tsx
+msgid "已开 PR"
+msgstr "已开 PR"
+
 #: src/pages/settings/personal.tsx
 msgid "已开启归档"
 msgstr "已开启归档"
@@ -8636,6 +8670,10 @@ msgstr "已接管"
 #: src/components/Products.tsx
 msgid "已提交"
 msgstr "已提交"
+
+#: src/components/Products.tsx
+msgid "已提交，没有推送"
+msgstr "已提交，没有推送"
 
 #: src/components/nodes/NodeBatchUpgrade.tsx
 msgid "已提交升级"
@@ -9740,6 +9778,10 @@ msgstr "忽略"
 #: src/pages/projects/Suggest.tsx
 msgid "忽略建议"
 msgstr "忽略建议"
+
+#: src/pages/projects/Setup.tsx
+msgid "怎么上线"
+msgstr "怎么上线"
 
 #: src/pages/settings/connections.tsx
 msgid "怎么填"
@@ -11053,6 +11095,14 @@ msgstr "接着说《{headerTitle}》"
 msgid "接管命令"
 msgstr "接管命令"
 
+#: src/pages/projects/Setup.tsx
+msgid "推分支开 PR"
+msgstr "推分支开 PR"
+
+#: src/pages/projects/Setup.tsx
+msgid "推对话自己的分支并开 PR，不推主分支，也不合并。那台设备要能推送这个仓库，推不上去会写明原因。"
+msgstr "推对话自己的分支并开 PR，不推主分支，也不合并。那台设备要能推送这个仓库，推不上去会写明原因。"
+
 #: src/pages/settings/executors.tsx
 msgid "推理"
 msgstr "推理"
@@ -11098,6 +11148,10 @@ msgid "提交仍保留在分支 {saved} 上。"
 msgstr "提交仍保留在分支 {saved} 上。"
 
 #: src/pages/projects/Setup.tsx
+msgid "提交以后照下面的办法上线，核实后告诉你在哪看。"
+msgstr "提交以后照下面的办法上线，核实后告诉你在哪看。"
+
+#: src/pages/projects/Setup.tsx
 msgid "提交到 {branch}"
 msgstr "提交到 {branch}"
 
@@ -11108,6 +11162,10 @@ msgstr "提交回复"
 #: src/components/chat/MarkdownMessage.tsx
 msgid "提交图"
 msgstr "提交图"
+
+#: src/pages/projects/Setup.tsx
+msgid "提交留在设备上的仓库里，不推送。做出的东西里写明「没有推送」。"
+msgstr "提交留在设备上的仓库里，不推送。做出的东西里写明「没有推送」。"
 
 #: src/components/items/Dialogs.tsx
 msgid "提交编号"
@@ -11611,6 +11669,10 @@ msgstr "改好了，验证码能收到，输错五次会锁住。先看 `登录`
 #: src/pages/knowledge/dialogs.tsx
 msgid "改好并采用"
 msgstr "改好并采用"
+
+#: src/pages/projects/Setup.tsx
+msgid "改完、验证过、提交以后做到哪一步"
+msgstr "改完、验证过、提交以后做到哪一步"
 
 #: src/pages/projects/Setup.tsx
 msgid "改完文件以后自动检查"
@@ -20509,6 +20571,10 @@ msgstr "项目说明、关联了哪些仓库和目录，要用得重新建。"
 #: src/pages/projects/Setup.tsx
 msgid "项目里有 Git 目录以后才能打开。在「仓库与目录」里加一个。"
 msgstr "项目里有 Git 目录以后才能打开。在「仓库与目录」里加一个。"
+
+#: src/pages/projects/Setup.tsx
+msgid "项目里有 Git 目录以后才能选"
+msgstr "项目里有 Git 目录以后才能选"
 
 #: src/pages/settings/judge.tsx
 msgid "顺带做的"
