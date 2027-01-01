@@ -1759,6 +1759,10 @@ msgstr "上一步"
 msgid "上一级"
 msgstr "上一级"
 
+#: src/lib/useItems.ts
+msgid "上一轮没做完，还没有安排下一步。"
+msgstr "上一轮没做完，还没有安排下一步。"
+
 #: src/components/chat/Talk.tsx
 msgid "上一轮没做完就断了"
 msgstr "上一轮没做完就断了"
@@ -3106,6 +3110,10 @@ msgstr "你传的图"
 #: src/components/home/SaidRow.tsx
 msgid "你停下了"
 msgstr "你停下了"
+
+#: src/lib/useItems.ts
+msgid "你停止了上一轮，还没有安排下一步。"
+msgstr "你停止了上一轮，还没有安排下一步。"
 
 #: src/components/OwnerAsk.tsx
 msgid "你写的时候这件事已经不在等你了。"
@@ -10943,9 +10951,14 @@ msgstr "接着上次的对话"
 
 #: src/components/home/AnswerRow.tsx
 #: src/components/home/SaidRow.tsx
+#: src/components/items/Next.tsx
 #: src/components/OwnerList.tsx
 msgid "接着做"
 msgstr "接着做"
+
+#: src/components/items/Next.tsx
+msgid "接着做会从断开的地方继续。"
+msgstr "接着做会从断开的地方继续。"
 
 #: src/components/chat/Composer.tsx
 msgid "接着哪件，还是新开，由 Alex 判断"
@@ -13937,6 +13950,10 @@ msgstr "没保存成功：{0}"
 #: src/shell/CommandPalette.tsx
 msgid "没做完"
 msgstr "没做完"
+
+#: src/components/items/Next.tsx
+msgid "没做完，先放着了"
+msgstr "没做完，先放着了"
 
 #. placeholder {0}: stop.why
 #: src/components/chat/Talk.tsx

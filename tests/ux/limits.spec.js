@@ -3,7 +3,7 @@ import { feishuTown, ownerInFeishu } from "./feishu-town.js";
 import { test, expect, capture, visit } from "./fixture.js";
 import { answers, count, here, inPanel, mine, openBar, place, runBy, settled } from "./home.js";
 import { asks } from "./tools.js";
-import { group, inGroup, nextStep, openedItem } from "./items.js";
+import { group, inGroup, itemRow, nextStep, openedItem, openItem } from "./items.js";
 
 // 额度用完、又没有别家能接的，到它自己报的时刻接着做。替身几秒后就恢复，或者两小时后才恢复。
 test.use({ initialPermission: "auto", entry: "domain" });
@@ -35,11 +35,13 @@ for (const { from, width, entry } of [
   { from: "时间线", width: 1440, entry: "domain" },
   { from: "对话", width: 390, entry: "domain" },
   { from: "进度页", width: 390, entry: "local" },
+  { from: "进度页", width: 1440, entry: "domain" },
 ])
   test.describe(from, () => {
     test.use({ entry, viewport: { width, height: 844 } });
 
     test(`额度用完写明几点自己接着做，在${from}点「不用了」就不等了，三处一起变 ${entry} ${width}`, async ({ page, request }) => {
+      test.setTimeout(60_000);
       await hits(page, "整理值班手册 " + twoHours);
       const see = {
         时间线: () => page.goto("/"),
@@ -70,10 +72,18 @@ for (const { from, width, entry } of [
       await noNeed(page).click();
       if (from === "进度页") {
         await expect(page.locator(".toast").filter({ hasText: "好，到点不接着做了。" })).toBeVisible();
-        await expect(openedItem(page), "没做完就写没做完").toHaveAttribute("data-state", "stuck");
+        await expect(openedItem(page), "说了不用，就收起来").toHaveAttribute("data-state", "off");
+        await expect(nextStep(page), "没做完就写没做完").toContainText("没做完，先放着了");
         await see.进度页();
-        await expect(page.getByText("还没有事项")).toBeVisible();
+        await expect(page.getByText("没有在做的", { exact: true })).toBeVisible();
         await expect(lane.locator("[data-item]")).toHaveCount(0);
+        await page.goto("/missions");
+        await expect(page.getByText("没有要你处理的")).toBeVisible();
+        await expect(page.getByRole("tab", { name: /^要你处理/ }), "也不算进数里").toHaveText("要你处理");
+        await page.goto("/missions?view=all");
+        await expect(itemRow(page), "全部里还找得到").toHaveCount(1);
+        await expect(inGroup(page, "off")).toContainText("整理值班手册");
+        await capture(page, "put-aside");
       }
       for (const where of from === "对话" ? ["对话", "时间线"] : ["时间线", "对话"]) {
         if (where !== from) await see[where](); // 点的那一处不用重开就变
@@ -84,6 +94,14 @@ for (const { from, width, entry } of [
       }
       const left = await progress(request);
       expect([left.waiting ?? [], left.owner ?? []], "说了不用，也不再等他").toEqual([[], []]);
+      if (from === "进度页") {
+        await openItem(page, "整理值班手册", { state: "off" });
+        await nextStep(page).getByRole("button", { name: "接着做", exact: true }).click();
+        await expect(openedItem(page), "打开还能接着做").toHaveAttribute("data-state", "done");
+        await page.goto("/missions?view=all");
+        await expect(itemRow(page)).toHaveCount(1);
+        await expect(inGroup(page, "off")).toHaveCount(0);
+      }
     });
   });
 

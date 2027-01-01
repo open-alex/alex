@@ -1134,7 +1134,7 @@ export interface WorkResult<P = Product> extends ReviewNote {
   /** His own words that it began with. */
   said?: string;
   thread_id: string;
-  /** That he set up for it himself. */
+  /** The goal it was made for. */
   mission_id?: string;
   /** His word on it: done, or dropped. */
   closed?: string;
@@ -1354,6 +1354,8 @@ export interface ProgressSnapshot {
   replied?: ProgressItem[];
   idle?: ProgressItem[];
   interrupted?: ProgressItem[];
+  /** Broke off, and nobody waits for it any more. It can still go on. */
+  shelved?: ProgressItem[];
   doing: ProgressItem[];
   owner: ProgressItem[];
   waiting: ProgressItem[];

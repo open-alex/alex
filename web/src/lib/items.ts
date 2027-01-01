@@ -42,6 +42,8 @@ export interface Item {
   quiet?: boolean;
   /** It came to an end, and he has not said that it is done. */
   unsaid?: boolean;
+  /** A conversation that broke off and was put aside. It can go on from there. */
+  broke?: ProgressItem;
   /** Only here because its address was opened. No list has it, so it is not counted in one. */
   apart?: boolean;
   thread?: string;
@@ -99,6 +101,7 @@ function stateOf(it: Item): ItemState {
   // What runs or asks after the end of it still counts. That something was made, or is missing, does not.
   if (ended) return now && now !== "review" && now !== "todo" && !(it.desk && now === "stuck") ? now : ended;
   if (now) return now;
+  if (it.broke) return "off";
   const made = it.results.map(resultState);
   return FIRST.find((state) => made.includes(state)) ?? (it.mission?.Status === "paused" ? "wait" : "todo");
 }
@@ -122,27 +125,34 @@ export function gather({ progress, results = [], missions = [], missionTitle = (
 
   // The desk has settled already which records are one matter. Without it, only what was sorted out of the replies is listed there.
   const desk = progress?.desk, matters = desk ?? progress?.home?.filter((m) => m.remainder || m.classified) ?? [];
+  // A matter may know only what was made, and the result knows its goal. A matter that names the goal itself comes first.
+  const goals = new Map(results.map((r) => [r.id, r.mission_id])), named = new Set(matters.map((m) => m.mission_id));
   for (const m of matters) {
-    const known = m.mission_id && by.get(m.mission_id) || m.result_id && by.get(m.result_id);
+    const goal = m.mission_id || (m.result_id && !named.has(goals.get(m.result_id)) ? goals.get(m.result_id) : undefined);
+    const known = goal && by.get(goal) || m.result_id && by.get(m.result_id);
     const it = known && !known.desk ? known : put(m.title, m.id);
     it.desk = m;
     it.thread = m.thread_id;
-    name(it, m.mission_id, m.result_id, m.id);
+    name(it, goal, m.result_id, m.id);
   }
   for (const m of missions) {
     const it = by.get(m.ID) ?? put(missionTitle(m), m.ID);
     it.mission = m;
     it.title = missionTitle(m) || it.title;
   }
-  // Of a result whose conversation is at it the Hub repeats what it is at. When that is the word of a goal, the result was made for it.
-  const goals = new Map([...progress?.owner ?? [], ...progress?.doing ?? [], ...progress?.waiting ?? []].filter((op) => op.mission_id && op.detail).map((op) => [op.thread_id + "\n" + op.detail, op.mission_id!]));
   for (const r of results) {
     if (by.get(r.id)?.results.some((x) => x.id === r.id)) continue;
-    const goal = r.mission_id ?? (!r.closed && (r.state === "doing" || r.state === "owner") ? goals.get(r.thread_id + "\n" + r.detail) : undefined);
-    const it = by.get(r.id) ?? (goal ? by.get(goal) ?? put(r.title, goal) : put(r.title));
+    const it = by.get(r.id) ?? (r.mission_id ? by.get(r.mission_id) ?? put(r.title, r.mission_id) : put(r.title));
     name(it, r.id);
     it.results.push(r);
     it.thread ??= r.thread_id;
+  }
+
+  for (const item of progress?.shelved ?? []) {
+    if (by.has(item.thread_id!)) continue;
+    const it = put(item.title, item.thread_id);
+    it.broke = item;
+    it.thread = item.thread_id;
   }
 
   for (const lane of LANES) for (const item of progress?.[lane] ?? []) {
@@ -157,6 +167,7 @@ export function gather({ progress, results = [], missions = [], missionTitle = (
     if (!it) {
       if (desk) continue; // it has been dealt with, or belongs to a matter that is listed
       if (item.recorded) continue;
+      if ((lane === "done" || lane === "replied" || lane === "idle") && !item.mission_id && by.get(item.thread_id!)?.broke) continue;
       // What was made says more than that there was a reply.
       if ((lane === "done" || lane === "replied") && !item.mission_id && results.some((r) => r.threads.some((x) => x.id === item.thread_id))) continue;
       it = by.get(item.mission_id || own(item)) ?? put(item.title, item.mission_id || own(item));
@@ -170,7 +181,7 @@ export function gather({ progress, results = [], missions = [], missionTitle = (
     it.state = stateOf(it);
     it.quiet = it.desk?.state === "answer_only" || undefined;
     it.unsaid = it.state === "done" && !it.quiet && it.mission?.Status !== "completed" && !it.results.some((r) => r.closed === "done") || undefined;
-    it.at = latest(it.desk?.since, ...it.ops.map((op) => op.item.since), ...it.results.map((r) => r.changed_at || r.at), it.desk || it.ops.length || it.results.length ? undefined : it.mission?.UpdatedAt) || it.mission?.UpdatedAt || "";
+    it.at = latest(it.desk?.since, it.broke?.since, ...it.ops.map((op) => op.item.since), ...it.results.map((r) => r.changed_at || r.at), it.desk || it.broke || it.ops.length || it.results.length ? undefined : it.mission?.UpdatedAt) || it.mission?.UpdatedAt || "";
   }
   return list.sort((a, b) => time(b.at) - time(a.at) || (a.id < b.id ? 1 : -1));
 }

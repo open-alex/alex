@@ -436,6 +436,8 @@ func showDesk(ctx context.Context, h *Hub, d frontDesk, p *Progress) error {
 			rows[id] = row
 		}
 	}
+	// What a retry stands for, or a result that is listed, is there already.
+	p.Shelved = records.shelved(p, d.On, func(tid domain.ThreadID) bool { return retried[tid] || latest[tid] != "" })
 	remaining, err := h.store.DeskRemainders(ctx, "")
 	if err != nil {
 		return err

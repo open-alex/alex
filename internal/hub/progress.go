@@ -97,6 +97,7 @@ type Progress struct {
 	Replied     []ProgressItem `json:"replied"`
 	Idle        []ProgressItem `json:"idle"`
 	Interrupted []ProgressItem `json:"interrupted"`
+	Shelved     []ProgressItem `json:"shelved,omitempty"` // did not get done, and nobody waits for them any more
 	Summary     string         `json:"summary"`
 	CanAnswer   bool           `json:"can_answer"`
 	Doing       []ProgressItem `json:"doing"`
