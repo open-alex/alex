@@ -40,15 +40,19 @@ test("a goal with two results is one row, and both of their links find it", () =
   assert.equal(items[0].results.length, 2);
   assert.equal(find(items, "res_2").id, "mis_1");
 });
-test("made for a goal that still waits, it stands with the goal and not as under way", () => {
+test("made for a goal, it stands with the goal while that waits and after it has ended", () => {
   const waits = op({ mission_id: "mis_1", thread_id: "thr_1", phase: "waiting", detail: "waits for its release" });
-  const made = (more) => result("res_1", { thread_id: "thr_1", state: "doing", detail: waits.detail, ...more });
-  const one = gather({ progress: progress({ waiting: [waits] }), results: [made()], missions: [mission("mis_1")] });
+  const made = (more) => result("res_1", { thread_id: "thr_1", mission_id: "mis_1", ...more });
+  const one = gather({ progress: progress({ waiting: [waits] }), results: [made({ state: "doing", detail: waits.detail })], missions: [mission("mis_1")] });
   assert.deepEqual(states(one), { mis_1: "wait" });
   assert.equal(find(one, "res_1"), one[0]);
-  // Something else the same conversation is at, or that was done before, is a thing of its own.
-  assert.equal(gather({ progress: progress({ waiting: [waits] }), results: [made({ detail: "writes the notes" })] }).length, 2);
-  assert.equal(gather({ progress: progress({ waiting: [waits] }), results: [made({ state: "done", detail: "" })] }).length, 2);
+  assert.deepEqual(states(gather({ results: [made()], missions: [mission("mis_1", "completed")] })), { mis_1: "done" });
+  // The desk knows the result alone, or both of them.
+  const desk = (...of) => gather({ progress: progress({ desk: of }), results: [made()], missions: [mission("mis_1", "completed")] });
+  assert.deepEqual(states(desk(matter("thr_1", "delivered", { result_id: "res_1" }))), { mis_1: "done" });
+  assert.deepEqual(states(desk(matter("thr_1", "delivered", { result_id: "res_1" }), matter("mis_1", "doing", { mission_id: "mis_1" }))), { mis_1: "doing", res_1: "review" });
+  // What does not name the goal is not taken for it, whatever its conversation is at.
+  assert.equal(gather({ progress: progress({ waiting: [waits] }), results: [made({ mission_id: undefined, state: "doing", detail: waits.detail })] }).length, 2);
 });
 test("the desk says what state its matters are in", () => {
   const desk = ["owner", "failed", "undelivered", "delivered", "replied", "unverified", "doing", "waiting", "idle", "answer_only"].map((state) => matter(state, state));

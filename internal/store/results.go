@@ -25,6 +25,7 @@ type Result struct {
 	Guessed bool             `json:"-"`                    // generated for a product, not a separately named result
 	Reached bool             `json:"-"`                    // the mission is completed
 	Made    bool             `json:"-"`                    // something came of it
+	Under   domain.MissionID `json:"-"`                    // the goal of its conversation, if that was there before it
 	Project string           `json:"project_id,omitempty"`
 	At      time.Time        `json:"at"`
 	Changed time.Time        `json:"changed_at"`
@@ -177,7 +178,7 @@ func (s *Store) ResultOutlines(ctx context.Context) ([]Result, error) {
 // results reads his results where that holds, with these fields of the products and with
 // the conversations of those that parts selects.
 func (s *Store) results(ctx context.Context, said, where, fields, parts, ids string) ([]Result, error) {
-	rows, err := s.reader.QueryContext(ctx, `SELECT r.id,r.title,r.summary,r.thread_id,r.mission_id,r.closed,EXISTS(SELECT 1 FROM missions m WHERE m.id=r.mission_id AND m.status='completed'),EXISTS(SELECT 1 FROM products WHERE result_id=r.id),coalesce(t.project_id,''),r.created_at,r.changed_at,`+said+hisResults+where+` ORDER BY r.changed_at DESC,r.rowid DESC`, ids)
+	rows, err := s.reader.QueryContext(ctx, `SELECT r.id,r.title,r.summary,r.thread_id,r.mission_id,r.closed,EXISTS(SELECT 1 FROM missions m WHERE m.id=r.mission_id AND m.status='completed'),EXISTS(SELECT 1 FROM products WHERE result_id=r.id),coalesce(t.project_id,''),r.created_at,r.changed_at,coalesce(t.mission_id,''),coalesce((SELECT created_at FROM missions WHERE id=t.mission_id),''),`+said+hisResults+where+` ORDER BY r.changed_at DESC,r.rowid DESC`, ids)
 	if err != nil {
 		return nil, err
 	}
@@ -186,11 +187,14 @@ func (s *Store) results(ctx context.Context, said, where, fields, parts, ids str
 	at := map[string]int{}
 	for rows.Next() {
 		var r Result
-		var begun, changed string
-		if err = rows.Scan(&r.ID, &r.Title, &r.Summary, &r.Thread, &r.Mission, &r.Closed, &r.Reached, &r.Made, &r.Project, &begun, &changed, &r.Said); err != nil {
+		var begun, changed, goal string
+		if err = rows.Scan(&r.ID, &r.Title, &r.Summary, &r.Thread, &r.Mission, &r.Closed, &r.Reached, &r.Made, &r.Project, &begun, &changed, &r.Under, &goal, &r.Said); err != nil {
 			return nil, err
 		}
 		r.At, r.Changed, r.Said, r.Threads, r.Products = parseTime(begun), parseTime(changed), publicMessageText(r.Said), []ResultThread{}, []Product{}
+		if r.At.Before(parseTime(goal)) {
+			r.Under = ""
+		}
 		at[r.ID] = len(out)
 		out = append(out, r)
 	}
