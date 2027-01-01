@@ -63,8 +63,8 @@ func TestSummingUpLeavesOneLine(t *testing.T) {
 	}
 }
 
-// The line remains visible on the main desk even if the owner spoke elsewhere.
-// Each disclosure belongs to its own event, never to the latest session usage.
+// The line stays off the main desk when it was another conversation, and can still be
+// opened from there. Each disclosure belongs to its own event, never to the latest session usage.
 func TestCompactionOnTimeline(t *testing.T) {
 	k := newTalk(t)
 	k.h.cfg.PrivateWeb = privateTestHub(t).cfg.PrivateWeb
@@ -90,8 +90,8 @@ func TestCompactionOnTimeline(t *testing.T) {
 		t.Fatal(err)
 	}
 	desk := timelineOf(t, k.h, "").Rows
-	if len(desk) != 2 || desk[1].ID != row.ID || desk[1].Thread.ID != cmd.ThreadID || desk[1].Thread.Title == "" || !desk[1].At.Equal(row.At) {
-		t.Fatalf("wrong desk: %s", reads(desk))
+	if len(desk) != 0 {
+		t.Fatalf("the desk shows another conversation: %s", reads(desk))
 	}
 	for _, path := range []string{"/api/v1/timeline", "/api/v1/threads/" + string(cmd.ThreadID)} {
 		k.wantOut(string(k.call("GET", path, nil)), "保留交接时间", "example1234")
@@ -102,6 +102,54 @@ func TestCompactionOnTimeline(t *testing.T) {
 	}
 	if wholeOf(t, k.h, rows[1].ID).Compaction != nil {
 		t.Fatal("older line acquired details")
+	}
+}
+
+// The desk says when it summed itself up, and only then. What others did in between
+// takes no place on a page, nor does it make one that is empty.
+func TestDeskTellsOnlyItsOwnCompactions(t *testing.T) {
+	r := newDeskRig(t, domain.HarnessCC)
+	r.h.cfg.PrivateWeb = privateTestHub(t).cfg.PrivateWeb
+	seq := int64(1000)
+	compacts := func(cmd protocol.DispatchCommandParams) {
+		seq++
+		raw, _ := json.Marshal(ending(cmd, map[string]any{}))
+		r.h.handleNodeEvent(t.Context(), protocol.NodeEventParams{Seq: seq, SessionID: cmd.SessionID, EventType: protocol.EventContextCompacted, Payload: raw})
+	}
+	other := r.says("单独核对八月账单", map[string]any{"force_new_session": true})
+	work := r.work(other.ThreadID, 1)
+	for range 5 {
+		compacts(work)
+	}
+	r.ends(work, "账单核对完了")
+	r.desk = ""
+	r.says("今天有什么安排", nil)
+	cmd := r.turn(1)
+	compacts(cmd)
+	r.settles(cmd, "done", "", eventAbout(t, cmd, "今天有什么安排"))
+	r.ends(cmd, "没有安排")
+
+	var own, pages int
+	for query := "?limit=1"; ; pages++ {
+		page := timelineOf(t, r.h, query)
+		if len(page.Rows) == 0 || pages > 20 {
+			t.Fatalf("page %d is empty or without end", pages)
+		}
+		for _, row := range page.Rows {
+			if row.Kind != "compacted" {
+				continue
+			}
+			if own++; row.Thread.ID != r.desk {
+				t.Fatalf("compaction of another conversation on the desk: %s", reads(page.Rows))
+			}
+		}
+		if page.Before == "" {
+			break
+		}
+		query = fmt.Sprintf("?limit=1&before=%s", page.Before)
+	}
+	if own != 1 {
+		t.Fatalf("the desk tells %d of its own, not 1", own)
 	}
 }
 
