@@ -4,7 +4,10 @@ import { api, type ToolRunSummary } from "@/api/client";
 import { isRunningStatus } from "@/components/chat/LiveExecutionTimeline";
 
 /** 取过的一直留着，换了地方、收起再打开都不用再等。 */
-const textOf = (id = "") => queryOptions({ queryKey: ["step", id], queryFn: ({ signal }) => api.step(id, signal), staleTime: Infinity, gcTime: Infinity });
+const textOf = (id = "") => queryOptions({
+  queryKey: ["step", id], queryFn: ({ signal }) => api.step(id, signal), staleTime: Infinity, gcTime: Infinity,
+  networkMode: "always", // 断网时也去读，读不到就写没读到，不会一直写正在读取
+});
 
 /** 做完的一步，命令的输出、交给工具的内容点开才取。step 是取到以后的样子，还没取到时 more 照旧是 true。 */
 export function useStepText(step: ToolRunSummary, open: boolean) {

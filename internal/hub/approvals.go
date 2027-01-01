@@ -453,12 +453,9 @@ type approvalView struct {
 	Shown  *feishu.PresentedApproval `json:",omitempty"`
 }
 
-// approvalViews lists requests for display, for one conversation unless tid is empty.
-func approvalViews(h *Hub, list []domain.Approval, tid domain.ThreadID) (out []approvalView) {
+// approvalViews lists requests for display.
+func approvalViews(h *Hub, list []domain.Approval) (out []approvalView) {
 	for _, a := range list {
-		if tid != "" && a.ThreadID != tid {
-			continue
-		}
 		a.Payload = protocol.MaskApproval(a.Payload)
 		v := approvalView{Approval: a}
 		if a.Status == domain.ApprovalPending {

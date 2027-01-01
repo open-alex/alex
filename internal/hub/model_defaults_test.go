@@ -89,7 +89,7 @@ func TestDefaultModelFleet(t *testing.T) {
 		}
 		check("one", "")
 		check("", b.id)
-		if got := previewModels(ctx, h, h.GetModelTiers(ctx))["workhorse"].(map[string]any)["node"]; got != b.id {
+		if got := previewModels(h, readChoices(ctx, h))["workhorse"].(map[string]any)["node"]; got != b.id {
 			t.Fatal(got)
 		}
 		for i := 3; i <= 10; i++ {
@@ -106,7 +106,7 @@ func TestDefaultModelFleet(t *testing.T) {
 		main.AllowedNodeIDs = []domain.NodeID{a.id}
 		tierHas(t, h, "workhorse", main)
 		check("", "")
-		if got := previewModels(ctx, h, h.GetModelTiers(ctx))["workhorse"].(map[string]any)["node"]; got != nil {
+		if got := previewModels(h, readChoices(ctx, h))["workhorse"].(map[string]any)["node"]; got != nil {
 			t.Fatal(got)
 		}
 	}

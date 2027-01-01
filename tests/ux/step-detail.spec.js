@@ -75,13 +75,16 @@ for (const width of [1440, 390]) test(`做完的步骤点开才取输出，取�
   await page.locator("[data-trace-cmd][aria-expanded=true]").click();
   await expect(card(page)).toHaveCount(0);
 
-  await page.route("**/api/v1/steps/*", (r) => r.fulfill({ status: 502, body: "" }));
+  // Alex 出错和整个断网是两回事，都要说没读到。
+  if (width === 1440) await page.route("**/api/v1/steps/*", (r) => r.fulfill({ status: 502, body: "" }));
+  else await page.context().setOffline(true);
   await row(page, "check_list").click();
   await expect(card(page).getByRole("status")).toHaveText("正在读取…");
   await expect(card(page).getByRole("button", { name: /复制/ }), "没读全的不给复制").toHaveCount(0);
   await expect(card(page).getByRole("alert")).toContainText("没读到");
   await capture(page, "unread-" + width);
-  await page.unroute("**/api/v1/steps/*");
+  if (width === 1440) await page.unroute("**/api/v1/steps/*");
+  else await page.context().setOffline(false);
   await card(page).getByRole("button", { name: "再试一次" }).click();
   await expect(card(page)).toContainText("一共 64 条，没有缺的");
   await expect(card(page).getByRole("alert")).toHaveCount(0);

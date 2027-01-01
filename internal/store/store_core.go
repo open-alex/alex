@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"strings"
 	"time"
 
@@ -360,6 +361,13 @@ func (s *Store) SetNodeStatus(ctx context.Context, nodeID domain.NodeID, status 
 	return err
 }
 
+// NodeAckSeq is the last record of a device that was confirmed to it. It is read for
+// every piece of an answer, so it leaves out all else that is known of the device.
+func (s *Store) NodeAckSeq(ctx context.Context, nodeID domain.NodeID) (seq int64, err error) {
+	err = s.reader.QueryRowContext(ctx, `SELECT last_hub_event_seq FROM nodes WHERE id=?`, string(nodeID)).Scan(&seq)
+	return seq, err
+}
+
 func (s *Store) UpdateNodeAckSeq(ctx context.Context, nodeID domain.NodeID, seq int64) error {
 	_, err := s.writer.ExecContext(ctx,
 		`UPDATE nodes SET last_hub_event_seq=MAX(last_hub_event_seq, ?), last_seen_at=? WHERE id=?`,
@@ -481,7 +489,7 @@ func (s *Store) GetNode(ctx context.Context, nodeID domain.NodeID) (domain.Node,
 			}
 			h.NodeID = n.ID
 			h.Harness = domain.HarnessKind(hk)
-			_ = json.Unmarshal([]byte(capJSON), &h.Capabilities)
+			h.Capabilities, h.Catalog = s.readCapabilities(id+"|"+hk, capJSON)
 			n.Harnesses = append(n.Harnesses, h)
 		}
 		if err := rows.Err(); err != nil {
@@ -489,6 +497,33 @@ func (s *Store) GetNode(ctx context.Context, nodeID domain.NodeID) (domain.Node,
 		}
 	}
 	return n, nil
+}
+
+// parsedCapabilities is what an executor told of itself: the text in the database, and what it says.
+type parsedCapabilities struct {
+	text         string
+	capabilities map[string]any
+	catalog      *domain.HarnessCatalog
+}
+
+// readCapabilities parses that text once for as long as the database has the same. It is
+// tens of KB of models, and only changes when the device looks at them again. Comparing it
+// is cheap, and whoever writes it need not know that it is kept. Only the map is the
+// caller's own, what is in it is shared.
+func (s *Store) readCapabilities(whose, text string) (map[string]any, *domain.HarnessCatalog) {
+	kept, _ := s.parsed.Load(whose)
+	it, known := kept.(parsedCapabilities)
+	if !known || it.text != text {
+		it = parsedCapabilities{text: text}
+		_ = json.Unmarshal([]byte(text), &it.capabilities)
+		var models struct {
+			Catalog domain.HarnessCatalog `json:"catalog"`
+		}
+		_ = json.Unmarshal([]byte(text), &models)
+		it.catalog = &models.Catalog
+		s.parsed.Store(whose, it)
+	}
+	return maps.Clone(it.capabilities), it.catalog
 }
 
 func (s *Store) ListNodes(ctx context.Context) ([]domain.Node, error) {

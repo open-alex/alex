@@ -128,7 +128,7 @@ func (h *Hub) UpdateBudgetConfig(ctx context.Context, cfg BudgetConfig) (BudgetS
 	if err := h.store.SetSystemState(ctx, budgetConfigKey, string(b)); err != nil {
 		return BudgetStatus{}, err
 	}
-	out, err := h.changeBudget(ctx, func(st *BudgetState, spent store.CostSummary) {
+	out, err := h.changeBudget(ctx, true, func(st *BudgetState, spent store.CostSummary) {
 		// A new limit is about the whole day. One that was raised, and not by
 		// enough, must not stop what the owner has let go on.
 		if limit != was && (limit < was || spent.CostUSD < limit) {
@@ -152,11 +152,16 @@ func (h *Hub) loadBudgetStateLocked(ctx context.Context) BudgetState {
 	return st
 }
 
-// changeBudget saves what change makes of the state.
-func (h *Hub) changeBudget(ctx context.Context, change func(st *BudgetState, spent store.CostSummary)) (BudgetStatus, error) {
+// changeBudget saves what change makes of the state. What the day cost is added up from
+// all its reports, so only for the owner to see, or if there is a limit to hold it against.
+func (h *Hub) changeBudget(ctx context.Context, shown bool, change func(st *BudgetState, spent store.CostSummary)) (BudgetStatus, error) {
 	h.budget.mu.Lock()
 	defer h.budget.mu.Unlock()
-	st, spent := h.loadBudgetStateLocked(ctx), h.spentToday(ctx)
+	cfg, st := h.GetBudgetConfig(ctx), h.loadBudgetStateLocked(ctx)
+	var spent store.CostSummary
+	if shown || cfg.DailyCostLimitUSD > 0 {
+		spent = h.spentToday(ctx)
+	}
 	before := st
 	if spent.CostUSD > 0 {
 		// The records may say less than when the day was resumed: an older program
@@ -173,7 +178,7 @@ func (h *Hub) changeBudget(ctx context.Context, change func(st *BudgetState, spe
 			return BudgetStatus{}, err
 		}
 	}
-	return budgetStatus(h.GetBudgetConfig(ctx), st, spent), nil
+	return budgetStatus(cfg, st, spent), nil
 }
 
 // GetBudgetStatus returns the limits, what was counted, and whether automatic work is stopped.
@@ -186,13 +191,16 @@ func (h *Hub) GetBudgetStatus(ctx context.Context) BudgetStatus {
 
 // IsBudgetPaused reports whether scheduled tasks and missions have to wait.
 func (h *Hub) IsBudgetPaused(ctx context.Context) (bool, string) {
+	if h.GetBudgetConfig(ctx).DailyCostLimitUSD <= 0 {
+		return false, ""
+	}
 	st := h.GetBudgetStatus(ctx)
 	return st.Paused, st.PauseReason
 }
 
 // ResumeBudget lets automatic work go on for another full limit today.
 func (h *Hub) ResumeBudget(ctx context.Context) (BudgetStatus, error) {
-	out, err := h.changeBudget(ctx, func(st *BudgetState, spent store.CostSummary) { st.ResumedAtUSD, st.PauseTold = spent.CostUSD, false })
+	out, err := h.changeBudget(ctx, true, func(st *BudgetState, spent store.CostSummary) { st.ResumedAtUSD, st.PauseTold = spent.CostUSD, false })
 	if err == nil {
 		h.bus.Publish("budget.resumed", out)
 	}
@@ -203,7 +211,7 @@ func (h *Hub) ResumeBudget(ctx context.Context) (BudgetStatus, error) {
 // reaches the daily limit publishes budget.paused and leaves an alert.
 func (h *Hub) noteUsageReported(ctx context.Context, session domain.SessionID) error {
 	cfg, told := h.GetBudgetConfig(ctx), false
-	out, err := h.changeBudget(ctx, func(st *BudgetState, spent store.CostSummary) {
+	out, err := h.changeBudget(ctx, false, func(st *BudgetState, spent store.CostSummary) {
 		h.budget.reported[session] = true
 		st.ConsecutiveUsageUnknown = 0
 		paused := budgetStatus(cfg, *st, spent).Paused
@@ -224,7 +232,7 @@ func (h *Hub) noteUsageReported(ctx context.Context, session domain.SessionID) e
 
 // noteTurnEnded counts the answers that came without any usage.
 func (h *Hub) noteTurnEnded(ctx context.Context, session domain.SessionID, answered bool) error {
-	_, err := h.changeBudget(ctx, func(st *BudgetState, _ store.CostSummary) {
+	_, err := h.changeBudget(ctx, false, func(st *BudgetState, _ store.CostSummary) {
 		if answered && !h.budget.reported[session] {
 			st.ConsecutiveUsageUnknown++
 			st.TodayUsageUnknownCount++

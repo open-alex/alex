@@ -26,7 +26,8 @@ type TurnTaking struct {
 	Attempts []protocol.TurnTimes `json:"attempts"`
 }
 
-// LatestTimes lists the turns that began last, the latest first.
+// LatestTimes lists the turns that were written down last, the latest first. A step of a
+// matter is written down when it is planned, which may be long before it runs.
 func (s *Store) LatestTimes(ctx context.Context, most int) ([]TurnTaking, error) {
 	rows, err := s.reader.QueryContext(ctx, `SELECT i.id,coalesce(json_extract(i.item,'$.thread_id'),''),i.node_id,coalesce(s.harness,''),i.status,i.times
  FROM instructions i LEFT JOIN sessions s ON s.id=i.session_id WHERE i.times<>'' ORDER BY i.rowid DESC LIMIT ?`, most)

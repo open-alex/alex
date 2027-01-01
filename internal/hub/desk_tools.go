@@ -116,6 +116,7 @@ func deskStart(ctx context.Context, h *Hub, sess domain.Session, th domain.Threa
 	// He may allow less by now than when he said it.
 	req.placed = true
 	req.PermissionMode = lesser(sess.PermissionMode, turnTier(ctx, h, req, said))
+	ctx = timed(ctx)
 	// Where it is done is made out from the words as if he had said them on his page.
 	hearPlace(ctx, h, &req, "")
 	if err = inDefaultProject(ctx, h, &req); err == nil {

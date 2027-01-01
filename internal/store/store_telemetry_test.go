@@ -1,10 +1,12 @@
 package store
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"math"
 	"path/filepath"
+	"slices"
 	"testing"
 	"time"
 
@@ -418,7 +420,7 @@ func TestEachTurnCountsOnce(t *testing.T) {
 					t.Fatal(err)
 				}
 				same("status", all.InputTokens, all.CachedInputTokens, all.OutputTokens, all.TotalCostUSD)
-				by, err := s.GetHarnessUsageSummary(ctx)
+				by, err := s.HarnessUsageSince(ctx, time.Time{})
 				if err != nil {
 					t.Fatal(err)
 				}
@@ -519,7 +521,7 @@ func TestUsageCostReports(t *testing.T) {
 		t.Fatal(err)
 	}
 	check("status", status.TotalCostUSD, status.CostReports, status.EventCount)
-	models, err := s.GetHarnessUsageSummary(ctx)
+	models, err := s.HarnessUsageSince(ctx, time.Time{})
 	if err != nil || len(models) != 1 {
 		t.Fatalf("models: %+v, %v", models, err)
 	}
@@ -748,5 +750,41 @@ func TestBadPriceCannotReduceSpending(t *testing.T) {
 	sum, err := s.GetTelemetrySummary(ctx)
 	if err != nil || sum.TotalCostUSD != 0.5 || sum.EventCount != 5 || sum.CostReports != 1 {
 		t.Fatalf("got %+v %v", sum, err)
+	}
+}
+
+// The sidebar shows the sums of the usage page, without its details.
+func TestUsageByExecutorAddsUpToTheReport(t *testing.T) {
+	s, _ := openTestStore(t)
+	now := time.Date(2026, 12, 24, 4, 0, 0, 0, time.UTC)
+	for i, u := range []domain.UsageEvent{
+		{SessionID: "old", Harness: "codex", InputTokens: 7_000, OutputTokens: 7, CreatedAt: now.Add(-25 * time.Hour)},
+		{SessionID: "a", Harness: "codex", InputTokens: 900, CachedInputTokens: 400, OutputTokens: 30, CreatedAt: now.Add(-23 * time.Hour)},
+		{SessionID: "b", Harness: "cc", CostScope: "b", InputTokens: 10, CachedInputTokens: 500, OutputTokens: 40, CostUSD: 0.25, CreatedAt: now.Add(-2 * time.Hour)},
+		{SessionID: "b", Harness: "cc", CostScope: "b", InputTokens: 20, CachedInputTokens: 800, OutputTokens: 60, CostUSD: 0.5, CreatedAt: now.Add(-time.Hour)},
+		{SessionID: "c", InputTokens: 5, OutputTokens: 1, CreatedAt: now.Add(-time.Minute)},
+	} {
+		u.ID = fmt.Sprint("usg_", i)
+		if err := s.RecordUsage(t.Context(), u); err != nil {
+			t.Fatal(err)
+		}
+	}
+	rep, err := s.GetTelemetryUsage(t.Context(), "24h", now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	used, err := s.HarnessUsageSince(t.Context(), now.Add(-24*time.Hour))
+	if err != nil || len(used) != 3 || len(rep.ByHarness) != 3 {
+		t.Fatal(used, rep.ByHarness, err)
+	}
+	for _, u := range used {
+		k := slices.IndexFunc(rep.ByHarness, func(r UsageBreakdownRow) bool { return r.Key == cmp.Or(string(u.Harness), "unknown") })
+		if k < 0 {
+			t.Fatalf("no %q", u.Harness)
+		}
+		r := rep.ByHarness[k]
+		if got := (domain.HarnessUsage{Harness: u.Harness, Runs: r.Runs, InputTokens: r.InputTokens, CachedTokens: r.CachedTokens, OutputTokens: r.OutputTokens, CostUSD: r.CostUSD, CostReports: r.CostReports}); got != u {
+			t.Errorf("%+v, and the report says %+v", u, got)
+		}
 	}
 }

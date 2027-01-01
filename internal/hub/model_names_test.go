@@ -92,3 +92,25 @@ func TestAModelGoesByItsNameOnEachDevice(t *testing.T) {
 		t.Errorf("%v %v %v", n.ID, c, err)
 	}
 }
+
+// A device that turned a model down under the name it has there is passed over, though the
+// settings call it something else.
+func TestARefusedModelIsRefusedByAnyName(t *testing.T) {
+	h := newTestHub(t)
+	ctx := t.Context()
+	one, two := newStopDevice(t, h, "one"), newStopDevice(t, h, "two")
+	for _, d := range []*stopDevice{one, two} {
+		reportModels(t, h, d, "px/opus-5-6")
+	}
+	tierHas(t, h, "workhorse", domain.ModelCandidate{Harness: "cc", Model: "opus-5-6", Listed: true})
+	for refused, other := range map[*stopDevice]*stopDevice{one: two, two: one} {
+		for id, list := range map[domain.NodeID]string{refused.id: `["px/opus-5-6"]`, other.id: "[]"} {
+			if err := h.store.SetSystemState(ctx, refusedKey(id, "cc"), list); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if n, c, _, err := h.resolveTierCandidate(ctx, "workhorse", "", "", nil, domain.Session{}, nil); err != nil || n.ID != other.id {
+			t.Errorf("went to %s as %s, %v", n.Name, c.Model, err)
+		}
+	}
+}

@@ -260,9 +260,9 @@ func choose(ctx context.Context, h *Hub, c Classifier, q decide.Question) (verdi
 		had := time.Since(began)
 		if over := ctx.Err(); over != nil {
 			// It used up the time of those behind it, so the next question goes to them.
-			// One that got what others had left is not slow. Nor is the last one put to
+			// One that got what others had left is not slow. Nor is the last one awake put to
 			// rest for a single late answer: see tooLate.
-			if errors.Is(over, context.DeadlineExceeded) && had > time.Second && i+1 < len(c.Candidates) {
+			if errors.Is(over, context.DeadlineExceeded) && had > time.Second && slices.ContainsFunc(c.Candidates[i+1:], func(next ClassifierCandidate) bool { return !h.classifier.rests(next.id(), h.now()) }) {
 				h.classifier.rest(cand.id(), h.now())
 			}
 			return verdict{attempted: attempted, took: h.now().Sub(from)}, over
@@ -560,34 +560,29 @@ func askExecutor(ctx context.Context, h *Hub, node domain.NodeID, c ClassifierCa
 }
 
 func nodeForQuestion(ctx context.Context, h *Hub, c ClassifierCandidate) (domain.NodeID, error) {
-	return questionDevice(ctx, h, c.ModelCandidate, false)
+	return readChoices(ctx, h).questionDevice(h, c.ModelCandidate, false)
 }
 
 // A one-shot question never retries an executor in cooldown. For a title,
 // compare catalog support among devices for this candidate only.
-func questionDevice(ctx context.Context, h *Hub, c domain.ModelCandidate, title bool) (domain.NodeID, error) {
-	nodes, err := h.nodes.byLoad(ctx)
-	if err != nil {
-		return "", err
+func (from choices) questionDevice(h *Hub, c domain.ModelCandidate, title bool) (domain.NodeID, error) {
+	if from.err != nil {
+		return "", from.err
 	}
-	available, err := h.nodes.availability(ctx)
-	if err != nil {
-		return "", err
-	}
-	first := h.GetRuntimeConfig(ctx).DefaultNode
+	nodes, first := slices.Clone(from.nodes), from.config.DefaultNode
 	var support map[domain.NodeID]modelSupport
 	if title {
 		support = catalogSupport(nodes, []domain.ModelCandidate{c})[0]
 	}
 	nodes = slices.DeleteFunc(nodes, func(n domain.Node) bool {
 		c := c
-		if c.Model = nameOn(n, c.Harness, c.Model); !allowed(c, n) || !available.allows(n, c) || h.circuit != nil && h.circuit.IsBlocked(n.ID, c.Harness) {
+		if c.Model = nameOn(n, c.Harness, c.Model); !allowed(c, n) || !from.available.allows(n, c) || h.circuit != nil && h.circuit.IsBlocked(n.ID, c.Harness) {
 			return true
 		}
 		if h.spent.rests(spentKey(n.ID, c), h.now()) {
 			return true
 		}
-		return title && (support[n.ID] == unsupported || notThere(n, c.Harness, domain.PermPlan) != nil || slices.Contains(refusedModels(ctx, h, n.ID, c.Harness), c.Model))
+		return title && (support[n.ID] == unsupported || notThere(n, c.Harness, domain.PermPlan) != nil || slices.Contains(from.refused.of(n.ID, c.Harness), c.Model))
 	})
 	for i := range nodes {
 		if first != "" && (nodes[i].Name == first || string(nodes[i].ID) == first) {

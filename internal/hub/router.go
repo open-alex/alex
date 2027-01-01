@@ -118,6 +118,10 @@ func reachable(ctx context.Context, h *Hub, req *SendRequest, most int) ([]place
 	if err != nil {
 		return nil, err
 	}
+	chats, err := h.store.ChatsOf(ctx, threads)
+	if err != nil {
+		return nil, err
+	}
 	var out []place
 	var line []domain.ThreadID // a private chat of somebody else is one line of talk, and so is a topic in a group
 	for _, th := range threads {
@@ -128,7 +132,8 @@ func reachable(ctx context.Context, h *Hub, req *SendRequest, most int) ([]place
 			continue
 		}
 		taken := err == nil && sess.Status == domain.SessionDetachedExternal // the owner goes on with it in a terminal
-		p := place{Thread: th, shared: route == nil && !h.localProfileAllowed(ctx, th)}
+		ch := chats[th.ChatID]
+		p := place{Thread: th, shared: route == nil && !ownedIn(ctx, h, th.ID, ch)}
 		for _, d := range live {
 			if d.Item.ThreadID == th.ID {
 				p.running, p.turns = true, append(p.turns, d.Item.ID)
@@ -138,10 +143,6 @@ func reachable(ctx context.Context, h *Hub, req *SendRequest, most int) ([]place
 			p.running, p.turns = true, append(p.turns, handed.Run.ID)
 		}
 		if route != nil {
-			ch, err := h.store.GetChat(ctx, th.ChatID)
-			if err != nil {
-				return nil, err
-			}
 			if !pageConversation(ctx, h, *req, th) && (ch.ExternalChatID != req.ExternalChatID || (domain.IsExternalTrustDomain(req.ExternalChatID) && ch.TrustDomain != req.ExternalChatID)) {
 				continue
 			}

@@ -14,15 +14,23 @@ import (
 // the gateway knows, and nothing tells them apart. So what one was refused with
 // is kept, by device and executor, until the model works or the owner has the
 // list read again. An empty name is the one the executor uses by itself.
-func refusedModels(ctx context.Context, h *Hub, node domain.NodeID, runs domain.HarnessKind) (list []string) {
-	if raw, err := h.store.GetSystemState(ctx, refusedKey(node, runs)); err == nil {
-		_ = json.Unmarshal([]byte(raw), &list)
-	}
-	return list
+func refusedModels(ctx context.Context, h *Hub, node domain.NodeID, runs domain.HarnessKind) []string {
+	raw, _ := h.store.GetSystemState(ctx, refusedKey(node, runs))
+	return refusals{circuitKey(node, runs): raw}.of(node, runs)
 }
 
+const refusedPrefix = "refused-models:"
+
 func refusedKey(node domain.NodeID, runs domain.HarnessKind) string {
-	return "refused-models:" + circuitKey(node, runs)
+	return refusedPrefix + circuitKey(node, runs)
+}
+
+// refusals is the same for every device and executor.
+type refusals map[string]string
+
+func (r refusals) of(node domain.NodeID, runs domain.HarnessKind) (list []string) {
+	_ = json.Unmarshal([]byte(r[circuitKey(node, runs)]), &list)
+	return list
 }
 
 // tierFor is the tier a turn goes by. Said again in a conversation whose model

@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"sync"
 	"sync/atomic"
 	"time"
 
@@ -19,6 +20,7 @@ type Store struct {
 	path   string
 	writer *measuredWriter
 	reader *sql.DB
+	parsed sync.Map // what each executor of a device told of itself, see readCapabilities
 }
 
 // Open opens (or initializes) alex.db at dbPath with WAL + synchronous=NORMAL,

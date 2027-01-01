@@ -354,6 +354,7 @@ CREATE INDEX IF NOT EXISTS idx_routes_message ON routes(message_key);
 CREATE INDEX IF NOT EXISTS idx_threads_chat ON threads(chat_id, updated_at DESC);
 CREATE INDEX IF NOT EXISTS idx_sessions_thread ON sessions(thread_id, updated_at DESC);
 CREATE INDEX IF NOT EXISTS idx_messages_thread ON messages(thread_id, created_at ASC);
+CREATE INDEX IF NOT EXISTS idx_outbox_waiting ON outbox(created_at) WHERE status='pending';
 CREATE INDEX IF NOT EXISTS idx_approvals_status ON approvals(status, expires_at);
 DROP INDEX IF EXISTS idx_usage_session;
 CREATE INDEX IF NOT EXISTS idx_usage_in_session ON usage_events(session_id);

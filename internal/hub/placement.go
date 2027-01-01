@@ -552,7 +552,16 @@ func spelledOut(dir string, info protocol.WorkdirInfo) string {
 // directory that nobody knows to be anywhere else. Half in use, it also leaves
 // the work to one that has much less to do.
 func defaultNode(ctx context.Context, h *Hub, cwd string, runs domain.HarnessKind, among spots) domain.NodeID {
-	id := nodeNamed(ctx, h, h.GetRuntimeConfig(ctx).DefaultNode)
+	nodes, _ := h.nodes.byLoad(ctx)
+	return choices{config: h.GetRuntimeConfig(ctx), nodes: nodes}.defaultNode(h, cwd, runs, among)
+}
+
+func (c choices) defaultNode(h *Hub, cwd string, runs domain.HarnessKind, among spots) domain.NodeID {
+	id, nodes := domain.NodeID(c.config.DefaultNode), c.nodes
+	k := slices.IndexFunc(nodes, func(n domain.Node) bool { return n.ID == id || n.Name == string(id) })
+	if k >= 0 {
+		id = nodes[k].ID
+	}
 	if id == "" || !among.has(id) {
 		return ""
 	}
@@ -560,13 +569,10 @@ func defaultNode(ctx context.Context, h *Hub, cwd string, runs domain.HarnessKin
 	if given(cwd) != "" && (s.info == nil || s.info.Exists == nil) {
 		return id
 	}
-	n, err := h.store.GetNode(ctx, id)
-	if err != nil || !h.nodes.IsOnline(id) || runs != "" && !IsHarnessReady(n, runs) || !h.slots.spare(id) {
+	if k < 0 || !h.nodes.IsOnline(id) || runs != "" && !IsHarnessReady(nodes[k], runs) || !h.slots.spare(id) {
 		return ""
 	}
-	nodes, err := h.nodes.byLoad(ctx)
-	k := slices.IndexFunc(nodes, func(n domain.Node) bool { return n.ID == id })
-	if err != nil || k < 0 || pressure(nodes[k]) < 0.5 {
+	if pressure(nodes[k]) < 0.5 {
 		return id
 	}
 	if slices.ContainsFunc(nodes, func(n domain.Node) bool {
