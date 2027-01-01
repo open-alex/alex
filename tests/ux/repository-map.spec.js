@@ -41,13 +41,15 @@ for (const width of [390, 1440]) {
       await expect(page.getByRole("checkbox")).toHaveCount(0);
       await capture(page, "map");
       const detail = await inspectRepository(page, a);
-      await expect(detail).toContainText("github.com/acme/ui");
+      const facts = page.locator(".k-facts");
+      await expect(facts).toContainText("github.com/acme/ui");
       await expect(detail).toContainText("main");
-      await expect(detail).toContainText("Go");
+      await expect(facts).toContainText("Go");
+      await expect(facts, "没有会话就不写").not.toContainText("会话");
       await expect(detail.locator("[data-copy]")).toHaveCount(2);
       await expect(page).toHaveURL(/\/nodes[?]view=repo&repo=/);
       await page.reload();
-      await expect(detail).toContainText("github.com/acme/ui");
+      await expect(facts).toContainText("github.com/acme/ui");
       await capture(page, "detail");
       await leaveRepository(page);
       await click("批量关联");

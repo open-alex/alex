@@ -1966,8 +1966,8 @@ msgid "不填的话机器人谁都不理。不知道编号就先保存，再私�
 msgstr "If you leave this empty, the bot ignores everyone. If you don’t know your ID, save first, send the bot a direct message, then come back to the Channels page and select “This is me”."
 
 #: src/components/nodes/DeviceSessions.tsx
-msgid "不对的先在右边改掉，再确认。"
-msgstr "Correct any wrong ones on the right first, then confirm."
+msgid "不对的先改掉，再确认。"
+msgstr "Change the ones that are wrong, then confirm."
 
 #: src/components/chat/HostChoices.tsx
 msgid "不带项目去 {node} 并发送"

@@ -46,7 +46,7 @@ for (const width of [1440, 390, 320]) {
           await expect(button(page, "新建事项")).toBeVisible();
           await fits(page.locator("main"));
         } else if (name === "仓库") {
-          const view = (of) => page.getByRole("tab", { name: new RegExp("^" + of) });
+          const view = (of) => page.locator("main").getByRole("tab", { name: new RegExp("^" + of) });
           await expect(view(name)).toHaveAttribute("aria-selected", "true");
           await expect(button(page.locator("main"), "扫描仓库")).toBeVisible();
           if (width >= 768) await expect(bar(page).getByRole("link", { name: "设备", exact: true })).toHaveAttribute("aria-current", "page");

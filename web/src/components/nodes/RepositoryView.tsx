@@ -53,7 +53,7 @@ export function RepositoryView({ nodes, panel, show }: { nodes: NodeInfo[]; pane
     const where = device ? places[0]?.Branch : [...new Set(places.map((l) => l.Name))].join(t`、`);
     return (
       <Row key={r.ID} current={r.ID === shown?.ID} hooks={{ "data-repository-row": r.ID }} title={name} onOpen={() => navigate(repoAt(r.ID) + (by === "all" ? "" : "&by=" + by))}
-        lead={batch ? <Flex className="relative z-10"><Checkbox label={t`选择 ${name}`} disabled={!r.Locations.length} checked={batch.has(r.ID)} onChange={() => toggle(r.ID)} /></Flex> : <Glyph><FolderGit2 /></Glyph>}
+        lead={batch ? <Flex><Checkbox label={t`选择 ${name}`} disabled={!r.Locations.length} checked={batch.has(r.ID)} onChange={() => toggle(r.ID)} /></Flex> : <Glyph><FolderGit2 /></Glyph>}
         time={places.length ? t`${places.length} 个目录` : t`未扫描到`}
         note={[twin, link?.primary && t`主仓`, places.length > 0 && access(places, link), where].filter(Boolean).join(" · ") || r.Remote || t`没有远端`}
         end={project && r.projects.length < 2 ? undefined : r.projects.length > 1 ? t`${r.projects.length} 个项目共享` : r.projects[0]?.name ?? t`没有项目在用`} />

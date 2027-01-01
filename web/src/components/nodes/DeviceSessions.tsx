@@ -65,7 +65,7 @@ export function DeviceSessions({ node }: { node: NodeInfo }) {
               <Button variant={reviewing ? "ghost" : "secondary"} onClick={() => setReviewing(!reviewing)}>{reviewing ? t`先不确认` : t`核对建议`}</Button>
               {reviewing && !!shown.length && !list.isPlaceholderData && <Button variant="primary" loading={file.isPending} onClick={() => file.mutate(shown.map((s) => ({ source: s.source, id: s.id, project_id: s.project_id ?? "" })))}>{t`确认这 ${shown.length} 条`}</Button>}
             </>}>
-            {reviewing ? t`不对的先在右边改掉，再确认。` : t`确认后才归进项目。`}
+            {reviewing ? t`不对的先改掉，再确认。` : t`确认后才归进项目。`}
           </Notice>
         )}
         {broken.map((s) => <Text key={s.source} block size="xs" tone="warn">{t`${named(s.source)}：${s.problem ?? ""}`}</Text>)}
@@ -84,8 +84,8 @@ export function DeviceSessions({ node }: { node: NodeInfo }) {
                 onChange={(project_id) => file.mutate([{ source: s.source, id: s.id, project_id }])} />]} />
           ))}</Rows>}
         {!!shown.length && !reviewing && <Flex className="k-head">
-          {rest > 0 && limit < MOST && <Button variant="ghost" loading={list.isFetching && list.isPlaceholderData} onClick={() => setLimit(Math.min(limit + MORE, MOST))}>{t`还有 ${rest} 条，再看一些`}</Button>}
-          <Grow />{page?.scanned && <Text size="xs" tone="soft">{t`${formatRelativeTime(page.scanned)}扫描`}</Text>}
+          {rest > 0 && limit < MOST && <><Button variant="ghost" loading={list.isFetching && list.isPlaceholderData} onClick={() => setLimit(Math.min(limit + MORE, MOST))}>{t`还有 ${rest} 条，再看一些`}</Button><Grow /></>}
+          {page?.scanned && <Text size="xs" tone="soft">{t`${formatRelativeTime(page.scanned)}扫描`}</Text>}
         </Flex>}
       </Stack>
     </Sec>

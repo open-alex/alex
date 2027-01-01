@@ -1966,8 +1966,8 @@ msgid "不填的话机器人谁都不理。不知道编号就先保存，再私�
 msgstr "不填的话机器人谁都不理。不知道编号就先保存，再私聊机器人一句，回渠道页点「这是我」。"
 
 #: src/components/nodes/DeviceSessions.tsx
-msgid "不对的先在右边改掉，再确认。"
-msgstr "不对的先在右边改掉，再确认。"
+msgid "不对的先改掉，再确认。"
+msgstr "不对的先改掉，再确认。"
 
 #: src/components/chat/HostChoices.tsx
 msgid "不带项目去 {node} 并发送"
