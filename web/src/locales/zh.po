@@ -13122,7 +13122,7 @@ msgstr "没有匹配的配置。"
 msgid "没有发现要处理的。"
 msgstr "没有发现要处理的。"
 
-#: src/components/chat/DeviceFile.tsx
+#: src/api/deviceFile.ts
 msgid "没有取完，请再试一次。"
 msgstr "没有取完，请再试一次。"
 

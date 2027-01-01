@@ -72,18 +72,27 @@ function inTurn<T>(work: () => T) {
   return mine;
 }
 
-/** Changes the height of a block where it stands. What is being read stays: the text below it when the block
-    begins above the screen, the text above it otherwise. At its end the page stays there, since the words that
-    were about to show come along with the change. */
-export function inPlace(block: HTMLElement, change: () => void) {
+/** What a block is read in. What only moves sideways, like a wide table, can be told from it by having nothing below. */
+export function pageOf(block: HTMLElement) {
   let page = block.parentElement!;
-  while (page.parentElement && !/auto|scroll/.test(getComputedStyle(page).overflowY)) page = page.parentElement;
-  const { top, bottom } = block.getBoundingClientRect();
-  const above = top < page.getBoundingClientRect().top;
-  const rest = page.scrollHeight - page.scrollTop - page.clientHeight;
+  for (; page.parentElement; page = page.parentElement) {
+    const { overflowX, overflowY } = getComputedStyle(page);
+    if (/auto|scroll/.test(overflowY) && (page.scrollHeight > page.clientHeight || !/auto|scroll/.test(overflowX))) break;
+  }
+  return page;
+}
+
+/** Changes the height of a block where it stands. What is being read stays: the text below it when the block
+    begins above the line that is read, the text above it otherwise. That line is the edge of the screen, or as
+    far down as line says, in screens. At its end the page stays there, since the words that were about to show
+    come along with the change. */
+export function inPlace(block: HTMLElement, change: () => void, line = 0) {
+  const page = pageOf(block);
+  const above = block.getBoundingClientRect().top < page.getBoundingClientRect().top + line * page.clientHeight;
+  const { scrollTop, scrollHeight, clientHeight } = page;
   flushSync(change);
-  if (rest <= 100) page.scrollTop = page.scrollHeight - page.clientHeight - rest;
-  else if (above) page.scrollTop += block.getBoundingClientRect().bottom - bottom;
+  // By the page and not by the block: the space around that may change as well.
+  if (above || scrollHeight - scrollTop - clientHeight <= 100) page.scrollTop = scrollTop + page.scrollHeight - scrollHeight;
 }
 
 /** The diagram a piece of Mermaid stands for, in the colours of the page. Nothing while there is only its code to show. */
