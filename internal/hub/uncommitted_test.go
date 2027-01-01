@@ -975,7 +975,7 @@ func TestAPausedGoalSaysSo(t *testing.T) {
 		s.ends(s.running(), "failed")
 		s.checks("")
 	}
-	it := s.wants(mid, "等你", "paused", "连续 3 次没做完，已自动暂停。最后一次：模型服务出错。还有 1 个文件改了没提交：login.go。想接着做，在原对话里说一声。")
+	it := s.wants(mid, "等你", "paused", "连续 3 次没做完，已自动暂停。最后一次：执行器报了错。还有 1 个文件改了没提交：login.go。想接着做，在原对话里说一声。")
 	if it.Recheck == "" || !slices.Equal(it.Files, []string{"login.go"}) {
 		t.Fatalf("%+v", it)
 	}
