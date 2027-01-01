@@ -9,18 +9,14 @@ dest=${1:?pass an empty scratch directory}
 # A kept candidate gets the other platforms' programs too, so a release can put them where the Hub looks.
 # Keep them outside bin/releases: the Hub automatically searches next to its own executable.
 platforms() {
-  local flags here target device_flags
+  local flags here target
   flags=$(cat ldflags)
   here=$(go env GOOS)/$(go env GOARCH)
   mkdir -p platform-releases
   for target in darwin/arm64 darwin/amd64 linux/amd64 linux/arm64; do
     [[ $target == "$here" ]] && continue
-    # As in build-releases: preserve DWARF, but let the device delta encoder
-    # see the unchanged bytes instead of a new zlib stream for each section.
-    device_flags="$flags"
-    if [[ $target == linux/* ]]; then device_flags+=" -compressdwarf=false"; fi
     echo "Building $target"
-    CGO_ENABLED=0 GOOS=${target%/*} GOARCH=${target#*/} go build -ldflags "$device_flags" -o "platform-releases/alex-${target%/*}-${target#*/}" ./cmd/alex
+    CGO_ENABLED=0 GOOS=${target%/*} GOARCH=${target#*/} go build -ldflags "$flags" -o "platform-releases/alex-${target%/*}-${target#*/}" ./cmd/alex
   done
 }
 if [[ ${2:-} == --platforms ]]; then

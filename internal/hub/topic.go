@@ -73,7 +73,7 @@ func topicHandlers(h *Hub, mux *http.ServeMux) {
 func answerRegrouped(h *Hub, w http.ResponseWriter, r *http.Request, c store.TopicChange, err error) {
 	var topics map[domain.ThreadID]*store.Topic
 	if err == nil {
-		h.bus.Publish("thread.updated", map[string]any{"thread_id": c.Moved[0]})
+		h.bus.Publish("thread.updated", map[string]any{}) // those left behind and those joined count one more or less
 		topics, err = topicsOf(r.Context(), h, c.Topic)
 	}
 	switch {

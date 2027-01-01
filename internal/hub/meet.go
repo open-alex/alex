@@ -253,7 +253,7 @@ func openConversation(ctx context.Context, h *Hub, channel, title string, begun 
 	if err != nil {
 		return domain.Thread{}, err
 	}
-	return h.store.CreateThread(ctx, domain.Thread{ChatID: chat.ID, AgentID: ag.ID, PersonaID: per.ID, Title: title, Status: "open", SlotState: domain.SlotIdle}, begun)
+	return beginThread(ctx, h, domain.Thread{ChatID: chat.ID, AgentID: ag.ID, PersonaID: per.ID, Title: title, Status: "open", SlotState: domain.SlotIdle}, begun)
 }
 
 // beginMeeting opens the conversation, or finds the one under way.
