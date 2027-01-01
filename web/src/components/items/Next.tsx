@@ -149,8 +149,8 @@ function Doing({ item, it, now, line, say, talk }: { item: Item; it: One; now: n
 function Waiting({ item, it, line, owner, talk, run }: { item: Item; it: One; line: string; owner: OwnerRows; talk: ReactNode; run: () => void }) {
   const op = item.ops.find((o) => o.lane === "waiting")?.item, { wait } = it, stage = useStage(wait?.broke ? null : wait), off = useNoNeed(op?.thread_id ?? "", op?.limit ?? "");
   const paused = it.mission?.mission.Status === "paused" && !wait;
-  // A time comes by itself. Anything else is looked at now and then.
-  const looks = op?.next_check && !op.limit && wait?.kind !== "time" && (Date.parse(op.next_check) > Date.now() ? t`下次检查 ${waitTime(op.next_check)}` : t`等待下一次检查`);
+  // A time comes by itself, and so does the end of other work here. Anything else is looked at now and then.
+  const looks = wait?.early && wait.kind !== "time" ? !wait.broke && t`做完就自动开始` : op?.next_check && !op.limit && wait?.kind !== "time" && (Date.parse(op.next_check) > Date.now() ? t`下次检查 ${waitTime(op.next_check)}` : t`等待下一次检查`);
   const cancel = it.mine && !op?.limit && op?.mission_id && op.generation;
   return (
     <Panel tone="calm" title={stage?.line ?? line ?? t`在等条件`} note={[looks, op?.ask_at && t`${waitTime(op.ask_at)} 仍无进展就问你`].filter(Boolean).join(" · ") || (paused ? t`已经暂停，恢复后接着做。` : undefined)}

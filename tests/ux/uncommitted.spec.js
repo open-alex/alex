@@ -219,8 +219,10 @@ async function putsBack(page, repo, plan) {
 
 // 事项页上的那一件。等他的可能是要他定、没做完，或者等他看过。
 const HIS = /^(you|stuck|review)$/;
+/** 回复里没交代的另列一条（rem_），名字里也有这几个字，不是它。 */
+const its = (page) => itemRow(page, "计算结果改对").and(page.locator(':not([data-item^="rem_"])'));
 const open = async (page) => {
-  await openItem(page, /^计算结果改对/); // 回复里没交代的另列一条，叫「把计算结果改对」
+  await openItem(page, its(page)); // 办完以前它用那句话的名字「把计算结果改对」
   return openedItem(page);
 };
 // A short title can end before the queued task is named. Go by the conversation it runs in.
@@ -861,7 +863,7 @@ test("返修一直出错就写已自动暂停，没通过时确认做完先说�
   await expect(openedItem(page)).toHaveAttribute("data-state", "done");
   await expect(leave).toHaveCount(0);
   await page.goto("/missions?view=done");
-  await expect(itemRow(page, /^计算结果改对/)).toContainText("还有 1 个文件改了没提交：calc.go");
+  await expect(its(page)).toContainText("还有 1 个文件改了没提交：calc.go");
   expect(repo.head()).toBe(before);
   expect(repo.git("status", "--porcelain")).toBe("M calc.go");
 });

@@ -19,11 +19,11 @@ export const noteOf = (row) => row.locator("[data-slot=item-description] > span"
 /** 清单里一组的每一行。手机上没点开哪件时，看得见的就是清单。 */
 export const group = (page, state) => page.locator(`[data-item-group=${state}]`);
 export const inGroup = (page, state) => group(page, state).locator("[data-item]");
-/** 从清单里点开一件。view 是哪个视图，state 是它应该在哪一组。 */
+/** 从清单里点开一件。text 是行里的字，也可以直接给那一行。view 是哪个视图，state 是它应该在哪一组。 */
 export async function openItem(page, text, { view = "all", state, site = "", path } = {}) {
   const at = path ?? site + "/missions" + (view === "mine" ? "" : "?view=" + view);
   await page.goto(at);
-  const row = itemRow(page, text).first();
+  const row = (text.first ? text : itemRow(page, text)).first();
   await expect(row).toBeVisible();
   if (state) await expect(row).toHaveAttribute("data-state", state);
   const id = await row.getAttribute("data-item");

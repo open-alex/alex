@@ -3704,6 +3704,10 @@ msgstr "When done"
 msgid "做完告诉你"
 msgstr "Tells you when done"
 
+#: src/components/items/Next.tsx
+msgid "做完就自动开始"
+msgstr "Starts by itself once that is done"
+
 #: src/pages/knowledge/records.ts
 #: src/pages/knowledge/Sources.tsx
 msgid "做完的事"
