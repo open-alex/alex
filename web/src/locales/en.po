@@ -6257,7 +6257,7 @@ msgstr "Optional, Alex picks by itself. Once chosen, only these are used."
 
 #: src/components/items/Next.tsx
 msgid "可以从断开的地方接着做。"
-msgstr ""
+msgstr "It can be picked up from where it broke off."
 
 #: src/pages/OverviewPage.tsx
 msgid "可以先写，连上再发"
