@@ -112,8 +112,11 @@ function Tasks({ of: q, paused, onEdit }: { of: ReturnType<typeof useTriggers>; 
   if (!q.data) return <Reading of={q} />;
   if (!q.data.length) {
     return (
-      <Empty icon={<CalendarClock />} title={t`还没有定时任务`} note={t`在对话里说一声就行，比如「提醒我明天早上 9 点交周报」，也可以在这里新建。`}
-        action={<Button icon={<Plus />} onClick={() => onEdit({})}>{t`新建定时任务`}</Button>} />
+      <>
+        <Empty icon={<CalendarClock />} title={t`还没有定时任务`} note={t`在对话里说一声就行，比如「提醒我明天早上 9 点交周报」，也可以在这里新建。`}
+          action={<Button icon={<Plus />} onClick={() => onEdit({})}>{t`新建定时任务`}</Button>} />
+        <Flex className="justify-center"><FeishuState /></Flex>
+      </>
     );
   }
   const now = q.dataUpdatedAt, restored = q.data.filter((tr) => tr.paused_by_restore && !byHand(tr)).length;

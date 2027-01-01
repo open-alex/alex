@@ -266,7 +266,7 @@ test.describe("从页面交代一件定时的事", () => {
       await button(drawer(page), "取消").click();
 
       await button(row(page, "晨报"), "现在跑一次").click();
-      await expect(row(page, "晨报")).toContainText(/上次 今天 \d\d:\d\d做完了/);
+      await expect(row(page, "晨报")).toContainText(/上次 今天 \d\d:\d\d · 做完了/);
       await expect(row(page, "晨报")).toContainText("已运行 1 次");
       await fits(page);
       expect((await button(row(page, "晨报"), "现在跑一次").boundingBox()).height, "a button that wraps reads as two").toBeLessThan(width < 768 ? 38 : 30);

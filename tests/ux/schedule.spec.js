@@ -82,7 +82,7 @@ for (const [width, entry] of [[1440, "domain"], [390, "local"]])
       expect((await request.post("/api/v1/triggers", { data: { name: "看账单", kind: "cron", schedule_expr: "0 8 * * *", prompt: "看账单", enabled: true } })).ok()).toBeTruthy();
       await page.reload();
       await expect.poll(() => page.locator("[data-trigger-row]").evaluateAll((all) => all.map((e) => e.dataset.triggerRow))).toEqual(["看账单", "喝水"]);
-      await expect(it).toContainText(/上次 今天 \d\d:\d\d提醒过了/);
+      await expect(it).toContainText(/上次 今天 \d\d:\d\d · 提醒过了/);
       await capture(page, "unread");
       await page.goto("/c");
       await openTree(page);
