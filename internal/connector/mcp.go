@@ -23,7 +23,6 @@ import (
 	"github.com/open-alex/alex/internal/protocol"
 	"github.com/open-alex/alex/internal/say"
 
-	"github.com/open-alex/alex/internal/store"
 	"github.com/pelletier/go-toml/v2"
 )
 
@@ -121,7 +120,7 @@ func Parse(raw string) (Ref, error) {
 			}
 		}
 		encoded, _ := json.Marshal(e)
-		if store.RedactAndBoundPreview(name, len(name)) != name || store.RedactAndBoundPreview(string(encoded), len(encoded)) != string(encoded) {
+		if protocol.MaskText(name, len(name)) != name || protocol.MaskText(string(encoded), len(encoded)) != string(encoded) {
 			return Ref{}, err
 		}
 		return e.ref(name)
@@ -192,7 +191,7 @@ func RunEndpoint(parent context.Context, ep Endpoint, q Request, runtime *Runtim
 		return false
 	}
 	safe := func(s string) bool {
-		return !containsSecret(s) && store.RedactAndBoundPreview(s, len(s)) == s
+		return !containsSecret(s) && protocol.MaskText(s, len(s)) == s
 	}
 	var tr mcp.Transport
 	if ref.Kind == "http" {
