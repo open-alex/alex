@@ -1,6 +1,6 @@
 import { connect, pair } from "./device.js";
 import { test, expect, capture, settledPanel } from "./fixture.js";
-import { count, fits, here, inPanel, openBar, panel, tally, unfoldHere } from "./home.js";
+import { count, fits, here, inPanel, nothing, openBar, panel, tally, unfoldHere } from "./home.js";
 import { batch, group, inGroup, itemRow, more, openItem } from "./items.js";
 import { act, showAll } from "./sidebar.js";
 
@@ -88,10 +88,9 @@ for (const width of [1440, 390]) {
     await button(await batch(page, "检查结算币种", "整理交付安排"), "放下").click();
     for (const one of [other, draft]) await expect.poll(() => status(request, one)).toBe("archived");
     await page.goto("/");
-    await openBar(page);
-    await expect(panel(page).locator("[data-nothing]")).toBeVisible();
+    await nothing(page);
     for (const thread of [a, b, c]) await send("再核对一次", thread);
-    await expect(here(page)).toHaveCount(3);
+    await expect(count(page, "needs")).toHaveText(tally("要你处理", 3));
     expect(await status(request, id)).toBe("active");
     expect(await status(request, other)).toBe("active");
   });

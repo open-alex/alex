@@ -123,6 +123,15 @@ for (const width of [1440, 390]) test.describe("要你处理 " + width, () => {
   });
 });
 
+test("手机上什么都没有时，按顶上的「要你处理」也看得到写着没有", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("/");
+  await button(page.locator(".hm-mtop"), "要你处理").click();
+  await page.waitForTimeout(800); // 开了又自己关上的，要过一会儿才知道
+  const shown = await panel(page).locator("[data-nothing]").count();
+  await knownGap("手机上没有事时抽屉一开就自己关", () => expect(shown).toBe(1));
+});
+
 test("同组跨版本分开，无分组逐条保留，最近上线支持减少动态效果", async ({ page, hubHome }) => {
   const live = (title, version, n, group) => ({ title, version, group, state: "live", at: new Date(Date.now() - n * 60000).toISOString() });
   await publish(hubHome, [

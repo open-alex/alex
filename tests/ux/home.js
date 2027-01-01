@@ -252,6 +252,12 @@ export async function openBar(page) {
   }).toPass();
   return panel(page);
 }
+/** 没有要他处理的，也没有在做的：桌面上写着，手机上没有那一条。 */
+export async function nothing(page) {
+  await expect(page.locator("main textarea:visible")).toBeVisible();
+  if (page.viewportSize().width < 768) return expect(page.locator("[data-work-bar]")).toHaveCount(0);
+  await expect((await openBar(page)).locator("[data-nothing]")).toBeVisible();
+}
 /** 手机上从下面拉上来的那张，和关上它。桌面的一直开着，不用关。 */
 export const sheet = (page) => page.getByRole("dialog").filter({ has: panel(page) });
 export async function shutBar(page) {

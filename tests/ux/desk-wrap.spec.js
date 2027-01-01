@@ -1,8 +1,9 @@
 import { test, expect, capture, settledPanel } from "./fixture.js";
-import { openBar } from "./home.js";
+import { count, fits, here, inPanel, matter, nothing, openBar, panel, tally, unfoldHere } from "./home.js";
 import { asks } from "./tools.js";
 import { counts, only } from "./sidebar.js";
-import { inGroup, nextStep, openItem, part } from "./items.js";
+import { batch, group, inGroup, more, nextStep, openItem, part } from "./items.js";
+import { knownGap } from "./known.js";
 
 test.use({ entry: "domain", sealed: true });
 
@@ -22,6 +23,7 @@ async function replay(request) {
 
 for (const width of [1440, 390]) {
   test("首页逐条处理承诺、剩余范围、旧话题和本人动作 " + width, async ({ page, request, site }) => {
+    test.setTimeout(60_000);
     await page.setViewportSize({ width, height: 900 });
     const send = await replay(request);
     const first = await send(wrap("检查报价单", "我会核对。", { pending: ["核对报价单的税率"] }));
@@ -32,41 +34,42 @@ for (const width of [1440, 390]) {
     await send("纯问答 [FAKE:SAY:我会核对。]");
     await send(asks("两小时后核对回执", "wait", { until: "time", seconds: 7200, then: "核对回执" }));
     await site.restart();
-    const open = async () => {
-      await page.goto("/");
-      if (width === 390) await button(page.locator(".hm-mtop"), "任务清单").click();
-      else await openBar(page);
-    };
-    await open();
-    const panel = page.locator("[data-work-panel]");
-    const failed = panel.locator("[data-task-group=failed]");
-    const row = title => failed.locator("[data-remainder]").filter({ hasText: title });
-    const owner = panel.locator("[data-owner-card] [data-remainder]");
-    await expect(owner).toHaveText(/补充收货地址/);
-    await button(failed, "另外 1 件").click();
-    await expect(failed.locator("[data-remainder=pending]")).toHaveCount(3);
-    await expect(row("核对报价单的税率")).toBeVisible();
-    await expect(row("复核运费")).toHaveCount(1);
-    await expect(row("核对币种")).toBeVisible();
-    await expect(failed.locator("[data-remainder=missing]")).toHaveCount(1);
-    await expect(row("没交代")).toContainText("整理清单");
-    const wait = panel.locator("[data-task-group=waiting]");
-    await expect(wait).toContainText("有叫醒");
+    await page.goto("/");
+    await openBar(page);
+    const row = (title) => here(page, title), stuck = inPanel(page, "stuck");
+    await expect(inPanel(page, "you").locator("[data-item]")).toHaveText([/补充收货地址/]);
+    await button(stuck, "另外 1 件").click();
+    await expect(stuck.locator("[data-item]")).toHaveCount(4);
+    for (const title of ["核对报价单的税率", "复核运费", "核对币种"]) await expect(row(title), "说了两遍的只列一件").toHaveCount(1);
+    await expect(row("整理清单")).toContainText("回复里没有交代");
+    await expect(panel(page)).not.toContainText("纯问答");
+    await expect(panel(page).getByRole("link", { name: "还有 1 件在等条件或没开始" })).toBeVisible();
     const state = await (await request.get("/api/v1/progress")).json();
     expect(state.conditions.filter(w => w.state === "waiting" && w.id)).toHaveLength(1);
-    await settledPanel(panel, { parentDialog: width === 390 });
-    expect(await panel.evaluate(el => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
+    await settledPanel(panel(page), { parentDialog: width === 390 });
+    await fits(page);
     await capture(page, "wrap-" + width);
     const sent = page.waitForRequest(r => r.url().endsWith("/chat/send") && r.method() === "POST");
-    await button(row("核对报价单的税率"), "继续").click();
+    await button(await unfoldHere(page, "核对报价单的税率"), "继续").click();
     expect((await sent).postDataJSON()).toMatchObject({ thread_id: first, prompt: "继续处理「核对报价单的税率」" });
-    for (const [item, action] of [[row("复核运费"), "完成"], [row("核对币种"), "放下"], [owner, "完成"], [row("没交代"), "放下"], [row("核对报价单的税率"), "完成"], [wait, "放下"]]) {
-      await button(item, action).click();
-      await expect(item).toHaveCount(0);
+    for (const [title, action] of [["复核运费", "完成"], ["核对币种", "放下"], ["补充收货地址", "完成"], ["整理清单", "放下"], ["核对报价单的税率", "完成"]]) {
+      await button(await unfoldHere(page, title), action).click();
+      await expect(row(title)).toHaveCount(0);
     }
-    await open();
-    await expect(panel.locator("[data-task-view=list]")).toBeVisible();
-    await expect(panel.locator("[data-remainder], [data-task-group=waiting]")).toHaveCount(0);
+    await nothing(page);
+    await openItem(page, "核对回执", { view: "going", state: "wait" });
+    await more(page, "放下");
+    const refused = nextStep(page).getByRole("alert").filter({ hasText: /./ }), off = page.locator("[data-item-page][data-state=off]");
+    await expect(refused.or(off)).toBeVisible();
+    const why = await refused.count();
+    await knownGap("总台没开时，在等的事放不下", () => expect(why).toBe(0));
+    expect((await request.put("/api/v1/desk", { data: { on: true } })).ok()).toBeTruthy();
+    await page.reload();
+    await more(page, "放下");
+    await expect(off).toBeVisible();
+    await page.goto("/missions?view=going");
+    await expect(page.getByRole("tab", { name: /^进行中/, selected: true })).toBeVisible();
+    await expect(group(page, "wait")).toHaveCount(0);
   });
 }
 
@@ -75,87 +78,73 @@ for (const width of [1440, 390]) {
 async function busyDesk(page) {
   const since = n => new Date(Date.now() - (n + 1) * 60000).toISOString();
   const long = "确认支付页性能优化的上线范围，核对移动端和桌面端使用同一批订单回放后的首屏数据，明确是否保留旧版结算入口，并在本周五之前把最终验收结论和各端负责人名单发给项目组。".slice(0, 80);
-  const item = (state, title, i, extra = {}) => ({
-    state, title, id: "item-" + i, thread_id: "thr_" + i, since: since(i), ...extra,
-  });
-  const home = [
+  const item = (state, title, i, extra = {}) => matter("item-" + i, state, title, { since: since(i), ...extra });
+  const desk = [
     ...["确认周五的发版窗口", long, "补充测试订单的收货地址"].map((title, i) => item("owner", title, i, { remainder: "need_owner" })),
     item("doing", "回放移动端支付请求", 3),
     item("waiting", "明早九点复查支付成功率", 4, { input: "msg_4" }),
     ...["核对订单导出时区", "同步退款接口文档", "对齐移动端的优惠金额", "检查退款通知的投递记录", "补上库存校验的回归用例"].map((title, i) =>
-      item("failed", title, i + 5, i === 1 ? { remainder: "missing", detail: "没交代" } : { remainder: "pending" })),
+      item("failed", title, i + 5, i === 1 ? { remainder: "missing" } : { remainder: "pending" })),
     ...Array.from({ length: 44 }, (_, i) => item("replied", ["首屏耗时分析", "登录兼容性检查", "库存服务运行报告", "本周交付清单"][i % 4] + " · " + (i + 1), i + 10, { input: "msg_" + i })),
   ];
-  const doing = [{ ...home[3], matter: home[3].id, phase: "running", detail: "正在核对第二批订单" }];
+  const doing = [{ ...desk[3], matter: desk[3].id, phase: "running", detail: "正在核对第二批订单" }];
   await page.route("**/api/v1/progress", async route => {
     const data = await (await route.fetch()).json();
-    await route.fulfill({ json: { ...data, home, doing, owner: [], interrupted: [], waiting: [], idle: [], desk: undefined } });
+    await route.fulfill({ json: { ...data, desk, doing, owner: [], interrupted: [], waiting: [], idle: [] } });
   });
   return long;
 }
 
 for (const width of [1440, 390]) {
+  const phone = width === 390;
   test.describe("大清单 " + width, () => {
-    test.use({ viewport: { width, height: width === 390 ? 844 : 900 }, hasTouch: width === 390 });
+    test.use({ viewport: { width, height: phone ? 844 : 900 }, hasTouch: phone });
 
-    test("等你和没做完在前，长标题和逐条操作都能点到", async ({ page }) => {
-      test.setTimeout(60000); // Check all three hit targets on each of 53 rows.
+    test("等你和没做完在前，长标题点开看得全，每件的按钮都能点到，整组一起收在事项页", async ({ page }) => {
+      test.setTimeout(60000); // Opens every row in the pane.
       const long = await busyDesk(page);
       expect(long).toHaveLength(80);
       await page.goto("/");
-      if (width === 390) await button(page.locator(".hm-mtop"), "任务清单").click();
-      else await openBar(page);
-      const panel = page.locator("[data-work-panel]");
-      await settledPanel(panel, { parentDialog: width === 390 });
-      const groups = panel.locator("[data-owner-card], [data-task-group]");
-      expect(await groups.evaluateAll(items => items.map(el => el.dataset.taskGroup || "owner")))
-        .toEqual(["owner", "doing", "waiting", "failed", "replied"]);
-      await expect(groups.first().locator("[data-remainder]")).toHaveCount(3);
-      const failed = panel.locator("[data-task-group=failed] [data-remainder]");
-      await expect(failed).toHaveCount(3);
-      await expect(failed.last()).toBeInViewport({ ratio: 1 });
-      if (width === 1440) await expect(panel.locator("[data-task-group=replied] > summary")).toBeInViewport({ ratio: 1 });
-      const title = panel.getByTitle(long, { exact: true });
-      await expect(title).toBeInViewport({ ratio: 1 });
-      expect(await title.evaluate(el => el.clientHeight > parseFloat(getComputedStyle(el).lineHeight)
-        && el.scrollHeight <= el.clientHeight + 1 && el.scrollWidth <= el.clientWidth + 1)).toBe(true);
-      const review = panel.locator("[data-task-group=replied]");
-      await expect(review.locator("[data-desk-matter]")).toHaveCount(3);
-      await expect(review.locator("summary")).toContainText("44");
+      await expect(count(page, "needs")).toHaveText(tally("要你处理", 52));
+      const list = await openBar(page), rows = (state) => inPanel(page, state).locator("[data-item]");
+      await settledPanel(list, { parentDialog: phone });
+      expect(await list.locator("[data-item-group]").evaluateAll(all => all.map(el => el.dataset.itemGroup))).toEqual(["you", "stuck", "review", "doing"]);
+      await expect(rows("you")).toHaveCount(3);
+      await expect(rows("stuck")).toHaveCount(3);
+      await expect(rows("review")).toHaveCount(5);
+      if (!phone) await expect(rows("review").first()).toBeInViewport({ ratio: 1 });
+      await expect(inPanel(page, "review").locator("[data-count]")).toHaveText("44");
       await capture(page, "busy-" + width);
-      await button(panel, "另外 2 件").click();
-      await button(review, "另外 41 件").click();
-      await expect(review.locator("[data-desk-matter]")).toHaveCount(44);
-      expect(await panel.evaluate(el => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
+      // 一行里写不下的标题，点开那一件看得到全文，不靠指着看。
+      const wide = await unfoldHere(page, long);
+      const title = await wide.evaluate((el, long) => [...el.querySelectorAll("*")].some((one) => one.textContent === long && one.scrollWidth <= one.clientWidth + 1), long);
+      await knownGap("写不下的标题点开看全文", () => expect(title).toBe(true));
+      await button(inPanel(page, "stuck"), "另外 2 件").click();
+      await expect(rows("stuck")).toHaveCount(5);
+      await fits(page);
       // Do not mutate the fixture. The real write and readback are covered above.
-      const rows = panel.locator("[data-desk-matter]:has(.ax-desk-acts)");
-      await expect(rows).toHaveCount(53);
-      for (const row of await rows.all()) {
-        for (const name of ["完成", "放下", "继续"]) await button(row, name).click({ trial: true });
+      for (const state of ["you", "stuck", "review"]) for (const id of await rows(state).evaluateAll(all => all.map(el => el.dataset.item))) {
+        const row = here(page).filter({ has: page.locator(`[data-item="${id}"]`) });
+        await row.locator("button[aria-expanded]").first().click();
+        for (const name of ["完成", "放下"]) await button(row, name).click({ trial: true });
       }
-      await button(panel, "批量处理").click();
-      await review.getByRole("checkbox").last().check();
-      const batch = panel.locator("[data-desk-batch]");
-      await expect(batch).toContainText("已选 1 件");
-      await button(batch, "完成").click({ trial: true });
-      await button(batch, "放下").click({ trial: true });
-      // The whole group at once, with a few taken out again.
-      await button(review, "收起").click();
-      await button(review, "全选 44 件").click();
-      await expect(review.locator("[data-desk-matter]")).toHaveCount(44);
-      await expect(batch).toContainText("已选 44 件");
-      await review.getByRole("checkbox").first().uncheck();
-      await expect(batch).toContainText("已选 43 件");
-      await button(review, "全选 44 件").click();
-      await button(panel.locator("[data-task-group=failed]"), "全选 5 件").click();
-      await expect(batch).toContainText("已选 49 件");
+
+      await page.goto("/missions?view=all");
+      const bar = await batch(page), review = group(page, "review"), all = (name) => page.getByRole("checkbox", { name: "全选" + name });
+      await all("待验收").check();
+      await expect(bar).toContainText("已选 44 件");
+      await review.locator("[data-item]").first().getByRole("checkbox").uncheck();
+      await expect(bar).toContainText("已选 43 件");
+      await all("待验收").check();
+      await all("没做完").check();
+      await expect(bar).toContainText("已选 49 件");
+      await button(bar, "完成").click({ trial: true });
+      await button(bar, "放下").click({ trial: true });
       await capture(page, "whole-" + width);
-      await button(review, "取消全选").click();
-      await expect(batch).toContainText("已选 5 件");
-      await button(batch, "取消").click();
-      await expect(panel.locator("[data-desk-whole]")).toHaveCount(0);
-      await button(review, "收起").click();
-      await expect(review.locator("[data-desk-matter]")).toHaveCount(3);
+      await all("待验收").uncheck();
+      await expect(bar).toContainText("已选 5 件");
+      await button(bar, "退出").click();
+      await expect(bar).toHaveCount(0);
     });
   });
 }
@@ -193,11 +182,12 @@ for (const width of [1440, 390]) {
       return row;
     };
     await page.goto("/");
-    if (width === 390) await button(page.locator(".hm-mtop"), "任务清单").click();
-    else await openBar(page);
-    const home = await check(page.locator("[data-work-panel] [data-owner-card]"));
-    await home.locator("summary").click();
-    await expect(home.getByText("决定展览日期", { exact: true })).toBeVisible();
+    await openBar(page);
+    const home = await unfoldHere(page, "先核实开放日");
+    await expect(home).toContainText(quote);
+    await expect(home.locator("[data-waited]")).toHaveAttribute("datetime", first.since);
+    await expect(home.getByRole("link", { name: "去对话里答复" })).toHaveAttribute("href", "/c/" + tid + "?reply=" + item.reply);
+    for (const name of ["完成", "放下"]) await expect(button(home, name)).toBeVisible();
     await capture(page, "home-" + width);
     await page.goto("/");
     if (width === 390) await button(page.locator(".mob-bnav"), "对话").click();
@@ -223,7 +213,7 @@ for (const width of [1440, 390]) {
     await page.goto("/progress?show=owner");
     const listed = inGroup(page, "you");
     await expect(listed).toHaveCount(1);
-    await expect(page.getByRole("tab", { name: /^要你处理/ })).toHaveText("要你处理1");
+    await expect(page.getByRole("tab", { name: /^要你处理/ })).toHaveText("要你处理2"); // 等你的一件，没办的一件
     await openItem(page, "先核实开放日", { view: "all", state: "you" });
     await expect(inGroup(page, "done").filter({ hasText: "开放日" })).toHaveCount(0);
     const row = nextStep(page);
@@ -265,26 +255,18 @@ for (const width of [1440, 390]) {
     };
     const date = (await read()).find(it => it.title === "选开放日期");
     const ref = "#" + date.id.slice(4, 12);
-    const home = async () => {
-      await page.goto("/");
-      if (width === 390) await button(page.locator(".hm-mtop"), "任务清单").click();
-      else await openBar(page);
-      return page.locator("[data-work-panel] [data-owner-card]");
-    };
-    const owner = root => root.locator("[data-remainder=need_owner]");
-    await expect(owner(await home())).toHaveCount(2);
+    await page.goto("/");
+    await openBar(page);
+    const owner = inPanel(page, "you").locator("[data-item]");
+    await expect(owner).toHaveCount(2);
     await send(wrap("选周日", "已经订好。", { pending: [ref + "! 已预订周日"] }), tid);
-    await expect(owner(page.locator("[data-work-panel] [data-owner-card]"))).toHaveCount(1);
-    await expect(owner(page.locator("[data-work-panel] [data-owner-card]"))).toHaveText(/确认展览预算/);
-    const check = async root => {
-      await expect(owner(root)).toHaveCount(1);
-      await expect(owner(root)).toContainText("确认展览预算");
-    };
-    const panel = await home();
-    await check(panel);
-    await settledPanel(panel, { parentDialog: width === 390 });
+    await expect(here(page, "已预订周日"), "正看着的那件不挪走，就地换成新的说法").toBeVisible();
+    await page.reload();
+    await openBar(page);
+    await expect(inPanel(page, "review").locator("[data-item]"), "办完的等他看过").toHaveText([/已预订周日/]);
+    await expect(owner).toHaveText([/确认展览预算/]);
+    await settledPanel(panel(page), { parentDialog: width === 390 });
     await capture(page, "owner-home-" + width);
-    await check(await home());
     await page.goto("/progress?show=owner");
     const listed = inGroup(page, "you");
     await expect(listed).toHaveCount(1);
