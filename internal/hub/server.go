@@ -876,17 +876,18 @@ func (h *Hub) startTurn(ctx context.Context, req SendRequest) (_ SendResult, fai
 	if err != nil {
 		return SendResult{}, err
 	}
+	forgot := false
 	if priorSess != nil && !clean {
 		forget, e := mustForget(ctx, h, *priorSess, knowledgeRevision)
 		if e != nil {
 			return SendResult{}, e
 		}
 		if forget {
-			fresh, clean = say.T("你改过记忆或个人档案，旧会话里可能还留着删掉的内容"), true
+			fresh, forgot = say.T("你改过记忆或个人档案，旧会话里可能还留着删掉的内容"), true
 		}
 	}
 	if branch != nil {
-		if branch.clean, err = mustForget(ctx, h, branch.from, knowledgeRevision); err != nil {
+		if branch.forgot, err = mustForget(ctx, h, branch.from, knowledgeRevision); err != nil {
 			return SendResult{}, err
 		}
 	}
@@ -896,11 +897,12 @@ func (h *Hub) startTurn(ctx context.Context, req SendRequest) (_ SendResult, fai
 		}
 	}
 	ownerData := askedBy(req, h.ownerTurnData(ctx, knows, ag, req.Prompt))
+	clean = leavesWords(branch, clean, forgot, owner && ownerData.Shared)
 	knowledge, err := turnKnowledge(ctx, h, req, th, &ownerData, mainAssistant && speaks && !external)
 	if err != nil {
 		return SendResult{}, err
 	}
-	if priorSess != nil && !clean {
+	if priorSess != nil && !clean && !forgot {
 		if match, e := topicStampMatches(ctx, h, priorSess.ID, knowledge.topicStamp); e != nil {
 			return SendResult{}, e
 		} else if !match {
@@ -1113,7 +1115,7 @@ func (h *Hub) startTurn(ctx context.Context, req SendRequest) (_ SendResult, fai
 				from, why = *priorSess, "" // nothing came before, so nothing is missing
 			}
 		}
-		note, notice, before, err = handOver(ctx, h, handoff{thread: th, from: from, to: sess, said: words[0].ID, with: req.AssetIDs, why: why, clean: clean, skipImages: skipImages, taken: req.quotaNote(),
+		note, notice, before, err = handOver(ctx, h, handoff{thread: th, from: from, to: sess, said: words[0].ID, with: req.AssetIDs, why: why, clean: clean, forgot: forgot, skipImages: skipImages, taken: req.quotaNote(),
 			allowed: owner && th.AgentID == ag.ID && th.PersonaID == per.ID, shared: ownerData.Shared, private: privateContext, task: req.firing != nil})
 	} else if reuseExisting {
 		m := handoff{thread: th, to: sess, said: words[0].ID, shared: ownerData.Shared, private: privateContext}

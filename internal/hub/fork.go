@@ -21,7 +21,8 @@ type branching struct {
 	from   domain.Session // which gave that answer
 	began  int            // with which of the texts that a session gets now, -1 if with none
 	side   bool           // he only asks something aside
-	clean  bool           // it may still know something that the owner has removed since
+	forgot bool           // it may still know something that the owner has removed since
+	clean  bool           // and this turn may not be told what was said there either
 }
 
 var errNoBranch = feishu.RefusalError(say.Later("这条回答不能分支到新对话"))
@@ -140,7 +141,7 @@ func (b *branching) begin(ctx context.Context, h *Hub, m handoff, topicStamp str
 		return nil, "", nil, err
 	}
 	to := m.thread
-	m.thread, m.from, m.upto = b.thread, b.from, b.at.ID
+	m.thread, m.from, m.upto, m.forgot = b.thread, b.from, b.at.ID, b.forgot
 	if note, err = handoffNote(ctx, h, m); err != nil {
 		return nil, "", nil, err
 	}
@@ -181,6 +182,9 @@ func (b *branching) begin(ctx context.Context, h *Hub, m handoff, topicStamp str
 // is what would keep a next turn out of that one, see whyMoved and sameTalk, but for the
 // permission and the directory.
 func (b *branching) whyNoted(ctx context.Context, h *Hub, m handoff, topicStamp string, network bool) (string, error) {
+	if b.forgot {
+		return say.T("你改过记忆或个人档案，旧会话里可能还留着删掉的内容"), nil
+	}
 	was := b.from
 	was.PermissionMode, was.CWD = m.to.PermissionMode, m.to.CWD // a fork is opened with its own
 	if why := whyOther(was, m.to); why != "" {
