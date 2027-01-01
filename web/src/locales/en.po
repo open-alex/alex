@@ -10733,6 +10733,10 @@ msgstr "Scans Git repositories on the devices; copies of the same remote are mer
 msgid "扫描过了，没有发现会话。"
 msgstr "Scanned. No sessions were found."
 
+#: src/components/nodes/RepositoryScanDialog.tsx
+msgid "扫描还在进行，完成后清单自动更新。"
+msgstr "The scan goes on. The list updates itself when it is done."
+
 #: src/pages/settings/feishu.tsx
 msgid "扫码就能建好机器人，权限一起配好。不需要公网域名，也不用另装软件。"
 msgstr "Scan a code and the bot is made with its permissions. No public domain and nothing to install."
@@ -13939,6 +13943,10 @@ msgstr "Opening the terminal"
 #: src/components/nodes/NodeUpgrade.tsx
 msgid "正在执行 {step}"
 msgstr "Running {step}"
+
+#: src/components/nodes/RepositoryView.tsx
+msgid "正在扫描，完成后清单自动更新"
+msgstr "Scanning. The list updates itself when it is done"
 
 #: src/components/chat/MentionList.tsx
 #: src/pages/ItemsPage.tsx

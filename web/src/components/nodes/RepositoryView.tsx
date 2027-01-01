@@ -63,7 +63,7 @@ export function RepositoryView({ nodes, panel, show }: { nodes: NodeInfo[]; pane
   const body = () => {
     if (reads.some(isUnread)) return <Stack className="px-2"><Unread of={reads} /></Stack>;
     if (!state || !projects.data) return <Stack className="px-2"><Reading of={inventory.data ? projects : inventory} /></Stack>;
-    if (!repos.length) return <Empty icon={<BookMarked />} title={t`还没有发现仓库`} note={t`扫描设备上的 Git 仓库，同一远端的副本会合并显示。`} action={<Button onClick={() => show("scan")}>{t`选择扫描设备`}</Button>} />;
+    if (!repos.length) return <Empty icon={<BookMarked />} title={t`还没有发现仓库`} note={t`扫描设备上的 Git 仓库，同一远端的副本会合并显示。`} action={!inventory.data?.Scanning && <Button onClick={() => show("scan")}>{t`选择扫描设备`}</Button>} />;
     if (!groups.length) return <Text block tone="soft" className="px-2 py-6 text-center">{t`没有匹配的仓库`}</Text>;
     const none = groups.filter((g) => !g.repos.length);
     return <>{groups.filter((g) => g.repos.length).map((g) => by === "all" ? <Stack key="all">{g.repos.map((r) => row(r))}</Stack> : (
@@ -87,6 +87,7 @@ export function RepositoryView({ nodes, panel, show }: { nodes: NodeInfo[]; pane
           {batch && <Flex className="w-full min-h-7 pl-2"><Text size="xs" tone="soft">{t`已选 ${picked.length} 个仓库`}</Text><Grow /><Button variant="primary" disabled={!picked.length} onClick={() => show("link")}>{t`加入项目`}</Button></Flex>}
         </Tools>}
         list={<>
+          {inventory.data?.Scanning && <Text block role="status" size="xs" tone="soft" className="px-2 pb-2">{t`正在扫描，完成后清单自动更新`}</Text>}
           {body()}
           {!!repos.length && state && <Stack className="mt-3 gap-0.5 px-2">
             <Text size="xs" tone="soft">{t`${repos.length} 个仓库 · ${total} 个工作目录`}</Text>

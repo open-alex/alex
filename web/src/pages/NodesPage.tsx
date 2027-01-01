@@ -49,7 +49,7 @@ export function NodesPage() {
       views={[{ id: "devices", name: t({ message: "设备", context: "导航" }), n: nodesQ.data?.length }, { id: "repo", name: t`仓库`, n: repos.length }]}
       act={view === "devices"
         ? <Button variant="ghost" icon={<Plus />} onClick={() => setPairOpen(true)}>{t`配对设备`}</Button>
-        : <Button variant="ghost" icon={<ScanLine />} disabled={!inventory.data || !nodesQ.data} onClick={() => show("scan")}>{t`扫描仓库`}</Button>}
+        : <Button variant="ghost" icon={<ScanLine />} disabled={!inventory.data || inventory.data.Scanning || !nodesQ.data} onClick={() => show("scan")}>{t`扫描仓库`}</Button>}
       menu={view === "devices"
         ? [{ label: t`接入方式和 Hub`, onSelect: () => setHubOpen(true) }, { label: t`刷新全部模型目录`, disabled: refresh.isPending || !nodes.some((n) => n.Status === "online"), onSelect: () => refresh.mutate() }]
         : [{ label: t`从目录批量建项目`, onSelect: () => show("import") }, !!inventory.data?.State.Nodes?.length && { label: t`清除清单`, danger: true, divider: true, onSelect: () => show("clear") }]}>

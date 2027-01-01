@@ -1,9 +1,13 @@
 package hub
 
 import (
+	"context"
 	"github.com/open-alex/alex/internal/domain"
 	"github.com/open-alex/alex/internal/protocol"
 	"github.com/open-alex/alex/internal/store"
+	"io"
+	"net/http"
+	"strings"
 	"testing"
 )
 
@@ -143,4 +147,44 @@ func TestScanKeepsTheDevicesNotPicked(t *testing.T) {
 			t.Errorf("%s: %+v", want, row)
 		}
 	}
+}
+
+// His phone was put away while the devices were looked through, and nothing was kept.
+func TestScanOutlivesThePage(t *testing.T) {
+	h := newTestHub(t)
+	url, token := addDevice(t, h, "studio")
+	oldDevice(t, url, "studio", token, map[string]string{
+		protocol.MethodRepositoryMap: `{"Roots":1,"Copies":[{"Path":"/work/app","Main":"/work/app"}]}`,
+	})
+	scan := map[string]any{"Action": "scan", "Nodes": []string{"studio"}}
+	h.scanning.Store(true)
+	if w := webCall(t, h, http.MethodPost, "/api/v1/projects/map", scan, nil); w.Code != http.StatusConflict || !strings.Contains(w.Body.String(), "正在扫描") {
+		t.Fatal(w.Code, w.Body)
+	}
+	h.scanning.Store(false)
+	s, err := h.scanForHim(t.Context(), repositoryState{}, mapRequest{Nodes: []domain.NodeID{"studio"}})
+	if err != nil || h.scanning.Load() {
+		t.Fatal(s, err)
+	}
+	scan["Revision"] = s.Revision
+	webCall(t, h, http.MethodPost, "/api/v1/projects/map", scan, func(r *http.Request) {
+		ctx, leave := context.WithCancel(r.Context())
+		*r = *r.WithContext(ctx)
+		r.Body = leavesAfter{r.Body, leave}
+	})
+	got, err := h.repoState(t.Context())
+	if err != nil || got.Revision != s.Revision+1 || len(got.Nodes) != 1 || len(got.Nodes[0].Data.Copies) != 1 {
+		t.Fatalf("%+v %v", got, err)
+	}
+}
+
+// leavesAfter is a page that goes away as soon as it has said what it wants.
+type leavesAfter struct {
+	io.ReadCloser
+	leave func()
+}
+
+func (l leavesAfter) Read(b []byte) (int, error) {
+	defer l.leave()
+	return l.ReadCloser.Read(b)
 }

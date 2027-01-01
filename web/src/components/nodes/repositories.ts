@@ -7,7 +7,7 @@ export const repoAt = (id: string) => "/nodes?view=repo&repo=" + encodeURICompon
 
 /** 扫到的和项目里登记过的仓库，合成一份清单。 */
 export function useRepositories() {
-  const inventory = useQuery({ queryKey: ["repositoryMap"], queryFn: api.repositoryMap, retry: false, gcTime: 0 });
+  const inventory = useQuery({ queryKey: ["repositoryMap"], queryFn: api.repositoryMap, retry: false, gcTime: 0, refetchInterval: (q) => (q.state.data?.Scanning ? 2000 : false) });
   const projects = useQuery({ queryKey: ["projects"], queryFn: api.projects, retry: false });
   return { inventory, projects, repos: repositories(inventory.data?.Groups ?? [], projects.data ?? []) };
 }
