@@ -8,6 +8,7 @@ import { Flex, Grid, Grow, Stack, Text } from "@/components/kit/layout";
 import { Column, Notice, Sec, Tools, useView } from "@/components/kit/page";
 import { Facts, Mark, Menu, Row, Rows, Stats, type Tone } from "@/components/kit/parts";
 import { checks, deviceChecks, limits, load, missing, ms, names, pct, peak, size, spanNames, spans, stamp, stateText, time, type Check, type Device, type Report } from "./model";
+import { Analyze } from "./Analyze";
 import { Patrol } from "./Patrol";
 
 /** 正文宽，旁边一栏窄。三个视图同一套。 */
@@ -98,7 +99,10 @@ export function Board({ report: r, summary, stale, sampled, reading, again }: { 
         </Stack>
         <Grid className={SIDES}>
           <Stack className="gap-8" data-part>
-            <Sec name={stale ? t`上次告警` : t`当前告警`} acts={alerts.length > MOST && <Button variant="ghost" onClick={() => setOpen("alerts")}>{t`全部告警 ${alerts.length}`}</Button>}>
+            <Sec name={stale ? t`上次告警` : t`当前告警`} acts={<>
+              {alerts.length > MOST && <Button variant="ghost" onClick={() => setOpen("alerts")}>{t`全部告警 ${alerts.length}`}</Button>}
+              <Analyze alerts={alerts} report={r} stale={stale} />
+            </>}>
               {alerts.length ? alerts.slice(0, MOST).map(alertRow) : nothing}
             </Sec>
             <Devices r={r} onOpen={setOpen} />

@@ -49,6 +49,54 @@ for (const width of [390, 1440]) {
   });
 }
 
+for (const width of [1440, 390]) {
+  test("一键分析优化：带着告警和断线时刻另开一条对话，没回音再按还是同一句 · " + width, async ({ page }) => {
+    await page.setViewportSize({ width, height: 844 });
+    let calm = true, device, minute;
+    await page.route("**/api/v1/health", async (route) => {
+      const response = await route.fetch(), json = await response.json(), last = json.History.at(-1);
+      last.Latency = [null, null, null, null];
+      json.Schedules = calm ? [] : [
+        { Name: "每日清单", State: "interrupted", Failures: 0, Skipped: 0, Last: json.At },
+        { Name: "做完的那条", State: "done", Failures: 0, Skipped: 0, Last: json.At },
+      ];
+      device = json.Devices[0];
+      minute = last.Minute;
+      Object.assign(device, { Drops: calm ? 0 : 5, Resources: null, Executors: [] });
+      if (!calm) last.Drops = { [device.ID]: 5 };
+      await route.fulfill({ response, json });
+    });
+    await page.goto("/health");
+    const part = page.getByRole("region", { name: "当前告警" }), go = button(part, "分析并优化");
+    await expect(part).toContainText(/未发现异常|部分检查缺少数据/);
+    await expect(go, "没有告警就没有可分析的").toHaveCount(0);
+    calm = false;
+    await button(page.locator(".k-page"), "刷新").click();
+    await expect(part.locator("[data-alert]")).toHaveCount(2);
+    await expect(go).toBeVisible();
+    await capture(page, "analyze-" + width);
+    await page.route("**/api/v1/chat/send", (route) => route.abort(), { times: 1 });
+    const unheard = page.waitForRequest("**/api/v1/chat/send");
+    await go.click();
+    const first = (await unheard).postDataJSON();
+    await expect(page.getByText("没有开始分析")).toBeVisible();
+    await expect(page).toHaveURL("/health");
+    const sent = page.waitForRequest("**/api/v1/chat/send");
+    await go.click();
+    const body = (await sent).postDataJSON();
+    expect(body, "同一个编号、同样的内容").toEqual(first);
+    expect(body).toMatchObject({ auto_route: false, force_new_session: true, node: device.Name });
+    expect(body.permission_mode, "权限照本人的默认").toBeUndefined();
+    const at = new Date(minute * 60000).toTimeString().slice(0, 5);
+    for (const words of ["2 条告警", device.Name + " · 频繁断线", "近 24 小时断开 5 次", "断开的时刻", at, "每日清单：中断", "等我同意"]) expect(body.prompt).toContain(words);
+    expect(body.prompt, "没出问题的任务不带").not.toContain("做完的那条");
+    await expect(page).toHaveURL(/\/c\/thr_/);
+    await expect(page.locator("main")).toContainText("2 条告警");
+    await settledPanel(page.locator("main"));
+    await capture(page, "analyze-talk-" + width);
+  });
+}
+
 for (const width of [1280, 390]) {
   test("从菜单打开运行，缺数不补零 · " + width, async ({ page }) => {
     test.setTimeout(40000);
