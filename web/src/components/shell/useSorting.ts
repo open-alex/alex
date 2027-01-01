@@ -17,9 +17,9 @@ function topIn(box: HTMLElement, el: HTMLElement) {
 /**
  * 菜单拖着排。跟着指针走，别的当场让开；松手才存，Esc 放回去。
  * 左栏和调整面板都用它，记号是每一行上的 data-p。从菜单拖进「更多」会换一个父节点，元素是新的，所以每一步都按 data-p 重新找。
- * grip 是从哪里按住才算拖；不写就是整行都行，但手指按着是滚动，不拖。
+ * grip 是从哪里按住才算拖；不写就是整行都行，但手指按着是滚动，不拖。ok 是哪些先后不许，不写就按菜单的规矩。
  */
-export function useSorting(box: RefObject<HTMLElement | null>, list: string[], onDrop: (list: string[], path: string) => void, grip?: string) {
+export function useSorting(box: RefObject<HTMLElement | null>, list: string[], onDrop: (list: string[], path: string) => void, grip?: string, ok: (list: string[]) => boolean = allowed) {
   const [drag, setDrag] = useState<{ path: string; list: string[] }>();
   const latest = useRef({ list, onDrop });
   latest.current = { list, onDrop };
@@ -31,7 +31,7 @@ export function useSorting(box: RefObject<HTMLElement | null>, list: string[], o
     if (!path || path === CUT || e.button || target.closest(".ibtn, .switch") || (grip ? !target.closest(grip) : e.pointerType === "touch")) return;
     if (grip) e.preventDefault();
     const from = latest.current.list, start = { y: e.clientY, top: row!.getBoundingClientRect().top, height: row!.offsetHeight };
-    const look = root.closest<HTMLElement>(".look")!;
+    const look = root.closest<HTMLElement>(".look") ?? root;
     let y = e.clientY, on = false, frame = 0, now = from;
     const mine = () => root.querySelector<HTMLElement>(`[data-p="${path}"]`)!;
     const put = (next: string[]) => flushSync(() => setDrag({ path, list: next }));
@@ -43,7 +43,7 @@ export function useSorting(box: RefObject<HTMLElement | null>, list: string[], o
       if (path === HOME) at = Math.min(at, seen.findIndex((el) => el.dataset.p === CUT));
       const after = seen[at - 1]?.dataset.p, next = now.filter((p) => p !== path);
       next.splice(after ? next.indexOf(after) + 1 : 0, 0, path);
-      if (!same(next, now) && allowed(next)) put((now = next));
+      if (!same(next, now) && ok(next)) put((now = next));
       const el = mine();
       el.style.transform = `translateY(${want - topIn(root, el)}px)`;
     };

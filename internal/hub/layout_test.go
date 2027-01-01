@@ -34,6 +34,10 @@ func TestTheSidebarStaysAsHeArrangedIt(t *testing.T) {
 	if code, l := put(map[string]any{"colors": map[string]string{"prj_1": "purple"}}); code != http.StatusOK || len(l.Projects) != 2 || l.Projects[0] != "prj_2" {
 		t.Fatalf("lost the order of the projects: %d %+v", code, l)
 	}
+	put(map[string]any{"devices": []string{"nod_2", "nod_1"}})
+	if code, l := put(map[string]any{"projects": []string{"prj_2", "prj_1"}}); code != http.StatusOK || len(l.Devices) != 2 || l.Devices[0] != "nod_2" {
+		t.Fatalf("lost the order of the devices: %d %+v", code, l)
+	}
 	for _, by := range []string{"project", "folder", "device", "time", "state"} {
 		if code, l := put(map[string]any{"tree": treeLayout{By: by}}); code != http.StatusOK || l.Tree.By != by {
 			t.Errorf("by %s: %d %+v", by, code, l.Tree)
@@ -44,6 +48,7 @@ func TestTheSidebarStaysAsHeArrangedIt(t *testing.T) {
 		map[string]any{"tree": map[string]any{"by": "mood"}},
 		map[string]any{"menu": menuLayout{Order: make([]string, maxLayoutItems+1)}},
 		map[string]any{"projects": make([]string, maxLayoutItems+1)},
+		map[string]any{"devices": make([]string, maxLayoutItems+1)},
 		"not a layout",
 	} {
 		if code, _ := put(bad); code != http.StatusBadRequest {

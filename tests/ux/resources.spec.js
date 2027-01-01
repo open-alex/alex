@@ -300,7 +300,7 @@ test("执行器对照按权限和推理切换、刷新、目录筛选与无结�
   await button(page, "全部设备刷新").click();
   expect((await refresh).ok()).toBeTruthy();
   for (const name of ["权限", "推理", "全部"]) {
-    const radio = page.getByRole("radio", { name, exact: true });
+    const radio = page.locator("main").getByRole("radio", { name, exact: true });
     await radio.click();
     await expect(radio).toBeChecked();
   }
@@ -388,7 +388,7 @@ test.describe("域名设备清单", () => {
     await button(page.getByRole("dialog"), "关闭").last().click();
     const panel = await inspectDevice(page, local.Name);
     await expect(page).toHaveURL("/nodes/" + local.ID);
-    await expect(panel.getByText("display=" + local.Labels.display)).toBeVisible();
+    await expect(panel.locator("[data-node-labels]")).toContainText(local.Labels.display === "gui" ? "有桌面" : "无桌面");
     await capture(page, "auto-labels");
   });
 });

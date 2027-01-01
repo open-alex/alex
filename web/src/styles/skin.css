@@ -115,16 +115,14 @@
   box-shadow: var(--skin-tab-ring, none);
 }
 
-/* Browser-level transparency only. Respect the OS override for reduced transparency. */
+/* Browser-level transparency only. Respect the OS override for reduced transparency.
+   The rail is one piece: its parts lay no ground of their own over the gradient, or the gaps between them show as bands. */
 @media not (prefers-reduced-transparency: reduce) {
   :root[data-translucent=true] .sh-frame {
     background-image: linear-gradient(150deg, color-mix(in srgb, var(--skin-accent) 18%, var(--skin-rail)), var(--skin-rail) 58%);
   }
-  :root[data-translucent=true] .look :is(.sb, .rb, .hd-left, .hd-right) {
-    background: color-mix(in srgb, var(--skin-rail) 68%, transparent);
-    -webkit-backdrop-filter: blur(18px) saturate(1.15);
-    backdrop-filter: blur(18px) saturate(1.15);
-  }
+  /* What is chosen in the rail lets the gradient through as well. */
+  :root[data-translucent=true] .look.sh-frame .sb .hm-nav .act[aria-current=page] { background: color-mix(in srgb, var(--skin-fg) 10%, transparent); }
 }
 
 /* Button libraries choose their own cursors. Keep unavailable, text and

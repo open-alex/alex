@@ -1,4 +1,4 @@
-import { closeDeviceSheet, inspectDevice } from "./node-list.js";
+import { attach, closeDeviceSheet, inspectDevice } from "./node-list.js";
 import { execFileSync, spawn } from "node:child_process";
 import { createHash } from "node:crypto";
 import { once } from "node:events";
@@ -12,28 +12,6 @@ const platform = (process.platform === "darwin" ? "darwin" : "linux") + "/" + (p
 const [os, arch] = platform.split("/");
 const sha = (bytes) => createHash("sha256").update(bytes).digest("hex");
 const old = {version: "3.0.3", commit: "a".repeat(40), update_platform: platform, labels: { os, arch }};
-
-async function attach(site, device, program, onPart) {
-  const conn = new WebSocket(site.hub.replace(/^http/, "ws") + "/ws/node", {
-    headers: { Authorization: "Bearer " + device.token, "X-Alex-Node-ID": device.node.ID, "X-Alex-Node-Name": device.node.Name },
-  });
-  const send = (msg) => conn.send(JSON.stringify({jsonrpc: "2.0", ...msg}));
-  await new Promise((resolve, reject) => {
-    conn.onerror = () => reject(new Error("test node did not connect"));
-    conn.onopen = () => send({ id: "register", method: "node.register", params: {
-      protocol_version: 1, node_name: device.node.Name, labels: {}, harnesses: [], last_node_event_seq: 0, ...program,
-    }});
-    conn.onmessage = async ({data}) => {
-      const msg = JSON.parse(data);
-      if (msg.id === "register") return msg.error ? reject(new Error("registration refused")) : resolve();
-      if (msg.method === "hub.update_program") {
-        const refused = await onPart(msg.params);
-        if (conn.readyState === WebSocket.OPEN) send({id:msg.id,...(refused?.code ? {error:refused} : {result:{ok:true}})});
-      }
-    };
-  });
-  return () => conn.close();
-}
 
 for (const width of [390,1440]) {
   test(width + "px 旧设备从清单下载可信程序，详情仅在新版重新连接后报成功", async ({ page, request, site }) => {
@@ -493,7 +471,7 @@ for (const width of [390, 1440]) {
 
       await page.goto("/");
       await visit(page, "设备");
-      const open = page.getByRole("button", { name: "批量升级", exact: true });
+      const open = page.locator("[data-upgrades]").getByRole("button", { name: /^升级 \d+ 台$/ });
       const single = page.getByRole("button", { name: "升级 studio 上的 Alex" });
       await inspectDevice(page, "studio");
       await expect(single).toHaveText("升级");

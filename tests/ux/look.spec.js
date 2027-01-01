@@ -102,10 +102,10 @@ for (const width of [1440, 390]) for (const theme of ["light", "dark"])
       if (width === 1440) {
         const pane = page.locator("[data-work-panel]");
         const edges = await pane.evaluate((el) => {
-          /* 记号四周有 3 的空，量的是点本身。 */ const box = el.getBoundingClientRect(), x = (at) => Math.round(at.getBoundingClientRect().x);
+          /* 记号四周有 3 的空，量的是点本身；在跑的圈转着，外框会变，中心不变。 */ const box = el.getBoundingClientRect(), x = (at) => Math.round(at.getBoundingClientRect().x);
           const row = el.querySelector("[data-item]").getBoundingClientRect(), words = (at) => { const range = document.createRange(); range.selectNodeContents(at); return Math.round(range.getBoundingClientRect().x); };
           return { left: row.x - box.x, right: box.x + el.clientWidth - row.right,
-            marks: [...el.querySelectorAll("[data-item-group] .k-mark")].filter((m) => !m.closest("[data-next]")).map((m) => x(m) + 3), head: words(document.querySelector("[data-needs]").previousElementSibling) };
+            marks: [...el.querySelectorAll("[data-item-group] .k-mark")].filter((m) => !m.closest("[data-next]")).map((m) => { const at = m.getBoundingClientRect(); return Math.round(at.x + at.width / 2 - 4); }), head: words(document.querySelector("[data-needs]").previousElementSibling) };
         });
         expect(edges.left, "左右一样宽").toBe(edges.right);
         expect(new Set([...edges.marks, edges.head]).size, "标题、分组和每一行从同一条线开始").toBe(1);
@@ -194,7 +194,7 @@ const column = {
   ".sb-proj-head": { height: "28px" },
   ".sb-proj-head .t": { "font-size": "12px", "font-weight": "500" },
   "#hm-threads .row.ws": { height: "28px" },
-  "#hm-threads .row.ws .n": { "font-size": "12px", "font-weight": "500" },
+  "#hm-threads .row.ws .n": { "font-size": "13px", "font-weight": "600" },
   "#hm-threads .row.agent .row-pill": { height: "30px", "border-radius": "6px" },
   "#hm-threads .row.agent .t": { "font-size": "13px" },
   "#hm-threads .row.agent .hm-when": { "font-size": "12px" },
@@ -224,13 +224,13 @@ for (const [width, entry] of [[1440, "domain"], [1066, "local"]]) for (const the
       await measures(page, column);
       const left = (where) => page.locator(where).first().evaluate((el) => Math.round(el.getBoundingClientRect().x * 10) / 10);
       expect(await Promise.all([".app-name", ".hm-nav .act .i", ".sb-proj-head .t", "#hm-threads .row.ws .row-chev .i", ".hm-now > *:first-child"].map(left)), "名字、图标、小标题在一条左边线上").toEqual([16, 16, 16, 16, 16]);
-      // 左栏贴着窗口，卡片四周留 8，标签在卡片最上面。
+      // 左栏和内容都贴着窗口，中间只有一条线，标签在最上面。
       const at = async (where) => page.locator(where).first().boundingBox();
       const side = await at(".sb"), main = await at("main"), tabs = await at(".tabs"), top = await at(".topbar");
-      expect([side.x, main.x, main.y, main.y + main.height, tabs.x, tabs.y, top.y]).toEqual([0, 256, 56, 892, 256, 8, 8]);
+      expect([side.x, main.x, main.y, main.y + main.height, tabs.x, tabs.y, top.y]).toEqual([0, 256, 48, 900, 256, 0, 0]);
       const pane = await at(".rb"), end = pane ? pane.x + pane.width : main.x + main.width;
-      expect(Math.round(end), "卡片右边也留 8").toBe(width - 8);
-      expect(Math.round(top.x + top.width), "右栏从卡片边上开始").toBe(Math.round(main.x + main.width));
+      expect(Math.round(end), "右边也贴着窗口，不露出底色").toBe(width);
+      expect(Math.round(top.x + top.width), "右栏从内容边上开始").toBe(Math.round(main.x + main.width));
       await capture(page, "column");
     });
   });

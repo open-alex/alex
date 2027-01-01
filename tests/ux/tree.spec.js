@@ -3,7 +3,7 @@ import { join } from "node:path";
 import { laptop } from "./device.js";
 import { decider, useDecider } from "./decider.js";
 import { test, expect, capture } from "./fixture.js";
-import { showAll, frames, NOW, seek, openTree, projects, sample, still, thread, threads, tools, only, chosenIs, counts, foldAll, arrange } from "./sidebar.js";
+import { showAll, frames, NOW, seek, openTree, projects, sample, still, thread, threads, tools, only, chosenIs, counts, foldAll, arrange, states } from "./sidebar.js";
 
 // 左栏下面那棵树：项目，一件事，再是对话。数据是约定好的一批，归在哪个项目、哪件事由服务端定，这里只看怎么摆、怎么点。
 const tree = (page) => page.getByRole("tree", { name: "对话" });
@@ -126,6 +126,7 @@ test("项目的小圆点各不相同，能换，键盘也能换，存在 Alex �
   expect(await hue(page, "没归项目"), "没归项目的不上色").toBeNull();
   const before = await seen(page);
   await project(page, "账本").hover();
+  await still(page); // 按钮滑出来了再点
   await project(page, "账本").locator("[data-more]").click();
   await expect(page.getByRole("menuitemradio")).toHaveCount(8);
   await expect(page.getByRole("menuitemradio", { checked: true })).toHaveCount(1);
@@ -239,10 +240,10 @@ test("点一条就打开；整棵树键盘只占一站", async ({ page }) => {
   await capture(page, "current");
   await page.getByRole("navigation", { name: "页面", exact: true }).getByRole("link", { name: /^总台/ }).click();
   await page.getByRole("button", { name: "筛选和分组", exact: true }).focus();
-  for (const name of ["新建对话", "不再只看「全部」"]) {
-    await page.keyboard.press("Tab");
-    await expect(page.getByRole("button", { name, exact: true })).toBeFocused();
-  }
+  await page.keyboard.press("Tab");
+  await expect(page.getByRole("button", { name: "新建对话", exact: true })).toBeFocused();
+  await page.keyboard.press("Tab");
+  await expect(states(page).and(page.locator(":focus")), "四类一站，停在选着的那一类").toHaveText("全部");
   await page.keyboard.press("Tab");
   await expect(page.locator("#hm-threads [role=treeitem]:focus"), "Tab 一次进树").toHaveCount(1);
   await page.keyboard.press("Home");
@@ -430,6 +431,34 @@ for (const calm of [false, true])
     }
   });
 
+for (const width of [1440, 390])
+  test(`域名入口 ${width}px 谁归在谁下面一眼看得出；在跑的圈一直转，减弱动效时停住`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 900 });
+    const rows = [...threads, thread("queue", "整理记录", "codex", "工作", 0, "08:30", { Status: "queued" })];
+    await page.clock.install({ time: new Date(NOW) });
+    await sample(page, { rows, layout: { tree: { by: "project", shut: { "t:thr_mail": false } } } });
+    await page.goto("/");
+    await openTree(page);
+    await showAll(page);
+    await expect(node(page, "thr_mail3")).toBeVisible();
+    await still(page);
+    const left = (key, what) => node(page, key).locator(what).first().evaluate((el) => el.getBoundingClientRect().left);
+    const [top, talk, matter, inside] = [await left("p:prj_01", ".n"), await left("thr_week", ".lbl .t"), await left("t:thr_mail", ".lbl .t"), await left("thr_mail3", ".lbl .t")];
+    expect(talk - top, "对话比它的项目往里一级").toBeGreaterThanOrEqual(12);
+    expect(matter, "一件事和单条对话在同一级").toBe(talk);
+    expect(inside - matter, "一件事里的对话再往里一级").toBeGreaterThanOrEqual(12);
+    const mid = (key) => node(page, key).locator(".row-chev .i").evaluate((el) => { const at = el.getBoundingClientRect(); return at.left + at.width / 2; });
+    const rail = await node(page, "p:prj_01").locator("xpath=..").locator(".sb-flip").first().evaluate((el) => el.getBoundingClientRect().left + parseFloat(getComputedStyle(el, "::before").left));
+    expect(Math.abs(rail - await mid("p:prj_01")), "竖线从项目的箭头正下方下来").toBeLessThanOrEqual(1.5);
+    const turned = () => node(page, "thr_mail3").locator(".k-mark").evaluate((el) => getComputedStyle(el).rotate + getComputedStyle(el).transform);
+    const was = await turned();
+    await expect.poll(turned, "在跑的圈在转").not.toBe(was);
+    await expect(node(page, "thr_queue").locator(".k-mark"), "排着队的不画成圈").toHaveCount(0);
+    await capture(page, "tree-levels-" + width);
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    expect(await node(page, "thr_mail3").locator(".k-mark").evaluate((el) => el.getAnimations().length), "减弱动效时不转").toBe(0);
+  });
+
 test.describe("对话状态与项目顺序", () => {
   test.use({ entry: "domain" });
   const ids = (page) => tree(page).locator("[data-thread]").evaluateAll(rows => rows.map(row => row.dataset.thread));
@@ -450,7 +479,7 @@ test.describe("对话状态与项目顺序", () => {
     ] });
     await page.goto("/");
     await openTree(page);
-    await expect((await tools(page)).getByRole("radiogroup", { name: "按状态筛选" }).getByRole("radio")).toHaveText(["最近", "进行中4", "等你5", "全部"]);
+    await expect(states(page), "不打开什么就看得见这四类").toHaveText(["最近", "进行中4", "等你5", "全部"]);
     await chosenIs(page, "最近");
     await only(page, "进行中");
     await chosenIs(page, "进行中");

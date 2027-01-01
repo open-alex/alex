@@ -16,12 +16,12 @@ import { Item, ItemContent, ItemDescription, ItemGroup, ItemMedia, ItemTitle } f
 
 export type Tone = "warn" | "bad" | "info" | "live" | "calm" | "good" | "faint";
 const INK: Record<Tone, string> = { warn: "text-dot-warn", bad: "text-dot-bad", info: "text-dot-live", live: "text-dot-live", calm: "text-muted-foreground", good: "text-dot-ok", faint: "text-muted-foreground opacity-60" };
-/** A state in three shapes: a full dot is for the owner to look at (info: when he has the time), a ring is moving (filled as far as the standards are met),
+/** A state in three shapes: a full dot is for the owner to look at (info: when he has the time), a turning ring is at work (filled as far as the standards are met),
  *  a dashed ring has not begun. Done is a check; online and ready are a green dot. */
 export function Mark({ tone, value, dashed }: { tone: Tone; value?: number; dashed?: boolean }) {
   const round = 2 * Math.PI * 4, part = !!value && value < 1, ring = (tone === "live" || (tone === "good" && part)) && !dashed;
   return (
-    <svg className={cn("k-mark size-3.5 shrink-0", INK[tone])} viewBox="0 0 14 14" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth={ring ? 1.75 : 1.5} strokeLinecap="round" strokeLinejoin="round">
+    <svg className={cn("k-mark size-3.5 shrink-0", INK[tone], tone === "live" && !dashed && "animate-spin motion-reduce:animate-none")} viewBox="0 0 14 14" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth={ring ? 1.75 : 1.5} strokeLinecap="round" strokeLinejoin="round">
       {dashed ? <circle cx="7" cy="7" r="4" strokeDasharray="1.5 2.69" />
         : tone === "good" && value === 1 ? <path d="M3.5 7.4 6 9.8l4.6-5.2" />
         : ring ? <><circle cx="7" cy="7" r="4" opacity=".28" /><circle cx="7" cy="7" r="4" strokeDasharray={`${round * (value || .25)} ${round}`} transform="rotate(-90 7 7)" /></>
