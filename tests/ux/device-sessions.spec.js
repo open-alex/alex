@@ -117,6 +117,7 @@ for (const width of [390, 1440]) {
     await expect(tree.locator("[data-outside]")).toHaveCount(0);
     await only(page, "全部");
     await expect(row("修结算页")).toHaveAccessibleName(/只读/);
+    await expect(row("修结算页"), "看得见，不只是念出来").toContainText("只读");
     await expect(tree.locator("[data-outside]")).toHaveCount(3);
     await expect(row("修结算页").locator("[data-ask], [data-pin]"), "不是 Alex 的对话，没有置顶和归到一件事").toHaveCount(0);
     await capture(page, "list-" + width);

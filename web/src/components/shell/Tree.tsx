@@ -450,8 +450,8 @@ const Ask = ({ name, open, onClick, children }: { name: string; open: boolean; o
   <span className="hov"><span className="hov-in">{children}<button type="button" className="ibtn" data-ask aria-haspopup="menu" aria-expanded={open} aria-label={t`「${name}」的更多操作`} title={t`更多`} tabIndex={-1} onClick={onClick}><Icon name="more" /></button></span></span>
 );
 /** 右边只写过了多久。怎么样了在左边的记号、悬停说明和读屏名称里。 */
-const When = ({ at, status, children }: { at: number; status?: Talk["mark"]; children?: string }) => (
-  <span className="row-meta-slot"><span className="row-meta-in"><span className="hm-when num" data-thread-state={status} title={[children, when(at)].filter(Boolean).join(" · ")}>{ago(at)}</span></span></span>
+const When = ({ at, status, kind, children }: { at: number; status?: Talk["mark"]; /** What can be done with it is less than with the others */ kind?: string; children?: string }) => (
+  <span className="row-meta-slot"><span className="row-meta-in"><span className="hm-when num" data-thread-state={status} title={[children, when(at)].filter(Boolean).join(" · ")}>{kind && `${kind} · `}{ago(at)}</span></span></span>
 );
 /** 一条对话在清单里要写的那些。by 是按什么分的，按项目分时上面已经写着项目了。 */
 const rowOf = (talk: Talk, { by, current, colorOf, asking, onAsk, onPin }: Pick<Branches, "current" | "colorOf" | "asking" | "onAsk" | "onPin"> & { by?: By }) => ({
@@ -515,7 +515,7 @@ function Leaf({ talk, depth, current, where, color, asking, onAsk, onPin }: { ta
         <span className="row-pill">
           <Standing flag={flag} mark={mark} fresh={unread} />
           <span className="lbl"><span className="t">{title}</span>{where && <span className="s">{color && <span className="hm-pd is-xs" data-c={color} aria-hidden="true" />}<span className="ell">{where}</span></span>}</span>
-          <When at={talk.at} status={flag || mark}>{status}</When>
+          <When at={talk.at} status={flag || mark} kind={outside && STATES.outside}>{status}</When>
           {!outside && <Ask name={title} open={asking} onClick={onAsk}>
             {onPin && <button type="button" className="ibtn" data-pin aria-label={talk.pinned ? t`取消置顶「${title}」` : t`置顶「${title}」`} title={pin} tabIndex={-1} onClick={onPin}><Icon name="pin" /></button>}
           </Ask>}
