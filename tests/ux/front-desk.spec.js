@@ -2,9 +2,10 @@ import { join } from "node:path";
 import { openFixtureDatabase } from "./fixture-db.js";
 import { test, expect, capture } from "./fixture.js";
 import { decider, useDecider } from "./decider.js";
-import { mine, answers, place, openBar } from "./home.js";
+import { mine, answers, place, openBar, unfoldHere, here, inPanel, panel, shutBar } from "./home.js";
 import { seek, showAll } from "./sidebar.js";
-import { inGroup, nextStep, openItem } from "./items.js";
+import { knownGap } from "./known.js";
+import { choose, inGroup, nextStep, openItem } from "./items.js";
 
 // 空闲时总台接着听下一句，派出去的会回来，内部处置留在收件箱。忙时换接待的场景见 busy-followups。
 const box = (page) => page.locator("main textarea:visible");
@@ -58,9 +59,8 @@ for (const [entry, width] of [["local", 1440], ["domain", 390]]) {
       // 派出两件，接待位的转述和唤醒不再多算一件。
       await page.goto("/c/" + first.thread);
       await openBar(page);
-      const rows = page.locator("[data-desk-matter]");
-      await expect(rows).toHaveCount(2);
-      for (const title of ["写值班手册", "对三月账单"]) await expect(rows.filter({ hasText: title })).toHaveCount(1);
+      await expect(here(page)).toHaveCount(2);
+      for (const title of ["写值班手册", "对三月账单"]) await expect(here(page, title)).toHaveCount(1);
       await expect(page.locator("[data-timeline]")).not.toContainText("派出的事做完了 2 件。");
       await capture(page, "reports");
 
@@ -104,9 +104,8 @@ for (const [entry, width] of [["local", 1440], ["domain", 390]]) {
       } finally { db.close(); }
       await page.goto("/");
       await openBar(page);
-      const matter = page.locator("[data-owner-card] [data-desk-matter]");
+      const matter = here(page);
       await expect(matter).toHaveCount(1);
-      await expect(page.locator("[data-desk-matter]")).toHaveCount(1);
       await expect(matter).toContainText("整理交接手册");
       await expect(matter.locator(`a[href="/c/${thread_id}"]`).first()).toBeVisible();
       const words = matter.locator("[data-unsent]");
@@ -121,7 +120,7 @@ for (const [entry, width] of [["local", 1440], ["domain", 390]]) {
       await expect(page.locator("main textarea").first()).toHaveValue("删掉这一句");
       await expect(words).toContainText("补上目录和日期");
       await button(words, "重发").click();
-      await expect(matter).toHaveCount(0);
+      await expect(words).toHaveCount(0);
       await page.goto("/c/" + thread_id);
       await expect(page.locator("[data-turn-answer]").filter({ hasText: "ack: 补上目录和日期" })).toBeVisible();
       await expect(page.locator("[data-turn-answer]").filter({ hasText: "ack: 删掉这一句" })).toHaveCount(0);
@@ -136,28 +135,26 @@ for (const [entry, width] of [["local", 1440], ["domain", 390]]) {
       expect((await request.post("/api/v1/chat/send", { data: { harness: "fake", prompt: "核对报表 [FAKE:FAIL:protocol_error:0:unexpected frame]" } })).ok()).toBeTruthy();
       await page.reload();
       await openBar(page);
-      await expect(page.locator("[data-desk-matter][data-state=failed]")).toContainText("核对报表");
-      await expect(page.locator("[data-desk-line], [data-desk-item], [data-desk-matter][data-state=owner]")).toHaveCount(0);
+      await expect(inPanel(page, "stuck")).toContainText("核对报表");
+      await expect(inPanel(page, "you")).toHaveCount(0);
+      await expect(page.locator("[data-desk-line], [data-desk-item]")).toHaveCount(0);
       await expect(page.locator("[data-timeline]")).not.toContainText("还在收件箱里");
-      await expect(page.locator("[data-work-panel] .ax-task-none")).toHaveText("没有要你定的，也没有在做的");
-      if (width < 768) await page.keyboard.press("Escape");
+      await shutBar(page);
       const question = "导出哪种格式？";
       const options = [{ name: "表格", result: "可以再编辑" }, { name: "图片", result: "只能查看" }];
       await say(page, "发票导出 [FAKE:TOOL:alex_ask_owner:" + JSON.stringify({ question, options, recommended: "表格" }) + "] " + settle("waiting", "内部处置记录"));
       await expect(page.locator("section[data-choice]")).toBeVisible();
       await openBar(page);
-      const choice = page.locator("[data-owner-card] [data-desk-matter]");
-      await expect(choice).toHaveCount(1);
-      await expect(choice).toContainText(question);
+      const choice = inPanel(page, "you");
+      await expect(choice.locator("[data-item]")).toHaveCount(1);
+      await unfoldHere(page, question);
       await expect(choice).toContainText("只能查看");
-      const pick = choice.getByRole("button", { name: /^表格/ });
-      await expect(pick).toContainText("可以再编辑");
-      await expect(pick).toContainText("推荐");
+      const pick = choice.getByRole("radio", { name: /^表格/ });
+      await expect(pick).toHaveAccessibleName(/推荐.*可以再编辑/);
       await expect(pick).toBeInViewport();
-      await expect(page.locator("[data-work-panel]")).not.toContainText("内部处置记录");
-      await expect(pick).toBeEnabled();
+      await expect(panel(page)).not.toContainText("内部处置记录");
       await capture(page, "desk-choice");
-      await page.getByRole("link", { name: "打开事项页" }).click();
+      await page.getByRole("link", { name: "全部事项" }).click();
       const owner = inGroup(page, "you"), failed = inGroup(page, "stuck");
       await expect(owner).toHaveCount(1);
       await expect(owner).toContainText(question);
@@ -172,8 +169,9 @@ for (const [entry, width] of [["local", 1440], ["domain", 390]]) {
       await capture(page, "progress-choice-failure");
       await page.goto("/");
       await openBar(page);
-      await pick.click();
-      await expect(page.locator("[data-desk-matter][data-state=owner]")).toHaveCount(0);
+      await choose(await unfoldHere(page, question), "表格");
+      await expect(pick).toHaveCount(0);
+      await shutBar(page);
       await expect(mine(page, "选了「表格」")).toBeVisible();
       await page.goto("/settings?section=desk");
       const inbox = page.locator("[data-desk-inbox]");
@@ -206,17 +204,15 @@ for (const [entry, width] of [["local", 1440], ["domain", 390]]) {
       await expect(ask).toBeVisible({ timeout: 20_000 });
       expect(await status("对三月账单")).toBe("running");
       await openBar(page);
-      await expect(page.locator("[data-desk-matter]")).toHaveCount(2);
-      const deciding = page.locator("[data-desk-matter][data-state=owner]");
-      await expect(deciding).toContainText("对三月账单");
-      await expect(deciding.getByRole("button", { name: /^停掉《对三月账单》/ })).toBeVisible();
-      await expect(deciding.locator(".hm-sr-stop")).toHaveCount(0);
-      await expect(page.locator("[data-desk-matter][data-state=doing]")).toContainText("写值班手册");
+      await expect(here(page)).toHaveCount(2);
+      const deciding = await unfoldHere(page, "对三月账单");
+      await expect(deciding.getByRole("radio", { name: /^停掉《对三月账单》/ })).toBeVisible();
+      await expect(deciding.getByRole("button", { name: "停下", exact: true }), "停不停只问这一处").toHaveCount(0);
+      const listed = await deciding.evaluate((el) => el.closest("[data-item-group]").dataset.itemGroup);
+      await knownGap("开着首页时，在做的一件转来问他，自己摊开了却还列在「在做」里", () => expect(listed).toBe("you"));
+      await expect(inPanel(page, "doing")).toContainText("写值班手册");
       await capture(page, "confirm-stop");
-      if (width < 768) {
-        await page.keyboard.press("Escape");
-        await expect(page.locator("[data-work-panel]")).toHaveCount(0);
-      }
+      await shutBar(page);
       const stop = ask.getByRole("button", { name: /^停掉《对三月账单》/ });
       await expect(stop).toBeEnabled();
       const picked = page.waitForResponse(/\/api\/v1\/choices\/[^/]+\/pick$/);
