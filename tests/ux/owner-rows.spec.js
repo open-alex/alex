@@ -1309,7 +1309,7 @@ for (const width of [1440, 390])
 test.describe("域名入口", () => {
   test.use({ entry: "domain" });
 
-  test("事项页上办完一件，开着的还是它，不自己换成下一件；新来的也不把看着的那件换掉", async ({ page, request }) => {
+  test("事项页上办完一件，接着开下一件；下一件的按钮先不收点击，新来的不把看着的那件换掉", async ({ page, request }) => {
     await ask(request, "乙：删掉旧的发布分支");
     await ask(request, "甲：推送发布分支");
     await visit(page, "/missions");
@@ -1320,17 +1320,25 @@ test.describe("域名入口", () => {
     await expect(itemRow(page)).toHaveCount(3);
     expect(await now(), "新来的排在上面，开着的还是它").toBe("甲");
     await expect(button(row, "批准")).toBeEnabled();
-    const spot = await centre(button(row, "批准"));
-    await page.mouse.click(...spot);
+    await button(row, "批准").click();
     await expect(row).toContainText("已批准");
-    await expect(row).toHaveCount(0);
-    await expect(openedItem(page)).toContainText("甲：推送发布分支");
-    await page.mouse.click(...spot);
+    // 换到下一件那一刻，一帧都不差地按下去。
+    const first = await row.getAttribute("data-row");
+    const pressed = await page.evaluate((first) => new Promise((done) => {
+      const step = () => {
+        const next = document.querySelector("[data-approval-row]");
+        const yes = next && next.dataset.row !== first && [...next.querySelectorAll("button")].find((b) => b.textContent === "批准");
+        if (!yes) return requestAnimationFrame(step);
+        yes.click();
+        done(yes.getAttribute("aria-disabled"));
+      };
+      step();
+    }), first);
+    expect(pressed).toBe("true");
     await page.waitForTimeout(500);
-    expect(await waiting(request), "接着点同一个位置，也不会批到下一件").toBe("丙乙".split("").sort().join(""));
-    await itemRow(page, "乙：").getByRole("button").first().click();
+    expect(await waiting(request)).toBe("丙乙".split("").sort().join(""));
     await expect(button(row, "批准")).toBeEnabled();
-    expect(await now()).toBe("乙");
+    expect(await now(), "开着的换成还等着的一件").not.toBe("甲");
   });
 
   test("用键盘批准，焦点留在这一条，收走后到下一条，再按回车不会批准别的", async ({ page, request }) => {
