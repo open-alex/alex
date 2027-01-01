@@ -1120,6 +1120,10 @@ msgstr "{name}：{label}"
 msgid "{name}（{only}）"
 msgstr "{name}（{only}）"
 
+#: src/components/Safe.tsx
+msgid "{name}出错了，没显示出来"
+msgstr "{name}出错了，没显示出来"
+
 #: src/pages/settings/notice.tsx
 msgid "{name}开始"
 msgstr "{name}开始"
@@ -4552,6 +4556,10 @@ msgstr "内容和现在一样"
 msgid "内容没变"
 msgstr "内容没变"
 
+#: src/components/Safe.tsx
+msgid "内容没有丢，其他地方照常能用。刷新以后还是这样，把出错详情发给 Alex。"
+msgstr "内容没有丢，其他地方照常能用。刷新以后还是这样，把出错详情发给 Alex。"
+
 #: src/pages/settings/capability.tsx
 msgid "内置"
 msgstr "内置"
@@ -4876,6 +4884,10 @@ msgstr "出错"
 #: src/components/models/ExecSheet.tsx
 msgid "出错只停那台设备上的这一个执行器，别的照常"
 msgstr "出错只停那台设备上的这一个执行器，别的照常"
+
+#: src/components/Safe.tsx
+msgid "出错详情"
+msgstr "出错详情"
 
 #: src/review/main.tsx
 msgid "分享"
@@ -5267,6 +5279,7 @@ msgid "到设置里改"
 msgstr "到设置里改"
 
 #: src/components/LoadLater.tsx
+#: src/components/Safe.tsx
 #: src/components/topics/TopicNotes.tsx
 #: src/pages/health/Board.tsx
 #: src/pages/health/Daily.tsx
@@ -8069,6 +8082,10 @@ msgstr "对话、事项和仓库都转过去，合并以后不能一键拆开"
 msgid "对话与来源"
 msgstr "对话与来源"
 
+#: src/components/shell/Frame.tsx
+msgid "对话列表"
+msgstr "对话列表"
+
 #: src/pages/ChatPage.tsx
 msgid "对话加载失败，请检查链接或重试。"
 msgstr "对话加载失败，请检查链接或重试。"
@@ -8334,6 +8351,7 @@ msgid "工程标识"
 msgstr "工程标识"
 
 #: src/components/shell/Frame.tsx
+#: src/shell/Shell.tsx
 msgid "左侧栏"
 msgstr "左侧栏"
 
@@ -9462,6 +9480,10 @@ msgstr "应用后会删除副本。"
 #: src/components/chat/ChangesView.tsx
 msgid "应用后保留副本"
 msgstr "应用后保留副本"
+
+#: src/shell/Shell.tsx
+msgid "底部导航"
+msgstr "底部导航"
 
 #: src/pages/knowledge/Wishes.tsx
 msgid "延后七天"
@@ -19554,6 +19576,10 @@ msgstr "这一轮进行时你自己改的文件也算在内，请核对。Git �
 #: src/components/OwnerList.tsx
 msgid "这一问不回了"
 msgstr "这一问不回了"
+
+#: src/components/Safe.tsx
+msgid "这一页出错了，没显示出来"
+msgstr "这一页出错了，没显示出来"
 
 #: src/components/nodes/NodeForms.tsx
 msgid "这一项由设备上报，不能改"

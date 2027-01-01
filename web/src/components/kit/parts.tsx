@@ -96,7 +96,8 @@ export function Fold({ name, note, children, open, onOpenChange, start }: { name
       <CollapsibleTrigger asChild>
         <Base variant="ghost" size="sm" className="-ml-2 gap-1.5 aria-expanded:bg-transparent">{name}{note && <span className="text-xs text-faint tabular-nums">{note}</span>}<ChevronRight className="text-faint transition-transform group-data-[state=open]/p:rotate-90" /></Base>
       </CollapsibleTrigger>
-      <CollapsibleContent className={UNFOLD}>{children}</CollapsibleContent>
+      {/* Rows stand 12px out on both sides, and what moves is cut at its edge. */}
+      <CollapsibleContent className={cn(UNFOLD, "-mx-3 px-3")}>{children}</CollapsibleContent>
     </Collapsible>
   );
 }

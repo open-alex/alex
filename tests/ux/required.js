@@ -9,6 +9,7 @@ const REQUIRED = {
   "managed-preview.spec.js": 4,
   "settings.spec.js": 13,
   "appearance.spec.js": 6,
+  "broken-part.spec.js": 3,
   "patrol.spec.js": 2,
   "seen-pictures.spec.js": 2,
   "partial-table.spec.js": 1,
