@@ -275,3 +275,61 @@ test("同一条在首页、旁边的过程和另一个标签页里同时开着�
     for (const at of [page, talk]) await expect(at.locator("main [data-turn-answer]").filter({ hasText: words.at(-1) })).toHaveCount(1);
   } finally { device.leave(); }
 });
+
+// 写和插话的先后：字母是写一段，数字是插一句，. 是用一步，~ 是听到插话停一下再写。最后怎么收尾另说。
+const orders = [["a1b2c", "停下"], ["ab1cd2e", "出错"], ["a.b1c.d2e", "停下"], ["a1~b2c", "停下"], ["a1~b2c", "写完，排着的接着做"]];
+for (const [entry, list] of [["local", orders], ["domain", orders.slice(1, 4)]]) test.describe(entry, () => {
+  test.use({ entry });
+  for (const [order, end] of list) test(`插了几句话以后${end}，每一段还在原来的先后里，不多一份，写明答的是哪一句：${order}`, async ({ page, request, site }) => {
+    const device = await laptop(request, site);
+    const heard = device.turn(), id = await ask(request, "问0", {}), turn = await heard;
+    await page.goto("/c/" + id);
+    const want = ["问0"];
+    let steps = 0, open = "";
+    for (const it of order) {
+      if (it === ".") { const step = "step" + ++steps; turn.uses(step, "echo " + step); turn.used(step, "echo " + step, "ok"); open = ""; continue; }
+      if (it === "~") { turn.pauses(open.trim()); open = ""; continue; }
+      if (/\d/.test(it)) { want.push("问" + it); await ask(request, "问" + it, { thread_id: id }); await expect(talked(page)).toContainText("问" + it); continue; }
+      want.push(it);
+      turn.writes(it + "段写完。\n\n");
+      open += it + "段写完。\n\n";
+      await expect(talked(page)).toContainText(it + "段写完");
+    }
+    /** 看得见的几段话，按先后，不算写明答哪一句的那一行。 */
+    const shown = (at) => at.evaluate((el) => {
+      const out = [];
+      const walk = (n) => {
+        if (n.nodeType === 3) for (const m of n.data.matchAll(/([a-z])(?=段写完)|^\s*(问\d)\s*$/g)) out.push(m[1] ?? m[2]);
+        else if (n.nodeType === 1 && !n.matches("[data-in-reply-to], .hm-asked") && n.checkVisibility()) n.childNodes.forEach(walk);
+      };
+      walk(el);
+      return out.join(" ");
+    });
+    if (end === "停下") await page.getByRole("button", { name: "停下", exact: true }).click();
+    if (end === "出错") turn.breaks("模型断开了");
+    if (end === "写完，排着的接着做") {
+      turn.ends(open.trim());
+      for (const [n, words] of ["x", "y"].entries()) {
+        const next = await device.turn();
+        next.writes(words + "段写完。");
+        await expect(talked(page).locator("[data-in-reply-to]").last()).toHaveText(`回复「问${n + 1}」`);
+        next.ends(words + "段写完。");
+        want.push(words);
+      }
+    }
+    if (end !== "出错") await expect(page.getByRole("button", { name: "停下", exact: true })).toHaveCount(0);
+    const settled = async () => {
+      // 用过几步的那一段，做完以后收进了过程。
+      for (const shut of await talked(page).locator("[data-f=proc][aria-expanded=false]").all()) await shut.click();
+      return shown(talked(page));
+    };
+    await expect.poll(settled).toBe(want.join(" "));
+    await page.reload();
+    await expect.poll(settled).toBe(want.join(" "));
+    await page.goto("/");
+    // 首页按一句一段看：插话各在各的位置，写过的一段都不重。
+    await expect.poll(async () => (await shown(page.locator("[data-timeline]"))).split(" ").filter((it) => !it.startsWith("问")).join(" ")).toBe(want.filter((it) => !it.startsWith("问")).join(" "));
+    await capture(page, `interjected-${entry}-${order.replace(/\W/g, "_")}`);
+    device.leave();
+  });
+});

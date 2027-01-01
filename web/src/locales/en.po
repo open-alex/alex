@@ -886,6 +886,11 @@ msgstr "{hours} h {0} min"
 msgid "{hours} 小时额度"
 msgstr "{hours}-hour quota"
 
+#. placeholder {0}: wait.action
+#: src/lib/itemWords.ts
+msgid "{line}，然后：{0}"
+msgstr "{line}, then: {0}"
+
 #: src/components/home/Ran.tsx
 msgid "{many} token"
 msgstr "{many} tokens"
@@ -1943,7 +1948,9 @@ msgstr "Next {next}"
 msgid "下次最早 {0}"
 msgstr "next at {0} at the earliest"
 
+#. placeholder {0}: waitTime(op.next_check)
 #. placeholder {0}: waitTime(w.next_at)
+#: src/components/items/Next.tsx
 #: src/components/WaitContext.tsx
 msgid "下次检查 {0}"
 msgstr "Next check {0}"
@@ -3716,6 +3723,10 @@ msgstr "When done"
 msgid "做完告诉你"
 msgstr "Tells you when done"
 
+#: src/components/items/Next.tsx
+msgid "做完就自动开始"
+msgstr "Starts by itself once that is done"
+
 #: src/pages/knowledge/records.ts
 #: src/pages/knowledge/Sources.tsx
 msgid "做完的事"
@@ -4862,6 +4873,10 @@ msgstr "The command you had is no longer valid. No need to keep it."
 #: src/components/chat/Composer.tsx
 msgid "刚才那句没有换执行器。是想让 {name} 来做吗？"
 msgstr "That message stayed with the same executor. Did you want {name} to do it?"
+
+#: src/components/items/Next.tsx
+msgid "刚换过，这一下没算，请再按一次"
+msgstr "This just changed, so that press did not count. Press again."
 
 #: src/components/TriggerDrawer.tsx
 msgid "创建"
@@ -8405,6 +8420,7 @@ msgstr "Installed plugins"
 
 #: src/components/chat/chatUtils.ts
 #: src/components/chat/FlowDialog.tsx
+#: src/components/items/Next.tsx
 #: src/components/items/Tabs.tsx
 #: src/components/nodes/DeviceDetail.tsx
 #: src/components/shell/twigs.ts
@@ -16348,6 +16364,7 @@ msgstr "waits {0} seconds"
 msgid "等待 {0} 连接"
 msgstr "Waiting for {0} to connect"
 
+#: src/components/items/Next.tsx
 #: src/components/WaitContext.tsx
 msgid "等待下一次检查"
 msgstr "Waiting for the next check"

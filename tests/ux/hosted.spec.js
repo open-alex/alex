@@ -284,8 +284,8 @@ async function exercise(page, info, { needOwner = false, missingTool = false, st
       await expect.poll(async () => (await detail()).mission.Status).toBe("completed");
     };
     /** 事项页上它那一行，和打开以后那一页。 */
-    const line = page.locator(`[data-item="${mid}"]`), opened = openedItem(page);
-    const look = async (tab) => { await page.goto(site + "/missions/" + mid + (tab ? "?tab=" + tab : "")); await expect(opened).toBeVisible(); };
+    const line = () => page.locator(`[data-item="${mid}"]`), opened = () => openedItem(page); // 走域名时换了一页
+    const look = async (tab) => { await page.goto(site + "/missions/" + mid + (tab ? "?tab=" + tab : "")); await expect(opened()).toBeVisible(); };
     expect((await detail()).workspace.project_id).toBe(project.id);
     if (steps) {
       // The commit is the last receipt. The Hub decides whether to close along with it.
@@ -299,10 +299,10 @@ async function exercise(page, info, { needOwner = false, missingTool = false, st
       expect(git("rev-parse", "HEAD^")).toBe(before);
       if (browser) await viaDomain();
       await look();
-      await expect(opened).toContainText("交付计算库");
+      await expect(opened()).toContainText("交付计算库");
       await expect(nextStep(page)).toContainText(reached);
       await info.attach("first-step.png", { body: await page.screenshot(), contentType: "image/png" });
-      await expect(opened).toHaveAttribute("data-state", "review");
+      await expect(opened()).toHaveAttribute("data-state", "review");
       const { mission, revisions } = await detail();
       expect(mission.Status).toBe("active");
       expect(revisions[0].Milestones ?? []).toEqual(given ?? []);
@@ -316,9 +316,9 @@ async function exercise(page, info, { needOwner = false, missingTool = false, st
       await expect(page.getByText("已算做完")).toContainText(enough);
       await info.attach("said-done.png", { body: await page.screenshot(), contentType: "image/png" });
       await look("out");
-      await expect(opened).toHaveAttribute("data-state", "done");
-      await expect(line).toContainText("你说「" + enough + "」，确认做完");
-      await expect(line).toContainText("没有推送");
+      await expect(opened()).toHaveAttribute("data-state", "done");
+      await expect(line()).toContainText("你说「" + enough + "」，确认做完");
+      await expect(line()).toContainText("没有推送");
       await info.attach("confirmed.png", { body: await page.screenshot(), contentType: "image/png" });
       return;
     }
@@ -343,8 +343,8 @@ async function exercise(page, info, { needOwner = false, missingTool = false, st
       await expect.poll(async () => (await progress()).owner).toHaveLength(0);
       await look("check");
     }
-    await expect(opened).toHaveAttribute("data-state", "doing");
-    await expect(opened).toContainText("修复计算结果");
+    await expect(opened()).toHaveAttribute("data-state", "doing");
+    await expect(opened()).toContainText("修复计算结果");
     const delivery = page.getByRole("region", { name: "交付核验" }), step = (name) => delivery.getByRole("listitem").filter({ hasText: name });
     await expect(delivery).toContainText(/完成清单 · 0\/2/);
     await expect(step("分支集成")).toContainText("待核验");
@@ -396,8 +396,8 @@ async function exercise(page, info, { needOwner = false, missingTool = false, st
       await confirm();
     }
     await look("check");
-    await expect(opened).toHaveAttribute("data-state", "done");
-    await expect(opened).toContainText("修复计算结果");
+    await expect(opened()).toHaveAttribute("data-state", "done");
+    await expect(opened()).toContainText("修复计算结果");
     await expect(delivery).toContainText("完成清单 · 2/2");
     const history = (await api("threads/" + id)).messages;
     expect(
@@ -454,7 +454,7 @@ async function exercise(page, info, { needOwner = false, missingTool = false, st
       body: await page.screenshot(),
       contentType: "image/png",
     });
-    await expect(line).toContainText(reached);
+    await expect(line()).toContainText(reached);
     await expect(step("独立检查")).toContainText("已满足");
     await expect(step("分支集成")).toContainText("已满足");
     await expect(delivery).toContainText(git("rev-parse", "HEAD").slice(0, 9));

@@ -26,11 +26,14 @@ export function useItems(words: string, id?: string) {
   const data = progress.data, total = results.data?.groups.reduce((n, g) => n + g.count, 0) ?? 0;
 
   const sources = useMemo(() => {
-    const seen = new Map([...now.data?.results ?? [], ...found.results.data?.results ?? [], ...results.data?.results ?? []].map((r) => [r.id, r]));
-    const goals = new Map([...found.missions.rows, ...missions.rows].map((m) => [m.ID, m]));
     // What ended before the oldest result that was read may have made one that is still to come, and would stand here under another name until then.
     const since = !sought && total > (results.data?.results.length ?? 0) ? Math.min(...results.data!.results.map((r) => Date.parse(r.changed_at || r.at))) : 0;
-    const read = data && since ? { ...data, done: data.done.filter((it) => it.mission_id || it.matter || Date.parse(it.since) >= since) } : data;
+    const live = new Set([...data?.owner ?? [], ...data?.doing ?? [], ...data?.waiting ?? []].map((it) => it.thread_id));
+    const recent = (now.data?.results ?? []).filter((r) => data?.desk || !since || r.state !== "done" || r.mission_id || live.has(r.thread_id) || Date.parse(r.changed_at || r.at) >= since);
+    const seen = new Map([...recent, ...found.results.data?.results ?? [], ...results.data?.results ?? []].map((r) => [r.id, r]));
+    const goals = new Map([...found.missions.rows, ...missions.rows].map((m) => [m.ID, m]));
+    const noted = new Set(data?.home?.map((m) => (m.remainder || m.classified) && m.id));
+    const read = data && !data.desk && since ? { ...data, done: data.done.filter((it) => it.mission_id || noted.has(it.matter) || Date.parse(it.since) >= since) } : data;
     return { progress: read, results: [...seen.values()], missions: [...goals.values()], missionTitle: (m: Parameters<typeof missionDisplay>[0]) => missionDisplay(m, data).title };
   }, [data, sought, total, now.data, results.data, found.results.data, missions.rows, found.missions.rows]);
   const listed = useMemo(() => gather(sources), [sources]);
@@ -42,9 +45,11 @@ export function useItems(words: string, id?: string) {
     queryFn: async () => id!.startsWith("mis_") ? { mission: (await api.missionDetail(id!)).mission } : id!.startsWith("thr_") ? { thread: (await api.threadDetail(id!)).thread } : { result: await api.result(id!) },
   });
   const items = useMemo((): Item[] => {
-    const { mission, result, thread } = known ? {} : alone.data as { mission?: Item["mission"]; result?: Item["results"][number]; thread?: { ID: string; Title: string; UpdatedAt: string } } ?? {};
+    const { mission, result, thread } = known ? {} : alone.data as { mission?: Item["mission"]; result?: Item["results"][number]; thread?: { ID: string; Title: string; Status: string; UpdatedAt: string } } ?? {};
     if (mission || result) return gather({ ...sources, missions: mission ? [...sources.missions, mission] : sources.missions, results: result ? [...sources.results, result] : sources.results });
-    return thread ? [...listed, { id: thread.ID, ids: [thread.ID], title: thread.Title, state: "done", unsaid: true, at: thread.UpdatedAt, thread: thread.ID, results: [], ops: [] }] : listed;
+    // What broke off and was let go is not done because nobody waits for it.
+    const broke = !!thread && ["failed", "paused_quota", "interrupted", "outcome_unknown"].includes(thread.Status);
+    return thread ? [...listed, { id: thread.ID, ids: [thread.ID], title: thread.Title, state: broke ? "stuck" : "done", unsaid: !broke || undefined, apart: broke || undefined, at: thread.UpdatedAt, thread: thread.ID, results: [], ops: [] }] : listed;
   }, [alone.data, known, listed, sources]);
 
   const hit = useMemo(() => new Set([...sought === said && !found.results.isPlaceholderData ? found.results.data?.results.map((r) => r.id) ?? [] : [], ...found.missions.rows.map((m) => m.ID)]), [said, sought, found.results.data, found.results.isPlaceholderData, found.missions.rows]);
@@ -63,7 +68,8 @@ export function useItems(words: string, id?: string) {
     one: { loading: !!id && !known && (!ready || alone.isLoading), gone: alone.isError, again: () => void alone.refetch() },
     older: {
       more: moreResults || from.missions.more,
-      turning: from.results.isFetching && from.results.isPlaceholderData || from.missions.turning,
+      // A word that is still being typed hides most of the list. That is no reason to read on in all of it.
+      turning: sought !== said || from.results.isFetching && from.results.isPlaceholderData || from.missions.turning,
       stuck: from.missions.stuck || from.results.isError,
       seen: had + from.missions.rows.length,
       turn: () => {
