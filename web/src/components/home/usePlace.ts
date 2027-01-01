@@ -81,6 +81,11 @@ export function usePlace(onTop: () => void, keep: { follow: boolean; places: Pla
   const seek = useRef<{ part: string; block: Block; until: number }>(undefined);
   /** 带他去的那一行，和它离上沿多远。他自己动之前，上面冒出一条提示、长出一截，它都还在这儿。 */
   const landed = useRef<{ id: string; space: number }>(undefined);
+  /** 也写在这一块上：图在它下面取到了，要知道他是从这一行往下读的。 */
+  const land = (at?: { id: string; space: number }) => {
+    landed.current = at;
+    pane.current?.toggleAttribute("data-at-line", !!at);
+  };
   /** 正在自己滚过去，这时谁都不能去改滚动位置，也不能收走上面的。 */
   const gliding = useRef(0);
   /** 他来了以后自己翻过、点开过。 */
@@ -238,7 +243,8 @@ export function usePlace(onTop: () => void, keep: { follow: boolean; places: Pla
   /** 他自己动了。 */
   const mine = () => {
     touched.current = true;
-    pinned.current = seek.current = landed.current = opened.current = undefined;
+    pinned.current = seek.current = opened.current = undefined;
+    land();
     stop();
   };
   /** 是他在翻就是 true。 */
@@ -265,7 +271,7 @@ export function usePlace(onTop: () => void, keep: { follow: boolean; places: Pla
       mine();
       follow.current = false;
     } else if (!late && (rest <= 2 || (by > 1 && rest <= 40))) {
-      if (by > 1) landed.current = undefined;
+      if (by > 1) land();
       follow.current = true;
     } else if (by > 1 && !follow.current) mine();
     look();
@@ -330,7 +336,7 @@ export function usePlace(onTop: () => void, keep: { follow: boolean; places: Pla
       const goal = () => goalOf(box, row, space);
       stop();
       pinned.current = seek.current = opened.current = undefined;
-      landed.current = space === "middle" ? undefined : { id, space };
+      land(space === "middle" ? undefined : { id, space });
       follow.current = false;
       if (smooth) glide(goal);
       else {
