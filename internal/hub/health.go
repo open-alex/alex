@@ -41,7 +41,7 @@ type healthMonitor struct {
 	mu      sync.Mutex
 	buckets map[int64]*healthBucket
 	latest  *healthReport
-	excused []excusedDrop // see cameBack
+	excused []excusedDrop // see excuseRestart
 	// Owned by watchHealth, never mutated after publication.
 	past       map[int64]healthPoint
 	gap        bool
@@ -143,6 +143,15 @@ func healthRoutes(h *Hub, mux *http.ServeMux) {
 		}
 		writeJSON(w, 200, report)
 	})
+}
+
+// wake has a sample taken now. Do not let the snapshot taken before local registration
+// stand for the first ten seconds. Never block reconciliation on sampling.
+func (m *healthMonitor) wake() {
+	select {
+	case m.changed <- struct{}{}:
+	default:
+	}
 }
 
 func watchHealth(ctx context.Context, h *Hub) {

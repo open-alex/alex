@@ -20,15 +20,15 @@ type excusedDrop struct {
 	from, to int64 // the minutes it can have happened in
 }
 
-// cameBack looks at a device that registers on a new socket, before what was known of it
+// excuseRestart looks at a device that registers on a new socket, before what was known of it
 // is overwritten. Why a socket closed is only known now: one that comes with another
 // build or from a computer that was started again had been updated or restarted, which is
 // no trouble with its connection. A program that ends by itself and starts again, still
 // the same build, goes on being counted.
-func (h *Hub) cameBack(was domain.Node, before store.NodeSince, p protocol.NodeRegisterParams) {
+func excuseRestart(h *Hub, was domain.Node, before store.NodeSince, p protocol.NodeRegisterParams) {
 	updated := was.Commit != "" && p.Commit != "" && was.Commit != p.Commit
 	booted := !before.Computer.IsZero() && p.BootedAt.Sub(before.Computer) > bootSlack
-	if !updated && !booted && !h.restartedByOrder(was.ID, before.Program, p.StartedAt) {
+	if !updated && !booted && !restartedByOrder(h, was.ID, before.Program, p.StartedAt) {
 		return
 	}
 	// The Hub wrote down when the device left. Without that limit an older disconnect would
@@ -40,7 +40,7 @@ func (h *Hub) cameBack(was domain.Node, before store.NodeSince, p protocol.NodeR
 }
 
 // restartedByOrder tells whether the owner had Alex restart that program.
-func (h *Hub) restartedByOrder(id domain.NodeID, before, started time.Time) bool {
+func restartedByOrder(h *Hub, id domain.NodeID, before, started time.Time) bool {
 	r := h.upgrades.of(id)
 	if r == nil || before.Equal(started) {
 		return false

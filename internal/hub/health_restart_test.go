@@ -70,8 +70,8 @@ func TestForgivenDisconnectIsTakenOffTheRecord(t *testing.T) {
 	m.past = map[int64]healthPoint{old.Minute: old, last.Minute: last}
 	was := domain.Node{ID: "mac", Commit: "aaa", LastSeenAt: now.Add(-3 * time.Minute)}
 	setTestNow(h, now)
-	h.cameBack(was, store.NodeSince{}, protocol.NodeRegisterParams{Commit: "bbb"})
-	h.cameBack(domain.Node{ID: "box", Commit: "aaa", LastSeenAt: now}, store.NodeSince{}, protocol.NodeRegisterParams{Commit: "bbb"}) // nothing was counted then
+	excuseRestart(h, was, store.NodeSince{}, protocol.NodeRegisterParams{Commit: "bbb"})
+	excuseRestart(h, domain.Node{ID: "box", Commit: "aaa", LastSeenAt: now}, store.NodeSince{}, protocol.NodeRegisterParams{Commit: "bbb"}) // nothing was counted then
 	done := make(chan struct{})
 	go func() { m.forgive(ctx, h.store, minute); close(done) }()
 	select {
@@ -90,7 +90,7 @@ func TestForgivenDisconnectIsTakenOffTheRecord(t *testing.T) {
 	boot := now.Add(-time.Hour)
 	for at, want := range map[time.Time]int{boot.Add(30 * time.Minute): 1, boot.Add(2 * time.Second): 0} {
 		m.excused = nil
-		h.cameBack(was, store.NodeSince{Computer: boot}, protocol.NodeRegisterParams{Commit: "aaa", BootedAt: at})
+		excuseRestart(h, was, store.NodeSince{Computer: boot}, protocol.NodeRegisterParams{Commit: "aaa", BootedAt: at})
 		if len(m.excused) != want {
 			t.Errorf("booted at %s: %d", at, len(m.excused))
 		}
