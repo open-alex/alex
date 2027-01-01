@@ -87,28 +87,27 @@ for (const width of [1280, 390]) {
       await capture(page, "resources-" + width);
     }
     const alarm = await board.getByRole("region", { name: "当前告警" }).boundingBox();
-    const trend = board.locator("[data-trend]"), slider = trend.getByRole("slider"), held = trend.locator("[data-held]");
-    if (width < 768) expect(alarm.y + alarm.height).toBeLessThanOrEqual((await trend.boundingBox()).y);
+    const trends = board.locator("[data-trends]"), trend = trends.locator("[data-trend=work]"), slider = trend.getByRole("slider"), held = trends.locator("[data-held]");
+    if (width < 768) expect(alarm.y + alarm.height).toBeLessThanOrEqual((await trends.boundingBox()).y);
     else expect(alarm.x + alarm.width).toBeLessThanOrEqual((await board.locator("[data-services]").boundingBox()).x);
     for (const [name, n] of [["近 15 分钟", 15], ["近 6 小时", 360], ["近 24 小时", 1440], ["近 1 小时", 60]]) {
       await choose(page, "时段", name);
       await expect(board.locator("[data-samples]")).toContainText(n + " 分钟里有");
     }
-    await choose(page, "看什么", "写入与交互");
-    await button(trend, "放大").click();
+    await expect(trends.locator("[data-trend]"), "五张图一起摆着，不用切换").toHaveCount(5);
+    await button(trends, "放大写入与交互").click();
     for (const word of ["写入等待 p95", "点按 p75", "预警线"]) await expect(page.getByRole("dialog")).toContainText(word);
     await settledPanel(page.getByRole("dialog"));
     await capture(page, "chart-" + width);
     await page.keyboard.press("Escape");
-    await choose(page, "看什么", "在线与执行"); // 刚启动时只有这一张一定有读数
+    // 刚启动时只有在线与执行这一张一定有读数
     await slider.click();
     await expect(held).toBeVisible();
     const at = await slider.getAttribute("aria-valuetext");
     expect(at).toMatch(/^\d\d:\d\d$/);
     await expect(held).toContainText("固定在 " + at);
-    // 换一张图，停着的还是那一分钟。左右键挪一分钟。
-    await choose(page, "看什么", "每核负载");
-    await expect(slider).toHaveAttribute("aria-valuetext", at);
+    // 别的图停在同一分钟。左右键挪一分钟。
+    await expect(trends.locator("[data-trend=load]").getByRole("slider")).toHaveAttribute("aria-valuetext", at);
     await slider.press("ArrowLeft");
     await expect(slider).not.toHaveAttribute("aria-valuetext", at);
     await expect(held).toContainText("固定在 " + await slider.getAttribute("aria-valuetext"));
@@ -183,22 +182,56 @@ for (const width of [1280, 390]) {
     await capture(page, "alert-" + width);
     await dialog.getByRole("button", { name: /^定位 \d\d:\d\d 越线时刻$/ }).click();
     await expect(dialog).toHaveCount(0);
-    const trend = board.locator("[data-trend=write]"), slider = trend.getByRole("slider"), held = trend.locator("[data-held]");
-    await expect(choice(page, "看什么")).toHaveText("写入与交互");
+    const trend = board.locator("[data-trend=write]"), slider = trend.getByRole("slider"), held = board.locator("[data-held]");
+    await expect(trend).toBeInViewport();
     await expect(held).toHaveAttribute("data-held", String(minute - 1));
     await expect(slider).toHaveAttribute("aria-valuenow", "58"); // 一小时里的倒数第二分钟
     await expect(slider).toHaveAttribute("aria-valuetext", await held.evaluate((_, at) => new Date(at).toLocaleTimeString("zh-CN", { hour: "2-digit", minute: "2-digit", hourCycle: "h23" }), (minute - 1) * 60000));
     await expect(held).toContainText("点按 p75420 ms");
     await expect(held).toContainText("推送 p95—");
     await expect(trend.locator(".k-held")).toHaveCount(1);
-    // 换成负载，停着的还是这一分钟。
-    await choose(page, "看什么", "每核负载");
-    await expect(board.locator("[data-held]")).toHaveAttribute("data-held", String(minute - 1));
-    await choose(page, "看什么", "写入与交互");
     await capture(page, "trace-" + width);
     if (width < 768) {
       await held.scrollIntoViewIfNeeded();
       await capture(page, "trace-delay-" + width);
+    }
+  });
+}
+
+// 横向比较：每台设备一条线，一条都不用先选出来。
+for (const width of [1440, 1100, 390]) {
+  test("五张图一起看，负载图里每台设备各一条线 · " + width, async ({ page }) => {
+    await page.setViewportSize({ width, height: 900 });
+    const names = ["Devbox", "Devbox GPU", "MacBook Pro", "Office MacBook Pro", "local", "第六台"];
+    await page.route("**/api/v1/health", async route => {
+      const response = await route.fetch(), json = await response.json(), first = json.Devices[0], now = json.History.at(-1).Minute;
+      json.Devices = names.map((Name, i) => ({ ...first, ID: "dev_" + i, Name, Hub: i === 4, Online: true, Resources: { ...first.Resources, load: i + 1 } }));
+      json.History = Array.from({ length: 1440 }, (_, n) => ({
+        Minute: now - 1439 + n, Online: 6, Active: n % 4, Latency: [20 + n % 7, 60 + n % 11, 5 + n % 3, 90 + n % 13],
+        Load: Object.fromEntries(names.map((_, i) => ["dev_" + i, +(i + 1 + Math.sin(n / 9 + i) / 3).toFixed(2)])),
+      }));
+      await route.fulfill({ response, json });
+    });
+    await page.goto("/health");
+    const trends = page.locator("[data-trends]"), chart = trends.locator("[data-trend=load]"), lines = chart.locator(".recharts-area-curve");
+    await expect(lines).toHaveCount(names.length);
+    const looks = await lines.evaluateAll((all) => all.map((x) => x.getAttribute("stroke") + "|" + (x.getAttribute("stroke-dasharray") ?? "")));
+    expect(new Set(looks).size, "每条线都认得出来").toBe(names.length);
+    for (const name of names) await expect(chart.locator(".recharts-legend-wrapper").getByText(name, { exact: true })).toBeVisible();
+    await expect(trends.getByRole("combobox")).toHaveCount(0);
+    for (const which of ["load", "ask", "write", "work", "mail"]) await expect(trends.locator(`[data-trend=${which}]`)).toBeVisible();
+    await trends.scrollIntoViewIfNeeded();
+    await capture(page, "board-" + width);
+    await chart.getByRole("slider").click();
+    await expect(trends.locator(".k-held"), "每张有读数的图都停在同一刻").toHaveCount(4);
+    for (const name of names) await expect(trends.locator("[data-held]")).toContainText(name + " 每核负载");
+    expect(await page.evaluate(() => getComputedStyle(document.activeElement).outlineStyle), "点图后没有多余的框").toBe("none");
+    await capture(page, "board-held-" + width);
+    expect(await page.locator(".k-page").evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
+    if (width === 1440) {
+      await choose(page, "时段", "近 24 小时");
+      await expect(lines).toHaveCount(names.length);
+      await capture(page, "board-day");
     }
   });
 }

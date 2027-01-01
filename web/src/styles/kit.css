@@ -132,6 +132,8 @@
 @supports (animation-timeline: scroll(self x)) {
   .k-slide { mask-image: linear-gradient(to right, #000 calc(100% - var(--fade)), transparent); animation: k-slide linear; animation-timeline: scroll(self x); }
 }
+/* A press on a chart lands on a layer inside it. The ring belongs to the whole chart, and only for the keyboard. */
+[data-slot="chart"] g:focus { outline: none; }
 :is(.recharts-cartesian-axis-tick text, .recharts-cartesian-axis-tick-value, .recharts-cartesian-axis-tick-label text) { fill: var(--skin-quiet); font-size: 12px; }
 
 @media (max-width: 767.98px) {

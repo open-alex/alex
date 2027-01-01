@@ -15,6 +15,8 @@ export interface Series {
   values: Value[];
   /** Which color. It stays with what it stands for, whatever else is shown. 6 is the grey for the rest. */
   slot?: 1 | 2 | 3 | 4 | 5 | 6;
+  /** Drawn broken: a second one in a color that is taken */
+  dash?: boolean;
   /** Above this it needs a look: a dashed line with its number */
   limit?: number;
 }
@@ -35,7 +37,7 @@ export interface ChartProps {
 }
 const plain = (n: number) => n.toLocaleString(undefined, { maximumFractionDigits: 2 });
 /** A chart: what is chosen above it, its unit, and the same numbers as a table. */
-export function Chart({ lead, ...of }: ChartProps & { /** Choices for this chart alone, before its unit */ lead?: ReactNode }) {
+export function Chart({ lead, acts, ...of }: ChartProps & { /** Its name or choices for it alone, before its unit */ lead?: ReactNode; /** What can be done with it, before the table */ acts?: ReactNode }) {
   const { label, labels, series, unit, format = plain, tall, at, onPick } = of;
   const [table, setTable] = useState(false), height = tall ? "h-96 max-md:h-64" : "h-52";
   const some = series.some((s) => s.values.some((v) => v != null)), held = at ?? labels.length - 1;
@@ -48,7 +50,7 @@ export function Chart({ lead, ...of }: ChartProps & { /** Choices for this chart
   const plot = <Suspense fallback={null}><Plot {...of} format={format} /></Suspense>;
   return (
     <div className="k-chart flex flex-col gap-2">
-      <div className="k-tail flex min-h-7 flex-wrap items-center gap-2">{lead}<span className="text-xs text-muted-foreground">{t`单位：${unit}`}</span><span className="flex-1" /><Button size="xs" variant="ghost" aria-pressed={table} onClick={() => setTable(!table)}>{table ? t`看图` : t`看表格`}</Button></div>
+      <div className="k-tail flex min-h-7 flex-wrap items-center gap-2">{lead}<span className="text-xs text-muted-foreground">{t`单位：${unit}`}</span><span className="flex-1" />{acts}<Button size="xs" variant="ghost" aria-pressed={table} onClick={() => setTable(!table)}>{table ? t`看图` : t`看表格`}</Button></div>
       {table ? (
         <div className={cn("overflow-auto", height)} tabIndex={0} role="region" aria-label={label}>
           <Table>

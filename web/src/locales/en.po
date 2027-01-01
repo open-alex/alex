@@ -469,7 +469,7 @@ msgstr "{0, plural, one {{0} model} other {{0} models}}"
 msgid "{0} 段没读出来"
 msgstr "{0} could not be read"
 
-#. placeholder {0}: device.Name
+#. placeholder {0}: d.Name
 #: src/pages/health/Board.tsx
 msgid "{0} 每核负载"
 msgstr "{0} load per core"
@@ -3477,6 +3477,10 @@ msgid "修订后的目标描述"
 msgstr "Revised goal"
 
 #: src/pages/health/Board.tsx
+msgid "倍"
+msgstr "times"
+
+#: src/pages/health/Board.tsx
 msgid "倒过来排"
 msgstr "Reverse order"
 
@@ -4232,10 +4236,6 @@ msgstr "Other machines cannot reach <0>{0}</0>."
 #: src/pages/health/Use.tsx
 msgid "其他来源"
 msgstr "Other source"
-
-#: src/pages/health/Board.tsx
-msgid "其他设备最高"
-msgstr "Other devices, max"
 
 #. placeholder {0}: files.length - shown.length
 #: src/components/results/ProductView.tsx
@@ -6763,9 +6763,10 @@ msgstr "When it answers"
 msgid "回车发送，Shift+回车换行"
 msgstr "Enter to send, Shift+Enter for a new line"
 
+#. placeholder {0}: shown[which].name
 #: src/pages/health/Board.tsx
-msgid "固定最高的时间点"
-msgstr "Hold the highest point"
+msgid "固定{0}最高的时间点"
+msgstr "Hold the peak of {0}"
 
 #. placeholder {0}: time(held * 60)
 #: src/pages/health/Board.tsx
@@ -11451,6 +11452,11 @@ msgstr "Enlarge"
 #: src/components/chat/StepPictures.tsx
 msgid "放大 {name}"
 msgstr "Enlarge {name}"
+
+#. placeholder {0}: shown[which].name
+#: src/pages/health/Board.tsx
+msgid "放大{0}"
+msgstr "Enlarge {0}"
 
 #: src/review/Document.tsx
 msgid "放大图表"
@@ -19396,10 +19402,6 @@ msgstr "Choose background color"
 #: src/pages/RepositoryImport.tsx
 msgid "选择范围"
 msgstr "Choose scope"
-
-#: src/pages/health/Board.tsx
-msgid "选择设备"
-msgstr "Choose a device"
 
 #: src/pages/settings/skills.tsx
 msgid "选用"
