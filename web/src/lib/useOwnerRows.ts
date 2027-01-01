@@ -192,7 +192,7 @@ export function useStill(box: RefObject<HTMLDivElement | null>) {
     // 在后台时变的没人看着，回到眼前再跟走之前比。
     if (!box.current || !panes.length || document.hidden) return;
     const was = places.current;
-    const now = new Map([...box.current.querySelectorAll<HTMLElement>("[data-row]")].map((el) => {
+    const now = new Map([...(box.current.matches("[data-row]") ? [box.current] : []), ...box.current.querySelectorAll<HTMLElement>("[data-row]")].map((el) => {
       const choices = el.querySelector("[data-choices]") ?? el;
       return [el.dataset.row!, { row: el.getBoundingClientRect().top, top: choices.getBoundingClientRect().top, said: el.dataset.said !== undefined, shut: getComputedStyle(choices).visibility === "hidden" }];
     }));
