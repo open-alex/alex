@@ -209,7 +209,7 @@ func TestResultsNameTheirGoal(t *testing.T) {
 	}
 	linked := func(title string, before func(domain.ThreadID)) (domain.ThreadID, domain.MissionID) {
 		t.Helper()
-		id := newConversation(t, h, title, "completed")
+		id := newConversation(t, h, title, "completed") //nolint:contextcheck // it reads with the context of the test
 		before(id)
 		th := mustThread(t, h, id) //nolint:contextcheck // it reads with the context of the test
 		m, _, err := h.store.CreateLinkedMission(ctx, domain.Mission{AgentID: th.AgentID, Title: title}, title, nil, nil, "owner", "", id)
