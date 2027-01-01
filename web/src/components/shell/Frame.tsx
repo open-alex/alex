@@ -9,6 +9,7 @@ import { api, type FeishuRuntimeStatus, type HarnessUsage } from "@/api/client";
 import { useAlex } from "@/api/meet";
 import { useSignedIn } from "@/api/webAccess";
 import { AlexFace } from "@/components/AlexFace";
+import { Safe } from "@/components/Safe";
 import { ExecutorLogo, HARNESS_DISPLAY } from "@/components/brand/ProductLogo";
 import { Icon, type IconName } from "@/components/look/Icon";
 import { LookPortal, LookRoot, Stage } from "@/components/look/Look";
@@ -73,7 +74,7 @@ export function Frame({ left, right, onLeft, owner, lost, onSlots, onNext }: {
           <Button variant="ghost" type="button" className="sb-filter lead hm-find" title={t`搜索 (⌘K)`} onClick={() => openPalette()}><Icon name="search" /><span>{t`搜索`}</span><span className="kbd"><span className="kbd-caps" aria-hidden="true"><kbd className="kbd-k">⌘</kbd><kbd className="kbd-k">K</kbd></span></span></Button>
         </div>
         <Nav at={pageAt(pathname)} owner={owner} />
-        <Tree list={list} owner={owner} current={threadAt(pathname)} />
+        <Safe name={t`对话列表`}><Tree list={list} owner={owner} current={threadAt(pathname)} /></Safe>
         <Dock lost={lost} />
       </aside>
       <div ref={frame} style={{ display: "contents" }}><Stage bar={at === "home" ? <div className="tabs hm-home-head">{opener}<h1 className="hm-home-name" aria-hidden="true">{t`总台`}</h1></div> : at === "page" ? undefined : <TabStrip talks={list.talks} listed={list.ready} opener={opener} />} /></div>

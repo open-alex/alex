@@ -2,6 +2,7 @@ import { t } from "@lingui/core/macro";
 import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, type KeyboardEvent, type PointerEvent as Press, type ReactNode } from "react";
 import { Route, Router, Switch, useLocation, useSearch } from "wouter";
 import { useHistoryState } from "wouter/use-browser-location";
+import { Safe } from "@/components/Safe";
 import { Seats, usePhone } from "@/components/look/Look";
 import { focusPane, follow, keyOf, navigateIn, placed, resize, usePanes, viewOf, within, type Leaf, type Split } from "./panes";
 import "./panes.css";
@@ -79,7 +80,7 @@ export function Panes({ children }: { children: ReactNode }) {
 
 function One({ leaf: { id, path, state, side }, on, many, children }: { leaf: Leaf; on: boolean; many: boolean; children: ReactNode }) {
   const here = useMemo(() => ({ id, path, state, on, many, side }), [id, path, state, on, many, side]);
-  return <Here value={here}><Router hook={usePaneLocation} searchHook={usePaneSearch}><Switch><Route path="/c">{children}</Route><Route path="/c/:threadId">{children}</Route></Switch></Router></Here>;
+  return <Here value={here}><Router hook={usePaneLocation} searchHook={usePaneSearch}><Safe at={path}><Switch><Route path="/c">{children}</Route><Route path="/c/:threadId">{children}</Route></Switch></Safe></Router></Here>;
 }
 
 /** 两格之间的缝：拖着改宽窄，双击对半分，键盘用方向键。 */

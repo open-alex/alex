@@ -2,8 +2,8 @@ import { t } from "@lingui/core/macro";
 import { Download, Eye, FileAudio, FileText } from "lucide-react";
 import { useState } from "react";
 import { api, type MessageAttachment } from "@/api/client";
-import { Button } from "@/components/affect/button-clean";
-import { Dialog } from "@/components/affect/dialog-clean";
+import { Button as Base } from "@/components/ui/button";
+import { Dialog } from "@/components/kit/dialog";
 import { openPreview } from "@/components/preview/opened";
 
 const SAFE_INLINE_IMAGE_TYPES = new Set([
@@ -46,35 +46,10 @@ export interface PendingAttachment {
 /** 点开看一张图的原样。 */
 export function PictureDialog({ picture, onClose }: { picture: { name: string; size?: number; src: string; download?: string } | null; onClose: () => void }) {
   return (
-    <Dialog
-      open={picture !== null}
-      onOpenChange={(open) => {
-        if (!open) onClose();
-      }}
-      title={picture?.name ?? t`图片预览`}
-      description={picture ? formatBytes(picture.size) : undefined}
-      size="lg"
-      footer={
-        picture ? (
-          <div className="flex items-center gap-2">
-            <Button variant="secondary" size="sm" onClick={onClose}>{t`关闭`}</Button>
-            {picture.download && (
-              <a
-                href={picture.download}
-                download={picture.name}
-                className="inline-flex h-7 items-center gap-1.5 rounded-[7px] bg-[var(--primary)] px-3 text-[12px] font-medium text-[var(--on-primary)] no-underline hover:opacity-90"
-              >
-                <Download className="size-3.5" strokeWidth={1.75} />{t`下载原图`}</a>
-            )}
-          </div>
-        ) : undefined
-      }
-    >
-      {picture && (
-        <div className="flex items-center justify-center overflow-hidden rounded-lg bg-[var(--sunken)] p-2">
-          <img src={picture.src} alt={picture.name} className="max-h-[70vh] max-w-full rounded object-contain" />
-        </div>
-      )}
+    <Dialog open={picture !== null} onOpenChange={(open) => { if (!open) onClose(); }} size="view"
+      title={picture?.name ?? t`图片预览`} note={picture ? formatBytes(picture.size) : undefined}
+      foot={picture?.download && <Base asChild size="sm" className="no-underline"><a href={picture.download} download={picture.name}><Download />{t`下载原图`}</a></Base>}>
+      {picture && <div className="flex items-center justify-center overflow-hidden rounded-lg"><img src={picture.src} alt={picture.name} className="max-h-[70vh] max-w-full rounded object-contain" /></div>}
     </Dialog>
   );
 }

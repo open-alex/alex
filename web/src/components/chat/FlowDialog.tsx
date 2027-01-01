@@ -5,9 +5,10 @@ import { useRef, useState, type ReactNode } from "react";
 import { Link } from "wouter";
 import { harnessDisplayName } from "@/components/models/modelUtils";
 import { api, type WorkFlow } from "@/api/client";
-import { Dialog } from "@/components/affect/dialog-clean";
-import { Badge } from "@/components/affect/badge-clean";
-import { Button } from "@/components/affect/button-clean";
+import { Dialog } from "@/components/kit/dialog";
+import { Pick } from "@/components/kit/form";
+import { Tag, type Tone } from "@/components/kit/parts";
+import { Button } from "@/components/kit/button";
 import { useAlex } from "@/api/meet";
 import { AlexFace } from "@/components/AlexFace";
 import { later } from "@/components/LoadLater";
@@ -134,15 +135,14 @@ function Summary({ flow, thread, close, inline }: { flow: WorkFlow; thread: stri
   const action = flow.reply_id ? t`查看汇总回复` : thread !== flow.root ? t`回到主对话` : "";
   const meet = flow.kind === "meet";
   const content = flow.why || (!inline && flow.preview);
-  const live = state === "merging" || state === "writing";
-  const tone = state === "done" ? "success" : live ? "info" :
-    ["failed", "stuck"].includes(state) ? "danger" : ["partial", "draft"].includes(state) ? "warning" : "neutral";
+  const tone: Tone = state === "done" ? "good" : state === "merging" || state === "writing" ? "live" :
+    ["failed", "stuck"].includes(state) ? "bad" : ["partial", "draft"].includes(state) ? "warn" : "calm";
   const data = { className: "wf-summary", "data-flow-summary": true, "data-state": state };
   const body = <>
     <span className="wf-result-title">
       <AlexFace {...alex} tile size={24} />
       <span className="wf-result-name">{alex.name} · {meet ? t`个人画像` : t`汇总`}</span>
-      <Badge size="md" tone={tone} live={live}>{statusText(state)}</Badge>
+      <Tag tone={tone} value={state === "done" ? 1 : undefined}>{statusText(state)}</Tag>
     </span>
     {content && <span className="wf-conclusion" dir="auto">{content}</span>}
     {action && <span className="wf-result-open">{action} <ArrowUpRight size={14} /></span>}
@@ -295,27 +295,25 @@ export function FlowDialog({ thread, flows, open, onOpenChange, anchor, pick }: 
     onOpenChange(next);
   };
   const close = () => change(false);
-  const tone = flow.state === "done" ? "success" : flowActive(flow) ? "info" : ["failed", "partial", "stuck"].includes(flow.state) ? "warning" : "neutral";
+  const tone: Tone = flow.state === "done" ? "good" : flowActive(flow) ? "live" : ["failed", "partial", "stuck"].includes(flow.state) ? "warn" : "calm";
   const title = <span className="wf-title">
     <Workflow size={17} strokeWidth={1.9} aria-hidden="true" />
     {t`流程图`}
     <span className="wf-count" aria-hidden="true">
-      <Badge size="md" tone={tone} live={flowActive(flow)}>{done}/{total}</Badge>
+      <Tag tone={tone} value={flowActive(flow) ? done / total || undefined : flow.state === "done" ? 1 : undefined}>{done}/{total}</Tag>
     </span>
   </span>;
-  const width = total < 3 ? 660 : total === 3 ? 900 : 1140;
+  const size = total < 3 ? "lg" : total === 3 ? "xl" : "wide";
   return (
-    <Dialog open={open} onOpenChange={change} title={title} closeLabel={t`关闭`} initialFocus={focus}
-      className="wf-dialog" width={width}
-      footer={canStop && <Button variant="secondary" size="sm" icon={<CircleStop size={15} />} disabled={stop.isPending} onClick={() => stop.mutate(flow)}>
+    <Dialog open={open} onOpenChange={change} title={title} focus={focus}
+      className="wf-dialog" size={size}
+      foot={canStop && <Button icon={<CircleStop />} disabled={stop.isPending} onClick={() => stop.mutate(flow)}>
           {stop.isPending && mine ? t`正在停止…` : t`停止分工`}
         </Button>}>
       <div ref={focus} tabIndex={-1} className="wf-wrap" data-work-flow={flow.id} data-state={flow.state}>
         <span className="sr-only" role="status">{statusText(flow.state)} · {t`已完成 ${done}/${total}`}</span>
         {flows.length > 1 && (
-          <select aria-label={t`分工记录`} value={flow.id} onChange={(event) => setChosen(event.target.value)}>
-            {flows.map((item, i) => <option key={item.id} value={item.id}>{[stamp(item) || "#" + (flows.length - i), item.title].join(" · ")}</option>)}
-          </select>
+          <Pick label={t`分工记录`} wide value={flow.id} onChange={setChosen} of={flows.map((item, i) => ({ value: item.id, label: [stamp(item) || "#" + (flows.length - i), item.title].join(" · ") }))} />
         )}
         <Diagram key={flow.id} flow={flow} thread={thread} close={close} />
         {mine && stop.error && <p role="alert" className="wf-error">{stop.error.message}</p>}

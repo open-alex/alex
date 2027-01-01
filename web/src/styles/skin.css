@@ -100,8 +100,6 @@
   --ui-codec-var: var(--working);
 }
 :root[data-skin]:not([data-skin=alex]) .ui-buttonc { --ui-btnc-solid-hover: var(--primary-hover); }
-:root[data-skin]:not([data-skin=alex]) .ui-swc { --ui-swc-on: var(--primary); --ui-swc-on-hover: var(--primary-hover); }
-:root[data-skin]:not([data-skin=alex]) .ui-swc__input:checked + .ui-swc__track .ui-swc__thumb { background: var(--on-primary); }
 :root[data-skin]:not([data-skin=alex]) :is(input,textarea) { caret-color: var(--working); }
 /* The page he is on has a neutral fill. The accent is on its icon only. */
 :root[data-skin]:not([data-skin=alex]) :is(.look .hm-nav .act, .look .mob-btab)[aria-current] { background: var(--skin-here); color: var(--skin-here-ink); }

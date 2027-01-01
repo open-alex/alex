@@ -36,16 +36,6 @@ body,
 }
 
 /* affectUI dark-mode field contrast alignment */
-:where(.dark, [data-theme="dark"]) :is(.ui-tfc) {
-  --ui-tfc-surface: var(--sunken);
-  --ui-tac-surface: var(--sunken);
-  --ui-tfc-shadow: 0 0 0 1px var(--border-strong);
-  --ui-tac-shadow: 0 0 0 1px var(--border-strong);
-}
-
-.ui-tfc .ui-tfc__input {
-  width: 100%;
-}
 
 /* Markdown prose inside chat turns */
 

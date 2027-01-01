@@ -7,10 +7,10 @@ import { useQueryClient } from "@tanstack/react-query";
 import { observeAccess, signIn, signOut, type Access } from "@/api/webAccess";
 import { forgetTextDrafts } from "@/lib/composer";
 import { clockTime } from "@/lib/workStatus";
-import { Button } from "@/components/affect/button-clean";
-import { Dialog } from "@/components/affect/dialog-clean";
+import { Button } from "@/components/kit/button";
+import { Dialog } from "@/components/kit/dialog";
 import { toast } from "@/components/shell/Toast";
-import { TextField } from "@/components/affect/text-field-clean";
+import { TextField } from "@/components/kit/form";
 
 const signedOut = new BroadcastChannel("alex.signed-out");
 
@@ -42,7 +42,7 @@ function Expired() {
     <>
       <ShieldAlert className="size-3.5 shrink-0 text-[var(--attention-fg)]" />
       <span role="alert" className="min-w-0 flex-1 font-medium text-[var(--attention-fg)]">{t`登录已过期，这一页不再更新`}</span>
-      <button type="button" className="shrink-0 px-2 py-1 underline" onClick={() => window.location.reload()}>{t`重新登录`}</button>
+      <Button size="xs" onClick={() => window.location.reload()}>{t`重新登录`}</Button>
     </>
   );
 }
@@ -168,8 +168,7 @@ export function RemoteAccess({ trouble, toolbar }: { trouble?: Trouble; toolbar?
         </>
       )}
       <Button
-        variant="secondary"
-        size="sm"
+        size="xs"
         className={cut ? "invisible" : undefined}
         onClick={() => {
           if (access.can_write) {
@@ -187,20 +186,20 @@ export function RemoteAccess({ trouble, toolbar }: { trouble?: Trouble; toolbar?
         }}
         size="sm"
         title={t`登录当前实例`}
-        description={t`使用已登记的身份和访问令牌。仅保留在当前页面，刷新或退出即清除。`}
-        footer={
-          <div className="flex gap-2">
-            <Button variant="secondary" onClick={close}>{t`取消`}</Button>
-            <Button
+        note={t`使用已登记的身份和访问令牌。仅保留在当前页面，刷新或退出即清除。`}
+        foot={
+          <>
+            <Button onClick={close}>{t`取消`}</Button>
+            <Button variant="primary"
               onClick={() => void verify()}
               loading={pending}
               disabled={!identity.trim() || !token.trim()}
             >{t`登录`}</Button>
-          </div>
+          </>
         }
       >
         <div
-          className="flex flex-col gap-3"
+          className="flex flex-col gap-4"
           onKeyDown={(e) => {
             if (
               e.key === "Enter" &&
@@ -213,30 +212,30 @@ export function RemoteAccess({ trouble, toolbar }: { trouble?: Trouble; toolbar?
           }}
         >
           <TextField
-            label={t`身份 ID`}
+            name={t`身份 ID`}
             autoComplete="off"
             autoCapitalize="none"
             spellCheck={false}
             maxLength={128}
             disabled={pending}
             value={identity}
-            onChange={(e) => setIdentity(e.target.value)}
+            onChange={setIdentity}
           />
           <TextField
-            label={t`访问令牌`}
+            name={t`访问令牌`}
             type="password"
             autoComplete="off"
             spellCheck={false}
             maxLength={4096}
             disabled={pending}
             value={token}
-            onChange={(e) => setToken(e.target.value)}
+            onChange={setToken}
           />
           {location.protocol === "http:" && (
-            <p className="text-[12px] text-[var(--ink-3)]">{t`当前使用 HTTP，请确认连接已通过可信的加密组网保护。`}</p>
+            <p className="text-xs text-muted-foreground">{t`当前使用 HTTP，请确认连接已通过可信的加密组网保护。`}</p>
           )}
           {problem && (
-            <p role="alert" className="text-[13px] text-[var(--danger-fg)]">
+            <p role="alert" className="text-xs text-bad">
               {problem}
             </p>
           )}

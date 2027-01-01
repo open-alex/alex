@@ -10,6 +10,7 @@ import { reconnectIfCut, useHubEvents } from "@/api/useEvents";
 import { FilePreview } from "@/components/preview/FilePreview";
 import { usePreviews, closePreview } from "@/components/preview/opened";
 import { LEFT_WIDTH, Seats, usePhone, useSeat } from "@/components/look/Look";
+import { Safe } from "@/components/Safe";
 import { Frame, handOver } from "@/components/shell/Frame";
 import { TreeFilter } from "@/components/shell/Tree";
 import type { Filter } from "@/components/shell/twigs";
@@ -148,7 +149,7 @@ export function Shell({ children }: { children: ReactNode }) {
     <Seats value={seats}>
     <TreeFilter value={treeFilter}>
     <div data-lost={lost || undefined} style={room} className="relative flex h-dvh w-full overflow-hidden bg-[var(--canvas)] text-[var(--ink)]">
-      {!phone && <Frame left={left} right={right} onLeft={turnLeft} owner={ownerCount} lost={lost} onSlots={onSlots} onNext={nextConversation} />}
+      {!phone && <Safe name={t`左侧栏`} className="absolute inset-y-0 left-0 w-[var(--sh-l)] py-6"><Frame left={left} right={right} onLeft={turnLeft} owner={ownerCount} lost={lost} onSlots={onSlots} onNext={nextConversation} /></Safe>}
       {/* 页面不在外壳那层样式里面，照外壳留出来的那一块摆着。手机上它就是整个窗口。 */}
       <main className={"flex min-w-0 flex-col overflow-hidden bg-[var(--surface)] " + (phone ? "sh-page flex-1" : "sh-main")} data-place={phone ? undefined : placeOf(pathname)}>
         <RemoteAccess trouble={lost ? { lost, readAt: statusQ.dataUpdatedAt, told: pathname === "/" } : stale ? { lost, readAt: progress.dataUpdatedAt } : undefined} />
@@ -156,7 +157,7 @@ export function Shell({ children }: { children: ReactNode }) {
         {!phone && !left && placeOf(pathname) === "page" && <IconButton variant="secondary" className="sh-open" hooks={{ "data-act": "toggle-left", "data-n": ownerCount ? String(ownerCount) : undefined }} pressed={false} title={t`打开左侧栏 (⌘B)`} label={ownerCount > 0 ? t`打开左侧栏，等你 ${ownerCount} 件` : t`打开左侧栏`} icon={<PanelLeft />} onClick={() => handOver(turnLeft)} />}
       </main>
 
-      {phone && <Phone owner={ownerCount} />}
+      {phone && <Safe name={t`底部导航`} className="flex-none"><Phone owner={ownerCount} /></Safe>}
 
       <CommandPalette
         open={paletteOpen}

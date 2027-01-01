@@ -1135,6 +1135,10 @@ msgstr "{name}：{label}"
 msgid "{name}（{only}）"
 msgstr "{name}（{only}）"
 
+#: src/components/Safe.tsx
+msgid "{name}出错了，没显示出来"
+msgstr "{name}出错了，没显示出来"
+
 #: src/pages/settings/notice.tsx
 msgid "{name}开始"
 msgstr "{name}开始"
@@ -4432,13 +4436,7 @@ msgstr "关联的仓库和目录也过去"
 msgid "关键文件"
 msgstr "关键文件"
 
-#: src/components/chat/DeviceFile.tsx
-#: src/components/chat/FlowDialog.tsx
-#: src/components/chat/MarkdownMessage.tsx
-#: src/components/chat/MediaAttachments.tsx
-#: src/components/chat/StepPictures.tsx
 #: src/components/chat/TableReader.tsx
-#: src/components/chat/TakeOver.tsx
 #: src/components/look/Menu.tsx
 #: src/components/nodes/HubDialog.tsx
 #: src/components/nodes/NodeDirectories.tsx
@@ -4449,7 +4447,6 @@ msgstr "关键文件"
 #: src/components/nodes/RepositoryImport.tsx
 #: src/components/shell/Nav.tsx
 #: src/components/shell/TabStrip.tsx
-#: src/components/topics/TopicNotes.tsx
 #: src/components/ui/dialog.tsx
 #: src/components/ui/sheet.tsx
 #: src/pages/projects/Recognize.tsx
@@ -4583,6 +4580,10 @@ msgstr "内容和现在一样"
 #: src/pages/settings/bot.tsx
 msgid "内容没变"
 msgstr "内容没变"
+
+#: src/components/Safe.tsx
+msgid "内容没有丢，其他地方照常能用。刷新以后还是这样，把出错详情发给 Alex。"
+msgstr "内容没有丢，其他地方照常能用。刷新以后还是这样，把出错详情发给 Alex。"
 
 #: src/pages/settings/capability.tsx
 msgid "内置"
@@ -4908,6 +4909,10 @@ msgstr "出错"
 #: src/components/models/ExecSheet.tsx
 msgid "出错只停那台设备上的这一个执行器，别的照常"
 msgstr "出错只停那台设备上的这一个执行器，别的照常"
+
+#: src/components/Safe.tsx
+msgid "出错详情"
+msgstr "出错详情"
 
 #: src/review/main.tsx
 msgid "分享"
@@ -5299,6 +5304,7 @@ msgid "到设置里改"
 msgstr "到设置里改"
 
 #: src/components/LoadLater.tsx
+#: src/components/Safe.tsx
 #: src/components/topics/TopicNotes.tsx
 #: src/pages/health/Board.tsx
 #: src/pages/health/Daily.tsx
@@ -8115,6 +8121,10 @@ msgstr "对话、事项和仓库都转过去，合并以后不能一键拆开"
 msgid "对话与来源"
 msgstr "对话与来源"
 
+#: src/components/shell/Frame.tsx
+msgid "对话列表"
+msgstr "对话列表"
+
 #: src/pages/ChatPage.tsx
 msgid "对话加载失败，请检查链接或重试。"
 msgstr "对话加载失败，请检查链接或重试。"
@@ -8380,6 +8390,7 @@ msgid "工程标识"
 msgstr "工程标识"
 
 #: src/components/shell/Frame.tsx
+#: src/shell/Shell.tsx
 msgid "左侧栏"
 msgstr "左侧栏"
 
@@ -9514,6 +9525,10 @@ msgstr "应用后会删除副本。"
 msgid "应用后保留副本"
 msgstr "应用后保留副本"
 
+#: src/shell/Shell.tsx
+msgid "底部导航"
+msgstr "底部导航"
+
 #: src/pages/knowledge/Wishes.tsx
 msgid "延后七天"
 msgstr "延后七天"
@@ -10081,7 +10096,6 @@ msgstr "总台"
 msgid "总台：{words}"
 msgstr "总台：{words}"
 
-#: src/components/shell/Nav.tsx
 #: src/pages/settings/look.tsx
 msgid "总台一直留在菜单里"
 msgstr "总台一直留在菜单里"
@@ -10772,6 +10786,10 @@ msgstr "扫描设备上的 Git 仓库，同一远端的副本会合并显示。"
 #: src/components/nodes/DeviceSessions.tsx
 msgid "扫描过了，没有发现会话。"
 msgstr "扫描过了，没有发现会话。"
+
+#: src/components/nodes/RepositoryScanDialog.tsx
+msgid "扫描还在进行，完成后清单自动更新。"
+msgstr "扫描还在进行，完成后清单自动更新。"
 
 #: src/pages/settings/feishu.tsx
 msgid "扫码就能建好机器人，权限一起配好。不需要公网域名，也不用另装软件。"
@@ -13951,6 +13969,7 @@ msgstr "正在升级，进度写在这台设备的最上面。"
 
 #: src/components/chat/DeviceFile.tsx
 #: src/components/chat/StepPictures.tsx
+#: src/components/chat/TakeOver.tsx
 #: src/components/preview/FilePreview.tsx
 msgid "正在取…"
 msgstr "正在取…"
@@ -14010,6 +14029,10 @@ msgstr "正在打开终端"
 #: src/components/nodes/NodeUpgrade.tsx
 msgid "正在执行 {step}"
 msgstr "正在执行 {step}"
+
+#: src/components/nodes/RepositoryView.tsx
+msgid "正在扫描，完成后清单自动更新"
+msgstr "正在扫描，完成后清单自动更新"
 
 #: src/components/chat/MentionList.tsx
 #: src/pages/ItemsPage.tsx
@@ -18023,6 +18046,10 @@ msgstr "记录已变化，请关闭后重新查看。"
 msgid "记忆"
 msgstr "记忆"
 
+#: src/components/topics/TopicNotes.tsx
+msgid "记成"
+msgstr "记成"
+
 #: src/pages/knowledge/Library.tsx
 msgid "记第一条"
 msgstr "记第一条"
@@ -19633,6 +19660,10 @@ msgstr "这一轮进行时你自己改的文件也算在内，请核对。Git �
 #: src/components/OwnerList.tsx
 msgid "这一问不回了"
 msgstr "这一问不回了"
+
+#: src/components/Safe.tsx
+msgid "这一页出错了，没显示出来"
+msgstr "这一页出错了，没显示出来"
 
 #: src/components/nodes/NodeForms.tsx
 msgid "这一项由设备上报，不能改"

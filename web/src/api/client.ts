@@ -1766,6 +1766,8 @@ async function refused(res: Response) {
 }
 
 export interface RepositoryMapData {
+ /** 扫描在 Hub 上进行，页面关了也继续。 */
+ Scanning?:boolean
  State:{Revision:number;At:string;Automatic:boolean;UseSessions:boolean;Nodes:{Node:string;Name:string;Data:{Problem:string;Roots:number;Skipped:number;Outside:number;Limited:boolean;Unread?:string[]}}[]|null}
  Groups:{ID:string;Name:string;Remote:string;Sessions:number;Locations:{DiscoveryOnly:boolean;Node:string;Name:string;Path:string;Main:string;Remote:string;Branch:string;Tools:string[]|null;Sessions:number}[]}[]|null
 }

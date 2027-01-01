@@ -1,6 +1,6 @@
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { test, expect, capture, settledPanel } from "./fixture.js";
+import { test, expect, capture, pickFrom, settledPanel } from "./fixture.js";
 import { flow } from "./home.js";
 
 const question = "分别核对交付时间和费用，再给我一个建议。";
@@ -82,7 +82,7 @@ async function checkLayout(dialog, count = 2) {
   await expect.poll(() => graph.evaluate((tree, count) => {
     if (!tree.matches(".ui-agt__tree")) return "missing tree";
     const wide = tree.closest(".ui-agt").hasAttribute("data-wide");
-    const map = tree.closest(".wf-map"), body = tree.closest(".ui-dlgc__body, .companion-stream-scroll");
+    const map = tree.closest(".wf-map"), body = tree.closest("[data-slot=dialog-content] > .overflow-y-auto, .companion-stream-scroll");
     if (count === 2 && map.clientWidth >= 320 && !wide) return "unexpected stacked layout";
     if (!body || body.scrollWidth > body.clientWidth + 1) return "horizontal overflow";
     const nodes = [...tree.querySelectorAll(".ui-agt__node")];
@@ -153,7 +153,7 @@ async function duringMotion(page, rate, act) {
     const speeds = new Map();
     let frame;
     function sample() {
-      const tree = document.querySelector("dialog[open] .ui-agt");
+      const tree = document.querySelector("[data-slot=dialog-content] .ui-agt");
       for (const animation of tree?.getAnimations({ subtree: true }) ?? []) {
         if (speeds.has(animation) || animation.playState !== "running" ||
             !Number.isFinite(animation.effect?.getComputedTiming().endTime)) continue;
@@ -192,7 +192,7 @@ async function foldBranches(page, dialog) {
   await duringMotion(page, 0.35, async () => {
     await expand.click();
     await page.waitForFunction(() => {
-      const card = document.querySelector('dialog[open] .ui-agt__node[data-depth="1"]');
+      const card = document.querySelector('[data-slot=dialog-content] .ui-agt__node[data-depth="1"]');
       const opacity = card && Number(getComputedStyle(card).opacity);
       return opacity > 0.08 && opacity < 0.95;
     }, null, { timeout: 4000 });
@@ -216,7 +216,7 @@ async function openFlow(page) {
   const dialog = diagram(page);
   await settledPanel(dialog);
   await expect(dialog.locator("[data-work-flow]")).toHaveCount(1);
-  expect(await dialog.locator(".ui-dlgc__body").evaluate(el => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
+  expect(await dialog.locator("> .overflow-y-auto").evaluate(el => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
   return dialog;
 }
 
@@ -467,12 +467,12 @@ for (const width of [390, 1440]) test.describe(width + "px", () => {
     await openFlow(page);
     await expect(dialog.locator("[data-work-flow]")).toHaveAttribute("data-work-flow", id);
     await expect(button(dialog, "停止分工")).toHaveCount(0);
-    const records = dialog.getByRole("combobox", { name: "分工记录" });
-    await records.selectOption("later");
+    await dialog.getByRole("combobox", { name: "分工记录" }).click();
+    await page.getByRole("option").first().click(); // 新的在前
     await expect(button(dialog, "停止分工")).toBeVisible();
     await button(dialog, "关闭").click();
     await openFlow(page);
-    await expect(records).toHaveValue(id);
+    await expect(dialog.locator("[data-work-flow]")).toHaveAttribute("data-work-flow", id);
     // Simulate a subsequent executor session. The identity on the source
     // receipt, not the newest session, describes the historical work.
     await page.route("**/api/v1/threads/" + ids[0] + "?reply=*", async route => {
@@ -688,14 +688,13 @@ test("回看多次分工，四个分支和不完整的回复在窄屏也能区�
   });
   await page.reload();
   const dialog = await openFlow(page);
-  const records = dialog.getByRole("combobox", { name: "分工记录" });
   for (const width of [1440, 390, 320]) {
     const theme = width === 390 ? "light" : "dark";
     await page.emulateMedia({ reducedMotion: "reduce", colorScheme: theme });
     await expect(page.locator("html")).toHaveAttribute("data-theme", theme);
     await page.setViewportSize({ width, height: width === 1440 ? 900 : width === 390 ? 780 : 700 });
     for (const count of [4, 3]) {
-      await records.selectOption("flow-" + count);
+      await pickFrom(page, "分工记录", "交付核查 " + count, dialog);
       await expect(dialog.locator("[data-work-flow]")).toHaveAttribute("data-work-flow", "flow-" + count);
       await checkLayout(dialog, count);
       if (width === 1440) await expect(dialog.locator(".ui-agt")).toHaveAttribute("data-wide", "");

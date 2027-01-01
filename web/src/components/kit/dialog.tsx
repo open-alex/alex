@@ -15,7 +15,7 @@ interface Shared {
   note?: ReactNode;
   children?: ReactNode;
 }
-const WIDTH = { sm: "sm:max-w-[440px]", md: "sm:max-w-[520px]", lg: "sm:max-w-[720px]", xl: "sm:max-w-[960px]" } as const;
+const WIDTH = { sm: "sm:max-w-[440px]", md: "sm:max-w-[520px]", lg: "sm:max-w-[720px]", xl: "sm:max-w-[960px]", wide: "sm:max-w-[1180px]", view: "sm:max-w-[min(1400px,96vw)]" } as const;
 /** When it closes, the keyboard is back on what opened it. For an entry of a menu that is the button of the menu. */
 function useReturn(first?: (e: Event) => void) {
   const from = useRef<HTMLElement>(null), go = useRef(first);

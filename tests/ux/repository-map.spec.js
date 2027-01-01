@@ -412,6 +412,28 @@ for (const width of [390, 1440]) {
 test.describe("只扫其中一台", () => {
   test.use({ entry: "domain" });
   for (const width of [390, 1440]) {
+    test(width + "px 扫到一半刷新页面，扫描接着做完，清单自己更新", async ({ page, hubHome, request, site }) => {
+      await page.setViewportSize({ width, height: 880 });
+      execFileSync("git", ["init", "-q", "-b", "main", join(hubHome, "here")]);
+      const begun = Promise.withResolvers(), slow = Promise.withResolvers();
+      const far = await laptop(request, site, { answers: { "hub.repository_map": () => { begun.resolve(); return slow.promise; } } });
+      try {
+        await page.goto("/nodes?view=repo");
+        const scan = page.getByRole("button", { name: "扫描仓库", exact: true });
+        await scan.click();
+        await page.getByRole("button", { name: "扫描并更新清单", exact: true }).click();
+        await begun.promise;
+        await page.reload();
+        await expect(page.getByText("正在扫描，完成后清单自动更新")).toBeVisible();
+        await expect(scan).toBeDisabled();
+        await expect(page.getByRole("button", { name: "选择扫描设备", exact: true }), "不引人再扫一次").toHaveCount(0);
+        await capture(page, "scan-goes-on");
+        slow.resolve({ Roots: 1, Copies: [{ Path: "/work/far-away", Main: "/work/far-away", Branch: "main" }] });
+        await expect(page.getByText("2 个仓库 · 2 个工作目录")).toBeVisible();
+        await expect(page.getByText("正在扫描，完成后清单自动更新")).toHaveCount(0);
+        await expect(scan).toBeEnabled();
+      } finally { slow.resolve({ Roots: 1, Copies: [] }); far.leave(); }
+    });
     test(width + "px 没勾的设备保留上次扫到的仓库，在线的默认都勾上", async ({ page, hubHome, request, site }) => {
       await page.setViewportSize({ width, height: 880 });
       execFileSync("git", ["init", "-q", "-b", "main", join(hubHome, "here")]);

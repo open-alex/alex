@@ -120,6 +120,12 @@ test.describe("在网页上管各设备的仓库", () => {
 
       const fold = page.getByRole("button", { name: /^附加工作树/ });
       if (await fold.getAttribute("aria-expanded") !== "true") await fold.click();
+      // 展开的这一段会裁掉伸出去的，名字的头一个字和最右边的按钮都要在里面。
+      const cut = await page.getByRole("list", { name: "附加工作树" }).evaluate((rows) => {
+        const box = rows.closest("[data-slot=collapsible-content]").getBoundingClientRect();
+        return [...rows.querySelectorAll("[data-slot=item-title], button")].map((el) => el.getBoundingClientRect()).filter((it) => it.width && (it.left < box.left - 0.5 || it.right > box.right + 0.5)).length;
+      });
+      expect(cut, "被裁掉的字和按钮").toBe(0);
       await click("清理工作树");
       await expect(dialog).toContainText("3 个工作树，2 个干净");
       await expect(dialog.getByRole("checkbox", { checked: true }), "不替人选").toHaveCount(0);
