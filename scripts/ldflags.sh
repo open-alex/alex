@@ -14,5 +14,7 @@ base=$(sed -n 's/^.*Version *= "\([0-9]*\.[0-9]*\)\.0"$/\1/p' internal/version/v
 [ -n "$base" ] || { echo "No version in internal/version/version.go" >&2; exit 1; }
 # Building the web page regenerates the tracked dist, which does not make a build differ from its commit.
 changed=$(git status --porcelain --untracked-files=normal -- . ':!internal/webui/dist')
+# -s -w leaves out the data of a debugger, a third to nearly half of the program that every device
+# downloads. Stack traces keep their files and lines.
 package=github.com/open-alex/alex/internal/version
-echo "-X $package.BuildDate=$(git show -s --format=%cI HEAD) -X $package.Version=$base.$(git rev-list --count HEAD) -X $package.Commit=$commit${changed:+-dirty}"
+echo "-s -w -X $package.BuildDate=$(git show -s --format=%cI HEAD) -X $package.Version=$base.$(git rev-list --count HEAD) -X $package.Commit=$commit${changed:+-dirty}"

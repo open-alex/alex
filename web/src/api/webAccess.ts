@@ -1,5 +1,6 @@
 import { t } from "@lingui/core/macro";
 import { useSyncExternalStore } from "react";
+import { noteRevision } from "./revision";
 export type Access = {
   remote: boolean;
   can_write?: boolean;
@@ -228,6 +229,7 @@ export async function hubRequest(path: string, init: RequestInit = {}) {
   }
   // 实时更新还连着时，过期是在这里先发现的。别处重新登录过，下一次读到就收回。
   if (response.ok && expired) void checkLogin();
+  if (response.ok && !write) noteRevision(response);
   if (
     response.status === 401 &&
     response.headers.get("X-Alex-Access") === "session-expired"

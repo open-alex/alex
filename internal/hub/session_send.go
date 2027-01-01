@@ -97,6 +97,7 @@ func carryWords(ctx context.Context, h *Hub, from domain.Session, to domain.Sess
 		}
 		return nil, err
 	}
+	h.bus.Publish("thread.updated", map[string]any{"thread_id": res.ThreadID})
 	return map[string]any{
 		"target_session_id": res.SessionID,
 		"thread_id":         res.ThreadID,

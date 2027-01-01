@@ -81,7 +81,7 @@ func (h *Hub) resolveApprovalWithSource(ctx context.Context, id domain.ApprovalI
 	} else {
 		noteApproval(ctx, h, target, line)
 	}
-	h.bus.Publish("approval.resolved", map[string]any{"approval_id": id, "approved": approved, "session_id": target.SessionID})
+	h.bus.Publish("approval.resolved", map[string]any{"approval_id": id, "approved": approved, "session_id": target.SessionID, "thread_id": target.ThreadID})
 	if h.feishuLive != nil {
 		h.feishuLive.OnApprovalResolved(ctx, target, approved, via, resolver, cmp.Or(note, saved), skipFeishuPatch)
 	}
@@ -169,12 +169,9 @@ func answerHeard(ctx context.Context, h *Hub, conn *nodeConn, id domain.Approval
 	if !h.decisions.sent.CompareAndDelete(id, conn) || h.store.MarkHeard(ctx, id, h.now()) != nil {
 		return
 	}
-	h.bus.Publish("approval.resolved", map[string]any{"approval_id": id}) // the page waits for the device no longer
-	if refused == nil {
-		return
-	}
 	a, err := h.lookupApproval(ctx, id)
-	if err != nil || a.Status != domain.ApprovalApproved {
+	h.bus.Publish("approval.resolved", map[string]any{"approval_id": id, "thread_id": a.ThreadID}) // the page waits for the device no longer
+	if refused == nil || err != nil || a.Status != domain.ApprovalApproved {
 		return
 	}
 	stopped := errors.Is(stoppedBefore(ctx, h, a.SessionID), store.ErrStopped)
@@ -399,7 +396,7 @@ func voidApprovals(ctx context.Context, h *Hub, sid domain.SessionID, ended doma
 func announceRetired(ctx context.Context, h *Hub, a domain.Approval, text, note string) {
 	a.Status = domain.ApprovalExpired
 	noteApproval(ctx, h, a, text)
-	h.bus.Publish("approval.resolved", map[string]any{"approval_id": a.ID, "approved": false, "session_id": a.SessionID})
+	h.bus.Publish("approval.resolved", map[string]any{"approval_id": a.ID, "approved": false, "session_id": a.SessionID, "thread_id": a.ThreadID})
 	if h.feishuLive != nil {
 		h.feishuLive.OnApprovalResolved(ctx, a, false, "", "", note, false)
 	}

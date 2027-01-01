@@ -90,8 +90,6 @@ func threadHandlers(h *Hub, mux *http.ServeMux) {
 			http.Error(w, say.T("搜索词太长，最多 %d 个字", longestTitle), http.StatusBadRequest)
 			return
 		}
-		// Sample before reading. A change during the read must count as missed, too.
-		revision := h.bus.revision.Load()
 		owner := h.ownerWorkspace(r)
 		// The home page is where the desk is talked to. While it works it is also listed, as
 		// whatever is under way.
@@ -183,7 +181,7 @@ func threadHandlers(h *Hub, mux *http.ServeMux) {
 			}
 			items = append(items, item)
 		}
-		writeJSON(w, http.StatusOK, map[string]any{"threads": items, "total": page.Total, "next": page.Next, "revision": revision})
+		writeJSON(w, http.StatusOK, map[string]any{"threads": items, "total": page.Total, "next": page.Next})
 	})
 
 	mux.HandleFunc("GET /api/v1/steps/{step}", stepShown(h))

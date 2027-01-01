@@ -736,5 +736,6 @@ func limitReason(ctx context.Context, h *Hub, from domain.Session, to domain.Nod
 func dropUnsaid(ctx context.Context, h *Hub, id domain.ThreadID, failed *error) {
 	if *failed != nil {
 		_ = h.store.DropEmptyThread(context.WithoutCancel(ctx), id)
+		h.bus.Publish("topic.updated", nil) // see beginThread
 	}
 }
