@@ -5,7 +5,7 @@ import { test } from "node:test";
 
 // The words are made when the page is built. Here they only have to be something.
 registerHooks({ resolve: (name, at, next) => name === "@lingui/core/macro" ? { url: "data:text/javascript,export const t=(s,...v)=>String.raw({raw:s},...v)", shortCircuit: true } : next(name, at) });
-const { asks, find, gather, oldState, shipOf, STATES, VIEWS, viewOf } = await import("../src/lib/items.ts");
+const { asks, bare, find, gather, oldState, shipOf, STATES, VIEWS, viewOf } = await import("../src/lib/items.ts");
 
 const at = (n) => `2026-12-${String(n).padStart(2, "0")}T08:00:00Z`;
 const progress = (more = {}) => ({ doing: [], owner: [], waiting: [], done: [], summary: "", can_answer: true, ...more });
@@ -125,4 +125,12 @@ test("how far it is on its way out, whatever state it is in", () => {
   assert.equal(made("live", "queued"), "queued", "the newest change is not out yet");
   assert.equal(made("replaced", "dropped"), undefined);
   assert.equal(of({ progress: progress({ done: [op({ thread_id: "thr_1", live: "live" })] }) }), "live");
+});
+test("a name that came out of a reply keeps its words and loses its marks", () => {
+  for (const [was, is] of [
+    ["! 走势看板已上线，**已核对**", "走势看板已上线，已核对"], ["2. 两台设备**先不用重新登录**", "两台设备先不用重新登录"], ["- [ ] 看 `go.mod`", "看 go.mod"],
+    ["见 [方案](https://example.com/a)", "见 方案"], ["3.0.3083 已上线", "3.0.3083 已上线"], ["#193 的回执", "#193 的回执"], ["__init__ 里的 a * b", "__init__ 里的 a * b"], ["!", "!"],
+  ]) assert.equal(bare(was), is);
+  const [it] = gather({ progress: progress({ desk: [matter("m1", "owner", { title: "! 看板 **好了**" })] }) });
+  assert.equal(it.title, "看板 好了");
 });

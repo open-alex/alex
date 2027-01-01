@@ -123,6 +123,9 @@ const latest = (...at: (string | undefined)[]) => at.reduce<string>((a, b) => (t
 /** What a thing without a goal and a result is known by. */
 const own = (it: ProgressItem) => it.approval_id && !it.thread_id ? it.approval_id : it.group_ask?.id ?? it.thread_id ?? it.trigger_id ?? it.approval_id ?? it.wait_id ?? it.title;
 
+/** Names and lines come out of replies, which are written in Markdown. In a list only their words are wanted, without what marked them there: its stars, its number, or the sign that it did not go well. */
+export const bare = (words: string) => words.replace(/!?\[([^\]]*)\]\([^)]*\)/g, "$1").replace(/^\s*(?:(?:#{1,6}|>|[-*+]|\d+[.)]|\[[ xX!]\]|[!！✓✗?？])\s+)+/, "").replace(/\*\*|`/g, "").replace(/\s+/g, " ").trim() || words.trim();
+
 export function gather({ progress, results = [], missions = [], missionTitle = (m) => m.Title }: Sources): Item[] {
   const list: Item[] = [], by = new Map<string, Item>();
   const put = (title: string, ...ids: (string | undefined)[]) => {
@@ -189,6 +192,7 @@ export function gather({ progress, results = [], missions = [], missionTitle = (
   }
 
   for (const it of list) {
+    it.title = bare(it.title);
     it.id = it.mission?.ID ?? it.ids.find((id) => id.startsWith("mis_")) ?? it.results[0]?.id ?? it.desk?.result_id ?? it.ids[0]!;
     it.state = stateOf(it);
     it.quiet = it.desk?.state === "answer_only" || undefined;

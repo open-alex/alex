@@ -59,7 +59,7 @@ for (const width of [1440, 390])
       const talk = (id, title, more) => ({ thread_id: "thr_" + id, title, phase: "done", detail: "已回复", since: since(1), unassigned: true, ...more });
       await page.route("**/api/v1/progress", async (route) => route.fulfill({ json: { ...await (await route.fetch()).json(),
         doing: [talk("queued", "改好了的登录页", { phase: "running", live: "queued" })],
-        done: [talk("live", "上线了的首页", { live: "live", live_at: since(2) }), talk("talk", "只是回复过的"), ...[1, 2, 3].map((n) => talk("day" + n, "每日巡检", { since: since(24 * n) })), ...[1, 2].map((n) => talk("two" + n, "对账", { since: since(24 * n) }))],
+        done: [talk("live", "! 上线了的**首页**", { live: "live", live_at: since(2) }), talk("talk", "只是回复过的"), ...[1, 2, 3].map((n) => talk("day" + n, "每日巡检", { since: since(24 * n) })), ...[1, 2].map((n) => talk("two" + n, "对账", { since: since(24 * n) }))],
       } }));
       await page.goto("/missions");
       const filter = async (name) => {
@@ -70,7 +70,8 @@ for (const width of [1440, 390])
       for (const [name, title] of [["已上线", "上线了的首页"], ["排队上线", "改好了的登录页"]]) {
         await filter(name);
         await expect(itemRow(page)).toHaveCount(1);
-        await expect(itemRow(page)).toContainText(title);
+        await expect(itemRow(page), "回复里的记号不留在清单上").toContainText(title);
+        await expect(itemRow(page)).not.toContainText(/[*!]/);
       }
       await page.reload();
       await expect(itemRow(page), "刷新以后还是这样筛").toContainText("改好了的登录页");

@@ -1,7 +1,7 @@
 import { t } from "@lingui/core/macro";
 import type { ProgressItem, ProgressSnapshot, WaitInfo } from "@/api/client";
 import { deskDetail } from "./desk";
-import { asks, laneState, type Item, type Op } from "./items";
+import { asks, bare, laneState, type Item, type Op } from "./items";
 import { originalInstruction, stateLine, waitForMission, waitLine, workCode } from "./workStatus";
 
 /** What counts of what is going on with it. */
@@ -33,7 +33,7 @@ export function itemLine(it: Item, data?: ProgressSnapshot): string {
   };
   // What it was at last says nothing once it is over.
   const over = it.state === "done" || it.state === "off", goal = it.mission && [!over && it.mission.Ledger?.active_task, !over && it.mission.Ledger?.next_action, originalInstruction(it.mission.Ledger?.objective ?? "")].find((x) => x && x !== it.title);
-  return (words() || result?.products[0]?.note || goal || result?.said || "").replace(/\s+/g, " ").trim();
+  return bare(words() || result?.products[0]?.note || goal || result?.said || "");
 }
 /** Everything of it that can be searched for without asking the Hub. */
 export const itemText = (it: Item, line: string) => [
