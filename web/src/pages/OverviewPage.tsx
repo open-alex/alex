@@ -17,7 +17,7 @@ import { RestoreWords } from "@/components/home/SaidRow";
 import { Landed, Sending } from "@/components/home/Sending";
 import { keptOf, left } from "@/components/home/left";
 import { useRailReleases } from "@/components/home/Publishing";
-import { Side, Strip, useWork } from "@/components/home/Side";
+import { Now, NowHead, NowStrip, useNow } from "@/components/home/Now";
 import { tint } from "@/components/home/Stream";
 import { Timeline, type TimelineHandle } from "@/components/home/Timeline";
 import { useTimeline } from "@/components/home/useTimeline";
@@ -175,7 +175,7 @@ export function OverviewPage() {
     if (!again) choose({ quote: undefined, mentions: undefined, into: undefined, direct: false, urgent: false, permission: was.permission === "bypass" ? undefined : was.permission });
   };
   /** 断了的那件接着做，就是在它那条里说一声「继续」。框旁边选好的留给他自己的下一句。 */
-  const goOn = useCallback((thread_id: string, words = t`继续`) => {
+  const goOn = useCallback(async (thread_id: string, words = t`继续`) => {
     say({ ...sentence(words), picked: {} }, async (_, it) => (external_msg_id) => api.sendChat({ ...contents(it), thread_id, external_msg_id }));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [noOnlineNodes]);
@@ -190,11 +190,11 @@ export function OverviewPage() {
   }, [setText]);
   // 后按的算：引用了一句，就去那一句所在的那条。
   const quote = useCallback((it: Quoted) => choose({ quote: it, into: undefined, direct: false }), [choose]);
-  const work = useWork(goOn, only, matter ? {
+  const now = useNow(goOn, matter ? {
     title: matter.title,
     members: !line.query.isPlaceholderData ? line.newest?.task_scope : undefined,
     loading: line.query.isPending || line.query.isPlaceholderData,
-  } : null);
+  } : undefined);
   const [sought, setSought] = useState(false);
   const releases = { ...useRailReleases(), sought, onSeen: () => setSought(false) };
   const asked = new URLSearchParams(useSearch()).get("show") === "releases";
@@ -202,12 +202,11 @@ export function OverviewPage() {
     if (!asked || !releases.read) return;
     navigate(HOME, { replace: true });
     if (!releases.items.length) return;
-    work.pick(null);
     setPanel(true);
     setSought(true);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [asked, releases.read]);
-  const toOwner = () => { work.pick(null); setPanel(true); };
+  const toOwner = () => setPanel(true);
   const { recent, citable } = useMemo(() => recentOf(line.rows), [line.rows]);
 
   const { over, handlers } = useDrop(files.add);
@@ -222,12 +221,12 @@ export function OverviewPage() {
   const devices = cut ? t`连不上` : st && st.nodes_online < st.nodes_total ? t`${st.nodes_online}/${st.nodes_total} 台在线` : "";
   return (
     <RestoreWords.Provider value={putBack}>
-      {work.data && <OwnerAsk owner={work.owner} data={work.data} />}
+      {now.data && <OwnerAsk owner={now.waiting.owner} data={now.data} />}
       {!phone && <h1 className="sr-only">{t`总台`}</h1>}
-      <Look side={<Side work={work} releases={releases} />} sideName={t`等你和正在做`} waiting={work.decisions.length} open={panel} onOpened={() => setPanel(false)}>
+      <Look side={<Now now={now} releases={releases} />} head={<NowHead now={now} />} sideName={t`要你处理`} waiting={now.needs} open={panel} onOpened={() => setPanel(false)}>
         <DeskTrace.Provider value={process}>
         <section className="companion-talk-stage graphite-page" data-look="prose" data-phone-talk={phone || undefined} data-backdrop="none" aria-label={t`对话`} style={tint} data-empty={empty || undefined} data-has-banner={!!notices || !!matter || undefined} {...handlers}>
-          {phone && <PhoneTop alex={alex} devices={devices} tasks={() => { work.pick(!matter && typeof work.view !== "string" && (!work.data || work.data.home) ? null : "list"); setPanel(true); }} />}
+          {phone && <PhoneTop alex={alex} devices={devices} tasks={() => setPanel(true)} />}
           <Slides of={line.of} ms={240} fresh still find={inSight}>
             <Timeline
               key={line.of}
@@ -268,7 +267,7 @@ export function OverviewPage() {
             offer={offer}
             onOfferDone={() => setOffer(null)}
             placeholder={cut ? t`可以先写，连上再发` : noOnlineNodes ? t`设备没连上，话照样写，连上就发…` : phone ? t`跟 ${alex.name} 说` : t`说一件事，或者问问进度`}
-            above={<>{phone && <Strip work={work} releases={releases} open={panel} onOpen={setPanel} />}
+            above={<>{phone && <NowStrip now={now} releases={releases} open={panel} onOpen={setPanel} />}
               {main && !only && <DeskControls key={main} id={main} selected={selected} select={(on) => choose({ into: on ? { id: main, title: t`总台` } : undefined, direct: false, quote: undefined })} />}
             </>}
           />
@@ -295,7 +294,7 @@ function PhoneTop({ alex, devices, tasks }: { tasks: () => void; alex: Face; /**
       <button ref={me} type="button" className="mob-scope-pill" aria-haspopup="menu" aria-expanded={open} aria-label={t`外观`} onClick={() => setOpen(!open)}><AlexFace {...alex} size={20} tile /><span className="ell">{alex.name}</span></button>
       <span className="mob-top-sp" />
       <div className="mob-gcluster">
-        <button type="button" className="mob-ibtn" aria-label={t`任务清单`} onClick={tasks}><Icon name="list" /></button>
+        <button type="button" className="mob-ibtn" aria-label={t`要你处理`} onClick={tasks}><Icon name="list" /></button>
         <button type="button" className="mob-ibtn" aria-label={t`搜索`} onClick={() => openPalette()}><Icon name="search" /></button>
         {devices && (
           <button type="button" className="mob-host-btn is-pill host-chip" data-conn="reconnecting" title={t`查看设备`} onClick={() => navigate("/nodes")}>

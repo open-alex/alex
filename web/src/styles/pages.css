@@ -6,72 +6,12 @@
   --radius-2xl: 22px;
 }
 
-.page-head {
-  display: flex;
-  flex: none;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  height: 48px;
-  padding: 0 20px;
-  border-bottom: 1px solid var(--hairline);
-}
-.page-head h1 {
-  margin: 0;
-  overflow: hidden;
-  font-size: 15px;
-  font-weight: 600;
-  line-height: 1.4;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.page-name,
-.page-acts {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  min-width: 0;
-}
-.page-name > svg {
-  color: var(--ink-2);
-}
-.page-acts {
-  flex: none;
-}
-.page-up {
-  display: inline-flex;
-  flex: none;
-  align-items: center;
-  gap: 6px;
-  margin-right: -2px;
-  color: var(--ink-2);
-  text-decoration: none;
-}
-.page-up:hover {
-  color: var(--ink);
-}
-.page-up > svg:last-child {
-  width: 12px;
-  height: 12px;
-  color: var(--ink-3);
-}
-.page-body {
-  flex: 1;
-  min-height: 0;
-  overflow-y: auto;
-  padding: 20px 24px;
-}
-
 /* Buttons and the like are round here, as they are on the new pages. */
 .ui-buttonc,
-.ui-icbc,
 .ui-dlgc__btn,
 .ui-dlgc__close {
   --radius: 999px;
   border-radius: 999px;
-}
-.ui-segc:not([data-variant="underline"]) {
-  --aui-radius: 99px;
 }
 .ui-buttonc {
   --ui-btnc-shadow: inset 0 0 0 1px var(--border-strong), 0 1px 3px rgb(22 35 43 / 0.05);
@@ -82,28 +22,15 @@
 }
 
 @media (max-width: 767.98px) {
-  .page-head {
-    height: 52px;
-    padding: 0 16px;
-  }
-  .page-head h1 {
-    font-size: 17px;
-  }
-  .page-body {
-    padding: 16px;
-  }
   /* The bar at the foot floats: 56px of it, 10px under it and some air. A page scrolls out from beneath it, and one that has a foot of its own ends above it. */
   .sh-page {
     --foot: calc(80px + env(safe-area-inset-bottom, 0px));
   }
-  .sh-page :is(.page-body, .workspace, .overflow-y-auto:has(> .page-head)) {
+  .sh-page :is(.workspace) {
     padding-bottom: calc(8px + var(--foot));
   }
-  .sh-page:not(:has(.page-body, .workspace, .page-head, .look)) {
-    padding-bottom: var(--foot);
-  }
   /* What the keyboard goes to stops above the bar as well. */
-  .sh-page :is(.page-body, .workspace, .overflow-y-auto:has(.page-body, .workspace, > .page-head)) {
+  .sh-page :is(.workspace) {
     scroll-padding-bottom: var(--foot);
   }
 }

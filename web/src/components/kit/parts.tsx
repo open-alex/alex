@@ -130,11 +130,13 @@ export interface RowProps {
   /** It leads to another page. */
   leaves?: boolean;
   current?: boolean;
+  /** What it opens stands right under it, and is open or shut. */
+  expanded?: boolean;
   /** data-* and id for the row itself */
   hooks?: { id?: string; [data: `data-${string}`]: string | boolean | number | undefined };
 }
 /** One row. When it opens something the whole of it can be pressed, and its buttons stand above that. */
-export function Row({ title, note, lead, time, end, value, control = [], menu, onOpen, to, opens, leaves, current, hooks }: RowProps) {
+export function Row({ title, note, lead, time, end, value, control = [], menu, onOpen, to, opens, leaves, current, expanded, hooks }: RowProps) {
   const inRows = useContext(InRows), list = time !== undefined, Go = leaves ? ArrowUpRight : ChevronRight;
   const acts = control.filter(Boolean), more = menu?.some(Boolean), open = !!onOpen || !!to, last = more || (open && inRows && !list), plain = typeof note === "string";
   const hit = cn("k-row-hit min-w-0 cursor-pointer text-left outline-none after:absolute after:inset-0 after:rounded-[inherit] focus-visible:after:ring-2 focus-visible:after:ring-ring focus-visible:after:ring-inset", list && "truncate");
@@ -148,7 +150,7 @@ export function Row({ title, note, lead, time, end, value, control = [], menu, o
       <ItemContent className={cn("min-w-0 gap-0.5!", inRows && (lead ? "col-start-2" : "col-start-1"), inRows && (!value && !acts.length && !last ? "col-end-[-1]" : "col-end-3"))}>
         <ItemTitle className={cn("line-clamp-none flex w-full max-w-full", inRows ? "font-normal" : "font-medium")}>
           {to ? <Link href={to} aria-label={opens} aria-current={current || undefined} className={cn(hit, "text-inherit no-underline")}>{title}</Link>
-            : onOpen ? <button type="button" aria-label={opens} aria-current={current || undefined} onClick={onOpen} className={hit}>{title}</button>
+            : onOpen ? <button type="button" aria-label={opens} aria-expanded={expanded} aria-current={current || undefined} onClick={onOpen} className={hit}>{title}</button>
             : <span className={cn("min-w-0", list && "truncate")}>{title}</span>}
           {time && <span className="ml-auto shrink-0 text-xs font-normal text-faint tabular-nums">{time}</span>}
         </ItemTitle>
@@ -179,7 +181,7 @@ export function Row({ title, note, lead, time, end, value, control = [], menu, o
 export function Panel({ title, note, children, foot, tone, label, hooks }: { title?: ReactNode; note?: ReactNode; children?: ReactNode; foot?: ReactNode; tone?: Tone; /** What it is called when it is read out */ label?: string; hooks?: { [data: `data-${string}`]: string | undefined } }) {
   return (
     <Card size="sm" className="k-next" {...(label && { role: "region", "aria-label": label })} {...hooks}>
-      {title && <CardHeader><CardTitle className="flex items-center gap-2">{tone && <Mark tone={tone} />}{title}</CardTitle>{note && <CardDescription className="leading-5">{note}</CardDescription>}</CardHeader>}
+      {title && <CardHeader><CardTitle className="flex items-start gap-2">{tone && <span className="flex h-[1lh] items-center"><Mark tone={tone} /></span>}<span className="min-w-0">{title}</span></CardTitle>{note && <CardDescription className="leading-5">{note}</CardDescription>}</CardHeader>}
       {children && <CardContent>{children}</CardContent>}
       {foot && <CardFooter className="flex-wrap gap-2 [&>[data-variant=ghost]:first-child]:-ml-2">{foot}</CardFooter>}
     </Card>

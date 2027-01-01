@@ -2,7 +2,6 @@ import { t } from "@lingui/core/macro";
 import { useQuery } from "@tanstack/react-query";
 import { useMemo, useState } from "react";
 import { CornerUpLeft } from "lucide-react";
-import { useLocation } from "wouter";
 import { api, type MessageInfo, type Product, type SessionInfo, type SessionUsageSummary, type ThreadInfo, type TierInEffect, type ToolRunSummary, type Topic, type WorkFlow } from "@/api/client";
 import { HARNESS_DISPLAY } from "@/components/brand/ProductLogo";
 import { Steps } from "@/components/home/Steps";
@@ -56,7 +55,6 @@ interface Props {
 /** Beside a conversation: which item it is for, where it runs, what it changed and made, what it used. */
 export function TalkInfo({ title, thread, topic, session, nodeName, permissionActual, workDir, stopping, busy = false, usage, messages, toolRuns, products = [], flows = [], onChanges, onFlow, onGo, shown }: Props) {
   const mission = useThreadMission(thread);
-  const [, navigate] = useLocation();
   const attachments = useMemo(() => messages.flatMap((m) => m.Attachments ?? []), [messages]);
   const asks = useMemo(() => messages.filter((m) => m.SenderType === "user" && !m.Recalled).map((m) => ({ id: m.ID, text: extractDeltaBlock(m.Content).clean.replace(/\s+/g, " ").trim() })).filter((m) => m.text).slice(-ASKS).reverse(), [messages]);
   const commands = toolRuns.filter((r) => humanizeToolRun(r).isCommand), broken = commands.filter((r) => /^(fail|failed|error)$/i.test(r.status ?? "")).length;

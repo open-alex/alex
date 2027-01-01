@@ -1,9 +1,7 @@
 import { t } from "@lingui/core/macro";
-import { useQuery } from "@tanstack/react-query";
 import { CircleCheck, Plus, Rows3, SearchX, SquareStack, Target } from "lucide-react";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Redirect, useLocation, useParams, useSearch } from "wouter";
-import { api, type ProgressItem, type ProgressSnapshot } from "@/api/client";
 import { BatchBar } from "@/components/items/Batch";
 import { Gallery } from "@/components/items/Gallery";
 import { ItemGroups, Older, panes, type Picking } from "@/components/items/ItemList";
@@ -16,16 +14,14 @@ import { Empty } from "@/components/kit/parts";
 import { usePhone } from "@/components/look/Look";
 import { NewMission } from "@/components/MissionActions";
 import { OwnerAsk } from "@/components/OwnerAsk";
-import { useToApprove } from "@/components/OwnerList";
 import { toast } from "@/components/shell/Toast";
 import { Reading, Unread } from "@/components/Unread";
 import { find, OLD_WORDS, oldState, stateName, STATES, VIEWS, viewOf, type Item, type ItemState, type ItemView } from "@/lib/items";
 import { itemLine, itemText } from "@/lib/itemWords";
-import { useGoOn } from "@/lib/useGoOn";
-import { can, itemKey, useItemActs } from "@/components/items/useItemActs";
+import { can, itemKey } from "@/components/items/useItemActs";
+import { useProjects, useWaiting } from "@/components/items/useWaiting";
 import { useItems } from "@/lib/useItems";
 import { stateName as oldName } from "@/lib/workStatus";
-import { ownerKey, useOwnerRows } from "@/lib/useOwnerRows";
 
 const viewNames = (): Record<ItemView, string> => ({ mine: t`要你处理`, going: t`进行中`, done: t`完成`, all: t`全部` });
 const kinds = () => [{ value: "", label: t`全部成果` }, { value: "page", label: t`网页` }, { value: "code", label: t`代码` }, { value: "picture", label: t`图片` }, { value: "media", label: t`音视频` }, { value: "file", label: t`文件` }, { value: "finding", label: t`结论` }, { value: "change", label: t`改动` }];
@@ -43,27 +39,6 @@ export function OldResults() {
   if (!id && !q.has("view")) q.set("view", "all");
   return <Redirect to={"/missions" + (id ? "/" + encodeURIComponent(id) : "") + (q.size ? "?" + q : "")} replace />;
 }
-/** Where each item belongs, as far as anything says it. */
-function useProjects() {
-  const projects = useQuery({ queryKey: ["projects"], queryFn: api.projects }).data, threads = useQuery({ queryKey: ["threads"], queryFn: api.threads }).data;
-  return useMemo(() => {
-    const byGoal = new Map(projects?.flatMap((p) => p.mission_ids?.map((id) => [id, p.id] as const) ?? [])), byThread = new Map(threads?.map((th) => [th.ID, th.project]));
-    const id = (it: Item) => it.results[0]?.project_id || (it.mission && byGoal.get(it.mission.ID)) || (it.thread && byThread.get(it.thread)?.id) || "";
-    const names = new Map([...[...byThread.values()].flatMap((p) => p ? [[p.id, p.name] as const] : []), ...projects?.map((p) => [p.id, p.name] as const) ?? []]);
-    return { all: projects ?? [], id, name: (it: Item) => names.get(id(it)) ?? it.ops.find((op) => op.item.project)?.item.project };
-  }, [projects, threads]);
-}
-
-/** What waits for him, of all items. A row that was dealt with stays a while to say so, also when its item is gone from every list. */
-function useWaiting(items: Item[], data: ProgressSnapshot | undefined, readAt: number) {
-  const whose = useRef(new Map<string, string>()), goOn = useGoOn(), acts = useItemActs(data);
-  const rows = useMemo(() => items.filter((it) => (VIEWS.mine as readonly ItemState[]).includes(it.state)).flatMap((it) => it.ops.filter((op) => op.lane === "owner" || op.lane === "interrupted").map((op) => ({ id: it.id, op: { ...op.item, title: it.title } }))), [items]);
-  for (const { id, op } of rows) whose.current.set(ownerKey(op), id);
-  const owner = useOwnerRows(rows.map((r) => r.op), readAt), approve = useToApprove(owner);
-  const of = (row: ProgressItem) => whose.current.get(ownerKey(row));
-  return { owner, approve, acts, goOn, of, busy: (id: string) => owner.rows.some((r) => (r.said || r.doing) && of(r.item) === id), whose: (key?: string) => key ? whose.current.get(key) : undefined };
-}
-
 /** What he asked for, one row each: what waits for him first, then what runs, then what is done. */
 export function ItemsPage() {
   const { id } = useParams<{ id?: string }>(), [, navigate] = useLocation(), params = new URLSearchParams(useSearch()), phone = usePhone();

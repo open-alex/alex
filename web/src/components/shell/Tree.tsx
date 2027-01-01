@@ -32,7 +32,6 @@ import { useTalks, WHOLE, type Talks } from "./useTalks";
 const FILTERS: [Filter, string][] = [["recent", t`最近`], ["run", t({ message: "进行中", context: "筛选" })], ["wait", t({ message: "等你", context: "筛选" })], ["all", t`全部`]];
 const EMPTY: Record<Filter, string> = { all: t`还没有对话`, wait: t`没有等你的`, run: t`暂无进行中的对话`, recent: t`还没有最近的对话` };
 const WAYS: [By, string, IconName][] = [["project", t`按项目`, "folder"], ["device", t`按设备`, "monitor"], ["state", t`按状态`, "checks"], ["time", t`按时间`, "clock"], ["folder", t`按目录`, "code"]];
-const GROUP_ICON: Partial<Record<By, IconName>> = { device: "monitor", time: "clock", folder: "code" };
 /** 左栏里一组先放这么多条，其余的点了再放。要他看的、在跑的、正看着的、刚归好的不算在里面。 */
 const FIRST = 8;
 /** 两天没有动静的项目先收着。 */

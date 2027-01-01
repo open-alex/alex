@@ -53,13 +53,6 @@ export function harnessDisplayName(h?: string): string {
   }
 }
 
-export function harnessDotColor(h?: string): string {
-  if (h === "codex") return "var(--brand-codex)";
-  if (h === "cc") return "var(--brand-claude)";
-  if (h === "agy") return "var(--brand-agy)";
-  return "var(--working)";
-}
-
 export function formatTokens(n: number): string {
   if (!n) return "0";
   if (n >= 1_000_000) return `${(n / 1_000_000).toFixed(2)}M`;

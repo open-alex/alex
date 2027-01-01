@@ -29,8 +29,8 @@ export function can(it: Item, act: ItemAct): boolean {
 /** Ticked as it stood on the screen. Once it has changed, it is no longer ticked. */
 export const itemKey = (it: Item) => [it.id, it.state, it.desk ? deskKey(it.desk) : it.mission?.CurrentRevisionNo ?? "", it.ops.map((op) => op.item.generation ?? op.item.message_id).join()].join("|");
 
-export function useItemActs(data?: ProgressSnapshot) {
-  const qc = useQueryClient(), refresh = useRefreshWork(), onGoOn = useGoOn();
+export function useItemActs(data?: ProgressSnapshot, go?: ReturnType<typeof useGoOn>) {
+  const qc = useQueryClient(), refresh = useRefreshWork(), own = useGoOn(), onGoOn = go ?? own;
   const [busy, setBusy] = useState(false);
   async function one(it: Item, act: ItemAct) {
     const { mission, desk } = it;

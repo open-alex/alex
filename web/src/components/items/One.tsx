@@ -50,7 +50,7 @@ export interface One {
   renew: () => Promise<unknown>;
 }
 
-function useOne(item: Item, all: ProgressSnapshot | undefined, filed: { project?: string; projectID?: string }, renew: () => Promise<unknown>): One {
+export function useOne(item: Item, all: ProgressSnapshot | undefined, filed: { project?: string; projectID?: string }, renew: () => Promise<unknown>): One {
   const goal = item.id.startsWith("mis_") ? item.id : item.ids.find((id) => id.startsWith("mis_"));
   const detail = useQuery({
     queryKey: ["mission", goal], queryFn: () => api.missionDetail(goal!), enabled: !!goal,
@@ -79,8 +79,12 @@ function useOne(item: Item, all: ProgressSnapshot | undefined, filed: { project?
   };
 }
 
+/** His words about it go to the conversation that does it. What is not under way any more is told what the words are about. */
+export const sayTo = (item: Item, goOn: ReturnType<typeof useGoOn>, renew: () => Promise<unknown>) => (words: string, p?: Product) =>
+  goOn(p?.thread_id || item.thread!, item.state === "doing" && !p ? words : p && p.title !== item.title ? t`「${item.title}」里的「${p.title}」要改：${words}` : t`「${item.title}」要改：${words}`).then(renew);
+
 /** What he has ticked off is asked about only when there is a goal. */
-function Reviewed({ of, disabled, children }: { of?: MissionDetail; disabled: boolean; children: (review?: Review) => ReactNode }) {
+export function Reviewed({ of, disabled, children }: { of?: MissionDetail; disabled: boolean; children: (review?: Review) => ReactNode }) {
   return of ? <WithReview key={of.mission.ID} of={of} disabled={disabled}>{children}</WithReview> : children();
 }
 function WithReview({ of, disabled, children }: { of: MissionDetail; disabled: boolean; children: (review: Review) => ReactNode }) {
@@ -102,7 +106,7 @@ export function One({ item, data, project, projectID, at, of, onPrev, onNext, ta
   const first = useRef<Tab>(undefined), has = item.results.some((r) => r.products.length) || it.products.length > 0 || !!mission?.latest_result;
   if (!first.current && (has || !it.reading)) first.current = has ? "out" : mission || item.state === "doing" || item.state === "wait" ? "run" : results.some((r) => r.summary) ? "out" : "talk";
   const part = tab ?? first.current, doing = item.state === "doing", thread = item.thread;
-  const say = (words: string, p?: Product) => goOn(p?.thread_id || thread!, doing && !p ? words : p && p.title !== item.title ? t`「${item.title}」里的「${p.title}」要改：${words}` : t`「${item.title}」要改：${words}`).then(acts.renew);
+  const say = sayTo(item, goOn, acts.renew);
   // Only what could go live says that it has not.
   const live = item.ops.map((op) => op.item).find((op) => op.live && (op.live !== "none" || it.products.some((p) => p.kind === "code")));
   // A release that only its product knows of counts as well.

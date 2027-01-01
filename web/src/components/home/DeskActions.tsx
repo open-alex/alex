@@ -1,8 +1,10 @@
 import { t } from "@lingui/core/macro";
 import { useState } from "react";
-import { api, type DeskMatter } from "@/api/client";
+import { api, type DeskMatter, type ProgressSnapshot } from "@/api/client";
 import { useRefreshWork } from "@/components/MissionActions";
-import type { useWork } from "./Side";
+import type { useGoOn } from "@/lib/useGoOn";
+
+interface Work { data?: ProgressSnapshot; onGoOn: ReturnType<typeof useGoOn> }
 
 export type Action = "complete" | "shelve" | "continue" | "split";
 /** What can be settled from a list. What waits for him or runs is answered where it says what it is about. */
@@ -11,7 +13,7 @@ export const eligible = (it: DeskMatter) => !!it.remainder || !!it.classified ||
 export const deskKey = (it: DeskMatter) => [it.id, it.version, it.input, it.revision, it.since].join("/");
 
 /** One of them, as it was on the screen: what changed in between is refused by the Hub. */
-export async function runDesk(work: Pick<ReturnType<typeof useWork>, "data" | "onGoOn">, it: DeskMatter, action: Action) {
+export async function runDesk(work: Work, it: DeskMatter, action: Action) {
   const id = it.mission_id;
   if (action === "continue") {
     if (it.thread_id) return work.onGoOn(it.thread_id, it.remainder ? t`继续处理「${it.title}」` : undefined);
@@ -33,7 +35,7 @@ export async function runDesk(work: Pick<ReturnType<typeof useWork>, "data" | "o
   }
 }
 
-export function useDeskActions(work: Pick<ReturnType<typeof useWork>, "data" | "onGoOn">, items: DeskMatter[]) {
+export function useDeskActions(work: Work, items: DeskMatter[]) {
   const [selection, select] = useState<string[] | null>(null);
   const [busy, pending] = useState(false);
   const [errors, report] = useState<string[]>([]);

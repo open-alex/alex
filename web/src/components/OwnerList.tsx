@@ -6,14 +6,12 @@ import { useLayoutEffect, useRef, type ReactNode } from "react";
 import { Link } from "wouter";
 import { api, type ApprovalInfo, type GroupAsk, type OwnerChoice, type ProgressItem, type WaitInfo } from "@/api/client";
 import { Kept } from "@/components/home/SaidRow";
-import { ApprovalRequest } from "@/components/approvals/ApprovalRequest";
 import { small } from "@/components/MissionActions";
-import { OwnerNotice } from "@/components/OwnerNotice";
 import { isUnread, Unread } from "@/components/Unread";
 import { useInstruct } from "@/lib/instruct";
 import { useSince } from "@/lib/useSince";
 import { useStill, type Ask, type KeptRow, type KeptRows, type OwnerRows } from "@/lib/useOwnerRows";
-import { brokeOff, elapsed, waitTime } from "@/lib/workStatus";
+import { brokeOff, elapsed } from "@/lib/workStatus";
 
 export const linkClass =
   "inline-flex items-center gap-1 text-[12px] font-medium text-[var(--working-fg)] no-underline hover:underline";
@@ -171,32 +169,6 @@ export function choiceActs(c: OwnerChoice, title: string, own: RowProps<Progress
     ...c.options.map((o, i) => ({ label: o.name, result: o.result, recommended: o.recommended, said: t`选了「${o.name}」`, run: pick(o.name, i) })),
     { label: t`先放着`, said: t`已收起`, run: () => own.run(own.row, t`已收起`, () => api.dismissChoice(c.id).then(() => t`「${title}」先放着了`)) },
   ];
-}
-
-/** 等他批准的一步，首页右栏和事项页共用。右栏里它摊开在收件卡里，行的标记和标题都在那张卡上。 */
-export function ApprovalRow({ own, now, info, gone, unread, nodeName, bare }: { own: RowProps<ProgressItem>; now: number; bare?: boolean } & Omit<ReturnType<typeof useToApprove>, "info" | "gone"> & { info?: ApprovalInfo; gone: boolean }) {
-  const { item } = own.row;
-  return (
-    <ApprovalRequest
-      {...(bare ? { bare } : { ...rowProps(own), "data-progress-card": true, "data-approval-row": true, plain: true })}
-      own={own}
-      id={item.approval_id!}
-      info={info}
-      gone={gone}
-      readAt={now}
-      fallback={item.detail}
-      title={(words) => (item.thread_id ? <Link href={`/c/${item.thread_id}`} title={t`打开对话`}>{words}</Link> : words)}
-      from={item.thread_id && t`所属对话：${item.title}`}
-      meta={<>{info?.NodeID && `${nodeName(info.NodeID)} · `}<span data-waited title={waitTime(item.since)}>{waited(item, now)}</span></>}
-      name={item.title}
-      fold={76}
-      unread={unread}
-    >
-      {!bare && <Unsent item={item} />}
-      {item.notice && <div className={small}><OwnerNotice notice={item.notice} /></div>}
-      <Holds item={item} />
-    </ApprovalRequest>
-  );
 }
 
 export const askedWhat = (ask: GroupAsk) => (ask.question ? t`有人问：「${ask.question}」` : t`有人只 @ 了它，没写别的`);

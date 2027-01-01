@@ -17,7 +17,6 @@ import { Reading } from "@/components/Unread";
 import { useAskBeforeLeaving } from "@/lib/leaving";
 import { byId, byName, current, modelKey, modelName, Picks, toolKey, toolName, useChoices } from "./botPicks";
 import { join, quote, State, useProfiles } from "./bots";
-import { Trouble } from "./capability";
 import { masked, Scan } from "./feishuScan";
 import { CannotAnswer, useGroups } from "./groups";
 

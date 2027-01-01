@@ -1,6 +1,5 @@
 /* The inner activity pane owns the scrollbar. The outer hidden container
    must not reserve a second gutter on desktops with classic scrollbars. */
-.look .rbody:has(> .rb-wb) { scrollbar-gutter: auto; }
 
 /* The reading rail is also the composer's measure. Only the user's words
    need a bubble. Metadata belongs below the reply, never beside the text. */
@@ -104,9 +103,7 @@
 .look [data-look=prose] [data-trace-thinking] svg { flex: none; }
 .look [data-look=prose] .hm-proc .hm-between .alex-codex-prose { font-size:inherit; line-height:1.6; }
 .look [data-look=prose] .hm-run .activity-stack,
-.look [data-look=prose] .hm-run .turn-group,
 .look [data-look=prose] .hm-did .hm-out { max-width:100%; min-width:0; }
-.look [data-look=prose] .hm-run .work-head { font-size:var(--text-nav); }
 .look [data-look=prose] .companion-msg-body .alex-codex-prose > :is(h1,h2,h3,h4) {
   font-weight:600;
   line-height:1.4;
@@ -274,7 +271,6 @@
     box-shadow: none;
     color: var(--secondary);
   }
-  .look .companion-talk-stage.graphite-page .hm-strip .hm-strip-w { color: var(--status-attention); }
   .look .companion-talk-stage.graphite-page .composer > .composer-surface {
     border-radius: inherit;
     border-color: var(--composer-border, var(--border-strong));

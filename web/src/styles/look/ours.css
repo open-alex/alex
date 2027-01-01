@@ -18,7 +18,7 @@
   .look .amark .logo[data-brand=codex] > img { padding: 13%; }
   /* At the head of the side column his Alex stands as the prototype's mark does: dark on light, light on dark. */
   .look .app-name > span[data-alex-face] { border: 0 !important; background: var(--button) !important; color: var(--button-text) !important; }
-  .look :is(.app-name, .strip .companion-tab-av) > span[data-alex-face=letter] > svg { width: 75%; height: 75%; transform: translateY(-3%); }
+  .look :is(.app-name) > span[data-alex-face=letter] > svg { width: 75%; height: 75%; transform: translateY(-3%); }
   .look .hm-hid { color: var(--secondary); }
   .look #hm-threads .hm-when[data-thread-state] {
     max-inline-size: 8em;
@@ -153,12 +153,12 @@
   .look .cbar .l .chip > .lbl-opt { max-width: 12em; overflow: hidden; text-overflow: ellipsis; }
 
   /* Links look like the buttons they stand for. The prototype has no addresses, so it has no links. */
-  .look a:is(.btn, .hm-to, .hm-sw-main, .companion-orow-main, .hm-file a, .hm-all, .hm-rest) { text-decoration: none; }
-  .look a:is(.btn, .hm-sw-main) { color: inherit; }
+  .look a:is(.btn, .hm-to, .companion-orow-main, .hm-file a, .hm-rest) { text-decoration: none; }
+  .look a:is(.btn) { color: inherit; }
   .look a.btn.primary { color: var(--button-text); }
   .look .hm-file a { color: inherit; display: inline-grid; place-items: center; }
   .look .hm-file a.ell { display: block; }
-  .look :is(.hm-all, .hm-rest) { display: inline-block; padding: 4px 8px; font-size: var(--text-caption); color: var(--link); }
+  .look :is(.hm-rest) { display: inline-block; padding: 4px 8px; font-size: var(--text-caption); color: var(--link); }
 
   /* A box that grows by itself. The prototype writes into a div, which cannot hold a long text safely. */
   .look .composer textarea.composer-editor { field-sizing: fixed; }
@@ -235,22 +235,17 @@
   .look [data-choices].hm-acts > .btn { min-height: 32px; min-width: 60px; }
   .look [data-choices] > .btn[aria-disabled=true]:not([aria-busy=true]) { opacity: .45; cursor: default; }
   .look [data-said].hm-acts > .btn { visibility: hidden; }
-  .look .hm-said { position: absolute; inset: 0 auto 0 34px; display: inline-flex; align-items: center; gap: 5px; font-size: var(--text-caption); color: var(--secondary); outline: none; }
   @media (pointer: coarse), (max-width: 767px) {
     .look [data-choices].hm-acts > .btn { min-height: 40px; flex: 1; }
     /* Let the action label take its space before fitting the detail link beside it. */
-    .look [data-choices].hm-sw-acts:not(.hm-ways) > .btn {
-      flex-basis: auto; height: auto; max-width: 100%; white-space: normal; overflow-wrap: anywhere;
-    }
     .look [data-choices].hm-acts > .btn:only-of-type { flex: none; min-width: 96px; }
   }
 
   /* Route questions are forms. Keep the quote, destinations and actions on the reading column. */
-  .look [data-route-question] :is(.companion-msg-overline, .companion-msg-bubble[data-intent=question], .companion-choice-row) {
+  .look [data-route-question] :is(.companion-msg-overline, .companion-msg-bubble[data-intent=question]) {
     width: 100%; max-width: 100%; min-width: 0; text-align: start;
   }
   .look [data-route-question] .hm-ansof { padding-inline-start: 0; }
-  .look [data-route-question] .companion-choice-pill { max-width: 100%; white-space: normal; overflow-wrap: anywhere; text-align: start; }
 
   /* Ways to go on, one below the other, each with what comes of it. */
   .look .hm-acts.hm-ways { flex-direction: column; align-items: stretch; gap: 6px; }
@@ -282,16 +277,10 @@
   .look .hm-needs > div { display: flex; flex-direction: column; gap: 10px; width: 100%; }
 
   /* Rows of the side column that say more than the prototype's: the command, a draft, what a goal was checked by. */
-  .look .hm-sw-more { display: flex; flex-direction: column; align-items: flex-start; gap: 5px; min-width: 0; padding: 0 8px 4px 34px; font-size: var(--text-caption); line-height: 1.5; overflow-wrap: anywhere; }
-  .look .hm-sw-more > * { max-width: 100%; }
-  .look .hm-sw-more > p { margin: 0; white-space: pre-wrap; }
   .look .hm-to.hm-soft { padding-left: 0; color: var(--secondary); font-weight: inherit; }
   .look .hm-trig + .hm-soft::before { content: "·"; margin-right: 4px; }
   .look .hm-over .hm-trig:has(+ .hm-soft) { padding-right: 4px; }
   .look .hm-draft { margin: 0; padding-left: 9px; max-height: 160px; overflow-y: auto; border-left: 2px solid var(--border); color: var(--secondary); white-space: pre-wrap; }
-  .look :is(.hm-sw, .hm-sr):focus { outline: none; }
-  .look .hm-sw-main { font: inherit; }
-  .look .hm-sr-stop[aria-disabled=true] { opacity: .45; cursor: default; }
 
   /* The drawer keeps its height while a row is being pressed, see Capped. */
   .look .hm-capped { overflow-y: auto; overscroll-behavior: contain; }
@@ -392,8 +381,6 @@
   .look .hm-did { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; width: 100%; }
 
   /* A phone names who is at work in the bar at the top, so in a conversation the row has all its room for what is going on. Why nothing moves is never cut off. */
-  .look .companion-talk-stage[data-phone-talk][data-view=thread] .hm-runhead .work-dur, .look .companion-talk-stage[data-phone-talk][data-view=thread] .hm-runhead .work-digest::before { display: none; }
-  .look .companion-talk-stage[data-phone-talk] .work-digest[role=status] { flex-basis: 60%; white-space: normal; }
 
   /* The same measures as the row that filters the conversations on the left. Its colours come with that row, until then they are written here. */
   .look .hm-tabs { display: flex; flex: none; gap: 1px; margin: 0; padding: 2px; border-radius: var(--radius-pill); background: var(--chrome-track, color-mix(in oklab, var(--text) 5%, transparent)); box-shadow: inset 0 1px 2px color-mix(in oklab, var(--text) 4%, transparent); }

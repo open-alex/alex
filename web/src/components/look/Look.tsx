@@ -82,9 +82,11 @@ export function Stage({ bar, children }: { bar?: ReactNode; children?: ReactNode
 }
 
 /** 用新样子画的一页。外面那一圈（左栏、标签、顶栏）在外壳里，这里是正文，和要送进右栏的那些。 */
-export function Look({ side, sideName, seat = "side", waiting = 0, open: wanted, onOpened, children, className }: {
+export function Look({ side, head, sideName, seat = "side", waiting = 0, open: wanted, onOpened, children, className }: {
   /** 桌面的右栏。手机没有右栏，同样的内容由页面自己放进抽屉 */
   side?: ReactNode;
+  /** 右栏顶上那一行，没有就写它的名字 */
+  head?: ReactNode;
   sideName?: string;
   /** 是总台的那一栏，还是对话的资料。开着还是收着各记各的。 */
   seat?: keyof typeof WIDTHS;
@@ -125,11 +127,11 @@ export function Look({ side, sideName, seat = "side", waiting = 0, open: wanted,
         <>
           <div className="hd-right" inert={!open}>
             <div className="hd-right-in">
-              <span className="rtitle hm-rtitle">{sideName}</span>
+              {head ? <div className="kit w-full">{head}</div> : <span className="rtitle hm-rtitle">{sideName}</span>}
             </div>
           </div>
           <aside className="rb" aria-label={sideName} inert={!open}>
-            <div className="rb-in"><div className="rbody" data-rb-dest="companion" data-rb-active="true">{seat === "info" ? <div className="kit">{side}</div> : <div className="rb-wb companion-panel"><div className="companion-activity"><div className="companion-activity-body">{side}</div></div></div>}</div></div>
+            <div className="rb-in"><div className="rbody" data-rb-dest="companion" data-rb-active="true"><div className="kit h-full">{side}</div></div></div>
           </aside>
         </>, right)}
       <Stage>{children}</Stage>

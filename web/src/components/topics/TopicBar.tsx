@@ -1,7 +1,7 @@
 import { t } from "@lingui/core/macro";
 import { useQuery } from "@tanstack/react-query";
 import { useRef, useState, type RefObject } from "react";
-import { Link, useLocation } from "wouter";
+import { useLocation } from "wouter";
 import { api, type TimelineRow } from "@/api/client";
 import { MessageSquare } from "lucide-react";
 import { Blank } from "@/components/chat/Blank";
