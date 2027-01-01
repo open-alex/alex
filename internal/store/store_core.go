@@ -311,6 +311,8 @@ type NodeSince struct {
 	Resources domain.NodeResources `json:"resources,omitzero"`
 	Program   time.Time            `json:"program,omitzero"`
 	Computer  time.Time            `json:"computer,omitzero"`
+	// Labels are those it was started with. It repeats them whenever it connects.
+	Labels map[string]string `json:"labels,omitempty"`
 }
 
 func (s *Store) SetNodeSince(ctx context.Context, nodeID domain.NodeID, since NodeSince) error {

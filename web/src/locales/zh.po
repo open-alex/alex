@@ -2267,7 +2267,7 @@ msgstr "之后的新对话都这样做，直到你换回来。"
 msgid "也叫 {v}"
 msgstr "也叫 {v}"
 
-#: src/components/nodes/DeviceWorkspace.tsx
+#: src/components/nodes/LabelsDialog.tsx
 msgid "也叫 {value}"
 msgstr "也叫 {value}"
 
@@ -3204,10 +3204,6 @@ msgstr "你选了{0}"
 msgid "使用 <0>~/.local/bin/alex</0> 直接启动，避免新终端尚未刷新 PATH 报错。配对完成后引导令牌与配对码同时失效。"
 msgstr "使用 <0>~/.local/bin/alex</0> 直接启动，避免新终端尚未刷新 PATH 报错。配对完成后引导令牌与配对码同时失效。"
 
-#: src/pages/NodeDetailPage.tsx
-msgid "使用 key=value 逗号分隔，路由与候选链可基于标签匹配设备。"
-msgstr "使用 key=value 逗号分隔，路由与候选链可基于标签匹配设备。"
-
 #: src/pages/ModelsPage.tsx
 msgid "使用备用模型"
 msgstr "使用备用模型"
@@ -3376,7 +3372,7 @@ msgstr "保存时"
 msgid "保存时段"
 msgstr "保存时段"
 
-#: src/pages/NodeDetailPage.tsx
+#: src/components/nodes/LabelsDialog.tsx
 msgid "保存标签"
 msgstr "保存标签"
 
@@ -3529,6 +3525,10 @@ msgstr "候选 #{n} 用什么"
 #: src/components/models/TierSheet.tsx
 msgid "候选链（主选 → 备用）"
 msgstr "候选链（主选 → 备用）"
+
+#: src/components/nodes/LabelsDialog.tsx
+msgid "值，如 corp"
+msgstr "值，如 corp"
 
 #: src/components/shell/pages.ts
 msgid "偏好"
@@ -4097,6 +4097,7 @@ msgstr "关联项目"
 #: src/components/look/Menu.tsx
 #: src/components/models/ExecSheet.tsx
 #: src/components/nodes/DeviceWorkspace.tsx
+#: src/components/nodes/LabelsDialog.tsx
 #: src/components/nodes/NodeBatchUpgrade.tsx
 #: src/components/nodes/NodeRestart.tsx
 #: src/components/nodes/NodeUpgrade.tsx
@@ -4466,6 +4467,14 @@ msgstr "最高"
 msgid "最高 (max)"
 msgstr "最高 (max)"
 
+#: src/components/nodes/LabelsDialog.tsx
+msgid "写上值"
+msgstr "写上值"
+
+#: src/components/nodes/LabelsDialog.tsx
+msgid "写上名称"
+msgstr "写上名称"
+
 #: src/pages/NewDirectory.tsx
 msgid "写上项目名称，目录就跟着它叫"
 msgstr "写上项目名称，目录就跟着它叫"
@@ -4795,10 +4804,19 @@ msgstr "删除失败：{errMsg}"
 msgid "删除市场"
 msgstr "删除市场"
 
+#. placeholder {0}: r.name.trim()
+#: src/components/nodes/LabelsDialog.tsx
+msgid "删除标签 {0}"
+msgstr "删除标签 {0}"
+
 #: src/components/nodes/DeviceWorkspace.tsx
 #: src/pages/NodeDetailPage.tsx
 msgid "删除设备"
 msgstr "删除设备"
+
+#: src/components/nodes/LabelsDialog.tsx
+msgid "删除这一行"
+msgstr "删除这一行"
 
 #: src/pages/ProfileEditor.tsx
 msgid "删除这份机器人档案"
@@ -4819,6 +4837,7 @@ msgstr "删除项目「{0}」？"
 msgid "别人"
 msgstr "别人"
 
+#: src/components/nodes/LabelsDialog.tsx
 #: src/pages/NodeDetailPage.tsx
 msgid "别名"
 msgstr "别名"
@@ -5538,6 +5557,7 @@ msgstr "取回了《{0}》"
 #: src/components/models/ModelDefaults.tsx
 #: src/components/models/TierSheet.tsx
 #: src/components/nodes/DeleteNodeDialog.tsx
+#: src/components/nodes/LabelsDialog.tsx
 #: src/components/nodes/NodeBatchUpgrade.tsx
 #: src/components/nodes/PairNodeDialog.tsx
 #: src/components/topics/TopicNotes.tsx
@@ -6330,6 +6350,10 @@ msgstr "名字和身份"
 msgid "名称"
 msgstr "名称"
 
+#: src/components/nodes/LabelsDialog.tsx
+msgid "名称，如 net"
+msgstr "名称，如 net"
+
 #: src/components/MergeProject.tsx
 msgid "名称、说明和颜色不保留"
 msgstr "名称、说明和颜色不保留"
@@ -6345,6 +6369,10 @@ msgstr "名称和别名"
 #: src/pages/projects/Setup.tsx
 msgid "名称和说明"
 msgstr "名称和说明"
+
+#: src/components/nodes/LabelsDialog.tsx
+msgid "名称里不能有等号和逗号"
+msgstr "名称里不能有等号和逗号"
 
 #: src/components/home/Steps.tsx
 msgid "后台运行"
@@ -12989,6 +13017,14 @@ msgstr "标注选段"
 msgid "标签"
 msgstr "标签"
 
+#: src/components/nodes/LabelsDialog.tsx
+msgid "标签名称"
+msgstr "标签名称"
+
+#: src/components/nodes/LabelsDialog.tsx
+msgid "标签的值"
+msgstr "标签的值"
+
 #: src/pages/knowledge/dialogs.tsx
 msgid "标题"
 msgstr "标题"
@@ -13760,6 +13796,11 @@ msgstr "汇总回复"
 msgid "没传上的附件不会悄悄丢掉，移除它才能发送。"
 msgstr "没传上的附件不会悄悄丢掉，移除它才能发送。"
 
+#. placeholder {0}: save.error.message
+#: src/components/nodes/LabelsDialog.tsx
+msgid "没保存成：{0}"
+msgstr "没保存成：{0}"
+
 #. placeholder {0}: claim.error.message
 #. placeholder {0}: save.error.message
 #: src/pages/FeishuAccess.tsx
@@ -14462,6 +14503,10 @@ msgstr "活是在设备上做的，先到设备页接入一台。"
 msgid "派发时跳过已移除的候选。"
 msgstr "派发时跳过已移除的候选。"
 
+#: src/components/nodes/LabelsDialog.tsx
+msgid "派活时会按标签挑设备，例如 net=corp。"
+msgstr "派活时会按标签挑设备，例如 net=corp。"
+
 #: src/pages/ChannelsPage.tsx
 msgid "流式过程卡片"
 msgstr "流式过程卡片"
@@ -14590,6 +14635,10 @@ msgstr "添加备用"
 #: src/pages/SettingsPage.tsx
 msgid "添加市场"
 msgstr "添加市场"
+
+#: src/components/nodes/LabelsDialog.tsx
+msgid "添加标签"
+msgstr "添加标签"
 
 #: src/review/main.tsx
 msgid "添加评论"
@@ -16501,6 +16550,11 @@ msgstr "编辑 {0}"
 msgid "编辑{name}"
 msgstr "编辑{name}"
 
+#. placeholder {0}: node.Name
+#: src/components/nodes/LabelsDialog.tsx
+msgid "编辑「{0}」的标签"
+msgstr "编辑「{0}」的标签"
+
 #: src/pages/RepositoryTreeView.tsx
 msgid "编辑关联"
 msgstr "编辑关联"
@@ -16513,6 +16567,7 @@ msgstr "编辑名称和说明"
 msgid "编辑定时任务"
 msgstr "编辑定时任务"
 
+#: src/components/nodes/DeviceWorkspace.tsx
 #: src/pages/NodeDetailPage.tsx
 msgid "编辑标签"
 msgstr "编辑标签"
@@ -16526,10 +16581,6 @@ msgstr "编辑档位 {0}"
 #: src/components/models/TierSheet.tsx
 msgid "编辑档位：{0}"
 msgstr "编辑档位：{0}"
-
-#: src/pages/NodeDetailPage.tsx
-msgid "编辑设备能力标签"
-msgstr "编辑设备能力标签"
 
 #: src/pages/ChannelsPage.tsx
 msgid "编辑配置"
@@ -17278,9 +17329,9 @@ msgstr "设备离线，连上后再看"
 msgid "设备离线、版本不兼容或连接超时"
 msgstr "设备离线、版本不兼容或连接超时"
 
-#: src/pages/NodeDetailPage.tsx
-msgid "设备能力标签"
-msgstr "设备能力标签"
+#: src/components/nodes/LabelsDialog.tsx
+msgid "设备自己上报，不能改："
+msgstr "设备自己上报，不能改："
 
 #: src/components/nodes/DeviceWorkspace.tsx
 msgid "设备详情"
@@ -17437,10 +17488,6 @@ msgstr "说过的话现在搜不了，只按标题找了"
 #: src/components/chat/chatUtils.ts
 msgid "请你选一个做法"
 msgstr "请你选一个做法"
-
-#: src/pages/NodeDetailPage.tsx
-msgid "请使用逗号分隔的 key=value 格式，键名不能重复"
-msgstr "请使用逗号分隔的 key=value 格式，键名不能重复"
 
 #: src/pages/PersonalFeishu.tsx
 msgid "请先在上方选择执行设备。"
@@ -18541,9 +18588,17 @@ msgstr "这一轮进行时你自己改的文件也算在内，请核对。Git �
 msgid "这一问不回了"
 msgstr "这一问不回了"
 
+#: src/components/nodes/LabelsDialog.tsx
+msgid "这一项由设备上报，不能改"
+msgstr "这一项由设备上报，不能改"
+
 #: src/pages/PersonalFeishu.tsx
 msgid "这个人在本会话的新消息"
 msgstr "这个人在本会话的新消息"
+
+#: src/components/nodes/LabelsDialog.tsx
+msgid "这个名称已经有了"
+msgstr "这个名称已经有了"
 
 #: src/components/nodes/PairNodeDialog.tsx
 msgid "这个安装包{packageHint}。在 Alex 那台电脑上运行 <0>make build-releases</0> 重新生成，再点「刷新令牌」就会换成新的。"
