@@ -490,7 +490,7 @@ for (const width of [390, 1440]) {
     await page.goto(site.origin + "/");
     await login(page, site);
     await site.say("", "先记一句");
-    const row = (text) => page.locator('main a[href^="/c/thr_"]').filter({ hasText: text });
+    const row = (text) => page.locator('main a[href^="/c/thr_"]').filter({ hasText: text }).first(); // 还在做时，正在做里也有它一条
     await expect(row("先记一句")).toBeVisible();
     await waitLive(site);
     await expect(lost(page)).toHaveCount(0);
