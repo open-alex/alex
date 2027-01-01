@@ -31,13 +31,14 @@ test.describe("域名入口", () => {
   test("Agent 替别的对话开的那些失败了，不数进左栏的「没做完」；他进去说过话的照数", async ({ page }) => {
     const failed = (id, title, more) => thread(id, title, "codex", "家里", 0, "08:00", { Status: "failed", begun_by: "other", ...more });
     await start(page, { rows: [...threads, failed("probe", "只读核查"), failed("taken", "部署第二步", { last_owner_at: NOW })] });
-    const quick = page.getByRole("group", { name: "快速筛选" }).getByRole("button", { name: /^没做完/ });
-    await expect(quick).toHaveText("没做完 1");
-    await quick.click();
+    const only = (await tools(page)).getByRole("combobox", { name: "只看", exact: true });
+    await only.click();
+    await expect(page.getByRole("option", { name: /^没做完/ })).toHaveText(/没做完\s*1$/);
+    await page.getByRole("option", { name: /^没做完/ }).click();
+    await page.keyboard.press("Escape");
     await expect(node(page, "thr_taken")).toBeVisible();
     await expect(node(page, "thr_probe")).toHaveCount(0);
-    await quick.click();
-    await filter(page, "全部").click();
+    await arrange(page, "不限");
     await expect(node(page, "thr_probe"), "在全部里还找得到").toBeVisible();
   });
 });
