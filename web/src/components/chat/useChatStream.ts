@@ -41,6 +41,7 @@ const over = (live: ToolRunSummary, known?: ToolRunSummary): ToolRunSummary => (
   input_preview: live.input_preview || known?.input_preview,
   target: live.target || known?.target,
   output_preview: live.output_preview || known?.output_preview,
+  more: live.output_preview ? undefined : known?.more,
   pictures: live.pictures ?? known?.pictures,
   started_at: known?.started_at || live.started_at,
   progress_before: live.progress_before || known?.progress_before,
@@ -238,7 +239,7 @@ export function useChatStream(thread: string | undefined, detail: Detail | undef
           ).slice(-8000);
           stream.tools = {
             ...stream.tools,
-            [id]: { ...prev, output_preview: output, output },
+            [id]: { ...prev, output_preview: output },
           };
         } else {
           stream.note = String(p.text ?? "")

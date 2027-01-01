@@ -683,7 +683,7 @@ test("回看多次分工，四个分支和不完整的回复在窄屏也能区�
   const flows = [4, 3].map(n => ({
     id: "flow-" + n, kind: "parallel", root, title: "交付核查 " + n, state: "partial", parts: parts.slice(0, n),
   }));
-  await page.route("**/api/v1/threads/" + root, async route => {
+  await page.route("**/api/v1/threads/" + root + "?*", async route => {
     const response = await route.fetch();
     await route.fulfill({ response, json: { ...await response.json(), flows } });
   });

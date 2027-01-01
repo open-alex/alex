@@ -475,7 +475,7 @@ for (const width of [1440, 390])
         // 后一步借另一条对话里真的那一件；中间它没说话，前一张卡没了，后一张正好顶上来。
         let first;
         const detail = async (id) => (await request.get("/api/v1/threads/" + id, { headers })).json();
-        await page.route(new RegExp("/api/v1/threads/" + a + "$"), async (r) => {
+        await page.route(new RegExp("/api/v1/threads/" + a + "(\\?|$)"), async (r) => {
           const [json, other] = await Promise.all([detail(a), detail(b)]).catch(() => []);
           first ??= json;
           await (json ? r.fulfill({ json: { ...first, approvals: [...(json.approvals ?? []), ...(other.approvals ?? [])] } }) : r.abort()).catch(() => {});
@@ -1219,7 +1219,7 @@ for (const width of [1440, 390])
       const card = page.locator("[data-approval-card]");
       await page.goto("/c/" + b);
       await expect(card).toContainText("git push");
-      const read = page.waitForResponse("**/api/v1/threads/" + a);
+      const read = page.waitForResponse("**/api/v1/threads/" + a + "?*");
       await page.evaluate((to) => history.pushState(null, "", to), "/c/" + a);
       await read;
       await page.waitForTimeout(300);

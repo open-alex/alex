@@ -193,6 +193,7 @@ func threadHandlers(h *Hub, mux *http.ServeMux) {
 		writeJSON(w, http.StatusOK, map[string]any{"threads": items, "total": page.Total, "next": page.Next, "revision": revision})
 	})
 
+	mux.HandleFunc("GET /api/v1/steps/{step}", stepShown(h))
 	mux.HandleFunc("PUT /api/v1/threads/{thread}/pin", pinThread(h, true))
 	mux.HandleFunc("DELETE /api/v1/threads/{thread}/pin", pinThread(h, false))
 	mux.HandleFunc("PUT /api/v1/threads/{thread}/project", fileInProject(h))
@@ -333,7 +334,11 @@ func threadHandlers(h *Hub, mux *http.ServeMux) {
 				if onHisPage(h, r) {
 					payload["terminal"] = map[string]any{"access": h.nodes.terminalAccess(shown.NodeID), "open": h.nodes.terminals.of(shown.NodeID, his)}
 				}
-				payload["tool_runs"] = h.windowTools(r.Context(), *latestSess, window)
+				runs := h.windowTools(r.Context(), *latestSess, window)
+				if r.URL.Query().Get("steps") == "brief" {
+					runs = briefSteps(runs, turnBegan(th, window))
+				}
+				payload["tool_runs"] = runs
 				payload["permission_actual"] = tierInEffect(r.Context(), h, *latestSess)
 				if usageSummary, uErr := h.store.GetThreadUsageSummary(r.Context(), tid, latestSess.ID); uErr == nil {
 					payload["session_usage"] = usageSummary

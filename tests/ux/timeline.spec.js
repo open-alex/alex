@@ -469,7 +469,7 @@ for (const [entry, width] of [["local", 1440], ["domain", 390], ["domain", 1440]
       lastLooked(hubHome, 2 * HOUR);
       let go;
       const held = new Promise((r) => (go = r));
-      await page.route(/\/api\/v1\/(nodes|threads\/thr_\w+)$/, async (route) => { await held; await route.continue(); });
+      await page.route(/\/api\/v1\/(nodes|threads\/thr_\w+)(\?|$)/, async (route) => { await held; await route.continue(); });
       await page.goto("/");
       const line = page.locator("[data-away]"), notice = page.locator("[data-trouble]");
       const down = () => line.evaluate((el) => {

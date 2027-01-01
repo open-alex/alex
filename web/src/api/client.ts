@@ -441,12 +441,14 @@ export interface ToolRunSummary {
   display_name?: string;
   is_internal?: boolean;
   target?: string;
-  path?: string;
   input_preview?: string;
   output_preview?: string;
+  /** 还有内容没带来，点开这一步时用 api.step 取。 */
+  more?: boolean;
+  /** 没带来的内容里写着的增减行数。 */
+  changed?: { added: number; removed: number };
   /** 这一步看过的图，留在那台设备上。 */
   pictures?: { id: string; name?: string }[];
-  output?: string;
   summary?: string;
   tool_count?: number;
   failed_count?: number;
@@ -2037,7 +2039,9 @@ export const api = {
       session_usage?: SessionUsageSummary | null;
       /** Only on the owner's page: whether its device offers a terminal here, and those that are open. */
       terminal?: { access: "open" | "closed" | "old" | "away"; open: { id: string; shell?: boolean }[] | null };
-    }>(`/api/v1/threads/${encodeURIComponent(id)}${reply ? "?reply="+encodeURIComponent(reply) : ""}`, { headers: webHeaders, cache: "no-store", signal }),
+    }>(`/api/v1/threads/${encodeURIComponent(id)}?${reply ? "reply="+encodeURIComponent(reply)+"&" : ""}steps=brief`, { headers: webHeaders, cache: "no-store", signal }),
+  /** 一步的全部内容。 */
+  step: (id: string, signal?: AbortSignal) => reqJSON<ToolRunSummary>(`/api/v1/steps/${encodeURIComponent(id)}`, { headers: webHeaders, cache: "no-store", signal }),
   /** 从一条回答分出新对话之前要看的：前面的内容，和它接着用什么做。 */
   branch: (answer: string, signal?: AbortSignal) =>
     reqJSON<{ branch: BranchView; session: SessionInfo; work_dir?: string; permission_mode: PermissionMode }>(`/api/v1/branches/${encodeURIComponent(answer)}`, { headers: webHeaders, cache: "no-store", signal }),

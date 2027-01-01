@@ -4042,6 +4042,7 @@ msgstr "Show more"
 msgid "再等多久"
 msgstr "Extend wait"
 
+#: src/components/home/Steps.tsx
 #: src/components/Meet.tsx
 #: src/components/OwnerList.tsx
 msgid "再试一次"
@@ -12616,6 +12617,7 @@ msgstr "Asking the node to exit"
 msgid "正在试 20 句"
 msgstr "Trying 20 sentences"
 
+#: src/components/home/Steps.tsx
 #: src/components/MeetPortrait.tsx
 #: src/components/telemetry/DailyFeedback.tsx
 #: src/components/telemetry/Patrol.tsx
@@ -13376,6 +13378,7 @@ msgstr "Did not say which one"
 
 #: src/components/home/AnswerRow.tsx
 #: src/components/home/ReportRow.tsx
+#: src/components/home/Steps.tsx
 #: src/components/shell/Tree.tsx
 #: src/components/Unread.tsx
 #: src/pages/AutomationsPage.tsx

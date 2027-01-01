@@ -1035,7 +1035,7 @@ for (const width of [1440, 390])
         await request.post("/api/v1/approvals/" + approvals[0].ID + "/resolve", { headers, data: { approved: true } });
         await expect.poll(() => said(request, "再列个清单")).toBe(1);
         // 对话里记的是交给设备的那一刻，比前一句存下的时候早（约定的数据）。
-        await page.route("**/api/v1/threads/" + id, async (r) => {
+        await page.route("**/api/v1/threads/" + id + "?*", async (r) => {
           const json = await (await r.fetch()).json();
           await r.fulfill({ json: { ...json, messages: json.messages.map((m) => (m.Content === "再列个清单" ? { ...m, CreatedAt: new Date(Date.parse(followups[0].at) - 1000).toISOString() } : m)) } });
         });

@@ -246,7 +246,7 @@ test("从设置启用本机档案，重启后切换到 Claude Code 追问，关�
           const detail = url + "/api/v1/threads/" + thread.split("/").at(-1);
           const previous = await (await page.request.get(detail)).json();
           const { promise, resolve: release } = Promise.withResolvers();
-          await page.route(detail, async route => {
+          await page.route(detail + "?*", async route => {
             if (route.request().method() === "GET") await promise;
             await route.continue();
           });
