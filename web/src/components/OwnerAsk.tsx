@@ -1,17 +1,14 @@
 import { t } from "@lingui/core/macro";
 import { useIsMutating, useMutation } from "@tanstack/react-query";
-import { MoveUpRight } from "lucide-react";
 import { useEffect, useState, type ReactNode } from "react";
-import { Link } from "wouter";
 import { api, type ProgressSnapshot } from "@/api/client";
 import { answered, HubError } from "@/api/webAccess";
-import { Button } from "@/components/affect/button-clean";
-import { Dialog } from "@/components/affect/dialog-clean";
-import { Select } from "@/components/affect/select-clean";
-import { TextArea } from "@/components/affect/text-area-clean";
-import { TextField } from "@/components/affect/text-field-clean";
-import { Issue, small, stack, useRefreshWork } from "@/components/MissionActions";
-import { askedWhat, askTitle, linkClass, postedTo } from "@/components/OwnerList";
+import { Button, Jump } from "@/components/kit/button";
+import { Dialog } from "@/components/kit/dialog";
+import { AreaField, PickField, TextField } from "@/components/kit/form";
+import { Flex, Stack, Text } from "@/components/kit/layout";
+import { useRefreshWork } from "@/components/MissionActions";
+import { askedWhat, askTitle, postedTo } from "@/components/OwnerList";
 import { Reading } from "@/components/Unread";
 import { useTextDraft } from "@/lib/composer";
 import { useInstruct } from "@/lib/instruct";
@@ -45,18 +42,15 @@ function Frame({ asking, action, children }: { asking: Asking; action: ReactNode
         if (!v) owner.asked();
       }}
       title={askTitle(mode, item)}
-      description={item.title}
-      footer={
-        <div className="flex gap-2">
-          <Button variant="secondary" onClick={owner.asked}>{t`返回`}</Button>
-          {action}
-        </div>
-      }
+      note={item.title}
+      foot={<><Button size="md" onClick={owner.asked}>{t`返回`}</Button>{action}</>}
     >
-      <div className={stack}>{children}</div>
+      {children}
     </Dialog>
   );
 }
+const Small = ({ children }: { children: ReactNode }) => <Text size="xs" tone="soft" block className="leading-5">{children}</Text>;
+const Issue = ({ error }: { error: Error | null }) => error && <Text size="xs" tone="bad" role="alert" block>{error.message}</Text>;
 
 /** 自己写一句发到群里。写着的字关了再开还在。 */
 function Reply(asking: Asking) {
@@ -76,10 +70,10 @@ function Reply(asking: Asking) {
     onSettled: () => refresh(),
   });
   return (
-    <Frame asking={asking} action={<Button loading={post.isPending} disabled={!words.trim()} onClick={() => post.mutate()}>{t`发到群里`}</Button>}>
-      <p className={small + " [overflow-wrap:anywhere]"}>{askedWhat(ask)}</p>
-      <TextArea label={t`发到群里的话`} value={words} readOnly={post.isPending} onChange={(e) => setWords(e.target.value)} />
-      <p className={small}>{t`以机器人的名义发在他那句下面。你定的不再检查，只拦密钥和口令。`}</p>
+    <Frame asking={asking} action={<Button size="md" variant="primary" loading={post.isPending} disabled={!words.trim()} onClick={() => post.mutate()}>{t`发到群里`}</Button>}>
+      <Small>{askedWhat(ask)}</Small>
+      <AreaField name={t`发到群里的话`} rows={5} value={words} readOnly={post.isPending} onChange={setWords} />
+      <Small>{t`以机器人的名义发在他那句下面。你定的不再检查，只拦密钥和口令。`}</Small>
       <Issue error={post.error} />
     </Frame>
   );
@@ -105,30 +99,19 @@ function Decide(asking: Asking) {
     <Frame
       asking={asking}
       action={
-        <Button loading={decide.isPending} disabled={extend && !(Number.isSafeInteger(Number(count)) && Number(count) > 0)} onClick={() => decide.mutate()}>
+        <Button size="md" variant="primary" loading={decide.isPending} disabled={extend && !(Number.isSafeInteger(Number(count)) && Number(count) > 0)} onClick={() => decide.mutate()}>
           {extend ? t`确认延长` : t`确认取消等待`}
         </Button>
       }
     >
       {extend ? (
         <>
-          <div className="grid grid-cols-2 gap-3">
-            <TextField label={t`时长`} type="number" min="1" value={count} onChange={(e) => setCount(e.target.value)} />
-            <Select
-              label={t`单位`}
-              options={[
-                { value: "60", label: t`分钟` },
-                { value: "3600", label: t`小时` },
-                { value: "86400", label: t`天` },
-              ]}
-              value={unit}
-              onChange={setUnit}
-            />
-          </div>
-          <p className={small}>{t`从现在开始计算。期间如果条件满足，会自动继续。`}</p>
+          <TextField name={t`时长`} type="number" min="1" value={count} onChange={setCount} />
+          <PickField name={t`单位`} value={unit} onChange={setUnit} of={[{ value: "60", label: t`分钟` }, { value: "3600", label: t`小时` }, { value: "86400", label: t`天` }]} />
+          <Small>{t`从现在开始计算。期间如果条件满足，会自动继续。`}</Small>
         </>
       ) : (
-        <p>{t`取消后不会在条件满足时自动开始，已有工作和记录会保留。`}</p>
+        <Text block>{t`取消后不会在条件满足时自动开始，已有工作和记录会保留。`}</Text>
       )}
       <Issue error={decide.error} />
     </Frame>
@@ -192,6 +175,7 @@ function Instruct(asking: Asking) {
       asking={asking}
       action={
         <Button
+          size="md" variant="primary"
           className="aria-disabled:cursor-default aria-disabled:opacity-40"
           loading={sending}
           disabled={!words.trim()}
@@ -200,38 +184,39 @@ function Instruct(asking: Asking) {
         >{t`交给原事项`}</Button>
       }
     >
-      {there && <p role="status" className="text-[12.5px] text-[var(--ink)]">{t`「${there}」刚才已经交到了，没有再说一遍。`}</p>}
+      {there && <Text size="xs" role="status" block>{t`「${there}」刚才已经交到了，没有再说一遍。`}</Text>}
       {changed && (
-        <div role="status" data-news className="alex-fade-in flex min-w-0 flex-col gap-1.5 rounded-lg border border-[var(--hairline)] px-3 py-2.5 text-[12.5px] text-[var(--ink-2)] [overflow-wrap:anywhere]">
-          <p className="font-medium text-[var(--attention-fg)]">
+        <Stack role="status" data-news className="gap-1.5 rounded-md bg-fill px-3 py-2.5 text-xs leading-5 text-muted-foreground [overflow-wrap:anywhere]">
+          <Text size="xs" tone="warn" strong>
             {!live ? t`你写的时候这件事已经不在等你了。` : refused && !got ? t`这句没有交出去，这件事先有了变化。` : t`你写的时候这件事有了变化。`}
-          </p>
+          </Text>
           {fresh || news.data ? (
             <>
               {told.filter((text) => text !== there).slice(-3).map((text, i) => <News key={i} what={t`后来又交代了`}>「{text}」</News>)}
               {reply && <News what={t`最新的回答`}>{reply}</News>}
               {live && live.detail !== item.detail && <News what={t`现在`}>{live.detail}</News>}
-              {live && !told.length && !reply && live.detail === item.detail && <p>{t`没有新的话，只是进度更新过。`}</p>}
+              {live && !told.length && !reply && live.detail === item.detail && <Text size="xs" tone="soft">{t`没有新的话，只是进度更新过。`}</Text>}
             </>
           ) : <Reading of={news} />}
           {!asks ? (fresh || !lost.length) && (
-            <p className="flex flex-wrap items-center gap-x-2">
+            <Flex wrap className="gap-y-0">
               {got
                 ? live ? t`它会接着做。还有话就等它再问你，或者到对话里说。` : t`还有话就到对话里说。`
                 : live ? t`它正在接着做，这句先交不出去。等它再问你，或者到对话里说。` : t`这句没有地方交了，想接着说就到对话里说。`}
-              {thread && <Link href={"/c/" + thread} className={linkClass}>{t`打开对话`}<MoveUpRight size={12} /></Link>}
-            </p>
-          ) : fresh && !there && <p>{t`看过以后再按一次，这句就交给现在这一版。`}</p>}
-        </div>
+              {thread && <Jump to={"/c/" + thread}>{t`打开对话`}</Jump>}
+            </Flex>
+          ) : fresh && !there && <Text size="xs" tone="soft">{t`看过以后再按一次，这句就交给现在这一版。`}</Text>}
+        </Stack>
       )}
-      <TextArea
-        label={t`你希望怎么做`}
+      <AreaField
+        name={t`你希望怎么做`}
+        rows={4}
         value={words}
         readOnly={sending}
-        onChange={(e) => setWords(e.target.value)}
+        onChange={setWords}
         placeholder={t`例如，改用已发布的版本核对，先把差异告诉我。`}
       />
-      {wait?.state === "waiting" && <p className={small}>{t`将原样交给这个事项，替代未触发的等待。`}</p>}
+      {wait?.state === "waiting" && <Small>{t`将原样交给这个事项，替代未触发的等待。`}</Small>}
       {!sending && <Issue error={ready && lost.some((it) => it.text === words) ? new Error(t`没等到回音，还不知道交到没有。再按一次还是这一句，不会说两遍。`) : problem} />}
     </Frame>
   );
@@ -239,9 +224,9 @@ function Instruct(asking: Asking) {
 
 function News({ what, children }: { what: string; children: ReactNode }) {
   return (
-    <div>
-      <span className="text-[var(--ink-3)]">{what}</span>
-      <div className="line-clamp-3 whitespace-pre-wrap text-[var(--ink)]">{children}</div>
-    </div>
+    <Stack>
+      <Text size="xs" tone="faint">{what}</Text>
+      <Text size="xs" block className="line-clamp-3 whitespace-pre-wrap">{children}</Text>
+    </Stack>
   );
 }

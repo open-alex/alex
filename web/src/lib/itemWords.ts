@@ -20,8 +20,8 @@ function asked(item: ProgressItem, wait?: WaitInfo) {
 export function itemLine(it: Item, data?: ProgressSnapshot): string {
   const op = leading(it), wait = waitOf(it, data), result = it.results[0], n = asks(it);
   const words = () => {
-    if (it.state === "you" && op) return n > 1 ? t`${n} 样要你定` : asked(op.item, wait);
-    if (it.desk && it.desk.state !== "doing" && it.desk.state !== "waiting") return deskDetail(it.desk) || it.desk.summary || it.desk.quote || it.desk.source;
+    if (it.state === "you" && op) return n > 1 ? it.ops.every((op) => laneState(op) !== "you" || op.item.approval_id) ? t`${n} 个审批` : t`${n} 样要你定` : asked(op.item, wait);
+    if (it.desk && it.desk.state !== "doing" && it.desk.state !== "waiting") return it.desk.remainder === "missing" ? t`你要的这一样，回复里没有交代` : deskDetail(it.desk) || it.desk.summary || it.desk.quote || it.desk.source;
     if (op && it.state !== "done") return stateLine(op.item, wait);
     if (it.state === "stuck" && result) return result.products.map((p) => p.note).find(Boolean) || result.detail || result.summary;
     if (wait?.state === "waiting") return waitLine(wait);

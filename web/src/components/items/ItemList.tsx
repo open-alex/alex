@@ -5,7 +5,7 @@ import { Button, Spinner } from "@/components/kit/button";
 import { Checkbox } from "@/components/kit/form";
 import { Flex, Stack, Text } from "@/components/kit/layout";
 import { Group, Mark, Row, Tag } from "@/components/kit/parts";
-import { asks, MARKS, stateMeans, stateName, STATES, type Item, type ItemState } from "@/lib/items";
+import { MARKS, stateMeans, stateName, STATES, type Item, type ItemState } from "@/lib/items";
 import { itemLine } from "@/lib/itemWords";
 import type { Items } from "@/lib/useItems";
 import { clockTime } from "@/lib/workStatus";
@@ -14,7 +14,7 @@ export const StateMark = ({ state }: { state: ItemState }) => <Mark {...MARKS[st
 export const StateTag = ({ state }: { state: ItemState }) => <Tag {...MARKS[state]}>{stateName(state)}</Tag>;
 
 export interface Pane { id: string; state: ItemState; quiet: boolean; items: Item[] }
-/** By state, the latest on top. Questions that were only answered have a group of their own, out of the way. */
+/** By state, the latest on top. What is over is read a part at a time, so it has no number: it would be taken for all of it. Questions that were only answered have a group of their own, out of the way. */
 export const panes = (items: Item[]): Pane[] => STATES.flatMap((state) => {
   const all = items.filter((it) => it.state === state), quiet = all.filter((it) => it.quiet), rest = all.filter((it) => !it.quiet);
   return [{ id: state, state, quiet: false, items: rest }, { id: "quiet", state, quiet: true, items: quiet }].filter((g) => g.items.length);
@@ -27,12 +27,15 @@ export function ItemGroups({ of, data, now, current, project, onOpen, pick, at }
 }) {
   const sought = useRef<HTMLElement>(null), [shut, setShut] = useState<Record<string, boolean>>({});
   useEffect(() => { sought.current?.scrollIntoView({ block: "start" }); }, [at, of.length > 0]);
-  return of.map(({ id, state, quiet, items }) => {
+  // One that was opened by a link, or with the arrows, may be further down.
+  const open = useRef<HTMLDivElement>(null);
+  useEffect(() => { if (now) open.current?.querySelector(`[data-item="${CSS.escape(now)}"]`)?.scrollIntoView({ block: "nearest" }); }, [now, of.length > 0]);
+  return <Stack ref={open}>{of.map(({ id, state, quiet, items }) => {
     const name = quiet ? t`只是问答` : stateName(state), may = items.filter(pick.may), all = may.length > 0 && may.every(pick.has);
     const open = !(shut[id] ?? ((quiet || state === "off") && of.length > 1 && at !== state)) || items.some((it) => it.id === current && it.id === now);
     return (
       <Stack key={id} as="section" aria-label={name} data-item-group={id} ref={at === state && !quiet ? sought : undefined}>
-        <Group name={name} count={state === "you" ? items.reduce((n, it) => n + asks(it), 0) : items.length} hint={quiet ? t`问一句答一句的，没有要做的` : stateMeans(state)} lead={<StateMark state={state} />} open={open} onOpenChange={(to) => setShut({ ...shut, [id]: !to })}>
+        <Group name={name} count={!quiet && (state === "done" || state === "off") ? undefined : items.length} hint={quiet ? t`问一句答一句的，没有要做的` : stateMeans(state)} lead={<StateMark state={state} />} open={open} onOpenChange={(to) => setShut({ ...shut, [id]: !to })}>
           {pick.on && may.length > 1 && <Flex className="px-2 pb-1"><Checkbox label={t`全选${name}`} checked={all} some={may.some(pick.has)} onChange={(on) => pick.turn(may, on)} /><Text size="xs" tone="soft">{t`全选 ${may.length} 件`}</Text></Flex>}
           <Stack role="list" aria-label={name}>
             {items.map((it) => {
@@ -47,7 +50,7 @@ export function ItemGroups({ of, data, now, current, project, onOpen, pick, at }
         </Group>
       </Stack>
     );
-  });
+  })}</Stack>;
 }
 
 const DRY = 3;

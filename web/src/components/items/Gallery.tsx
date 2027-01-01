@@ -3,10 +3,9 @@ import { Images } from "lucide-react";
 import { api, type ListedProduct } from "@/api/client";
 import { Grid, Text } from "@/components/kit/layout";
 import { Empty } from "@/components/kit/parts";
-import { kindOf, past } from "@/components/results/ResultRow";
-import { mediaOf } from "@/components/results/ProductView";
 import type { Item } from "@/lib/items";
 import { StateTag } from "./ItemList";
+import { kindOf, mediaOf, past } from "./kinds";
 
 function Shot({ product: p }: { product: ListedProduct }) {
   const { Icon } = kindOf(p);

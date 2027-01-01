@@ -8,7 +8,6 @@ import { ChatPage } from "@/pages/ChatPage";
 import { RepositoriesPage } from "@/pages/RepositoriesPage";
 import { ProjectsPage } from "@/pages/ProjectsPage";
 import { ItemsPage } from "@/pages/ItemsPage";
-import { MissionsPage } from "@/pages/MissionsPage";
 import { ModelsPage } from "@/pages/ModelsPage";
 import { NodeDetailPage } from "@/pages/NodeDetailPage";
 import { NodesPage } from "@/pages/NodesPage";
@@ -46,7 +45,7 @@ export function App() {
           <Route path="/projects/:projectId" component={ProjectsPage} />
           <Route path="/results" component={ResultsPage} />
           <Route path="/results/:resultId" component={ResultsPage} />
-          <Route path="/missions/:id?">{({ id }) => id?.startsWith("mis_") ? <MissionsPage /> : <ItemsPage />}</Route>
+          <Route path="/missions/:id?" component={ItemsPage} />
           <Route path="/automations" component={AutomationsPage} />
           <Route path="/channels" component={ChannelsPage} />
           <Route path="/profiles" component={ProfilesPage} />

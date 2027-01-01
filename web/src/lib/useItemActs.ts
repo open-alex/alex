@@ -4,6 +4,7 @@ import { useState } from "react";
 import { api, type ProgressSnapshot } from "@/api/client";
 import { deskKey, eligible, runDesk } from "@/components/home/DeskActions";
 import { useRefreshWork } from "@/components/MissionActions";
+import { toast } from "@/components/shell/Toast";
 import type { Item } from "./items";
 import { useGoOn } from "./useGoOn";
 import { goesOn } from "./workStatus";
@@ -59,9 +60,34 @@ export function useItemActs(data?: ProgressSnapshot) {
     } finally { setBusy(false); }
     return failed;
   }
-  return { busy, run, renew };
+  /** What takes it back, for what can be taken back. It is told of the item as it was before. */
+  function undo(it: Item, act: ItemAct): (() => Promise<unknown>) | undefined {
+    const { mission } = it, goal = mission?.ID ?? it.desk?.mission_id, revision = mission?.CurrentRevisionNo ?? it.desk?.revision;
+    if (act === "continue" || act === "reopen" || it.desk?.remainder) return;
+    if (goal && revision) return () => api.changeMission(goal, revision, { action: act === "complete" ? "reopen" : "restore" }).then(renew);
+    const results = it.results.filter((r) => !r.closed);
+    if (results.length && !(it.desk && !it.desk.result_id)) return () => Promise.all(results.map((r) => api.changeResult(r.id, { closed: "" }))).then(renew);
+  }
+  return { busy, run, renew, undo };
 }
 export type ItemActs = ReturnType<typeof useItemActs>;
 export const didAct = (act: ItemAct, n: number, title: string) => n === 1
   ? { complete: t`「${title}」完成`, continue: t`「${title}」接着做`, shelve: t`「${title}」放下了`, archive: t`「${title}」归档了，可以恢复`, reopen: t`「${title}」重新打开了` }[act]
   : { complete: t`${n} 件完成`, continue: t`${n} 件接着做`, shelve: t`${n} 件放下了`, archive: t`${n} 件归档了，可以恢复`, reopen: t`${n} 件重新打开了` }[act];
+
+/** One item, settled from its own page. It says what became of it, and can be taken back right there. */
+export function useSettle(it: Item, acts: ItemActs) {
+  const [doing, setDoing] = useState<ItemAct>(), [problem, setProblem] = useState("");
+  return {
+    doing, problem,
+    run: async (act: ItemAct) => {
+      const back = acts.undo(it, act);
+      setDoing(act); setProblem("");
+      const [failed] = await acts.run([it], act);
+      setDoing(undefined);
+      if (failed) return setProblem(failed.why);
+      toast(didAct(act, 1, it.title), back && { act: { name: t`撤销`, run: () => void back().catch((e: Error) => toast(e.message, { bad: true })) } });
+    },
+  };
+}
+export type Settle = ReturnType<typeof useSettle>;
