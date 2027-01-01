@@ -264,6 +264,9 @@ func Dirs(ctx context.Context, since time.Time) map[string]int {
 	out := map[string]int{}
 	list, _ := files(since)
 	for _, f := range list {
+		if ctx.Err() != nil {
+			break
+		}
 		if sources[f.source].one {
 			continue
 		}

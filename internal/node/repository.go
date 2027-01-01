@@ -26,6 +26,34 @@ const mostRepositories = 5000
 // before it opens some of them and does not answer until he has.
 var folderPatience = 5 * time.Second
 
+// What opens a directory. A test puts one here that does not answer.
+var openFolder, openRoot = os.Open, os.OpenRoot
+
+// inTime does not wait for a reading that gives no answer: with os.ErrDeadlineExceeded it
+// goes on by itself, and ends once the owner has answered his system.
+func inTime[T any](ctx context.Context, patience time.Duration, read func() (T, error)) (T, error) {
+	type answer struct {
+		got T
+		err error
+	}
+	got := make(chan answer, 1)
+	go func() {
+		v, err := read()
+		got <- answer{v, err}
+	}()
+	late := time.NewTimer(patience)
+	defer late.Stop()
+	var none T
+	select {
+	case a := <-got:
+		return a.got, a.err
+	case <-late.C:
+		return none, os.ErrDeadlineExceeded
+	case <-ctx.Done():
+		return none, ctx.Err()
+	}
+}
+
 // What programs put there is not looked through: nothing of his own is in it, and
 // most of the directories of a disk are.
 var (
@@ -46,8 +74,8 @@ type hunt struct {
 	todo []spot
 	busy int
 
-	clones, worktrees, unread []string
-	full                      bool
+	clones, worktrees, unread, silent []string
+	full                              bool
 }
 
 type spot struct {
@@ -131,6 +159,9 @@ func (h *hunt) look(ctx context.Context, at spot) {
 	}
 	if err != nil && ctx.Err() == nil && !errors.Is(err, os.ErrNotExist) {
 		h.unread = append(h.unread, path)
+		if errors.Is(err, os.ErrDeadlineExceeded) {
+			h.silent = append(h.silent, path)
+		}
 	}
 	h.full = h.full || len(h.clones)+len(h.worktrees) >= mostRepositories
 	h.todo = append(h.todo, below...)
@@ -152,33 +183,17 @@ func (h *hunt) is(rel string, dir bool) bool {
 // list does not wait for a directory that does not open. Once the owner has
 // answered his system, the next scan has it.
 func (h *hunt) list(ctx context.Context, rel string) ([]os.DirEntry, error) {
-	type answer struct {
-		entries []os.DirEntry
-		err     error
-	}
-	got := make(chan answer, 1)
-	go func() {
+	open := openFolder
+	return inTime(ctx, folderPatience, func() ([]os.DirEntry, error) {
 		// By its whole path: a Root goes there step by step, which takes most of the time
 		// of a scan. What was listed as a directory is not a link.
-		dir, err := os.Open(filepath.Join(h.top, rel)) // #nosec G304 -- below an opened root
+		dir, err := open(filepath.Join(h.top, rel)) // #nosec G304 -- below an opened root
 		if err != nil {
-			got <- answer{err: err}
-			return
+			return nil, err
 		}
 		defer func() { _ = dir.Close() }()
-		entries, err := dir.ReadDir(-1)
-		got <- answer{entries, err}
-	}()
-	late := time.NewTimer(folderPatience)
-	defer late.Stop()
-	select {
-	case a := <-got:
-		return a.entries, a.err
-	case <-late.C:
-		return nil, os.ErrDeadlineExceeded
-	case <-ctx.Done():
-		return nil, ctx.Err()
-	}
+		return dir.ReadDir(-1)
+	})
 }
 
 // Stay inside an authorized root. No hooks, config parsing, remotes or Git
@@ -199,19 +214,28 @@ func scanRepositories(ctx context.Context, nodeDir, chosen string) (protocol.Rep
 	if !filepath.IsAbs(chosen) || filepath.Clean(chosen) != chosen || chosen == everything {
 		return out, say.Errorf("请选择已授权的子目录")
 	}
-	resolved, e := filepath.EvalSymlinks(chosen)
+	resolved, e := inTime(ctx, folderPatience, func() (string, error) { return filepath.EvalSymlinks(chosen) })
+	if errors.Is(e, os.ErrDeadlineExceeded) {
+		out.Unread, out.Silent = []string{chosen}, []string{chosen}
+		return out, directoryError(e)
+	}
 	if e != nil || resolved != chosen || withinProjectRoot(roots, resolved) == "" {
 		return out, say.Errorf("目录不可用或不在授权范围内")
 	}
 	out.Root = resolved
-	base, e := os.OpenRoot(resolved)
+	open := openRoot
+	base, e := inTime(ctx, folderPatience, func() (*os.Root, error) { return open(resolved) })
 	if e != nil {
+		out.Unread = []string{resolved}
+		if errors.Is(e, os.ErrDeadlineExceeded) {
+			out.Silent = out.Unread
+		}
 		return out, directoryError(e)
 	}
 	defer func() { _ = base.Close() }()
 	found := repositoriesBelow(ctx, base, resolved)
 	out.Paths = append(out.Paths, found.clones...)
-	out.Worktrees = found.worktrees
+	out.Worktrees, out.Silent = found.worktrees, found.silent
 	out.Skipped, out.Unread = len(found.unread), found.unread[:min(len(found.unread), 20)]
 	out.Limited = found.full || ctx.Err() != nil
 	if err := ctx.Err(); err != nil {

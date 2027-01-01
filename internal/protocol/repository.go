@@ -9,6 +9,7 @@ type RepoScanRequest struct {
 }
 type RepoScan struct {
 	Worktrees []string `json:"-"`
+	Silent    []string `json:"-"` // some of the unread, which gave no answer at all
 	Root      string   `json:"root"`
 	Paths     []string `json:"paths"`
 	Skipped   int      `json:"skipped"`
