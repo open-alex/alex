@@ -11,12 +11,14 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"testing"
 
 	"github.com/coder/websocket"
 	"github.com/open-alex/alex/internal/domain"
 	"github.com/open-alex/alex/internal/protocol"
+	"github.com/open-alex/alex/internal/testprog"
 	"github.com/open-alex/alex/internal/version"
 )
 
@@ -135,8 +137,27 @@ func TestDeviceUpdateProgram(t *testing.T) {
 			t.Fatal("wrong installed or backup program")
 		}
 	}
-	if err := transfer(target, after); err == nil {
-		t.Fatal("stale session replaced new version")
+	// A release replaces the file that the Hub and this device share before the device is asked.
+	writeBytes(t, exe+".previous", []byte("of somebody else"))
+	if err := transfer(target, after); !errors.Is(err, errInPlace) {
+		t.Fatal("does not restart into the program that is there already", err)
+	}
+	for name, want := range map[string][]byte{exe: after, exe + ".previous": []byte("of somebody else")} {
+		if data, err := os.ReadFile(name); err != nil || sha256.Sum256(data) != sha256.Sum256(want) {
+			t.Fatal("touched what was in place", name)
+		}
+	}
+	other := build("other", version.Info{Version: "3.0.11", Commit: strings.Repeat("c", 40)})
+	for name, there := range map[string][]byte{"another version": other, "the same and more": append(slices.Clone(after), 0)} {
+		if err := testprog.WriteFile(exe, there, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := transfer(target, after); err == nil || errors.Is(err, errInPlace) {
+			t.Fatal("stale session took", name, err)
+		}
+		if data, err := os.ReadFile(exe); err != nil || sha256.Sum256(data) != sha256.Sum256(there) {
+			t.Fatal("stale session replaced", name)
+		}
 	}
 	if entries, _ := filepath.Glob(filepath.Join(home, ".alex-update-*")); len(entries) > 0 {
 		t.Fatal(entries)
