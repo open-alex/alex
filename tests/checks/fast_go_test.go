@@ -22,7 +22,6 @@ func TestFastDealsTheHubOut(t *testing.T) {
 
 import (
 	"os"
-	"os/exec"
 	"testing"
 	"time"
 )

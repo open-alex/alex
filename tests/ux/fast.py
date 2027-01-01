@@ -174,7 +174,7 @@ def changed(since=None):
 CI_FILES = {
     ".github/workflows/ci.yml", "Makefile", "tests/linux.sh", "scripts/ci_result.py",
     *("tests/ux/" + file for file in (
-        "watch.js", "fast.py", "evidence.py", "web_cache.py", "linux-retry.py", "browser_batches.py", "browser-costs.json", "browser-inventory.js", "go-tests.sh", "go-names.py", "hub-costs.json",
+        "watch.js", "fast.py", "evidence.py", "web_cache.py", "linux-retry.py", "browser_batches.py", "browser-costs.json", "browser-inventory.js", "listed.js", "go-tests.sh", "go-names.py", "hub-costs.json",
         "gates.py", "gate-audit.mjs", "run.sh", "mbp.sh", "mbp_retry.py", "offline-vars.txt",
     )),
 }
@@ -699,7 +699,7 @@ def page_run(load, again):
     return [f"--workers={workers}", *["--fully-parallel"] * WITHIN_A_FILE], {"ALEX_UX_RECORD": "0"} if quiet else {}
 
 
-def browser(specs, out, binary, expected, required_ids, exact, timed, how):
+def browser(specs, out, binary, expected, required_ids, exact, timed, how, later=()):
     # Leaving the pool waits for the other platforms, before their sources are removed.
     with tempfile.TemporaryDirectory(prefix="alex-quick-") as temp, ThreadPoolExecutor(max_workers=1) as aside:
         root = Path(temp)
@@ -723,6 +723,11 @@ def browser(specs, out, binary, expected, required_ids, exact, timed, how):
         if run([pw, "install", *deps, "--only-shell", "chromium"], log, ux, PLAYWRIGHT_SKIP_BROWSER_GC="1"):
             return 1
         match = "/(" + "|".join(re.escape(name) for name in specs) + ")$"
+        if later:  # put off, not unknown: a file that lost cases is found now
+            print(f"推迟的 {len(later)} 个页面文件先核对条数", flush=True)
+            if run([pw, "test", "--list", "--reporter=./listed.js", "/(" + "|".join(map(re.escape, later)) + ")$"], log, ux,
+                   ALEX_UX_STRICT="selected", ALEX_UX_FILES=" ".join(later), UX_RESULTS=str(out / "selected")) or (out / "selected/flows.json").exists():
+                return 1
         options, env = how
         args = [pw, "test", *options, "--shuffle=alex-v1", match]
         if exact:
@@ -778,6 +783,7 @@ def main():
     parser.add_argument("--retry-files", action="store_true", help="按完整文件复验失败的页面场景")
     parser.add_argument("--reuse-from", type=Path, help="先核验本工作树上次保留的相同提交构建，不匹配时自动重建")
     parser.add_argument("--since", metavar="COMMIT", help="按这个提交以来的全部改动选用例，快速上线时填正式站现在的提交")
+    parser.add_argument("--pages-later", action="store_true", help="只随 --since：页面只跑核心的几组，其余写进 plan.json 的 pages_later。什么时候能用见 docs/release.md")
     parser.add_argument("--out", type=Path)
     args = parser.parse_args()
     for key in (HERE / "offline-vars.txt").read_text().split():
@@ -792,7 +798,9 @@ def main():
     expected, required_ids, exact = set(), {}, False
     if args.reuse_from and args.ci_binary:
         parser.error("GitHub 浏览器检查必须使用本轮指定程序")
-    batch = None
+    if args.pages_later and (not args.since or source or args.ci_binary or args.watch or os.environ.get("UX_SPECS")):
+        parser.error("--pages-later 只能和 --since 一起用，也不能另外用 UX_SPECS 指定页面")
+    batch, later = None, []
     if args.ci_batch is not None and (not args.ci_binary or args.ci_base is not None):
         parser.error("--ci-batch requires --ci-binary and a sealed plan, without --ci-base")
     if args.ci_base is not None and not args.ci_binary:
@@ -828,7 +836,13 @@ def main():
             print("仅 CI 编排变化，运行 make ci-check", flush=True)
             return subprocess.call(["make", "ci-check"], cwd=ROOT)
         files, packages = plan(paths)
-        whole = check_also(also, files, packages)
+        named = set()
+        whole = check_also(also, named, packages)
+        if args.pages_later and files - CI - named:
+            later = sorted(f + ".spec.js" for f in files - CI - named)
+            files = set(CI)
+            print(f"页面只跑核心的几组和点名加查的，推迟 {len(later)} 个文件", flush=True)
+        files |= named
         if check_ci:
             packages.pop("./tests/checks", None)  # ci-check includes the same race suite
     specs = sorted(f + ".spec.js" for f in files)
@@ -838,7 +852,7 @@ def main():
     if not specs and not (source and (packages or check_ci)):
         parser.error("没有选中页面文件")
     if not all(re.fullmatch(r"[a-zA-Z0-9_-]+\.spec\.js", f) and (HERE / f).is_file()
-               and not (HERE / f).is_symlink() for f in specs):
+               and not (HERE / f).is_symlink() for f in [*specs, *later]):
         raise SystemExit("找不到指定的页面用例 " + str(specs))
     destination = args.out or ROOT / ".alex-test"
     if source and destination.resolve().is_relative_to(source):
@@ -850,6 +864,8 @@ def main():
         subprocess.run([sys.executable, HERE / "evidence.py", out, *keep], check=True)
     print("定向检查，不作发布证据", out, flush=True)
     selection = {"specs": specs, "go": {p: sorted(t) for p, t in packages.items()}}
+    if later:
+        selection["pages_later"] = later
     if check_ci:
         selection["ci_check"] = True
     if batch is not None:
@@ -897,7 +913,7 @@ def main():
         if packages:
             checks.append(pool.submit(timed, "go", check_go, packages, out, source, package_exits, whole))
         if specs:
-            checks.append(pool.submit(timed, "browser", browser, specs, out, binary, expected, required_ids, exact, timed, page_run(load, bool(source))))
+            checks.append(pool.submit(timed, "browser", browser, specs, out, binary, expected, required_ids, exact, timed, page_run(load, bool(source)), later))
         for check in checks:
             check.result()
     outcomes = [timing["exit"] for timing in timings.values()]

@@ -96,10 +96,11 @@ regression-fast:
 	python3 tests/ux/fast.py $(if $(REUSE_FROM),--reuse-from "$(REUSE_FROM)")
 
 # 开发分支快速上线：定向检查，通过就试装并切换。完整回归和 GitHub 检查在合入 main 时跑。
+# PAGES_LATER="本人点名的原话" 让页面测试上线后补，什么时候能用见 docs/release.md。原话经环境变量传，回显的命令里只有变量名。
 SITE ?= $(HOME)/.config/alex/release-site.json
 .PHONY: ship
 ship:
-	python3 -u scripts/ship.py --site "$(SITE)"
+	python3 -u scripts/ship.py --site "$(SITE)" $(if $(filter undefined,$(origin PAGES_LATER)),,--pages-later "$$PAGES_LATER")
 
 # 补充 WebKit 验收。和 Chromium、双机验收分开记录。
 .PHONY: regression-webkit

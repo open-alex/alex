@@ -6,6 +6,7 @@ import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
 import { test } from "node:test";
 import RequiredFlows from "./required.js";
+import Listed from "./listed.js";
 import prepare, { seedGo } from "./go-seed.js";
 import { gitToolPath } from "./git-tool.js";
 import { openFixtureDatabase } from "./fixture-db.js";
@@ -171,6 +172,28 @@ test("a short list stops a focused run before its first case, and nothing else s
     }
   } finally {
     console.error = original;
+    rmSync(results, { recursive: true, force: true });
+  }
+});
+
+test("pages put off are counted before the release, and only a short list leaves a receipt", () => {
+  const results = mkdtempSync(join(tmpdir(), "alex-listed-"));
+  const original = console.error, env = process.env;
+  const pane = "task-pane.spec.js", receipt = join(results, "flows.json");
+  const rows = (n) => Array.from({ length: n }, (_, i) => ({ ...record(pane + i), location: { file: pane, line: i + 1 } }));
+  try {
+    console.error = () => {};
+    process.env = { ...env, UX_RESULTS: results, ALEX_UX_FILES: pane };
+    for (const [n, short] of [[5, false], [4, true], [0, true]]) {
+      const gate = new Listed();
+      gate.onBegin({}, { allTests: () => rows(n) });
+      assert.equal(gate.onEnd({ status: "passed" })?.status, short ? "failed" : undefined);
+      assert.equal(existsSync(receipt), short);
+      if (short) assert.deepEqual(JSON.parse(readFileSync(receipt, "utf8")).missing.slice(0, 1), [pane]);
+    }
+  } finally {
+    console.error = original;
+    process.env = env;
     rmSync(results, { recursive: true, force: true });
   }
 });
