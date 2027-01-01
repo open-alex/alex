@@ -16,7 +16,7 @@ import (
 // that its files say nothing about what it has done. It goes on after a restart all the
 // same: the executor is told to look what became of its last steps first.
 func (d *Daemon) unrestricted(p protocol.DispatchCommandParams) bool {
-	return d.limits(p) == nil && p.PermissionMode != domain.PermPlan && p.OnlyTool == "" && !p.BoundedWork
+	return d.limits(p) == nil && p.PermissionMode != domain.PermPlan && p.OnlyTool == ""
 }
 
 // A continuation is a new command, never a replay of the first prompt.

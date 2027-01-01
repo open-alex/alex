@@ -31,12 +31,10 @@ import (
 )
 
 type Config struct {
-	ContinueTrial string // explicit local endpoint for this Hub process only
-	ContinueModel string
-	PrivateWeb    *PrivateWeb
-	AllowedHosts  []string
-	DefaultAgent  string
-	ListenAddr    string
+	PrivateWeb   *PrivateWeb
+	AllowedHosts []string
+	DefaultAgent string
+	ListenAddr   string
 	// ListenAddrs lists every bound address when the Hub listens on more than
 	// one. ListenAddr stays the primary (first) address for older callers.
 	ListenAddrs                []string
@@ -86,6 +84,7 @@ type Hub struct {
 	outboxWorker         *OutboxWorker
 	groups               groupDesk
 	missionMu            sync.Mutex
+	pursuits             sync.Mutex // beginning to see a goal through, see pursue.go
 	releaseChecks        chan struct{}
 	projectReview        chan struct{}
 	projectChecks        chan domain.MissionID
@@ -345,7 +344,6 @@ type SendRequest struct {
 	Recognition          *projectRecognition     `json:"project_recognition,omitempty"`
 	saidAt               string                  // where the owner said what is now handed to another executor
 	controlNotice        string
-	boundedWork          bool
 	onlyTool             string // the turn has this tool and no other
 	coordinator          bool
 	settles              bool // it only settles what a goal does next, and does none of it
@@ -845,17 +843,9 @@ func (h *Hub) startTurn(ctx context.Context, req SendRequest) (_ SendResult, fai
 	}
 	fresh = cmp.Or(fresh, why)
 	mainAssistant := ag.Name == h.cfg.DefaultAgent && (per.ID == ag.DefaultPersonaID || store.ProfileVoice(per))
-	extensionOwner := mainAssistant && speaks && !req.boundedWork
+	extensionOwner := mainAssistant && speaks
 	by := vouched(whoSays(ctx, h, req), req.settles)
-	if req.boundedWork {
-		// The binding selects whose conversation it is. It never makes
-		// an unattended turn the owner's own.
-		by = vouched(req.by, false)
-		if by != protocol.ByTask || !supportsBounded(h, node.ID, harness) {
-			return SendResult{}, say.Errorf("设备不支持受限执行，已停止接着做。")
-		}
-	}
-	begins, err := beginningOf(ctx, h, ag, per, node.ID, harness, req.PermissionMode, by, his, turnDirs(req.boundedWork || req.onlyTool != "", cwd, req.ScopeRoots)...)
+	begins, err := beginningOf(ctx, h, ag, per, node.ID, harness, req.PermissionMode, by, his, turnDirs(req.onlyTool != "", cwd, req.ScopeRoots)...)
 	if err != nil {
 		return SendResult{}, err
 	}
@@ -867,9 +857,6 @@ func (h *Hub) startTurn(ctx context.Context, req SendRequest) (_ SendResult, fai
 		if req.PermissionMode != domain.PermPlan || !canRead {
 			return SendResult{}, errApartRights
 		}
-	}
-	if req.boundedWork && harness == domain.HarnessCC && skills.digest == "" {
-		skills.digest = protocol.SkillDigest(skills.list)
 	}
 	if priorSess != nil && fresh == "" && priorSess.PrefixHash != "" {
 		as = begins.was(*priorSess, per)
@@ -958,7 +945,7 @@ func (h *Hub) startTurn(ctx context.Context, req SendRequest) (_ SendResult, fai
 		fresh = cmp.Or(fresh, say.T("你要这件事在副本里改"))
 	}
 	if req.adding != nil {
-		if priorSess == nil || fresh != "" || whyOther(*priorSess, next) != "" {
+		if _, sets := goalSet(req.Prompt); sets || priorSess == nil || fresh != "" || whyOther(*priorSess, next) != "" {
 			return SendResult{}, errNextTurn
 		}
 		if mainAssistant {
@@ -994,6 +981,12 @@ func (h *Hub) startTurn(ctx context.Context, req SendRequest) (_ SendResult, fai
 		return SendResult{}, err
 	}
 	inputMsg, news := words[len(words)-1], ""
+	if goal, sets := goalSet(req.Prompt); sets && owner && req.missionItemID == "" && req.controlNotice == "" && req.taken == nil && !external && req.PermissionMode != domain.PermPlan {
+		if err := aimThread(ctx, h, &th, inputMsg, goal, req.ProjectID, req.PermissionMode, !req.program); err != nil {
+			return SendResult{}, err
+		}
+		req.modelPrompt = strings.Replace(req.modelPrompt, strings.TrimSpace(req.Prompt), goalPrompt(goal), 1)
+	}
 	for _, m := range words {
 		if mainAssistant && req.taken == nil {
 			heard, answered := noteOwnerWord(ctx, h, req, th, m, owner, said)
@@ -1200,7 +1193,7 @@ func (h *Hub) startTurn(ctx context.Context, req SendRequest) (_ SendResult, fai
 	}
 	dispatch := protocol.DispatchCommandParams{
 		By: by, Skills: skills.list, SkillDigest: skills.digest,
-		ChatNetwork:    chatNetwork && !req.boundedWork,
+		ChatNetwork:    chatNetwork,
 		CommandID:      domain.NewID("cmd"),
 		SessionID:      sess.ID,
 		ThreadID:       th.ID,
@@ -1228,7 +1221,6 @@ func (h *Hub) startTurn(ctx context.Context, req SendRequest) (_ SendResult, fai
 		PrefixHash:     snap.PrefixHash,
 		ExtRevision:    externalRevision(ctx, h, harness, extensionOwner && req.controlNotice == "" && req.onlyTool == ""),
 		OnlyTool:       req.onlyTool,
-		BoundedWork:    req.boundedWork,
 	}
 
 	if req.missionItemID != "" {

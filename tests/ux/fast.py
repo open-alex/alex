@@ -53,6 +53,7 @@ FEATURE_FLOWS = {
     r"/meet(?:[_./-]|portrait)": {"meet", "work-flow"},
     r"/(?:hub/(?:rsi|patrol_(?:review|receipt|http)|turn_end)|store/patrol_(?:mission|failures|receipt))(?:_test)?[.]go|/health/patrol[.]tsx|/lib/workstatus[.]ts": {"patrol"},
     r"/(?:elsewhere|device_return)(?:_test)?[.]go": {"no-device"},
+    r"/hub/(?:pursue\w*|pursuit_view|goal_command)[.]go|/store/pursuit[.]go|/items/(?:goalbar|rounds|usepursuit)[.]": {"continue-trial"},
     r"/(?:spare_repo(?:_test)?[.]go|projectspares[.]tsx)": {"project-spares"},
     r"/(?:hub/(?:reconcile|delivery|kept_answer|chat_progress)|store/(?:store_tool_runs|store_chat))(?:_test)?[.]go": {"away"},
     r"/approvals?-?(?:card|content|request|answer)[.]tsx?$": {"approval-card", "claude-approval"},
@@ -263,7 +264,7 @@ def plan(paths):
         if path == "tests/ux/topic-device.js":
             files.update({"topic-tasks", "topic-notes", "topic-advice"})
         if path == "tests/ux/demo-device.js":
-            files.update({"conversation", "continue-trial", "skin"})
+            files.update({"conversation", "skin"})
         if path == "tests/ux/git-tool.js":
             files.add("copy")
         if path == "tests/ux/go-seed.js":

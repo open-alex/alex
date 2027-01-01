@@ -32,5 +32,5 @@ export function takeWords(answer: string) {
 const COMMAND = /^\s*\/side(?:\s+|$)/i;
 /** 「/side 问什么」里的那句话，只写了 /side 是空的；不是这个命令就没有。 */
 export const asideIn = (text: string) => (COMMAND.test(text) ? text.replace(COMMAND, "") : undefined);
-/** 正在打这个命令，还没打完。 */
-export const typingAside = (text: string) => /^\/[a-z]*$/i.test(text) && "/side".startsWith(text.toLowerCase()) && text.length < 5;
+/** 正在打一个命令，还没打完。 */
+export const typingCommand = (text: string, name: string) => /^\/[a-z]*$/i.test(text) && name.startsWith(text.toLowerCase()) && text.length < name.length;

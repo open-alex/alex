@@ -347,7 +347,7 @@ test("停滞时的人工指令立即送进正在执行的原会话", async ({
 }) => {
   await page.goto("/c");
   const input = page.locator(".composer-editor [role=textbox]:visible");
-  await input.fill(asks("持续推进这个工作", "goal", { goal: "推进这个工作" }));
+  await input.fill(asks("持续推进这个工作", "goal", { goal: "推进这个工作", hold: true }));
   await button(page, "发送消息").click();
   await expect(page.locator("[data-owner-receipt]")).toContainText("已接手目标");
   await input.fill("先做第一步 [FAKE:SLOW]");

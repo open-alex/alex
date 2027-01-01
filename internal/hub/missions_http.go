@@ -233,6 +233,10 @@ func missionHandlers(h *Hub, mux *http.ServeMux) {
 			h.advanceMission(w, r, mid, parts[1])
 			return
 		}
+		if len(parts) == 2 && parts[1] == "pursuit" && r.Method == http.MethodPost {
+			steerPursuit(h, w, r, mid)
+			return
+		}
 		if len(parts) == 2 && parts[1] == "workspace" && r.Method == http.MethodPost {
 			h.changeMission(w, r, mid)
 			return
@@ -281,10 +285,7 @@ func missionHandlers(h *Hub, mux *http.ServeMux) {
 					latest = store.RedactAndBoundPreview(latest, 1200)
 				}
 			}
-			mailbox, prompts := displayRounds(mailbox, h.ownerWorkspace(r))
-			if len(mailbox) > 0 && mailbox[len(mailbox)-1].BoundedRound > 0 {
-				latest = mailbox[len(mailbox)-1].Result
-			}
+			mailbox = displayRounds(mailbox, h.ownerWorkspace(r))
 			if !h.ownerWorkspace(r) {
 				redactAdvance(mailbox, tasks)
 			}
@@ -318,8 +319,8 @@ func missionHandlers(h *Hub, mux *http.ServeMux) {
 				if len(sessions) > 0 {
 					out["task_sessions"] = sessions
 				}
-				if trial := continuationForOwner(r.Context(), h, m, prompts); trial != nil {
-					out["continuation"] = trial
+				if seen := pursuitForOwner(r.Context(), h, m); seen != nil {
+					out["pursuit"] = seen
 				}
 			}
 			if len(mailbox) > 0 && len(revs) > 0 && h.ownerWorkspace(r) {

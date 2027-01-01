@@ -1257,6 +1257,8 @@ export interface ProgressItem extends ReviewNote {
   revision?: number;
   criteria?: string[];
   checked?: number[];
+  /** It is being pursued, and how far that is. */
+  goal?: { state: Pursuit["state"]; round: number; limit: number; met: number; total: number };
   result_id?: string;
   ask_at?: string;
   next_check?: string;
@@ -1392,27 +1394,65 @@ export interface RoundReceipt {
   check?: string;
   progress: boolean;
   failed_turn?: boolean;
-  decision: string;
+  decision?: string;
+  /** The criteria that had no evidence after it, by their numbers. */
+  missing?: number[];
+  /** Alex began it, and not something he said. */
+  own?: boolean;
   reply_id?: string;
   summary?: string;
 }
 
+/** Another model has opened what was made and gone through the criteria. No state as long as it is at it. */
+export interface GoalCheck {
+  round: number;
+  thread_id?: string;
+  reply_id?: string;
+  harness?: string;
+  state?: "passed" | "refused" | "unsure";
+  found?: { number: number; verdict: "pass" | "fail" | "unseen"; why?: string }[];
+  /** He had said it, and no criterion covers it. */
+  left_out?: string[];
+  why?: string;
+}
+
+/** Alex goes on with a goal by itself, round after round. */
+export interface Pursuit {
+  id: string;
+  thread_id: string;
+  mission_id: string;
+  revision: number;
+  /** "holding" goes on by itself, "asking" needs his word, "reached" looks done and is for him to say. */
+  state: "pursuing" | "holding" | "asking" | "paused" | "reached";
+  reason?: string;
+  /** What it waits for is his to do. */
+  for_owner?: boolean;
+  round: number;
+  limit: number;
+  /** How many rounds until he is asked. */
+  every: number;
+  since: string;
+  until: string;
+  /** 立下目标以来用掉的。 */
+  tokens?: number;
+  historical?: boolean;
+  rounds: RoundReceipt[] | null;
+  checks?: GoalCheck[];
+}
+
+/** What the conversation is to come to, above the box he writes in. */
+export interface ThreadGoal {
+  mission_id: string;
+  goal: string;
+  status: string;
+  revision: number;
+  standards?: MilestoneView;
+  pursuit?: Pursuit;
+}
+
 export interface MissionDetail {
   standards?: MilestoneView;
-  continuation?: {
-    id: string;
-    thread_id: string;
-    mission_id: string;
-    revision: number;
-    round: number;
-    limit: number;
-    until: string;
-    state: string;
-    reason?: string;
-    historical?: boolean;
-    can_stop?: boolean;
-    evidence: RoundReceipt[];
-  };
+  pursuit?: Pursuit;
   /** The latest completed mission reply, if the owner can return criteria to its conversation. */
   review?: { result_id: string; thread_id: string; retry?: { request_id: string; failed: number[]; instruction: string } };
   delivery?: {
@@ -1435,7 +1475,7 @@ export interface MissionDetail {
   tasks: TaskInfo[] | null;
   task_sessions?: Record<string, TaskSession>;
   threads: ThreadInfo[];
-  mailbox: { id: string; bounded_round?: number; request_id?: string; failed?: number[]; result_id?: string; author_id?: string; others?: boolean; advance?: { phase?: string; summary?: string; state?: string }; session_id?:string; reply_message_id?:string; result?:string; result_incomplete?:boolean; node_id?:string; instruction: string; thread_id?: string; status: string; error?: string; enqueued_at: string }[] | null;
+  mailbox: { id: string; goal_round?: number; request_id?: string; failed?: number[]; result_id?: string; author_id?: string; others?: boolean; advance?: { phase?: string; summary?: string; state?: string }; session_id?:string; reply_message_id?:string; result?:string; result_incomplete?:boolean; node_id?:string; instruction: string; thread_id?: string; status: string; error?: string; enqueued_at: string }[] | null;
   workspace: { project_id: string; checked: number[] };
   latest_result: string;
 }
@@ -2101,6 +2141,7 @@ export const api = {
       /** All it still has, the latest one first. */
       copies?: CopyInfo[] | null;
       directory_wait?: DirectoryWaitInfo;
+      goal?: ThreadGoal;
       session_usage?: SessionUsageSummary | null;
       /** Only on the owner's page: whether its device offers a terminal here, and those that are open. */
       terminal?: { access: "open" | "closed" | "old" | "away"; open: { id: string; shell?: boolean }[] | null };
@@ -2214,8 +2255,6 @@ export const api = {
   /** It does not go on by itself any more when its quota is back. */
   noNeed: (threadId: string, turn: string) =>
     reqJSON<{ text: string }>(`/api/v1/threads/${encodeURIComponent(threadId)}/wait/${encodeURIComponent(turn)}`, { method: "DELETE", headers: webHeaders, ...soon() }),
-  stopContinuation: (threadId: string, id: string) =>
-    reqJSON<{ message: string }>(`/api/v1/threads/${encodeURIComponent(threadId)}/interrupt?continuation=${encodeURIComponent(id)}`, { method: "POST", headers: webHeaders }),
   interruptFlow: (root: string, flow: string) =>
     reqJSON<{ message: string }>(`/api/v1/threads/${encodeURIComponent(root)}/interrupt?flow=${encodeURIComponent(flow)}`, { method: "POST", headers: webHeaders }),
   useCopy: (threadId: string, command: string) =>
@@ -2285,6 +2324,8 @@ export const api = {
     reqJSON<{ id: string }>("/api/v1/projects", { method: "POST", headers: webHeaders, body: JSON.stringify({ edit: p }) }),
   saveProject: (p: Omit<Project,"mission_ids">&{repository_ids?:string[];map_revision?:number;make?:{node_id:string;path:string;git:boolean;reuse:boolean}}) =>
     reqJSON<{ id: string }>("/api/v1/projects", { method: "POST", headers: webHeaders, body: JSON.stringify(p) }),
+  steerPursuit: (id: string, to: { action: "pause" | "resume" | "every"; every?: number; thread_id?: string }) =>
+    reqJSON<{ pursuit?: Pursuit }>(`/api/v1/missions/${encodeURIComponent(id)}/pursuit`, { method: "POST", headers: webHeaders, body: JSON.stringify(to) }),
   missionDetail: (id: string) => reqJSON<MissionDetail>(`/api/v1/missions/${encodeURIComponent(id)}`, { headers: webHeaders }),
   createMission: (title: string, goal: string, milestones: string[]=[], project_id="", thread_id="") =>
     reqJSON<{ mission: MissionInfo; revision: MissionRevision }>("/api/v1/missions", {

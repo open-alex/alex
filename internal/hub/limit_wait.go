@@ -106,13 +106,21 @@ func limitWaits(ctx context.Context, h *Hub) (map[domain.ThreadID]limitWait, err
 }
 
 // goesOnByItself lists the last turns of conversations where Alex will do something
-// without being asked again: begin what waits, or go on after a limit.
+// without being asked again: begin what waits, go on after a limit or with a goal.
 func goesOnByItself(ctx context.Context, h *Hub, tid domain.ThreadID) ([]store.Delivery, error) {
 	list, err := yetToBegin(ctx, h, tid)
 	waits, e := limitWaits(ctx, h)
 	for id, w := range waits {
 		if !w.Over && (tid == "" || tid == id) && !slices.ContainsFunc(list, func(d store.Delivery) bool { return d.Item.ID == w.Turn }) {
 			list = append(list, w.last)
+		}
+	}
+	for _, r := range pursuits(ctx, h) { // or with the next round of a goal
+		if !r.active() || tid != "" && tid != r.Thread || slices.ContainsFunc(list, func(d store.Delivery) bool { return d.Item.ThreadID == r.Thread }) {
+			continue
+		}
+		if last, _, e := h.store.LastTurn(ctx, r.Thread); e == nil && h.AtRest(ctx, r.Thread) {
+			list = append(list, last)
 		}
 	}
 	return list, cmp.Or(err, e)
@@ -681,7 +689,7 @@ func settleHalf(ctx context.Context, h *Hub, mid domain.MissionID) (changed bool
 		if c.Phase != "working" && c.Phase != "repairing" {
 			c.Rest(now, now.Add(stallInterval))
 		}
-		err = tellResult(ctx, h, mid, store.ControlChange{State: c, Tell: heldText(c, m), Also: u.Threads, Now: now})
+		err = tellResult(ctx, h, mid, store.ControlChange{State: c, Tell: heldText(ctx, h, c, m), Also: u.Threads, Now: now})
 		changed = err == nil
 		return err
 	})

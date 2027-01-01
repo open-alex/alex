@@ -314,8 +314,8 @@
   .look .hm-file.is-bad { height: auto; min-height: 26px; max-width: 100%; border-color: color-mix(in oklab, var(--status-error) 45%, var(--border)); }
   .look .hm-file.is-bad .hm-sub { color: var(--status-error); white-space: normal; }
   .look .hm-files > p { width: 100%; margin: 0; }
-  .look [data-mention-list] .mi[aria-selected=true] { background: var(--selection); color: var(--selection-text); }
-  .look [data-mention-list] .mi[aria-selected=true] :is(.i, small) { color: inherit; }
+  .look :is([data-mention-list], [data-command-list]) .mi[aria-selected=true] { background: var(--selection); color: var(--selection-text); }
+  .look :is([data-mention-list], [data-command-list]) .mi[aria-selected=true] :is(.i, small) { color: inherit; }
 
   /* Steps: why one was held back, and what it wrote. */
   .look .hm-why { color: var(--secondary); font-size: var(--text-caption); line-height: 1.5; }

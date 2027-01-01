@@ -736,7 +736,7 @@ func (s *site) goal(text, goal string) (domain.ThreadID, domain.MissionID, *aTur
 	if turn == nil {
 		s.t.Fatal("the goal reached nobody")
 	}
-	mid := asks(s.t, s.h, turn.cmd, map[string]any{"action": "goal", "goal": goal})["mission_id"].(string)
+	mid := asks(s.t, s.h, turn.cmd, map[string]any{"action": "goal", "hold": true, "goal": goal})["mission_id"].(string)
 	return tid, domain.MissionID(mid), turn
 }
 

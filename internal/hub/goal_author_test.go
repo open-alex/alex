@@ -101,7 +101,7 @@ func TestOthersCannotLetAGoalCloseByItself(t *testing.T) {
 			addTestCollaborator(t, h)
 			tid := speak(t, h, "/api/v1/chat/send", map[string]string{"prompt": "登录页你盯到上线"}, viaDomain).ThreadID
 			cmd := nextDispatch(t, cmds)
-			mid := domain.MissionID(asks(t, h, cmd, map[string]any{"action": "goal", "goal": "登录页上线"})["mission_id"].(string))
+			mid := domain.MissionID(asks(t, h, cmd, map[string]any{"action": "goal", "hold": true, "goal": "登录页上线"})["mission_id"].(string))
 			webCall(t, h, "POST", "/api/v1/missions/"+string(mid)+"/revise", map[string]any{"goal": "登录页上线", "author_id": alexAuthor}, via)
 			finishReply(t, h, cmd)
 			speak(t, h, "/api/v1/chat/send", map[string]string{"prompt": "接着做", "thread_id": string(tid)}, viaDomain)

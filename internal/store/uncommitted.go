@@ -18,8 +18,6 @@ import (
 // alone. Only See takes something off it, when the device finds the files
 // committed or as they were.
 type Uncommitted struct {
-	Trial bool `json:"trial,omitempty"` // only a check was authorised, even if this checkout normally commits
-
 	Node     domain.NodeID          `json:"node_id"`
 	Change   protocol.ProjectChange `json:"change"` // the checkout as last seen; Before is from before the first change
 	Files    []string               `json:"files,omitempty"`

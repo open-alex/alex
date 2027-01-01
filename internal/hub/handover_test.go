@@ -135,7 +135,7 @@ func (d *openDesk) answered(text string, more map[string]string) domain.ThreadID
 	id := chat(d.t, d.h, text, withCC(more)).ThreadID
 	cmd := d.next()
 	d.mac.works(cmd, "cli-"+string(cmd.SessionID))
-	asks(d.t, d.h, cmd, map[string]any{"action": "goal", "goal": text})
+	asks(d.t, d.h, cmd, map[string]any{"action": "goal", "hold": true, "goal": text})
 	d.finishes(cmd, "先看了一遍。")
 	return id
 }
@@ -398,7 +398,7 @@ func TestAHandoverKnowsWhatIsStillOpen(t *testing.T) {
 	ctx := t.Context()
 	chat(t, d.h, "搬迁数据", withCC(nil))
 	cmd := d.next()
-	asks(t, d.h, cmd, map[string]any{"action": "goal", "goal": "搬迁数据"})
+	asks(t, d.h, cmd, map[string]any{"action": "goal", "hold": true, "goal": "搬迁数据"})
 	d.breaks(cmd)
 	d.h.tickControls(ctx)
 	if w := webCall(t, d.h, "POST", "/api/v1/progress/seen", map[string]string{"message_id": board(t, d.h).Owner[0].Message}, viaDomain); w.Code != 200 {

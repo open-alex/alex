@@ -28,6 +28,9 @@ func initialTitle(req SendRequest) string {
 	if req.title != "" {
 		return feishu.LegacyTitle(req.title)
 	}
+	if goal, sets := goalSet(req.Prompt); sets {
+		return titleFrom(goal)
+	}
 	return titleFrom(req.Prompt)
 }
 

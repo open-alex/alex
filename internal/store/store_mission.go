@@ -504,9 +504,9 @@ type MissionMailboxItem struct {
 	AutoApart        bool             `json:"auto_apart,omitempty"`     // an automatic followup must remain read-only across retries
 	QuotaCommand     string           `json:"quota_command,omitempty"`  // fresh device command for a handoff, same logical instruction
 	FromChatPage     bool             `json:"from_chat_page,omitempty"` // a private conversation page requested a reply
-	BoundedRound     int              `json:"bounded_round,omitempty"`
-	Free             bool             `json:"free,omitempty"`  // nothing on its device restricts the turn that began last
-	Again            *Again           `json:"again,omitempty"` // it goes on with a turn that its device was restarted in
+	GoalRound        int              `json:"goal_round,omitempty"`     // Alex goes on with the goal by itself, and this is the round
+	Free             bool             `json:"free,omitempty"`           // nothing on its device restricts the turn that began last
+	Again            *Again           `json:"again,omitempty"`          // it goes on with a turn that its device was restarted in
 	RetryOf          string           `json:"retry_of,omitempty"`
 	RepairNote       string           `json:"repair_note,omitempty"`
 	ResultID         domain.MessageID `json:"result_id,omitempty"` // the reply he reviewed, distinct from this instruction's reply

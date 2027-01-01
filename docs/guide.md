@@ -8,6 +8,7 @@ Find the page for what you want to do. For the first start see [Quickstart](../R
 
 - **Progress** separates ongoing work, decisions, external conditions and deliveries. A reply alone does not verify delivery.
 - **Missions** groups the progress overview and the searchable list. Open an item to check its current status, evidence and linked conversations.
+- **`/goal what you want`**, in a conversation or a private Feishu chat, has Alex list what counts as done and go on round after round until there is evidence for all of it. The line above the input shows how far it is. What you add on the way does not end it; "stop" or **Pause** does. You confirm that it is done.
 - **Conversations** group by status and show streaming updates alongside collapsible tools. Open a branch under **Subtasks and summary** to inspect its instructions, tools and reply, then return to the same round’s summary.
 - **Task results** link directly to the original reply. On phones the task sheet closes as you follow the link. Tables in incomplete replies keep the rows that arrived and disclose why a complete export is unavailable.
 

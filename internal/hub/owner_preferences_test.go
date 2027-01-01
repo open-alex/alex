@@ -287,7 +287,7 @@ func TestProactiveMissionAwaitingConfirmation(t *testing.T) {
 	r := started(t)
 	ctx := t.Context()
 	first := r.say("", "接口你来做完")
-	mid := r.asks(first, map[string]any{"action": "goal", "goal": "做完接口", "milestones": []string{"接口改完"}})["mission_id"].(string)
+	mid := r.asks(first, map[string]any{"action": "goal", "hold": true, "goal": "做完接口", "milestones": []string{"接口改完"}})["mission_id"].(string)
 	r.answers(first, "接口已更新，内部附件地址不进入提醒")
 	r.h.tickControls(ctx)
 	next := r.say("", "接口做完后部署")

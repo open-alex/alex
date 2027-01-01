@@ -171,8 +171,6 @@ func staysCutOff(ctx context.Context, h *Hub, d store.Delivery, th domain.Thread
 	}
 	paused, _ := h.IsBudgetPaused(ctx)
 	switch {
-	case d.Item.BoundedRound != 0 || trialTurn(ctx, h, th.MissionID, d.Item.ID):
-		return say.T("是试用或限定轮次"), nil
 	case paused:
 		return say.T("预算暂停中"), nil
 	case sess.Status == domain.SessionPausedQuota:

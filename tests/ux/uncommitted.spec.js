@@ -29,7 +29,7 @@ if(act.copy && process.cwd()===act.copy) {
   console.log(JSON.stringify({type:"result",result:"准备切换到副本"}));
   process.exit(0);
 }
-if(act.goal) ask({action:"goal",goal:act.goal});
+if(act.goal) ask({action:"goal",goal:act.goal,hold:true}); // these are about the changes, and its rounds would write them anew
 if(act.queues) ask({action:"wait",until:"conversation",...act.queues});
 if(act.confirm) ask({action:"confirm_done",generation:fs.readFileSync(0,"utf8").match(/confirm_done，generation 填 (\\w+)/)[1]});
 if(act.write) fs.writeFileSync("calc.go",act.write);

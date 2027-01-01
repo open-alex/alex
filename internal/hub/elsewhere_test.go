@@ -764,7 +764,7 @@ func TestTheNextStepWaitsForItsDevice(t *testing.T) {
 		t.Fatal(no)
 	}
 	cmd := mac.dispatched(1)
-	asks(t, h, cmd, map[string]any{"action": "goal", "goal": "写完接口文档"})
+	asks(t, h, cmd, map[string]any{"action": "goal", "hold": true, "goal": "写完接口文档"})
 	mac.done(cmd)
 	rests := func() {
 		t.Helper()

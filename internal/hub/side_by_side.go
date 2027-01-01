@@ -203,7 +203,7 @@ const (
 // repository it is about to work in. It is put together when the turn goes out: one
 // that waited in line for another would hear of work that is long done.
 func tellBeside(ctx context.Context, h *Hub, node domain.NodeID, p protocol.DispatchCommandParams) string {
-	if p.PermissionMode == domain.PermPlan || p.BoundedWork || p.OnlyTool != "" || !filepath.IsAbs(p.CWD) {
+	if p.PermissionMode == domain.PermPlan || p.OnlyTool != "" || !filepath.IsAbs(p.CWD) {
 		return p.LedgerBlock
 	}
 	sess, err := h.store.GetSession(ctx, p.SessionID)

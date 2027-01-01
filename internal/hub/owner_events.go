@@ -84,6 +84,9 @@ func ownerEvents(ctx context.Context, h *Hub, since time.Time, cfg domain.Feishu
 				c.label, c.why = say.T("等待超时"), say.T("约定的条件还没满足，等你决定是否继续等")
 			case noticeFailure:
 				c.label, c.why = say.T("已暂停"), say.T("这件事多次没有做完，已停止自动尝试")
+				if it.Goal != nil {
+					c.label, c.why = say.T("目标停下等你"), it.Detail
+				}
 			}
 			if it.Thread != "" {
 				th, err := h.store.GetThread(ctx, it.Thread)
@@ -137,7 +140,7 @@ func missionNotice(it ProgressItem) (id, kind string) {
 	switch {
 	case it.Phase == "confirm":
 		kind = noticeConfirmation
-	case it.Phase == "paused":
+	case it.Phase == "paused", it.Goal != nil && it.Goal.State == goalAsks && it.Phase == "review":
 		kind = noticeFailure
 	case it.WaitID != "" && it.Generation != "" && it.Message == "":
 		kind = noticeWait

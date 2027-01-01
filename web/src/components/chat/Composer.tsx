@@ -9,7 +9,7 @@ import { MarkdownBox, type Editor } from "@/components/chat/MarkdownBox";
 import { useComposer, type Box } from "@/components/chat/useComposer";
 import { MENTION_LIST, mentionIcon, MentionList, mentionRow } from "@/components/chat/MentionList";
 import { useDirs } from "@/components/chat/useDirs";
-import { typingAside } from "@/lib/aside";
+import { typingCommand } from "@/lib/aside";
 import { useMention } from "@/components/chat/useMention";
 import { useRunner } from "@/components/chat/useRunner";
 import { Icon, type IconName } from "@/components/look/Icon";
@@ -124,16 +124,24 @@ export function Composer({ id, onSend, sendLabel = t`发送`, placeholder, permi
   const editor = useRef<Editor>(null);
   const quote = choice.quote;
   const mention = useMention({ editor, text, setText, choice, choose, nodes, here: session?.ThreadID });
-  /** 打了斜杠，还没打完。回车、Tab 补全，接着写要问的。 */
-  const command = !!talk?.onSide && typingAside(text);
-  const complete = () => {
-    setText("/side ");
+  /** 打了斜杠，还没打完。上下选一个，回车、Tab 补全，接着写后面的。 */
+  const offered: { name: string; icon: IconName; does: string }[] = [
+    { name: "/goal", icon: "target", does: t`立一个目标，一轮轮推到做完` },
+    ...(talk?.onSide ? [{ name: "/side", icon: "branch", does: t`带着前面的内容另外问一句，不打断这条` } as const] : []),
+  ];
+  const commands = offered.filter((c) => typingCommand(text, c.name));
+  const [row, setRow] = useState(0), command = commands[Math.min(row, commands.length - 1)];
+  useEffect(() => setRow(0), [text]);
+  const complete = (name: string) => {
+    setText(name + " ");
     editor.current?.focus();
   };
   const commandKeys = (e: KeyboardEvent<HTMLElement>) => {
-    if (!command || e.nativeEvent.isComposing || e.shiftKey || (e.key !== "Enter" && e.key !== "Tab")) return false;
+    if (!command || e.nativeEvent.isComposing || e.shiftKey) return false;
+    if (e.key === "ArrowDown" || e.key === "ArrowUp") setRow((commands.indexOf(command) + (e.key === "ArrowDown" ? 1 : commands.length - 1)) % commands.length);
+    else if (e.key === "Enter" || e.key === "Tab") complete(command.name);
+    else return false;
     e.preventDefault();
-    complete();
     return true;
   };
   const sendKeys = (e: KeyboardEvent<HTMLElement>) => mention.onKeyDown(e) || commandKeys(e) || sendOnEnter(submit, restore)(e);
@@ -310,10 +318,12 @@ export function Composer({ id, onSend, sendLabel = t`发送`, placeholder, permi
           {mention.at && <MentionList of={mention} />}
           {command && (
             <div role="listbox" aria-label={t`命令`} className="pop hm-menu wide" data-side="top" data-align="start" data-command-list style={{ position: "absolute", left: 0, bottom: "calc(100% + 8px)", zIndex: 5 }} onMouseDown={(e) => e.preventDefault()}>
-              <button type="button" role="option" aria-selected tabIndex={-1} className="mi opt" onClick={complete}>
-                <span className="mi-icon-slot"><Icon name="branch" /></span>
-                <span className="ot"><b className="ell">/side</b><small className="ell">{t`带着前面的内容另外问一句，不打断这条`}</small></span>
-              </button>
+              {commands.map((c) => (
+                <button key={c.name} type="button" role="option" aria-selected={c === command} tabIndex={-1} className="mi opt" onClick={() => complete(c.name)}>
+                  <span className="mi-icon-slot"><Icon name={c.icon} /></span>
+                  <span className="ot"><b className="ell">{c.name}</b><small className="ell">{c.does}</small></span>
+                </button>
+              ))}
             </div>
           )}
           <DraftFiles files={files} />
@@ -494,6 +504,7 @@ export function Composer({ id, onSend, sendLabel = t`发送`, placeholder, permi
         }} />
         {pointItem}
         <Item icon="reply" name={t`引用一条回答`} onPick={() => go("cite")} />
+        <Item icon="target" name={t`立一个目标`} sub={t`一轮轮推到做完，或者要你定的时候`} disabled={shut} onPick={() => { close(); setText("/goal " + text.replace(/^\s*\/goal\s*/i, "")); editor.current?.focus(); }} />
         <Line />
         <Item icon="folder" name={t`项目`} value={project} onPick={() => go("proj")} />
         {home && <Item icon="branch" name={t`归到哪件`} value={dest} onPick={() => go("dest")} />}

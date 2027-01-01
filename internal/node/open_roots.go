@@ -63,7 +63,7 @@ func (d *Daemon) inOpenRoots(dirs ...string) bool {
 // the owner's own. Somebody in a group never comes this way, see outsiderBoundary,
 // and full access keeps asking for his own word.
 func (d *Daemon) unheld(p protocol.DispatchCommandParams, cwd string, scopes []string) bool {
-	if d.grant == nil || p.BoundedWork || p.SkillDigest != "" || p.OnlyTool != "" || p.ObserveRepo != "" ||
+	if d.grant == nil || p.SkillDigest != "" || p.OnlyTool != "" || p.ObserveRepo != "" ||
 		p.By == protocol.ByOutsider || domain.NormalizePermissionMode(p.PermissionMode) == domain.PermBypass {
 		return false
 	}

@@ -274,11 +274,13 @@ func (w *workState) lookAtGoal(ctx context.Context, h *Hub, m domain.Mission) er
 	if w.thread = cmp.Or(w.thread, c.Thread); w.thread == "" && current != nil {
 		w.thread = current.ThreadID
 	}
-	if trial := recentTrial(ctx, h, m); trial.active() {
+	switch goal := pursuitNow(ctx, h, m); {
+	case goal == nil || goal.State == goalMet:
+	case goal.active() && !goal.His:
 		w.atWork()
 		return nil
-	} else if trial != nil && !trial.complete() {
-		w.asksHim(trial.Reason)
+	default:
+		w.asksHim(say.T("《%s》：%s", w.title, goal.Reason))
 		return nil
 	}
 	tracked := c.Phase != "" && c.Revision == m.CurrentRevisionNo

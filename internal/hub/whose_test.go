@@ -20,7 +20,7 @@ func waitingGoal(t *testing.T, h *Hub, cmds <-chan protocol.DispatchCommandParam
 	addTestCollaborator(t, h)
 	tid := speak(t, h, "/api/v1/chat/send", map[string]string{"prompt": "登录页你盯到上线，一小时后再看一次"}, viaLocal).ThreadID
 	cmd := nextDispatch(t, cmds)
-	asks(t, h, cmd, map[string]any{"action": "goal", "goal": "登录页上线"})
+	asks(t, h, cmd, map[string]any{"action": "goal", "hold": true, "goal": "登录页上线"})
 	asks(t, h, cmd, map[string]any{"action": "wait", "until": "time", "seconds": 3600, "then": "再看一次"})
 	finishReply(t, h, cmd)
 	return tid, mustThread(t, h, tid).MissionID

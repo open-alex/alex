@@ -102,6 +102,12 @@ func (h *Hub) submitWeb(r *http.Request, req SendRequest, route bool) (SendResul
 		if result, handled, err := stopCommand(r.Context(), h, req); handled {
 			return result, err
 		}
+		if result, handled, err := goalCommand(r.Context(), h, req); handled {
+			return result, err
+		}
+		if _, sets := goalSet(req.Prompt); sets && isDesk(r.Context(), h, req.ThreadID) { // the work is not done there
+			req.ThreadID, route = "", true
+		}
 		if !route {
 			if saysStop(r.Context(), h, &req, req.ThreadID) {
 				res, err := stopNamed(r.Context(), h, req, req.ThreadID, nil)

@@ -388,6 +388,9 @@ func moreToCome(ctx context.Context, h *Hub, a store.Awaited) (more, since bool,
 	if err != nil {
 		return false, false, err
 	}
+	if goal := pursuitNow(ctx, h, m); goal.active() && goal.Thread == a.Thread { // it tells him itself how that ends
+		return true, since, nil
+	}
 	c, err := h.store.Control(ctx, a.Mission)
 	if err != nil || c.Thread != a.Thread || c.Revision != m.CurrentRevisionNo {
 		return false, since, err

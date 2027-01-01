@@ -271,12 +271,6 @@ func noteReport(ctx context.Context, h *Hub, th domain.Thread, sess domain.Sessi
 	if u == nil {
 		return settleGone(ctx, h, mid, c, was, fateOf(ctx, h, mid, was, gone, r.Files))
 	}
-	if made {
-		u.Trial = u.Trial || trialTurn(ctx, h, goal.ID, command)
-	}
-	if u.Trial {
-		project.Finish = "verify"
-	}
 	if project.Finish == "verify" { // nothing of anybody's is committed
 		u.Ask, u.Change.DirtyStart = nil, false
 	}
@@ -353,7 +347,7 @@ func noteReport(ctx context.Context, h *Hub, th domain.Thread, sess domain.Sessi
 	}
 	tell := ""
 	if !u.GoesOn() && !asks && u.Hold != store.HoldLimit && (made || repair || again || was.Hold != u.Hold || was.Why != u.Why) {
-		tell = heldText(c, m)
+		tell = heldText(ctx, h, c, m)
 	}
 	if again {
 		u.Heard = u.Why
@@ -498,9 +492,6 @@ func (h *Hub) projectAt(ctx context.Context, node domain.NodeID, repo string) (s
 // checkNext has a change checked that nothing holds, or finds what does.
 func (h *Hub) checkNext(ctx context.Context, mid domain.MissionID, c *store.MissionControl, p store.HostedProject) {
 	u, now := c.Uncommitted, h.now()
-	if u.Trial {
-		p.Finish = "verify"
-	}
 	switch {
 	case !u.GoesOn() && u.Hold != store.HoldAsk:
 	case u.ComesAfter(beside(ctx, h, mid, u.Node, u.Change.Repository)):
@@ -650,8 +641,12 @@ func then(said, next string) string {
 
 // heldText says in a conversation why a change that was made there is not
 // committed.
-func heldText(c store.MissionControl, m domain.Mission) string {
-	return nameApart(c, m, then(c.Uncommitted.Why, wayOn(c)))
+func heldText(ctx context.Context, h *Hub, c store.MissionControl, m domain.Mission) string {
+	way := wayOn(c)
+	if u := c.Uncommitted; slices.Contains([]store.Hold{store.HoldFailed, store.HoldHalf, store.HoldRevised}, u.Hold) && pursuitOf(ctx, h, m.ID).active() {
+		way = say.T("下一轮接着做。")
+	}
+	return nameApart(c, m, then(c.Uncommitted.Why, way))
 }
 
 // nameApart says what a change is for that the conversation is not about.
@@ -875,7 +870,7 @@ func seeAgain(ctx context.Context, h *Hub, mid domain.MissionID, c store.Mission
 	}
 	op := store.ControlChange{Also: u.Threads}
 	if !u.GoesOn() && u.Hold != store.HoldLimit && (was == nil || was.Hold != u.Hold || was.Why != u.Why) {
-		op.Tell = heldText(c, m)
+		op.Tell = heldText(ctx, h, c, m)
 	}
 	return save(op)
 }

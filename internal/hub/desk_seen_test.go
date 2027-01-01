@@ -252,7 +252,7 @@ func TestDeskKeepsAGoalInOneRow(t *testing.T) {
 	tid := chat(t, h, "分三批做目标模式，负责到底", map[string]string{"harness": "cc", "cwd": "/work/site"}).ThreadID
 	cmd := mac.dispatched(1)
 	mac.works(cmd, "first")
-	asks(t, h, cmd, map[string]any{"action": "goal", "goal": "三批都上线"})
+	asks(t, h, cmd, map[string]any{"action": "goal", "goal": "三批都上线", "hold": true})
 	makes(t, h, cmd, "第一批", "提交了", map[string]any{"kind": "code", "title": "第一批", "note": "x", "commit": commit})
 	writeBoard(t, h, "site", "", map[string]any{"commit": commit, "title": "第一批", "state": "queued"})
 	followReleases(t.Context(), h)

@@ -244,7 +244,7 @@ func TestThisTimeIsSaidAlthoughTheNextIsSet(t *testing.T) {
 			k := newTimer(t)
 			cmd := k.send("日志整理你负责到底，另外每小时提醒我喝水", nil, nil)
 			k.does(cmd, "好", func() {
-				asks(t, k.h, cmd, map[string]any{"action": "goal", "goal": "整理好日志"})
+				asks(t, k.h, cmd, map[string]any{"action": "goal", "hold": true, "goal": "整理好日志"})
 				k.later(cmd, map[string]any{"then": "喝水", "answer_only": true, "times": 5})
 			})
 			wake := k.due()
@@ -280,7 +280,7 @@ func TestAWakeThatFailsBesideAGoal(t *testing.T) {
 			k := newTimer(t)
 			cmd := k.send("日志整理你负责到底，另外两分钟后提醒我关火", nil, nil)
 			k.does(cmd, "先整理到这", func() {
-				asks(t, k.h, cmd, map[string]any{"action": "goal", "goal": "整理好日志"})
+				asks(t, k.h, cmd, map[string]any{"action": "goal", "hold": true, "goal": "整理好日志"})
 				k.later(cmd, map[string]any{"then": "关火", "answer_only": true})
 			})
 			mid := mustThread(t, k.h, k.tid).MissionID
@@ -547,7 +547,7 @@ func TestAGoalSetWhileAReminderWaits(t *testing.T) {
 			cmd := k.send("灰度报告你负责到底", nil, nil)
 			setTestNow(k.h, k.h.now().Add(2*time.Minute+tc.late))
 			k.does(cmd, "开始写", func() {
-				out := asks(t, k.h, cmd, map[string]any{"action": "goal", "goal": "写完灰度报告", "milestones": []string{"报告发出"}})
+				out := asks(t, k.h, cmd, map[string]any{"action": "goal", "hold": true, "goal": "写完灰度报告", "milestones": []string{"报告发出"}})
 				k.wantIn(out["receipt"].(string), "已接手目标「写完灰度报告」", "报告发出", tc.still)
 				if out["mission_id"] != string(mid) {
 					t.Errorf("taken on elsewhere: %v", out)

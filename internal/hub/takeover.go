@@ -311,7 +311,7 @@ func mayRelayMission(ctx context.Context, h *Hub, th domain.Thread, sess domain.
 	}
 	last, _, err := h.store.LastTurn(ctx, th.ID)
 	it := last.Item
-	if err != nil || last.Source != "mission" || last.State != "sent" || it.ID != id || it.SessionID != sess.ID || it.OwnerEntry != input.ownerEntry || it.Others || it.Advance != nil || it.ControlRevision != 0 || it.BoundedRound != 0 || it.ResultID != "" || it.WaitID != "" || it.Restored || it.StopAt != nil {
+	if err != nil || last.Source != "mission" || last.State != "sent" || it.ID != id || it.SessionID != sess.ID || it.OwnerEntry != input.ownerEntry || it.Others || it.Advance != nil || it.ControlRevision != 0 || it.GoalRound != 0 || it.ResultID != "" || it.WaitID != "" || it.Restored || it.StopAt != nil {
 		return false
 	}
 	var plain bool

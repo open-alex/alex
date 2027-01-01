@@ -114,7 +114,7 @@ func TestWhoSpeaksWithOtherRightsStartsAnew(t *testing.T) {
 		// something running.
 		{"受管 Codex 定了目标", "default", "default", managed, func(k *timer) {
 			cmd := k.send("这件事你负责到底", nil, nil)
-			k.does(cmd, "好", func() { asks(k.T, k.h, cmd, map[string]any{"action": "goal", "goal": "照顾好猫"}) })
+			k.does(cmd, "好", func() { asks(k.T, k.h, cmd, map[string]any{"action": "goal", "hold": true, "goal": "照顾好猫"}) })
 		}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -142,7 +142,7 @@ func TestAGoalGoesOnInTheConversationItWasSetIn(t *testing.T) {
 	first := k.send("先帮我想个猫的名字", nil, nil)
 	k.does(first, "叫年糕吧", nil)
 	goal := k.send("照顾它的事你负责到底", nil, nil)
-	k.does(goal, "好", func() { asks(t, k.h, goal, map[string]any{"action": "goal", "goal": "照顾好猫"}) })
+	k.does(goal, "好", func() { asks(t, k.h, goal, map[string]any{"action": "goal", "hold": true, "goal": "照顾好猫"}) })
 	next := k.send("再想一个", nil, nil)
 	if next.SessionID != first.SessionID || next.ResumeRef != k.native || !first.ChatNetwork || next.ChatNetwork {
 		t.Fatalf("%+v", next)

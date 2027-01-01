@@ -1,164 +1,152 @@
-import { once } from "node:events";
-import http from "node:http";
-import { captureProof, example } from "./demo-device.js";
 import { test, expect, capture } from "./fixture.js";
-import { asks } from "./tools.js";
-import { inGroup, nextStep, openedItem, openItem, part, spill } from "./items.js";
+import { openedItem, part, spill } from "./items.js";
 
-test.use({ initialPermission: "auto",
-  entry: "domain",
-  continuationJudge: async ({}, use) => {
-    const judge = http.createServer(async (req, res) => {
-      let body = "";
-      for await (const chunk of req) body += chunk;
-      const { state, questions } = JSON.parse(body);
-      if (!questions.stands || req.url !== "/v1/systemone") {
-        res.writeHead(400).end();
-        return;
-      }
-      const { recorded_facts } = JSON.parse(state);
-      const choice = recorded_facts.round === 1 ? "go_on" : "done";
-      res.setHeader("Content-Type", "application/json");
-      res.end(JSON.stringify({ answers: { stands: { choice, probabilities: { [choice]: 0.99 } } } }));
-    });
-    judge.listen(0, "127.0.0.1");
-    await once(judge, "listening");
-    try {
-      await use({ endpoint: `http://127.0.0.1:${judge.address().port}/v1/systemone`, model: "local" });
-    } finally {
-      judge.close();
-    }
-  },
-});
+// 「/goal 做什么」一路推到做完：页面上立目标、看它一轮轮往前、中途补话、暂停和继续，最后由本人确认。
+// 文件名是这个功能试用时起的，改名会被定向检查当成丢了用例。
+// 执行器是个替身，每一轮按它收到的话做事：先列完成标准，之后每轮证明一条，第 3 轮只写「已完成」，被另一个没参与的退回，第 4 轮补上。它经过的是真的节点和 MCP。
+const standIn = `#!${process.execPath}
+const fs = require("node:fs"), { execFileSync } = require("node:child_process");
+const args = process.argv, emit = (record) => console.log(JSON.stringify(record));
+if (!args.includes("-p")) { console.log("offline"); process.exit(0); }
+if (args.includes("--no-session-persistence")) { emit({ type: "result", result: JSON.stringify({ title: "两份报告" }) }); process.exit(0); }
+const said = args.at(-1), round = Number(said.match(/这是第 (\\d+) 轮/)?.[1] ?? (said.includes("本人用 /goal 定下了") ? 1 : 0));
+emit({ type: "system", subtype: "init", session_id: "two-reports", permissionMode: "auto" });
+const call = (name, params) => {
+  const peer = JSON.parse(fs.readFileSync(args[args.indexOf("--mcp-config") + 1], "utf8")).mcpServers.alex;
+  const input = [["initialize", {}], ["tools/call", { name, arguments: params }]].map(([method, params], i) => JSON.stringify({ jsonrpc: "2.0", id: i + 1, method, params }) + "\\n").join("");
+  execFileSync(peer.command, peer.args, { input, env: { ...process.env, ...peer.env } });
+};
+const proves = (n, title, note = "逐行对过，一致") => call("alex_product", { result: { title: "两份报告的核对" }, products: [{ kind: "finding", title, note, for: [n] }] });
+if (said.includes("你来独立核对")) { // 没参与的那一个：只写「已完成」的不算
+  const empty = said.includes('"note": "已完成"');
+  const verdict = ["| 标准 | 结论 | 依据 |", "|---|---|---|", "| 1 | 过 | 打开看过，逐行一致 |", empty ? "| 2 | 没过 | 只写了已完成，没有核对记录 |" : "| 2 | 过 | 打开看过，逐行一致 |"].join("\\n");
+  setTimeout(() => { emit({ type: "result", result: verdict }); process.exit(0); }, 300);
+  return;
+}
+if (round === 1) call("alex_owner_request", { action: "goal", milestones: ["甲报告逐行对过", "乙报告逐行对过"] });
+if (round === 2) proves(1, "甲报告核对记录");
+if (round === 3) proves(2, "乙报告核对记录", "已完成");
+if (round === 4) proves(2, "乙报告核对记录");
+const reply = { 1: "标准列好了，两份都找到了。", 2: "甲对完了，乙还没开始。", 3: "乙也对完了。", 4: "乙的核对记录补上了。" }[round] ?? "记下了，按新表头来。";
+const slow = fs.existsSync(__dirname + "/slow") ? 4000 : 300;
+setTimeout(() => emit({ type: "result", result: reply, usage: { input_tokens: 4000, output_tokens: 1000 } }), slow);
+`;
+test.use({ claude: standIn, sealed: true, entry: "domain" });
 
-test("域名交代两项工作，自动继续一轮后等本人验收，重启不重发", async ({ page, request, site, continuationJudge }) => {
-  test.setTimeout(60_000);
-  const configured = await request.put("/api/v1/classifier", { data: { on: true, candidates: [continuationJudge] } });
-  expect(configured.ok(), await configured.text()).toBeTruthy();
-  await page.goto("/c");
-  const goal = "核对两份报告";
-  await page.locator(".composer-editor [role=textbox]:visible").fill(asks("两份报告都由你负责到底", "goal", { goal, milestones: ["核对甲", "核对乙"] }));
+const bar = (page) => page.locator("[data-goal-bar]");
+const say = async (page, words) => {
+  await page.locator(".composer-editor [role=textbox]:visible").fill(words);
   await page.getByRole("button", { name: "发送消息" }).click();
+};
+async function begin(page, request) {
+  const tier = await request.put("/api/v1/tiers/workhorse", { data: { candidates: [{ harness: "cc" }], is_default: true } });
+  expect(tier.ok(), await tier.text()).toBeTruthy();
+  await page.goto("/c");
+  const box = page.locator(".composer-editor [role=textbox]:visible");
+  await box.fill("/");
+  await expect(page.getByRole("listbox", { name: "命令" }).getByRole("option", { name: /\/goal/ })).toBeVisible();
+  await box.press("Tab");
+  await expect(box).toHaveValue("/goal ");
+  await say(page, "/goal 核对两份报告");
   await expect(page).toHaveURL(/\/c\/thr_/);
-  await expect(page.locator("[data-owner-receipt]")).toContainText("最多接着做 8 轮");
-  const id = page.url().split("/").at(-1);
-  const { thread } = await (await request.get("/api/v1/threads/" + id)).json();
-  const result = async () => (await request.get("/api/v1/missions/" + thread.MissionID)).json();
-  await expect.poll(async () => (await result()).continuation.state, { timeout: 25_000 }).toBe("done");
-  const before = await result();
-  expect(before.continuation.evidence.map((r) => r.decision)).toEqual(["go_on", "done"]);
-  expect(before.mission.Status).toBe("active");
-  expect(before.mailbox).toHaveLength(1);
-  expect(before.mailbox[0].bounded_round).toBe(2);
-  // 回复里漏掉的另列一条，名字里也有这几个字。
-  await openItem(page, new RegExp("^" + goal), { view: "mine", state: "review" });
-  const review = nextStep(page);
-  await expect(review).toContainText("等你确认");
-  await capture(page, "review");
-  await site.restart();
-  await page.reload();
-  await expect(review).toContainText("等你确认");
-  await page.waitForTimeout(5500); // one sweep after the restart
-  expect((await result()).mailbox).toEqual(before.mailbox);
-});
+  return new URL(page.url()).pathname.split("/").pop();
+}
 
 for (const width of [1440, 390]) {
-  test(width + "px 从事项详情查看每轮结果和未验收项，重启后能回看原答复", async ({ page, request, site, continuationJudge }) => {
-    test.setTimeout(60_000);
+  test(`域名入口 ${width}px 用 /goal 立目标，推到做完，中途补一句不断，只写「已完成」的被退回，最后由本人确认`, async ({ page, request, site }) => {
+    test.setTimeout(150_000);
     await page.setViewportSize({ width, height: 870 });
-    const configured = await request.put("/api/v1/classifier", { data: { on: true, candidates: [continuationJudge] } });
-    expect(configured.ok()).toBeTruthy();
-    const goal = "核对两份出货记录";
-    await page.goto("/c");
-    await page.locator(".composer-editor [role=textbox]:visible").fill(asks("核对两份出货记录，负责到底", "goal", { goal, milestones: ["确认箱数", "核对装运日期"] }));
-    await page.getByRole("button", { name: "发送消息" }).click();
-    await expect(page).toHaveURL(/\/c\/thr_/);
-    await expect(page.locator("[data-owner-receipt]")).toContainText("最多接着做 8 轮");
-    const thread = new URL(page.url()).pathname.split("/").pop();
-    await page.goto("/missions");
-    await inGroup(page, "review").filter({ hasText: goal }).getByRole("button").click({ timeout: 25_000 });
-    await expect(page).toHaveURL(/\/missions\/mis_/);
-    await part(page, "进展");
-    const task = new URL(page.url()).pathname.split("/").pop();
-    const box = page.getByRole("region", { name: "自动推进", exact: true });
-    await expect(box).toContainText("待你验收");
-    await expect(box.locator("[data-round]")).toHaveCount(2);
-    await expect(box.locator('[data-round="1"]')).toContainText("继续下一轮");
-    await expect(box.locator('[data-round="2"]')).toContainText("已给出结果");
-    await expect(box).toContainText("确认箱数");
-    await expect(box).toContainText("核对装运日期");
-    await expect(box.getByRole("button", { name: "停止自动推进" })).toHaveCount(0);
-    const detail = async () => (await (await request.get("/api/v1/missions/" + task)).json());
-    const result = await detail();
-    expect(result.mission.Status).toBe("active");
-    expect(JSON.stringify(result.continuation)).not.toMatch(/fingerprint|grant|judge|location|input_preview|output_preview/);
-    await expect(page.locator("main")).not.toContainText("这是你负责的同一个目标");
-    await expect(page.locator("main")).not.toContainText("只用获准的本地文件工具");
-    expect(await spill(box)).toBeLessThanOrEqual(1);
-    await capture(page, "rounds");
-    await (await part(page, "验收")).getByRole("checkbox", { name: "确认箱数", exact: true }).check();
-    await part(page, "进展");
-    await expect(box).not.toContainText("确认箱数");
-    await expect(box).toContainText("核对装运日期");
+    const id = await begin(page, request);
+    // 他看到的是自己写的那句，给模型的那一长段不出现。
+    await expect(page.locator("main")).toContainText("/goal 核对两份报告");
+    await expect(bar(page)).toContainText("核对两份报告");
+    await expect(bar(page)).toContainText("目标 0/2", { timeout: 20_000 });
+    await expect(page.locator(".composer-editor [role=textbox]:visible")).toHaveAttribute("aria-placeholder", "补一句，目标不会断。说「停下」才停");
+    // 第 1 轮收了尾再补话，这句才单独留下一行。
+    await expect(bar(page)).toContainText("第 2 轮", { timeout: 20_000 });
+    await say(page, "按新表头对");
+    await expect(bar(page)).toContainText("目标 1/2", { timeout: 25_000 });
+    await bar(page).getByRole("button", { name: "展开目标" }).click();
+    await expect(bar(page).locator('[data-criterion="1"]')).toContainText("甲报告核对记录");
+    await expect(bar(page).locator('[data-criterion="2"]')).toContainText("还没有证据");
+    await expect(bar(page).locator("[data-goal-used]")).toContainText(/用了 \d.* token/);
+    await capture(page, "goal-half");
+    await expect(bar(page)).toContainText("另一个模型在逐条核对", { timeout: 25_000 });
+    await capture(page, "goal-checked");
+    await expect(bar(page)).toHaveAttribute("data-goal-bar", "reached", { timeout: 40_000 });
+    await expect(bar(page)).toContainText("目标 2/2");
+    await expect(page.locator("main")).toContainText("逐条打开成果核对过了，等你确认。");
+    expect(await spill(bar(page))).toBeLessThanOrEqual(1);
+    await expect(page.locator("main")).not.toContainText("本人用 /goal 定下了");
+    await expect(page.locator("main")).not.toContainText("他不一定在看");
+    await capture(page, "goal-reached");
+
+    const thread = await (await request.get("/api/v1/threads/" + id)).json(), path = "/api/v1/missions/" + thread.thread.MissionID;
+    const detail = async () => (await request.get(path)).json(), before = await detail();
+    expect(before.pursuit.round).toBe(4);
+    expect(before.mission.Status).toBe("active");
+    expect(JSON.stringify(before.pursuit)).not.toMatch(/fingerprint|"word"|"tier"|"mark"/);
+
+    // 换版重启以后不重做，也不再多做一轮。
     await site.restart();
     await page.reload();
-    await expect(box.locator("[data-round]")).toHaveCount(2);
-    await expect(box).toContainText("待你验收");
-    await expect(box).not.toContainText("确认箱数");
-    await expect(box).toContainText("核对装运日期");
-    expect((await detail()).mailbox).toEqual(result.mailbox);
-    const link = box.locator('[data-round="1"]').getByRole("link");
-    const reply = result.continuation.evidence[0].reply_id;
-    expect(reply).toBeTruthy();
-    await expect(link).toHaveAttribute("href", "/c/" + thread + "?reply=" + reply);
-    await link.click();
-    await expect(page.locator('[id="reply-' + reply + '"]')).toBeVisible();
-    await capture(page, "first-answer");
+    await expect(bar(page)).toHaveAttribute("data-goal-bar", "reached");
+    await page.waitForTimeout(5500);
+    expect((await detail()).pursuit.round).toBe(4);
+
+    await bar(page).getByRole("link", { name: "去确认" }).click();
+    await expect(page).toHaveURL(new RegExp("/missions/" + thread.thread.MissionID));
+    await expect(openedItem(page)).toHaveAttribute("data-state", "review");
+    await part(page, "进展");
+    const rounds = page.getByRole("region", { name: "自动推进", exact: true });
+    await expect(rounds).toContainText("看起来做完了");
+    await expect(rounds.locator("[data-round]")).toHaveCount(4);
+    await expect(rounds.locator('[data-round="2"]')).toContainText("甲对完了");
+    await expect(rounds.locator('[data-round="3"]')).toContainText("乙也对完了");
+    await expect(rounds.locator("[data-word]")).toContainText("记下了");
+    await expect(rounds.locator('[data-check="refused"]')).toContainText("第 2 条：只写了已完成，没有核对记录");
+    await expect(rounds.locator('[data-check="passed"]')).toHaveCount(1);
+    await capture(page, "goal-rounds");
+    await rounds.locator('[data-check="refused"]').getByText("看核对过程").click();
+    await expect(page.locator("main").getByRole("row", { name: /2 没过 只写了已完成/ })).toBeVisible();
+    await capture(page, "goal-check");
+    await page.goBack();
+    const check = await part(page, "验收");
+    await check.getByRole("checkbox", { name: "甲报告逐行对过", exact: true }).check();
+    await check.getByRole("checkbox", { name: "乙报告逐行对过", exact: true }).check();
+    await check.getByRole("button", { name: "验收并完成" }).click();
+    await expect.poll(async () => (await detail()).mission.Status).toBe("completed");
   });
 }
 
-example("从事项详情按停当前交代，重启后不重发，旁观者看不到续轮信息", async ({ page, request, site, continuationJudge, outsider, prepare }) => {
-  test.setTimeout(60_000);
-  await page.setViewportSize({ width: 390, height: 860 });
-  expect((await request.put("/api/v1/classifier", { data: { on: true, candidates: [continuationJudge] } })).ok()).toBeTruthy();
-  const goal = "核对每周会议纪要";
-  await page.goto("/c");
-  const prompt = "每周会议纪要请你负责到底，先核对到会人员。";
-  await prepare({ prompt, goal, milestones: ["核对到会人员"], title: "会议纪要核对" });
-  await page.locator(".composer-editor [role=textbox]:visible").fill(prompt);
-  await page.getByRole("button", { name: "发送消息" }).click();
-  await expect(page.locator("[data-owner-receipt]")).toContainText("最多接着做 8 轮");
-  const thread = new URL(page.url()).pathname.split("/").pop();
-  const mid = (await (await request.get("/api/v1/threads/" + thread)).json()).thread.MissionID;
-  const path = "/api/v1/missions/" + mid;
-  const current = async () => (await (await request.get(path)).json());
-  const { continuation } = await current();
-  const other = await outsider.get(site.hub + path);
-  if (other.ok()) expect((await other.json()).continuation).toBeUndefined();
-  else expect([401, 403]).toContain(other.status());
-  await page.goto("/progress?show=doing");
-  await page.locator('[data-item="' + mid + '"]').getByRole("button").click();
-  await part(page, "进展");
-  const box = page.getByRole("region", { name: "自动推进", exact: true });
-  const stop = box.getByRole("button", { name: "停止自动推进" });
-  await expect(stop).toBeVisible();
-  await captureProof(page, "working");
-  const sent = page.waitForRequest((r) => r.url().includes("/interrupt?continuation="));
-  await stop.click();
-  expect(new URL((await sent).url()).searchParams.get("continuation")).toBe(continuation.id);
-  await expect(box).toContainText("已停止");
-  await expect(stop).toHaveCount(0);
-  await expect.poll(async () => (await (await request.get("/api/v1/threads/" + thread)).json()).session.Status).toBe("interrupted");
-  // The progress header has its own subscription. Wait for it to catch up too.
-  await expect(openedItem(page)).toHaveAttribute("data-state", /^(you|stuck|review)$/);
-  await captureProof(page, "stopped");
+test("域名入口 推到一半暂停，重启后还停着，点继续接着推；多少轮问一次能改，旁人看不到", async ({ page, request, site, outsider }) => {
+  test.setTimeout(150_000);
+  const id = await begin(page, request);
+  await expect(bar(page)).toContainText("目标 0/2", { timeout: 20_000 });
+  await bar(page).getByRole("button", { name: "暂停" }).click();
+  await expect(bar(page)).toHaveAttribute("data-goal-bar", "paused");
+  await expect(bar(page)).toContainText("你暂停了。");
+  const mission = (await (await request.get("/api/v1/threads/" + id)).json()).thread.MissionID;
+  const pursuit = async () => (await (await request.get("/api/v1/missions/" + mission)).json()).pursuit;
+  const { round } = await pursuit();
   await site.restart();
   await page.reload();
-  await expect(box).toContainText("已停止");
-  await expect(stop).toHaveCount(0);
-  await page.waitForTimeout(5500);
-  const after = await current();
-  expect(after.continuation.state).toBe("stopped");
-  expect(after.continuation.round).toBe(1);
-  expect(after.mailbox ?? []).toHaveLength(0);
+  await page.waitForTimeout(6000);
+  await expect(bar(page)).toHaveAttribute("data-goal-bar", "paused");
+  expect((await pursuit()).round).toBe(round);
+  await capture(page, "goal-paused");
+
+  await bar(page).getByRole("button", { name: "展开目标" }).click();
+  await bar(page).getByRole("button", { name: "满 20 轮问我" }).click();
+  await page.getByRole("menuitemcheckbox", { name: "每 40 轮问我一次" }).click();
+  await expect(bar(page).getByRole("button", { name: "满 40 轮问我" })).toBeVisible();
+
+  const other = await outsider.get(site.hub + "/api/v1/missions/" + mission);
+  if (other.ok()) expect((await other.json()).pursuit).toBeUndefined();
+  else expect([401, 403]).toContain(other.status());
+  expect([401, 403]).toContain((await outsider.post(site.hub + `/api/v1/missions/${mission}/pursuit`, { data: { action: "resume" } })).status());
+
+  await bar(page).getByRole("button", { name: "继续" }).click();
+  await expect(bar(page)).toHaveAttribute("data-goal-bar", "reached", { timeout: 80_000 });
+  await expect(bar(page)).toContainText("目标 2/2");
 });

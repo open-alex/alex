@@ -135,7 +135,7 @@ export function Decision({ own, now, data, ask, onGoOn, more, toReview }: { own:
   const about = stuck || item.detail && item.detail !== line || item.phase === "confirm" && total > 0 && !n && data.can_answer || lost || item.unsent || item.holds?.length || item.files?.length;
   return (
     <Stack as="article" data-progress-card {...rowProps(own)} className="outline-none">
-      <Panel tone={tone} title={line || phase} note={<>{[item.trigger_id && t`定时任务`, phase && !line.includes(phase) && phase].filter(Boolean).map((x) => <span key={x as string}>{x} · </span>)}<Waits item={item} now={now} />{total > 0 && item.phase === "confirm" && <> · {t`已核对 ${n} / ${total}`}</>}</>}
+      <Panel tone={tone} title={line || phase} note={<>{[item.trigger_id && t`定时任务`, phase && !line.includes(phase) && phase].filter(Boolean).map((x) => <span key={x as string}>{x} · </span>)}<Waits item={item} now={now} />{total > 0 && item.phase === "confirm" && <> · {t`你已核对 ${n} / ${total}`}</>}</>}
         foot={acts.length || more?.length || item.thread_id || path ? (
           <Buttons own={own} acts={acts} more={more} lead={item.sign_in && item.thread_id && data.can_answer && <SignInThere thread={item.thread_id} />}>
             {toReview && total > 0 && <Button data-goes onClick={toReview}>{t`逐项验收`}</Button>}

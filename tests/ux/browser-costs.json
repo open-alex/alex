@@ -23,7 +23,7 @@
   "compacted.spec.js": 4,
   "composer.spec.js": 18,
   "connectors.spec.js": 1,
-  "continue-trial.spec.js": 12,
+  "continue-trial.spec.js": 65,
   "conversation.spec.js": 27,
   "copy.spec.js": 56,
   "csv-attachments.spec.js": 1,

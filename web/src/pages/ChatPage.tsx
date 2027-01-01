@@ -10,6 +10,8 @@ import { BeforeBranch } from "@/components/chat/Branch";
 import { Composer, type Citable } from "@/components/chat/Composer";
 import { DirectoryWait } from "@/components/chat/DirectoryWait";
 import { CopyNotice } from "@/components/chat/CopyNotice";
+import { GoalBar } from "@/components/items/GoalBar";
+import { underWay } from "@/components/items/usePursuit";
 import { useDrop } from "@/components/chat/DropFiles";
 import { taskRuns, runFor } from "@/components/Subtasks";
 import { Talk, type TalkHandle } from "@/components/chat/Talk";
@@ -645,6 +647,8 @@ export function ChatPage() {
                         ? { full: t`设备没连上，话照样写，连上就发…`, compact: t`连上就发` }
                         : composerBlockedByDetach
                           ? { full: t`先点「交还给 Alex」，再在这里说`, compact: t`先交还给 Alex` }
+                          : underWay(detailQ.data?.goal?.pursuit) && !asked.length
+                            ? { full: t`补一句，目标不会断。说「停下」才停`, compact: t`补一句，目标不会断` }
                           : canStop && !turnOn
                             ? { full: t`接着说，不用等这些做完…`, compact: t`可继续说` }
                             : canStop
@@ -679,6 +683,7 @@ export function ChatPage() {
                             }}
                           />
                         ))}
+                        {detailQ.data?.goal && activeId && <GoalBar key={"goal" + activeId} of={detailQ.data.goal} thread={activeId} />}
                       </>
                     }
                     problem={errMsg}

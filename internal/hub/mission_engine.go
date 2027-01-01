@@ -28,30 +28,31 @@ var ErrMissionPaused = errors.New("mission is paused after consecutive failures"
 
 // MissionInstructRequest represents POST /api/v1/missions/{id}/instruct.
 type MissionInstructRequest struct {
-	boundedRound int
-	RetryOf      string             `json:"retry_of,omitempty"`
-	Revision     int                `json:"revision,omitempty"`
-	ResultID     domain.MessageID   `json:"result_id,omitempty"`
-	Failed       reviewSelection    `json:"failed,omitempty"`
-	RequestID    string             `json:"request_id,omitempty"`
-	ownerEntry   string             // where the owner said it, if they did
-	proved       bool               // see speaker
-	others       bool               // somebody else says it under a goal of the owner's
-	afterCut     bool               // the last turn broke off with its device
-	Instruction  string             `json:"instruction"`
-	Goal         string             `json:"goal,omitempty"`
-	Constraints  []string           `json:"constraints,omitempty"`
-	Milestones   []string           `json:"milestones,omitempty"`
-	AuthorID     string             `json:"-"`
-	Reason       string             `json:"reason,omitempty"`
-	ThreadID     domain.ThreadID    `json:"thread_id,omitempty"`
-	NodeName     string             `json:"node,omitempty"`
-	Tier         string             `json:"tier,omitempty"`
-	Harness      domain.HarnessKind `json:"harness,omitempty"`
-	Model        string             `json:"model,omitempty"`
-	Effort       string             `json:"effort,omitempty"`
-	CWD          string             `json:"cwd,omitempty"`
-	Resume       bool               `json:"resume,omitempty"`
+	goalRound   int                   // see pursue.go
+	tier        domain.PermissionMode // the most it may do, if nobody is there to say so
+	RetryOf     string                `json:"retry_of,omitempty"`
+	Revision    int                   `json:"revision,omitempty"`
+	ResultID    domain.MessageID      `json:"result_id,omitempty"`
+	Failed      reviewSelection       `json:"failed,omitempty"`
+	RequestID   string                `json:"request_id,omitempty"`
+	ownerEntry  string                // where the owner said it, if they did
+	proved      bool                  // see speaker
+	others      bool                  // somebody else says it under a goal of the owner's
+	afterCut    bool                  // the last turn broke off with its device
+	Instruction string                `json:"instruction"`
+	Goal        string                `json:"goal,omitempty"`
+	Constraints []string              `json:"constraints,omitempty"`
+	Milestones  []string              `json:"milestones,omitempty"`
+	AuthorID    string                `json:"-"`
+	Reason      string                `json:"reason,omitempty"`
+	ThreadID    domain.ThreadID       `json:"thread_id,omitempty"`
+	NodeName    string                `json:"node,omitempty"`
+	Tier        string                `json:"tier,omitempty"`
+	Harness     domain.HarnessKind    `json:"harness,omitempty"`
+	Model       string                `json:"model,omitempty"`
+	Effort      string                `json:"effort,omitempty"`
+	CWD         string                `json:"cwd,omitempty"`
+	Resume      bool                  `json:"resume,omitempty"`
 }
 
 // MissionInstructResult reports the persisted mailbox entry and whether it was dispatched immediately.
@@ -173,8 +174,9 @@ func (h *Hub) InstructMission(ctx context.Context, missionID domain.MissionID, r
 	}
 
 	item := store.MissionMailboxItem{
-		BoundedRound: req.boundedRound,
-		ResultID:     req.ResultID, Failed: req.Failed, RetryOf: req.RetryOf,
+		GoalRound:  req.goalRound,
+		Permission: req.tier,
+		ResultID:   req.ResultID, Failed: req.Failed, RetryOf: req.RetryOf,
 		ThreadID: req.ThreadID, RequestID: req.RequestID, RequestHash: hash,
 		Instruction: instruction,
 		Goal:        req.Goal,
@@ -202,11 +204,14 @@ func (h *Hub) InstructMission(ctx context.Context, missionID domain.MissionID, r
 	if review && c.Revision == 0 {
 		c.Revision = m.CurrentRevisionNo
 	}
-	if req.boundedRound > 1 && !continuationCurrent(ctx, h, missionID, req.RequestID, req.boundedRound) {
-		h.missionMu.Unlock()
-		return MissionInstructResult{}, store.ErrStaleControl
+	if req.goalRound > 0 {
+		if !pursuitOf(ctx, h, missionID).due(req.RequestID) {
+			h.missionMu.Unlock()
+			return MissionInstructResult{}, store.ErrStaleControl
+		}
+		c.Revision = m.CurrentRevisionNo
 	}
-	if review || req.boundedRound > 1 || (req.ownerEntry != "" || req.AuthorID == handoverAuthor && brokeOff(c, req.afterCut)) && controlHeld(h, c) {
+	if review || req.goalRound > 0 || (req.ownerEntry != "" || req.AuthorID == handoverAuthor && brokeOff(c, req.afterCut)) && controlHeld(h, c) {
 		// An explicit owner instruction supersedes a wait or a stalled
 		// attempt, and what he handed over goes on where it broke off. Cancel the old condition and queue its replacement in
 		// one transaction, retaining the caller's idempotency key.
@@ -224,7 +229,7 @@ func (h *Hub) InstructMission(ctx context.Context, missionID domain.MissionID, r
 		}
 		now := h.now()
 		resumeState(&c, thread, now, false)
-		_, err = h.store.ChangeControl(ctx, missionID, store.ControlChange{State: c, FinishWait: c.WaitID, Enqueue: &item, Override: !review && req.boundedRound == 0, Now: now})
+		_, err = h.store.ChangeControl(ctx, missionID, store.ControlChange{State: c, FinishWait: c.WaitID, Enqueue: &item, Override: !review && req.goalRound == 0, Now: now})
 		if err == nil {
 			h.publishControl(missionID)
 			outstanding, _ := h.store.ListMissionMailbox(ctx, missionID)
@@ -394,7 +399,6 @@ func (h *Hub) dispatchNextMissionItemLocked(ctx context.Context, missionID domai
 		prompt += answeredWait(ctx, h, claimed.WaitID)
 	}
 	sendReq := SendRequest{
-		boundedWork:    claimed.BoundedRound > 0,
 		missionItemID:  claimed.ID,
 		Channel:        "mission",
 		ExternalChatID: "mission-" + string(m.ID),
@@ -427,8 +431,10 @@ func (h *Hub) dispatchNextMissionItemLocked(ctx context.Context, missionID domai
 			inHisName(ctx, h, &sendReq, claimed.WaitID)
 		}
 	}
-	if claimed.AuthorID == handoverAuthor {
+	if claimed.AuthorID == handoverAuthor || claimed.AuthorID == goalAuthor {
 		sendReq.coordinator, sendReq.controlNotice = true, controlNotice(*claimed)
+	}
+	if claimed.AuthorID == handoverAuthor {
 		sendReq.begun.From, _, _ = goingOn(ctx, h)
 	}
 	sendReq.ownerEntry = claimed.OwnerEntry
@@ -628,7 +634,6 @@ func (h *Hub) RecoverMissionMailboxes(ctx context.Context) (int, error) {
 	if err := returnSteps(ctx, h); err != nil {
 		return 0, err
 	}
-	recoverContinuations(ctx, h)
 	if err := dropProposals(ctx, h); err != nil {
 		return 0, err
 	}
@@ -779,8 +784,11 @@ func surelyOver(ctx context.Context, h *Hub, it store.MissionMailboxItem) error 
 // The user owns the instruction once. Later wakeups and automatic repairs
 // belong to the Hub. Only internally enqueued control items carry a revision.
 func controlNotice(item store.MissionMailboxItem) string {
-	if item.BoundedRound > 0 {
-		return say.T("按你的交代接着做，第 %d 轮，最多 8 轮。", item.BoundedRound)
+	if item.AuthorID == goalAuthor {
+		if item.Reason != "" {
+			return say.T("接着推目标，第 %d 轮。还差：%s", item.GoalRound, plainLabel(item.Reason, 300))
+		}
+		return say.T("接着推目标，第 %d 轮。", item.GoalRound)
 	}
 	if item.AuthorID == handoverAuthor {
 		return say.T("Alex 接着做这一件，只做一轮，做完等你看。")

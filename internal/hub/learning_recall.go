@@ -22,7 +22,7 @@ type turnEvidence struct {
 func turnKnowledge(ctx context.Context, h *Hub, req SendRequest, th domain.Thread, owner *ownerContext, privateTurn bool) (turnEvidence, error) {
 	defer during(ctx, tookMemory)()
 	var evidence turnEvidence
-	if !privateTurn || !owner.Shared || req.firing != nil || req.boundedWork || !h.localProfileAllowed(ctx, th) {
+	if !privateTurn || !owner.Shared || req.firing != nil || !h.localProfileAllowed(ctx, th) {
 		return evidence, nil
 	}
 	notes, stamp, err := topicExcerpts(ctx, h, th)

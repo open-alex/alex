@@ -166,7 +166,7 @@ func ofStep(it store.MissionMailboxItem) speaker {
 	switch {
 	case it.OwnerEntry != "":
 		return speaker{Name: theOwner, Proved: it.Proved}
-	case it.Advance != nil || it.ControlRevision != 0 || it.AuthorID == handoverAuthor:
+	case it.Advance != nil || it.ControlRevision != 0 || it.AuthorID == handoverAuthor || it.AuthorID == goalAuthor:
 		return speaker{Name: itself, Proved: it.Proved}
 	}
 	author := it.AuthorID

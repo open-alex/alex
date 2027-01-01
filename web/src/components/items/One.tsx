@@ -54,8 +54,8 @@ export function useOne(item: Item, all: ProgressSnapshot | undefined, filed: { p
   const goal = item.id.startsWith("mis_") ? item.id : item.ids.find((id) => id.startsWith("mis_"));
   const detail = useQuery({
     queryKey: ["mission", goal], queryFn: () => api.missionDetail(goal!), enabled: !!goal,
-    // A continuation says itself when it turns. Its whole record is not downloaded again and again in between.
-    refetchInterval: (q) => q.state.data?.mailbox?.some((m) => !m.bounded_round && ["in_flight", "pending", "needs_review"].includes(m.status)) ? 2000 : false,
+    // A goal that is pursued says itself when it turns. Its whole record is not downloaded again and again in between.
+    refetchInterval: (q) => q.state.data?.mailbox?.some((m) => !m.goal_round && ["in_flight", "pending", "needs_review"].includes(m.status)) ? 2000 : false,
   });
   const made = useQuery({ queryKey: ["results", { mission: goal }], queryFn: () => api.results({ mission: goal }), enabled: !!goal });
   const numbers = [...new Set([...item.results.map((r) => r.id), ...item.ids.filter((id) => id.startsWith("res_")), ...made.data?.results.map((r) => r.id) ?? []])];

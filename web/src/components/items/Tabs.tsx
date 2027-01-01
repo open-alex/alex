@@ -220,7 +220,7 @@ export function Progress({ it, open, item }: Part) {
           {past.length > 0 && <Fold name={t`早先等过的`} note={older.hasNextPage ? undefined : past.length}><Rows>{past.map((w) => <Row key={w.id} title={w.title} note={<WaitContext wait={w} compact full />} />)}</Rows>{older.hasNextPage && <Button variant="ghost" loading={older.isFetchingNextPage} onClick={() => void older.fetchNextPage()}>{t`再看更早的`}</Button>}</Fold>}
         </Sec>
       )}
-      {mission?.continuation && <Rounds key={mission.continuation.id} data={mission} />}
+      {mission?.pursuit && <Rounds key={mission.pursuit.id} data={mission} mine={it.mine} />}
       {mission && <Sec name={t`执行记录`} note={mails.length ? undefined : t`尚无执行记录。`}>{(all ? mails : mails.slice(0, SOME)).map((mail) => <MailRow key={mail.id} mail={mail} device={device(mail.node_id)} reads={it.mine} />)}</Sec>}
       {mails.length > SOME && !all && <Flex className="k-head -mt-6"><Button variant="ghost" onClick={() => setAll(true)}>{t`更早的 ${mails.length - SOME} 条`}</Button></Flex>}
       {!mission && !shown.length && !waits.length && <Empty title={t`过程都在对话里`} note={t`这件事没有单独立目标，做的每一步都写在原来的对话里。`} action={item.thread ? <Go variant="secondary" to={"/c/" + item.thread}>{t`打开对话`}</Go> : undefined} />}

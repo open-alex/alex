@@ -226,7 +226,7 @@ func TestAWordToCommitGoesNoFurther(t *testing.T) {
 		r.git("commit -qm both calc_test.go")
 		head := r.git("rev-parse HEAD")
 		first, _ := r.say("说明你盯到写完，先别提交，我要看", nil)
-		mid := asks(t, r.h, protocol.DispatchCommandParams{SessionID: first.SessionID}, map[string]any{"action": "goal", "goal": "说明写完"})["mission_id"].(string)
+		mid := asks(t, r.h, protocol.DispatchCommandParams{SessionID: first.SessionID}, map[string]any{"action": "goal", "hold": true, "goal": "说明写完"})["mission_id"].(string)
 		r.put(r.repo, "README.md", "说明\n")
 		r.ends(first)
 		r.comesTo(first, "等你", keptWhy)
