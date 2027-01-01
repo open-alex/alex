@@ -169,7 +169,7 @@ func waitForQuota(ctx context.Context, h *Hub, th domain.Thread, sess domain.Ses
 		}
 		return tell(plain), false, nil
 	}
-	w := limitWait{Turn: it.ID, Said: ledTo(ctx, h, it.InputID), Next: domain.MessageID(domain.NewID("msg")), At: h.now(), Until: time.Unix(broke.resets, 0).UTC(), Round: 1, Copy: sess.WorktreePath, last: last}
+	w := limitWait{Turn: it.ID, Said: h.store.CameOf(ctx, it.InputID), Next: domain.MessageID(domain.NewID("msg")), At: h.now(), Until: time.Unix(broke.resets, 0).UTC(), Round: 1, Copy: sess.WorktreePath, last: last}
 	if len(input.parts) > 1 || len(acts) > 0 {
 		w.Parts = input.parts
 	}
@@ -288,19 +288,11 @@ func requestIn(ctx context.Context, h *Hub, id domain.MessageID) (words string, 
 	return words, err == nil, err
 }
 
-// ledTo is the message that a turn came of. Where it went to the device that has its
-// repository, the same words were said there in another one.
-func ledTo(ctx context.Context, h *Hub, turn domain.MessageID) domain.MessageID {
-	_ = h.store.Reader().QueryRowContext(ctx, `SELECT f.id FROM messages t JOIN messages f ON f.thread_id=t.thread_id AND f.rowid<=t.rowid AND f.sender_id<>'handoff'
- WHERE t.id=? AND EXISTS(SELECT 1 FROM instructions i WHERE json_extract(i.item,'$.input_message_id')=f.id) ORDER BY f.rowid DESC LIMIT 1`, turn).Scan(&turn)
-	return turn
-}
-
 // wentOnWith tells whether a turn is one that Alex began after a limit, and what had
 // waited there last.
 func wentOnWith(ctx context.Context, h *Hub, tid domain.ThreadID, turn domain.MessageID) (was limitWait, on bool) {
 	raw, err := h.store.GetSystemState(ctx, limitWaitKey+string(tid))
-	on = err == nil && json.Unmarshal([]byte(raw), &was) == nil && was.Next != "" && was.Next == ledTo(ctx, h, turn)
+	on = err == nil && json.Unmarshal([]byte(raw), &was) == nil && was.Next != "" && was.Next == h.store.CameOf(ctx, turn)
 	return was, on
 }
 
@@ -332,7 +324,7 @@ func undone(ctx context.Context, h *Hub, tid domain.ThreadID, was limitWait, tur
 	}
 	asked := slices.Clone(was.Asked)
 	for _, b := range since {
-		first := ledTo(ctx, h, b.with)
+		first := h.store.CameOf(ctx, b.with)
 		if first == was.Next {
 			first = ""
 		}

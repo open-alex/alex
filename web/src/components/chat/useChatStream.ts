@@ -46,7 +46,7 @@ function snapshot(detail?: Detail): Paragraph {
     at: detail?.live_draft_at,
     revision: detail?.live_draft_revision ?? 0,
     text: detail?.live_draft ?? "",
-    input: detail?.live_draft_id ? detail.messages?.filter((m) => m.SenderType === "user").at(-1)?.ID : undefined,
+    input: detail?.live_draft_id ? detail.messages?.filter((m) => m.SenderType === "user" && m.SenderID !== "handoff").at(-1)?.ID : undefined,
   };
 }
 

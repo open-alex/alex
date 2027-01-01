@@ -1430,8 +1430,8 @@ func (h *Hub) processNodeEvent(ctx context.Context, ev protocol.NodeEventParams)
 		h.mu.Lock()
 		input := h.turnPrompt[sess.ID]
 		structured := sess.Harness == domain.HarnessCC && input.recognition != nil
-		if n := len(input.words); n > 0 {
-			busPayload["input_message_id"] = input.words[n-1].ID
+		if input.said != "" {
+			busPayload["input_message_id"] = input.said
 		}
 		h.mu.Unlock()
 		if structured {

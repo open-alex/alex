@@ -287,7 +287,7 @@ type timeline struct {
 	talks    map[domain.ThreadID]*store.Talk
 	rows     map[domain.ThreadID]map[domain.MessageID][]*timelineRow // by the message they stand at
 	live     map[string]livePlace                                    // by turn
-	open     map[domain.MessageID]bool                               // what still stands there, by the sentence behind it
+	open     map[domain.MessageID]domain.MessageID                   // what puts away what still stands there, by the sentence behind it
 	routes   map[domain.ThreadID]map[domain.MessageID]store.Route
 	topics   map[domain.ThreadID]*store.Topic
 	noMatter map[domain.ThreadID]bool
@@ -297,7 +297,7 @@ type timeline struct {
 
 func newTimeline(ctx context.Context, h *Hub) (*timeline, error) {
 	b := &timeline{desk: readDesk(ctx, h), h: h, talks: map[domain.ThreadID]*store.Talk{}, rows: map[domain.ThreadID]map[domain.MessageID][]*timelineRow{},
-		live: map[string]livePlace{}, open: map[domain.MessageID]bool{}, routes: map[domain.ThreadID]map[domain.MessageID]store.Route{}, topics: map[domain.ThreadID]*store.Topic{}, noMatter: map[domain.ThreadID]bool{}, asked: map[string]*choiceView{}}
+		live: map[string]livePlace{}, open: map[domain.MessageID]domain.MessageID{}, routes: map[domain.ThreadID]map[domain.MessageID]store.Route{}, topics: map[domain.ThreadID]*store.Topic{}, noMatter: map[domain.ThreadID]bool{}, asked: map[string]*choiceView{}}
 	live, err := h.store.LiveTurns(ctx, "")
 	again, e := yetToBegin(ctx, h, "")
 	if err = cmp.Or(err, e); err != nil {
@@ -329,12 +329,12 @@ func newTimeline(ctx context.Context, h *Hub) (*timeline, error) {
 	}
 	for _, f := range failed {
 		if f.waits {
-			b.open[domain.MessageID(f.Message)] = true
+			b.open[h.store.CameOf(ctx, domain.MessageID(f.Message))] = domain.MessageID(f.Message)
 		}
 	}
 	for _, c := range ends {
 		if !c.seen && c.mission == "" {
-			b.open[domain.MessageID(c.ask)] = true
+			b.open[h.store.CameOf(ctx, domain.MessageID(c.ask))] = domain.MessageID(c.ask)
 		}
 	}
 	return b, nil
@@ -508,9 +508,7 @@ func (b *timeline) ends(talk *store.Talk, steps []*talkStep, said []store.TalkLi
 			if step.broke != nil {
 				row.line, row.ID = *step.broke, string(step.broke.ID)
 			}
-			if b.open[step.input] {
-				row.Open = step.input
-			}
+			row.Open = b.open[step.input]
 		case step.answer == nil && (step.turn != nil || step.told == "") && row.Choice == nil:
 			continue
 		}
@@ -697,7 +695,7 @@ func (b *timeline) fill(ctx context.Context, rows []*timelineRow) error {
 				stop = whyStopped(string(domain.SessionFailed), "", b.h.now())
 			}
 			w, waits := b.limits[r.Thread.ID]
-			if waits = waits && r.step.input == w.last.Item.InputID; waits {
+			if waits = waits && r.step.input == b.h.store.CameOf(ctx, w.last.Item.InputID); waits {
 				stop = w.told(ctx, b.h, stop)
 			} else if r.Open != "" {
 				stop = explainManualQuota(ctx, b.h, r.Thread.ID, text.ID, text.Content, stop)
