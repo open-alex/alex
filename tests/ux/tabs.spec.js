@@ -139,7 +139,7 @@ test("选中的标签填了底色，左栏收起后内容到窗口左边", async
   await capture(page, "left-off");
   await page.reload();
   await expect(chosen(page)).toBeVisible();
-  expect((await join())[2], "收着也记得").toBe(8);
+  expect((await join())[2], "收着也记得").toBe(0);
   await page.getByRole("button", { name: "打开左侧栏" }).click();
   await expect.poll(async () => (await join())[2]).toBe(256);
 });
