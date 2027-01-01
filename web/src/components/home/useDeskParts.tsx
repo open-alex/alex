@@ -2,6 +2,7 @@ import { useQueries } from "@tanstack/react-query";
 import { useLocation } from "wouter";
 import type { ReactNode } from "react";
 import { api, type DraftCuts, type TimelineRow, type TimelineWhole, type ToolRunSummary } from "@/api/client";
+import { useDraftPlace } from "@/components/chat/liveTail";
 import { compareTime, cutWords, separateRuns, turnParts } from "@/components/chat/LiveExecutionTimeline";
 import { RunPart } from "@/components/chat/RunPart";
 import { useDeskTrace } from "./DeskControls";
@@ -20,13 +21,14 @@ export function useDeskParts(rows: TimelineRow[], settled: Set<string>) {
   const running = rows.find((r) => r.thread.desk && active(r)) ??
     rows.find((r, i) => active(r) && crosses(r, i, rows.length));
   const live = useLiveTurn(running?.thread.id ?? "", running?.id ?? "");
-  const show = useDeskTrace(rows.find((r) => r.thread.desk)?.thread.id ?? "");
-  const before = new Map<string, ReactNode[]>();
-  const split = new Map<string, string>();
   const first = new Map<string, number>();
   rows.forEach((r, i) => {
     if (r.turn && !first.has(r.turn)) first.set(r.turn, i);
   });
+  const draft = useDraftPlace(live.stream, live.detail?.cuts, running?.turn ? rows.slice(first.get(running.turn)! + 1) : []);
+  const show = useDeskTrace(rows.find((r) => r.thread.desk)?.thread.id ?? "");
+  const before = new Map<string, ReactNode[]>();
+  const split = new Map<string, string>();
   // Keep the common case lazy. Only fetch a finished process for which
   // another line intervenes between the question and its result.
   const crossed = rows.filter((r, i) => {
@@ -39,26 +41,25 @@ export function useDeskParts(rows: TimelineRow[], settled: Set<string>) {
     return { queryKey: ["timelineRow", id], queryFn: ({ signal }: { signal: AbortSignal }) => api.timelineRow(id, signal), staleTime: 60_000 };
   }) });
 
-  function put(turn: string, end: number, steps: ToolRunSummary[], wrote: TimelineWhole["before"], session: string, cuts: DraftCuts | undefined, draftId: string, text: string, draftAt?: string) {
+  function put(turn: string, end: number, steps: ToolRunSummary[], wrote: TimelineWhole["before"], session: string, cuts: DraftCuts | undefined, draftId: string, text: string, above?: string) {
     const start = first.get(turn)!;
     const markers = rows.slice(start + 1, end);
     const cut = cutWords(cuts, markers.map((m) => m.id));
     const draft = cut.remaining(draftId, text);
     const words = wrote?.map((w) => ({ ...w, text: cut.remaining(w.id, w.text) }));
     const { before: parts, tail } = separateRuns(steps.map(cut.step), markers);
-    const draftEnd = draft === text && draftAt && draft && markers.find((m) => compareTime(draftAt, m.at) < 0);
     for (let i = 0; i < markers.length; i++) {
       const marker = markers[i]!;
       const chunk = parts.get(marker.id) ?? [];
       const answers = (words ?? []).filter((a) => a.at && compareTime(a.at, marker.at) < 0 && (i === 0 || compareTime(a.at, markers[i - 1]?.at) >= 0));
-      const text = [...answers.map((a) => a.text), cut.before.get(marker.id) ?? (draftEnd === marker ? draft : "")].filter(Boolean).join("\n\n");
-      if (!chunk.length && !text) continue;
+      const text = [...answers.map((a) => a.text), cut.before.get(marker.id)].filter(Boolean).join("\n\n");
+      if (!chunk.length && !text && above !== marker.id) continue;
       const nodes = before.get(marker.id) ?? [];
-      nodes.push(<RunPart key={turn + marker.id} turn={turn} boundary={marker.id} steps={chunk} text={text} session={session}
+      nodes.push(<RunPart key={turn + marker.id} turn={turn} boundary={marker.id} steps={chunk} text={text} live={above === marker.id ? live.stream : undefined} session={session}
         source={i ? rows[start]?.text : undefined} onOpenDiff={() => show && rows[start]?.thread.desk ? show("") : navigate(`/c/${rows[start]!.thread.id}`)} />);
       before.set(marker.id, nodes);
     }
-    return { tail, draft: draftEnd ? "" : draft ?? "", last: markers.at(-1) };
+    return { tail, draft, last: markers.at(-1) };
   }
 
   crossed.forEach((row, index) => {
@@ -72,8 +73,8 @@ export function useDeskParts(rows: TimelineRow[], settled: Set<string>) {
   const turn = running.turn;
   const all = [...live.wrote.flatMap((w) => w.steps), ...live.tail];
   const wrote = live.wrote.map(({ message }) => ({ id: message.ID, text: message.Content, at: message.CreatedAt }));
-  const { tail, draft, last } = put(turn, rows.length, all, wrote, live.detail?.session?.ID ?? "", live.detail?.cuts, live.draftId, live.liveDraft, live.draftAt);
+  const { tail, last } = put(turn, rows.length, all, wrote, live.detail?.session?.ID ?? "", live.detail?.cuts, draft.id, draft.before, draft.above);
   const remaining = live.wrote.filter(({ message }) => !last || compareTime(message.CreatedAt, last.at) >= 0)
     .map(({ message, steps }) => ({ message, steps: tail.filter((s) => steps.some((w) => w.id === s.id)) }));
-  return { before, split, running, live, rest: { wrote: remaining, tail: tail.filter((s) => live.tail.some((w) => w.id === s.id)), liveDraft: draft } };
+  return { before, split, running, live, rest: { wrote: remaining, tail: tail.filter((s) => live.tail.some((w) => w.id === s.id)), from: draft.from } };
 }

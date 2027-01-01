@@ -8,7 +8,7 @@ import { useChatStream } from "@/components/chat/useChatStream";
 export function useLiveTurn(thread: string, first: string) {
   const query = useQuery({ queryKey: ["thread", thread, ""], enabled: !!thread, queryFn: ({ signal }) => api.threadDetail(thread, "", signal) });
   const detail = query.data;
-  const { liveDraft, draftId, draftAt, liveTools, activity } = useChatStream(thread, detail, query.dataUpdatedAt);
+  const { liveTools, stream } = useChatStream(thread, detail, query.dataUpdatedAt);
 
   const { wrote, tail } = useMemo(() => {
     const msgs = detail?.messages ?? [];
@@ -30,7 +30,7 @@ export function useLiveTurn(thread: string, first: string) {
   const held = where && where.state !== "running" ? where.text : "";
   const pending = (detail?.approvals ?? []).filter((a) => a.Status === "pending");
   return {
-    detail, readAt: query.dataUpdatedAt, wrote, tail, liveDraft, draftId, draftAt, activity, held, pending,
+    detail, readAt: query.dataUpdatedAt, wrote, tail, stream, held, pending,
     /** 还没读到的时候，时间线说它在跑，就是在跑。 */
     atWork: !detail || status === "running" || detail.thread.Status === "running" || detail.thread.Status === "starting" || detail.thread.Status === "queued" || !!held || status === "waiting_approval",
     since: detail?.messages?.find((m) => m.ID === first)?.CreatedAt,

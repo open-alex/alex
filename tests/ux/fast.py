@@ -34,6 +34,7 @@ FEATURE_FLOWS = {
     r"/(?:decide/(?:route[.]go|cases[.]json)|hub/(?:assessment_route|router|classifier)[_.])": {"classifier"},
     r"flow-?dialog|agent-(?:tree|fleet)|/parallel(?:_test)?[.]go|/(?:talktop|talk|chatpage)[.]tsx|/hub/(?:threads_http|origin)[.]go": {"work-flow"},
     r"/(?:usechatstream|useevents)[.]ts$": {"stream", "rereads"},
+    r"/(?:usechatstream|livetail|talk|process|runpart|doingrow|usedeskparts)[.]tsx?$": {"live-tail"},
     r"/(?:usagecost[.]ts|telemetry/|(?:telemetrypage|contextusagering|execsheet|modelspage)[.]tsx)": {"usage", "usage-work"},
     r"/(?:store_telemetry|usage_work|claude_usage|budget|hub/(?:rsi|budget_rsi_litestream|intake)|adapter/pi|protocol/adapter|node/(?:daemon|ask_once|outsider))(?:_test)?[.]go": {"usage", "usage-work"},
     r"/(?:hub/(?:missions_http|timeline)|store/(?:store_mission|mission_run|timeline))(?:_test)?[.]go|/(?:taskoutcome|missionreply|markdownmessage|answer|answerrow|resultrow|words|talk|tablereader)[.]tsx": {"partial-table"},
