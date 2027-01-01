@@ -26,8 +26,10 @@ export async function openItem(page, text, { view = "all", state, site = "", pat
   const row = (text.first ? text : itemRow(page, text)).first();
   await expect(row).toBeVisible();
   if (state) await expect(row).toHaveAttribute("data-state", state);
-  const id = await row.getAttribute("data-item");
+  // 清单分三处读，成果读到以后，同一行会从对话的编号换成成果的。所以记的是点下去那一刻它的编号。
+  await page.evaluate(() => addEventListener("click", (e) => { window.clickedItem = e.target.closest("[data-item]")?.dataset.item; }, { capture: true, once: true }));
   await row.getByRole("button").first().click();
+  const id = await page.evaluate(() => window.clickedItem);
   await expect(page).toHaveURL(new RegExp("/missions/" + id.replace(/[^\w]/g, ".")));
   await expect(openedItem(page)).toBeVisible();
   return openedItem(page);

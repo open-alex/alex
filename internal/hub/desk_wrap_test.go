@@ -399,6 +399,33 @@ func TestDeskWrapDoneMarkWithASpace(t *testing.T) {
 	}
 }
 
+// What he had decided, and was marked as done, went on waiting for him.
+func TestDeskWrapDoneMarkOnWhatWasHis(t *testing.T) {
+	for name, mark := range map[string]string{"behind the number": "! ", "with a space": " ! "} {
+		t.Run(name, func(t *testing.T) {
+			h := newTestHub(t)
+			mac := newStopDevice(t, h, "mac")
+			chat(t, h, "告警太多", nil)
+			first := mac.dispatched(1)
+			mac.works(first, "work")
+			asks(t, h, first, map[string]any{"action": "wrap", "need_owner": []string{"定下三条规则改不改"}})
+			mac.answers(first, "改不改？")
+			asked := wrapRows(t, h)["定下三条规则改不改"]
+			if asked.State != resultOwner {
+				t.Fatalf("%+v", asked)
+			}
+			chat(t, h, "都改", map[string]string{"thread_id": string(first.ThreadID)})
+			second := mac.dispatched(2)
+			mac.works(second, "work")
+			asks(t, h, second, map[string]any{"action": "wrap", "need_owner": []string{"#" + asked.ID[4:12] + mark + "三处都改了，不用你操作"}})
+			mac.answers(second, "都改了。")
+			if got := wrapRows(t, h)["三处都改了，不用你操作"]; got.State != "replied" || got.ID != asked.ID {
+				t.Fatalf("%+v", wrapRows(t, h))
+			}
+		})
+	}
+}
+
 func TestDeskWrapReconcile(t *testing.T) {
 	h := newTestHub(t)
 	mac := newStopDevice(t, h, "mac")

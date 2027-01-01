@@ -115,3 +115,32 @@ func TestProjectUnlinkWholeRepository(t *testing.T) {
 		t.Fatal("stale unlink changed the project")
 	}
 }
+
+// He scanned a new device by itself, and the repositories of all the others were gone.
+func TestScanKeepsTheDevicesNotPicked(t *testing.T) {
+	h := newTestHub(t)
+	ctx := t.Context()
+	s := repositoryState{}
+	for _, id := range []domain.NodeID{"away", "gone", "again", "new"} {
+		if err := h.store.UpsertNode(ctx, domain.Node{ID: id, Name: string(id)}); err != nil {
+			t.Fatal(err)
+		}
+		if id != "new" {
+			repo := protocol.RepositoryIdentity{Path: "/app", Main: "/app"}
+			s.Nodes = append(s.Nodes, repositoryNode{Node: id, Name: string(id), Data: protocol.RepositoryInventory{Roots: 1, Copies: []protocol.RepositoryIdentity{repo}}})
+		}
+	}
+	if err := h.store.DeleteNode(ctx, "gone"); err != nil {
+		t.Fatal(err)
+	}
+	got, err := h.discover(ctx, s, []domain.NodeID{"new", "again"}, false)
+	if err != nil || len(got.Nodes) != 3 {
+		t.Fatal(got.Nodes, err)
+	}
+	for i, want := range []domain.NodeID{"away", "again", "new"} {
+		row := got.Nodes[i]
+		if row.Node != want || (len(row.Data.Copies) == 1) != (want != "new") || (row.Data.Problem == "") != (want == "away") {
+			t.Errorf("%s: %+v", want, row)
+		}
+	}
+}
