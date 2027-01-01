@@ -1,7 +1,11 @@
 import { test, expect, capture } from "./fixture.js";
 
 // 原型没有画的那些页，只换外框、字体和颜色：顶上一条，左边是它在菜单上的图标和名字，右边是这一页能做的。
+<<<<<<< HEAD
 const HEADS = [["/missions", "事项"], ["/progress", "全部进度"], ["/projects", "项目"], ["/repositories", "仓库"], ["/results", "成果"], ["/nodes", "设备"], ["/knowledge", "知识库"], ["/channels", "渠道"], ["/profiles", "机器人档案"]];
+=======
+const HEADS = [["/missions", "事项"], ["/progress", "全部进度"], ["/repositories", "仓库"], ["/results", "成果"], ["/nodes", "设备"], ["/channels", "渠道"], ["/profiles", "机器人档案"], ["/models", "模型与执行器"]];
+>>>>>>> feat/ui-v6
 
 for (const [width, theme] of [[1440, "light"], [1066, "dark"], [390, "light"]])
   test.describe(`域名入口 ${width} ${theme}`, () => {
@@ -22,7 +26,11 @@ for (const [width, theme] of [[1440, "light"], [1066, "dark"], [390, "light"]])
           await expect(head.getByRole("button", { name: "配对设备" })).toBeInViewport();
         } else {
           const mark = await head.locator("svg").first().boundingBox();
+<<<<<<< HEAD
           const preferences = ["/missions", "/progress", "/channels", "/projects", "/repositories", "/results", "/knowledge"].includes(path);
+=======
+          const preferences = ["/missions", "/progress", "/models", "/channels", "/repositories", "/results"].includes(path);
+>>>>>>> feat/ui-v6
           const { height, y } = await head.boundingBox();
           marks.push({ path, x: mark.x, y: mark.y + mark.height / 2 - (y + height / 2) });
           expect(height, path).toBe(preferences ? 56 : width === 390 ? 52 : 48);

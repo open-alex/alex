@@ -52,7 +52,7 @@ export function App() {
           <Route path="/nodes/:nodeId" component={NodeDetailPage} />
           <Route path="/nodes/:nodeId/sessions/:source/:sessionId" component={OutsidePage} />
           <Route path="/models"><NowInSettings section="tiers" /></Route>
-          <Route path="/knowledge" component={KnowledgePage} />
+          <Route path="/knowledge/:recordId?" component={KnowledgePage} />
           <Route path="/settings" component={SettingsPage} />
           <Route path="/health" component={RunPage} />
           <Route path="/telemetry" component={OldTelemetry} />

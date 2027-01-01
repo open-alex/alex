@@ -1,4 +1,4 @@
-import { test, expect, visit, chooseSetting, capture, openSearch } from "./fixture.js";
+import { test, expect, visit, capture, openSearch } from "./fixture.js";
 import { within } from "./home.js";
 
 const pageURL = "/health?view=day", oldURL = "/telemetry?section=daily";
@@ -16,7 +16,7 @@ async function requestRecord(request, prompt, thread_id) {
 
 for (const width of [390, 1440]) test.describe("域名 " + width, () => {
   test.use({ entry: "domain", viewport: {width, height: 880} });
-  test("从设置开启每日反馈，核对话题和搁置事项，回到原话，重启后关闭", async ({ page, request, site, hubHome }) => {
+  test("从运行页开启每日反馈，核对话题和搁置事项，回到原话，重启后关闭", async ({ page, request, site, hubHome }) => {
     test.setTimeout(45000);
     const root = await requestRecord(request, "核对四月流水");
     await requestRecord(request, "再核对退款", root);
@@ -29,8 +29,8 @@ for (const width of [390, 1440]) test.describe("域名 " + width, () => {
       db.prepare("UPDATE missions SET updated_at=?,created_at=? WHERE id=?").run(old,old,mission.ID);
     });
     await page.goto("/c");
-    await visit(page, "设置");
-    await chooseSetting(page, entry);
+    await visit(page, "运行");
+    await page.getByRole("tab", { name: entry, exact: true }).click();
     await expect(page).toHaveURL(pageURL);
     await expect(switcher(page)).toBeEnabled();
     await expect(switcher(page)).not.toBeChecked();
