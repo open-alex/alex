@@ -9,7 +9,7 @@ import { Find, Pick } from "@/components/kit/form";
 import { Flex, Stack, Text } from "@/components/kit/layout";
 import { Markdown } from "@/components/kit/markdown";
 import { Detail, Filter, Labeled, Sec, Split, Tools } from "@/components/kit/page";
-import { Empty, Facts, Group, Menu, Row, Tag, type Tone } from "@/components/kit/parts";
+import { Empty, Facts, Menu, Row, Tag, type Tone } from "@/components/kit/parts";
 import { usePhone } from "@/components/look/Look";
 import { clockTime } from "@/lib/workStatus";
 import { useDoing } from "@/lib/useDoing";
@@ -26,8 +26,8 @@ export function Library({ data }: { data: Knowledge }) {
   const narrow = (to: Partial<typeof on>) => at.go("", { view: "all", ...on, ...to }, true);
   const projects = [...new Map(data.items.map((it) => it.point).filter((p) => p && projectOf(p)).map((p) => [projectOf(p!)!, p!.Project])).entries()];
   const list = data.items.filter((it) => (!kind || it.group === kind) && (!project || (it.point && projectOf(it.point) === project)) && finds(word, it));
-  // 做完的事写成的结论排在后面：平时找的多半是一直在用的那几条。
-  const kept = list.filter((it) => it.group !== "archive"), done = list.filter((it) => it.group === "archive"), rows = [...kept, ...done];
+  // 平时只列还会用上的。做完的事写成的结论，搜到了、点名要看，或者只有它们的时候才列。
+  const kept = list.filter((it) => it.group !== "archive"), done = list.length - kept.length, rows = word || kind || !kept.length ? list : kept;
   const other = data.all.find((d) => d.id === at.id) ?? data.said.find((p) => p.ID === at.id);
   const chosen = data.items.find((it) => it.id === at.id), now = chosen ?? (at.id ? undefined : rows[0]);
   const row = (it: Item) => (
@@ -46,9 +46,8 @@ export function Library({ data }: { data: Knowledge }) {
           {projects.length > 0 && <Labeled name={t({ message: "项目", context: "表单" })}><Pick label={t({ message: "项目", context: "表单" })} value={project} onChange={(to) => narrow({ project: to })} of={[{ value: "", label: t`全部项目` }, ...projects.map(([value, label]) => ({ value, label }))]} /></Labeled>}
         </Filter>
       </Tools>}
-      list={<><Missing data={data} />{kept.length && done.length
-        ? <><Group name={t`一直在用的`} count={kept.length}>{kept.map(row)}</Group><Group name={t`做完的事留下的`} count={done.length}>{done.map(row)}</Group></>
-        : rows.length ? rows.map(row) : data.items.length ? <Text size="xs" tone="faint" className="px-2 py-1.5">{t`没有找到，换个词试试`}</Text> : phone ? first : <Text size="xs" tone="faint" className="px-2 py-1.5">{t`还没有记下的`}</Text>}</>}
+      list={<><Missing data={data} />{rows.length ? rows.map(row) : data.items.length ? <Text size="xs" tone="faint" className="px-2 py-1.5">{t`没有找到，换个词试试`}</Text> : phone ? first : <Text size="xs" tone="faint" className="px-2 py-1.5">{t`还没有记下的`}</Text>}
+        {rows === kept && done > 0 && <Stack className="mt-3 items-start px-2"><Text size="xs" tone="faint">{t`做完的事留下的 ${done} 条不列在这里`}</Text><Button variant="ghost" className="-ml-2" onClick={() => narrow({ kind: "archive" })}>{t`看归档`}</Button></Stack>}</>}
       detail={now?.entry ? <Entry key={now.id} entry={now.entry} data={data} /> : now?.point ? <Extract key={now.id} point={now.point} data={data} />
         : other && "ID" in other ? <Extract key={other.ID} point={other} data={data} />
         : at.id ? <Empty title={t`这一条不在了`} note={t`可能已经忘记或被替换。`} action={<Button onClick={() => at.go("", { view: "all" })}>{t`看全部知识`}</Button>} />

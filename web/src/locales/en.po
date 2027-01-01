@@ -1622,10 +1622,6 @@ msgstr "One-time delegation used"
 msgid "一次性令牌"
 msgstr "One-time token"
 
-#: src/pages/knowledge/Library.tsx
-msgid "一直在用的"
-msgstr "In use"
-
 #: src/pages/Groups.tsx
 msgid "一行一个"
 msgstr "One per line"
@@ -3597,8 +3593,8 @@ msgid "做完的事"
 msgstr "Finished work"
 
 #: src/pages/knowledge/Library.tsx
-msgid "做完的事留下的"
-msgstr "From finished work"
+msgid "做完的事留下的 {done} 条不列在这里"
+msgstr "{done} kept from finished items are not listed here"
 
 #: src/pages/knowledge/records.ts
 msgid "做法"
@@ -15433,6 +15429,10 @@ msgstr "done"
 #: src/pages/settings/profile.tsx
 msgid "看对话"
 msgstr "Open chat"
+
+#: src/pages/knowledge/Library.tsx
+msgid "看归档"
+msgstr "Show them"
 
 #: src/components/chat/MarkdownMessage.tsx
 msgid "看整张"

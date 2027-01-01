@@ -1622,10 +1622,6 @@ msgstr "一次委托已使用"
 msgid "一次性令牌"
 msgstr "一次性令牌"
 
-#: src/pages/knowledge/Library.tsx
-msgid "一直在用的"
-msgstr "一直在用的"
-
 #: src/pages/Groups.tsx
 msgid "一行一个"
 msgstr "一行一个"
@@ -3597,8 +3593,8 @@ msgid "做完的事"
 msgstr "做完的事"
 
 #: src/pages/knowledge/Library.tsx
-msgid "做完的事留下的"
-msgstr "做完的事留下的"
+msgid "做完的事留下的 {done} 条不列在这里"
+msgstr "做完的事留下的 {done} 条不列在这里"
 
 #: src/pages/knowledge/records.ts
 msgid "做法"
@@ -15433,6 +15429,10 @@ msgstr "看完了"
 #: src/pages/settings/profile.tsx
 msgid "看对话"
 msgstr "看对话"
+
+#: src/pages/knowledge/Library.tsx
+msgid "看归档"
+msgstr "看归档"
 
 #: src/components/chat/MarkdownMessage.tsx
 msgid "看整张"
