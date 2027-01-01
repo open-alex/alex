@@ -125,7 +125,8 @@ func (s *Store) migrateDesk(ctx context.Context) error {
    event_id TEXT NOT NULL, part INTEGER NOT NULL, thread_id TEXT NOT NULL DEFAULT '', title TEXT NOT NULL, goal TEXT NOT NULL,
    seen TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL, PRIMARY KEY(event_id,part)
  );
- CREATE INDEX IF NOT EXISTS idx_desk_tasks_thread ON desk_tasks(thread_id);`); err != nil {
+ CREATE INDEX IF NOT EXISTS idx_desk_tasks_thread ON desk_tasks(thread_id);
+ UPDATE desk_remainders SET kind='review', title=trim(substr(title,3)) WHERE closed='' AND kind='pending' AND title LIKE '! _%';`); err != nil {
 		return fmt.Errorf("create the inbox of the desk: %w", err)
 	}
 	return nil
