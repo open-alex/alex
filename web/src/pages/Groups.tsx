@@ -151,7 +151,7 @@ export function Groups({ nameless }: { nameless?: string }) {
       </div>
       <p className={quiet}>
         <Trans>
-          @ 它才回答，只查不改；要它没有 @ 也答，在下面按群打开。发之前先在本机检查，没有把握的不进群，放到<Link href="/progress?show=owner" className={linkClass}>等你</Link>里。主机器人默认不在群里说话，有人 @ 过它，那个群就会列在这里，由你打开。
+          @ 它才回答，只查不改；要它没有 @ 也答，在下面按群打开。发之前先在本机检查，没有把握的不进群，放到<Link href="/missions?at=owner" className={linkClass}>等你</Link>里。主机器人默认不在群里说话，有人 @ 过它，那个群就会列在这里，由你打开。
         </Trans>
       </p>
       {data && <CannotAnswer groups={data} />}

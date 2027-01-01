@@ -2,7 +2,7 @@ import { t } from "@lingui/core/macro";
 import { useQuery } from "@tanstack/react-query";
 import { CircleCheck, Plus, Rows3, SearchX, SquareStack, Target } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { useLocation, useParams, useSearch } from "wouter";
+import { Redirect, useLocation, useParams, useSearch } from "wouter";
 import { api, type ProgressItem, type ProgressSnapshot } from "@/api/client";
 import { BatchBar } from "@/components/items/Batch";
 import { Gallery } from "@/components/items/Gallery";
@@ -19,15 +19,30 @@ import { OwnerAsk } from "@/components/OwnerAsk";
 import { useToApprove } from "@/components/OwnerList";
 import { toast } from "@/components/shell/Toast";
 import { Reading, Unread } from "@/components/Unread";
-import { find, oldState, stateName, STATES, VIEWS, viewOf, type Item, type ItemState, type ItemView } from "@/lib/items";
+import { find, OLD_WORDS, oldState, stateName, STATES, VIEWS, viewOf, type Item, type ItemState, type ItemView } from "@/lib/items";
 import { itemLine, itemText } from "@/lib/itemWords";
 import { useGoOn } from "@/lib/useGoOn";
 import { can, itemKey, useItemActs } from "@/lib/useItemActs";
 import { useItems } from "@/lib/useItems";
+import { stateName as oldName } from "@/lib/workStatus";
 import { ownerKey, useOwnerRows } from "@/lib/useOwnerRows";
 
 const viewNames = (): Record<ItemView, string> => ({ mine: t`要你处理`, going: t`进行中`, done: t`完成`, all: t`全部` });
 const kinds = () => [{ value: "", label: t`全部成果` }, { value: "page", label: t`网页` }, { value: "code", label: t`代码` }, { value: "picture", label: t`图片` }, { value: "media", label: t`音视频` }, { value: "file", label: t`文件` }, { value: "finding", label: t`结论` }, { value: "change", label: t`改动` }];
+/** A link from before may carry the word as it was shown, in the language of that time. */
+const named = (word: string | null) => oldState(word) ?? oldState(OLD_WORDS.find((key) => oldName(key) === word));
+/** Cards in Feishu, messages and bookmarks still lead to the three pages this one is made of. */
+export function OldProgress() {
+  const q = new URLSearchParams(useSearch()), show = q.get("show");
+  q.delete("show");
+  if (show && oldState(show)) q.set("at", show);
+  return <Redirect to={"/missions" + (q.size ? "?" + q : "")} replace />;
+}
+export function OldResults() {
+  const { id } = useParams<{ id?: string }>(), q = new URLSearchParams(useSearch());
+  if (!id && !q.has("view")) q.set("view", "all");
+  return <Redirect to={"/missions" + (id ? "/" + encodeURIComponent(id) : "") + (q.size ? "?" + q : "")} replace />;
+}
 /** Where each item belongs, as far as anything says it. */
 function useProjects() {
   const projects = useQuery({ queryKey: ["projects"], queryFn: api.projects }).data, threads = useQuery({ queryKey: ["threads"], queryFn: api.threads }).data;
@@ -53,7 +68,7 @@ function useWaiting(items: Item[], data: ProgressSnapshot | undefined, readAt: n
 export function ItemsPage() {
   const { id } = useParams<{ id?: string }>(), [, navigate] = useLocation(), params = new URLSearchParams(useSearch()), phone = usePhone();
   const [words, setWords] = useState(params.get("q") ?? ""), [making, setMaking] = useState(false);
-  const state = oldState(params.get("state")), kind = params.get("kind") ?? "", project = params.get("project") ?? "", at = oldState(params.get("at")), gallery = params.get("as") === "out";
+  const state = named(params.get("state") ?? params.get("status")), kind = params.get("kind") ?? "", project = params.get("project") ?? "", at = oldState(params.get("at")), gallery = params.get("as") === "out";
   const all = useItems(words, id), { items, data } = all, projects = useProjects();
   const open = find(items, id);
   // A link that only names an item shows it among its like. It stays there when its state changes under his hands.
@@ -66,7 +81,7 @@ export function ItemsPage() {
     for (const [k, v] of Object.entries({ q: words.trim(), ...change })) if (v) next.set(k, v); else next.delete(k);
     return "/missions" + (to ? "/" + encodeURIComponent(to) : "") + (next.size ? "?" + next : "");
   };
-  const set = (change: Record<string, string | undefined>) => navigate(url(undefined, { tab: undefined, at: undefined, ...change }), { replace: true });
+  const set = (change: Record<string, string | undefined>) => navigate(url(undefined, { tab: undefined, at: undefined, status: undefined, ...change }), { replace: true });
   const go = (it: Item) => navigate(url(it.id, { view: asked ?? (view === "mine" ? undefined : view), at: undefined, tab: undefined, as: undefined }), { replace: !phone && !!id });
 
   const q = words.trim().toLowerCase().replace(/^#/, "");
@@ -100,7 +115,7 @@ export function ItemsPage() {
   const pick: Picking = { on: batch, may, has: (it) => !!ticked?.includes(itemKey(it)), turn: (of, yes) => tick((was) => { const keys = of.map(itemKey), rest = (was ?? []).filter((k) => !keys.includes(k)); return yes ? [...rest, ...keys] : rest; }) };
   useEffect(() => { if (gallery) tick(null); }, [gallery]);
 
-  const clear = () => { setWords(""); navigate(url(id, { q: undefined, state: undefined, kind: undefined, project: undefined }), { replace: true }); };
+  const clear = () => { setWords(""); navigate(url(id, { q: undefined, state: undefined, status: undefined, kind: undefined, project: undefined }), { replace: true }); };
   const names = viewNames(), deep = view === "done" || view === "all", pane = !gallery && (!!order.length || !!id);
   const tools = (
     <Tools pane={pane}>
@@ -130,7 +145,7 @@ export function ItemsPage() {
   const list = <>{notes}{order.length ? <ItemGroups of={groups} data={data} current={show?.id} now={id} project={projects.name} onOpen={go} pick={pick} at={at} /> : nothing}{older}</>;
   const count = (v: ItemView) => items.filter((it) => (VIEWS[v] as readonly ItemState[]).includes(it.state)).length;
   return (
-    <Page name={t`事项`} wide pane={pane} view={view} onView={(v) => navigate(url(undefined, { view: v === "mine" ? undefined : v, at: undefined, tab: undefined, state: undefined }), { replace: true })}
+    <Page name={t`事项`} wide pane={pane} view={view} onView={(v) => navigate(url(undefined, { view: v === "mine" ? undefined : v, at: undefined, tab: undefined, state: undefined, status: undefined }), { replace: true })}
       views={(Object.keys(VIEWS) as ItemView[]).map((v) => ({ id: v, name: names[v], n: v === "mine" || v === "going" ? count(v) : undefined }))}
       act={<Button variant="ghost" icon={<Plus />} onClick={() => setMaking(true)}>{t`新建事项`}</Button>}
       menu={[!gallery && { label: batch ? t`退出批量` : t`批量处理`, disabled: !batch && !order.some(may), onSelect: () => tick(batch ? null : []) }, { label: t`刷新进度`, disabled: all.refreshing, onSelect: () => void all.refetch() }]}>

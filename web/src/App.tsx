@@ -8,18 +8,16 @@ import { ChannelsPage } from "@/pages/ChannelsPage";
 import { ChatPage } from "@/pages/ChatPage";
 import { RepositoriesPage } from "@/pages/RepositoriesPage";
 import { ProjectsPage } from "@/pages/ProjectsPage";
-import { ItemsPage } from "@/pages/ItemsPage";
+import { ItemsPage, OldProgress, OldResults } from "@/pages/ItemsPage";
 import { ModelsPage } from "@/pages/ModelsPage";
 import { NodeDetailPage } from "@/pages/NodeDetailPage";
 import { NodesPage } from "@/pages/NodesPage";
-import { ProgressPage } from "@/pages/ProgressPage";
 import { OutsidePage } from "@/pages/OutsidePage";
 import { OverviewPage } from "@/pages/OverviewPage";
 import { ProfileEditor } from "@/pages/ProfileEditor";
 import { ProfilesPage } from "@/pages/ProfilesPage";
 import { KnowledgePage } from "@/pages/KnowledgePage";
 import { SettingsPage } from "@/pages/SettingsPage";
-import { ResultsPage } from "@/pages/ResultsPage";
 import { OldTelemetry, RunPage } from "@/pages/health/RunPage";
 
 const queryClient = new QueryClient({
@@ -39,13 +37,12 @@ export function App() {
       <Shell>
         <Switch>
           <Route path="/" component={OverviewPage} />
-          <Route path="/progress" component={ProgressPage} />
+          <Route path="/progress" component={OldProgress} />
           <Route path="/c/*?"><Panes><ChatPage /></Panes></Route>
           <Route path="/repositories" component={RepositoriesPage} />
           <Route path="/projects" component={ProjectsPage} />
           <Route path="/projects/:projectId" component={ProjectsPage} />
-          <Route path="/results" component={ResultsPage} />
-          <Route path="/results/:resultId" component={ResultsPage} />
+          <Route path="/results/:id?" component={OldResults} />
           <Route path="/missions/:id?" component={ItemsPage} />
           <Route path="/automations" component={AutomationsPage} />
           <Route path="/channels" component={ChannelsPage} />

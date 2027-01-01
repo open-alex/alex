@@ -44,7 +44,7 @@ export function Matter({ id, thread, onReview }: { id?: string; thread: string; 
             {here.phase === "waiting" && waitForMission(data, id)?.state === "waiting" ? <WaitContext wait={waitForMission(data, id)!} compact /> : <span className="hm-sub">{owner.receipt || here.detail}</span>}
             <span className="hm-acts">
               {data.can_answer && here.checking && here.thread_id && <StopChecking item={here} onTold={setReceipt} />}
-              <Link className="btn xs ghost" href={"/progress?show=" + (here.phase === "waiting" ? "waiting" : "doing")}>{t`查看进度`}</Link>
+              <Link className="btn xs ghost" href={"/missions?at=" + (here.phase === "waiting" ? "waiting" : "doing")}>{t`查看进度`}</Link>
             </span>
           </section>
         </div>

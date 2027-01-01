@@ -1,41 +1,25 @@
 import { t } from "@lingui/core/macro";
-import { Trans } from "@lingui/react/macro";
 import { language } from "@/i18n";
-import { useIsMutating, useMutation, useQuery } from "@tanstack/react-query";
-import { Check, ChevronRight, MessagesSquare, MoveUpRight, X } from "lucide-react";
-import { useId, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { useIsMutating, useQuery } from "@tanstack/react-query";
+import { Check, MoveUpRight } from "lucide-react";
+import { useLayoutEffect, useRef, type ReactNode } from "react";
 import { Link } from "wouter";
-import { api, type ApprovalInfo, type GroupAsk, type OwnerChoice, type ProgressItem, type ProgressSnapshot, type WaitInfo } from "@/api/client";
+import { api, type ApprovalInfo, type GroupAsk, type OwnerChoice, type ProgressItem, type WaitInfo } from "@/api/client";
 import { Kept } from "@/components/home/SaidRow";
-import { ReviewLines } from "@/components/MilestoneEvidence";
-import { CriteriaStatus } from "@/components/home/TaskPane";
-import { Badge } from "@/components/affect/badge-clean";
-import { Button } from "@/components/affect/button-clean";
-import { IconButton } from "@/components/affect/icon-button-clean";
 import { ApprovalRequest } from "@/components/approvals/ApprovalRequest";
-import { DeleteMission } from "@/components/DeleteMission";
-import { DeliveryChecklist } from "@/components/DeliveryChecklist";
-import { useNoNeed } from "@/components/home/NoNeed";
-import { Issue, small, useRefreshWork } from "@/components/MissionActions";
+import { small } from "@/components/MissionActions";
 import { OwnerNotice } from "@/components/OwnerNotice";
 import { isUnread, Unread } from "@/components/Unread";
-import { WaitContext } from "@/components/WaitContext";
-import { RELEASES } from "@/components/home/Publishing";
-import { useStage } from "@/lib/stage";
 import { useInstruct } from "@/lib/instruct";
 import { useSince } from "@/lib/useSince";
 import { useStill, type Ask, type KeptRow, type KeptRows, type OwnerRows } from "@/lib/useOwnerRows";
-import { brokeOff, clockTime, elapsed, goesOn, liveWord, stateLine, waitTime, workCode, type WorkLane } from "@/lib/workStatus";
+import { brokeOff, elapsed, liveWord, waitTime } from "@/lib/workStatus";
 
 export const linkClass =
   "inline-flex items-center gap-1 text-[12px] font-medium text-[var(--working-fg)] no-underline hover:underline";
 // 一按就生效的两个按钮：隔开，手机上各占一半，免得按错。
 const choices = "flex shrink-0 items-center gap-[16px] max-sm:w-full";
 const choice = "max-sm:h-[40px] max-sm:min-w-max max-sm:flex-1";
-// 进度页的卡片外观由 workspace.css 定，这里只管对话页。
-const row = "flex min-w-0 flex-wrap items-center gap-x-4 gap-y-2.5 py-3 [overflow-wrap:anywhere] first:pt-0 last:pb-0";
-/** 排队的和设备不在的没有在做，不写做了多久。 */
-const held = (item: ProgressItem) => ["queued", "offline"].includes(item.phase);
 
 export const waited = (item: ProgressItem, now: number) =>
   now - Date.parse(item.since) < 60_000 ? t`刚刚` : t`等了 ${elapsed(item.since, now)}`;
@@ -116,46 +100,6 @@ export function Unsent({ item }: { item: ProgressItem }) {
   );
 }
 
-/** 进度页和对话页共用，首页的在 home/Side。办好的由页面放在下面，见 OwnerReceipt；要写点什么的见 OwnerAsk。 */
-export function OwnerList({ owner, data, now, className, onGoOn, arrange }: { arrange?: (items: ReactNode[]) => ReactNode; owner: OwnerRows; data: ProgressSnapshot; now: number; className?: string; onGoOn?: (item: ProgressItem) => void | Promise<void> }) {
-  const { info, gone, unread, nodeName } = useToApprove(owner);
-
-  return (
-    <Rows rows={owner} className={className} arrange={arrange}>
-      {(own) => {
-        const { key, item } = own.row;
-        return item.approval_id ? (
-          <ApprovalRow
-            key={key}
-            now={now}
-            own={own}
-            info={info(item)}
-            gone={gone(item)}
-            unread={unread}
-            nodeName={nodeName}
-          />
-        ) : item.group_ask ? (
-          <GroupAskRow key={key} item={item} ask={item.group_ask} now={now} own={own} onWrite={() => owner.ask(item, "reply")} />
-        ) : item.choice ? (
-          <ChoiceRow key={key} item={item} choice={item.choice} now={now} own={own} />
-        ) : (
-          <ProgressCard
-            key={key}
-            item={item}
-            now={now}
-            own={own}
-            condition={data.conditions?.find((w) => w.id === item.wait_id)}
-            lane="owner"
-            canAnswer={data.can_answer}
-            ask={owner.ask}
-            onGoOn={goesOn(item) ? onGoOn : undefined}
-          />
-        );
-      }}
-    </Rows>
-  );
-}
-
 /** 刚办好的是哪一件。放在清单下面，出来时不把清单往下推。 */
 export function OwnerReceipt({ owner, className = "pt-2" }: { owner: Pick<OwnerRows, "receipt" | "note">; className?: string }) {
   return owner.receipt && (
@@ -229,10 +173,6 @@ export function choiceActs(c: OwnerChoice, title: string, own: RowProps<Progress
   ];
 }
 
-const buttons = (own: RowProps<ProgressItem>, acts: OwnerAct[]) => acts.map(({ label, said, primary, off, run }) => (
-  <Button key={label} {...act(own, said)} variant={primary ? "primary" : "secondary"} disabled={off} onClick={run}>{label}</Button>
-));
-
 /** 等他批准的一步，首页右栏和事项页共用。右栏里它摊开在收件卡里，行的标记和标题都在那张卡上。 */
 export function ApprovalRow({ own, now, info, gone, unread, nodeName, bare }: { own: RowProps<ProgressItem>; now: number; bare?: boolean } & Omit<ReturnType<typeof useToApprove>, "info" | "gone"> & { info?: ApprovalInfo; gone: boolean }) {
   const { item } = own.row;
@@ -294,68 +234,6 @@ export function groupAskActs(ask: GroupAsk, own: RowProps<ProgressItem>, onWrite
   ];
 }
 
-/** 群里的一问，机器人拿不准，或者没答上。 */
-function GroupAskRow({ item, ask, now, own, onWrite }: { item: ProgressItem; ask: GroupAsk; now: number; own: RowProps<ProgressItem>; onWrite: () => void }) {
-  const failed = ask.state === "failed";
-  const found = ask.found ?? [];
-  const about = groupAskFound(ask);
-  return (
-    <article data-progress-card data-group-ask {...rowProps(own)} className={row}>
-      <div className="flex min-w-0 flex-[1_1_335px] flex-col gap-1.5">
-        <div className={"flex flex-wrap items-center gap-2 " + small}>
-          <Badge size="sm" tone={failed ? "danger" : "warning"} icon={<MessagesSquare strokeWidth={1.75} />}>{failed ? t`没答上` : t`拿不准`}</Badge>
-          <span className="min-w-0 [overflow-wrap:anywhere]">{ask.group ? t`${ask.by} · 群「${ask.group}」` : ask.by}</span>
-          <span data-waited title={waitTime(item.since)}>{waited(item, now)}</span>
-        </div>
-        <h3 className="text-[13px] font-medium text-[var(--ink)] [overflow-wrap:anywhere]">{askedWhat(ask)}</h3>
-        {about.length > 0 && (
-          <p className={small}>
-            {t`草稿没有发出去，里面可能带出${about.join(t`、`)}。`}
-            {ask.profile && found.every((f) => f.kind === "code") && <Trans>这些要是可以说，到<Link className="font-medium text-[var(--working-fg)] no-underline hover:underline" href={"/profiles/" + ask.profile}>它的机器人档案</Link>里打开「可以讲代码细节」，以后就直接答。</Trans>}
-          </p>
-        )}
-        {ask.why && <p className={small + " whitespace-pre-wrap [overflow-wrap:anywhere]"}>{ask.why}</p>}
-        {ask.draft && (
-          <blockquote data-draft aria-label={t`草稿`} tabIndex={0} className="m-0 max-h-40 overflow-y-auto border-l-2 border-[var(--border-strong)] pl-2.5 text-[12.5px] leading-relaxed whitespace-pre-wrap text-[var(--ink-2)] [overflow-wrap:anywhere]">
-            {marked(ask.draft, found.map((f) => f.text))}
-          </blockquote>
-        )}
-      </div>
-      <Choices own={own}>
-        {buttons(own, groupAskActs(ask, own, onWrite))}
-      </Choices>
-    </article>
-  );
-}
-
-/** 拿不准的，要他选一个做法。 */
-function ChoiceRow({ item, choice: c, now, own }: { item: ProgressItem; choice: OwnerChoice; now: number; own: RowProps<ProgressItem> }) {
-  return (
-    <article data-progress-card data-choice={c.id} {...rowProps(own)} className={row}>
-      <div className="flex min-w-0 flex-[1_1_100%] flex-col gap-1.5">
-        <div className={"flex flex-wrap items-center gap-2 " + small}>
-          <Badge size="sm" tone="warning">{t`等你选`}</Badge>
-          <span data-waited title={waitTime(item.since)}>{waited(item, now)}</span>
-          {item.notice && <OwnerNotice notice={item.notice} />}
-        </div>
-        <h3 className="text-[14px] font-semibold leading-snug whitespace-pre-wrap [overflow-wrap:anywhere]">{c.question}</h3>
-        <Link href={`/c/${c.thread_id}`} className={linkClass + " self-start"}>{t`所属对话：${item.title}`}<MoveUpRight size={12} /></Link>
-      </div>
-      <Unsent item={item} />
-      <Choices own={own}>
-        <ul className="m-0 flex w-full list-none flex-col gap-2 p-0">
-          {choiceActs(c, item.title, own).map(({ label, said, result, recommended, run }) => (
-            <li key={label} className="flex flex-wrap items-center gap-x-3 gap-y-1 max-sm:grid">
-              <Button {...act(own, said)} variant="secondary" onClick={run}>{label}</Button>
-              {result && <span className={"min-w-0 [overflow-wrap:anywhere] " + small}>{recommended && <b className="font-medium text-[var(--ink)]">{t`推荐`} · </b>}{result}</span>}
-            </li>
-          ))}
-        </ul>
-      </Choices>
-    </article>
-  );
-}
-
 /** 说过一句、没等到回音就关了对话框的，在这一行上写着。这件事已经不是那一版了，就先看那句是不是交到了。 */
 export function useUnheardWord(item: ProgressItem, on: boolean) {
   const { lost: [lost], settle } = useInstruct(item.mission_id!);
@@ -401,132 +279,10 @@ export const whyAsked = (wait: WaitInfo) => (wait.broke ? t`前一件没做完�
 export const askTitle = (mode: Ask, item: ProgressItem) =>
   mode === "reply" ? t`回到群里` : mode === "extend" ? t`再等多久` : mode === "cancel-wait" ? t`取消等待` : item.phase === "confirm" ? t`说下一步` : t`直接干预`;
 
-/** 事项页上的一件事：标题一行，现在怎么样一行，其余的点「详情」才摊开。要他拿主意的，按钮另起一行。 */
-export function ProgressCard({
-  item,
-  condition,
-  lane,
-  canAnswer,
-  now,
-  ask,
-  onReceipt,
-  onGoOn,
-  own,
-  same,
-  project,
-}: {
-  item: ProgressItem;
-  condition?: WaitInfo;
-  lane: WorkLane;
-  canAnswer: boolean;
-  now: number;
-  ask: OwnerRows["ask"];
-  onReceipt?: OwnerRows["setReceipt"];
-  /** 断掉的，在那条对话里说一声「继续」。 */
-  onGoOn?: (item: ProgressItem) => void | Promise<void>;
-  /** 只有“等你”和断掉的才有。 */
-  own?: RowProps<ProgressItem>;
-  /** 同名的另外几条，收在详情里。 */
-  same?: ReactNode[];
-  /** 和别的项目里的同名时才有。 */
-  project?: string;
-}) {
-  const [open, setOpen] = useState(false);
-  const more = useId();
-  const his = lane === "owner" || lane === "interrupted";
-  const wait = condition?.state === "waiting" && item.phase === "waiting" ? condition : null;
-  const originalTitle = !!item.title && wait?.origin?.text === item.title;
-  const phase = his && ownerPhase(item);
-  const stage = useStage(wait?.broke ? null : wait);
-  const said = stage?.line ?? stateLine(item, condition);
-  const line = his && wait ? [whyAsked(wait), wait.broke ? wait.note : said, wait.broke && wait.way].filter(Boolean).join(" · ") : said;
-  const to = item.path || (item.thread_id ? "/c/" + item.thread_id : item.mission_id ? "/missions/" + item.mission_id : "");
-  const opens = to.startsWith("/c/") ? t`打开对话` : to.startsWith("/missions/") ? t`打开事项` : t`打开自动化`;
-  const { lost, settle } = useUnheardWord(item, !!own);
-  const acts = own ? progressActs(item, own, { canAnswer, ask, onGoOn }) : [];
-  const n = (same?.length ?? 0) + 1;
-  const folded = !!item.mission_id || n > 1 || !!item.notice || !!item.evidence?.length || !!item.holds?.length || !!item.files?.length || (!item.outcome && Array.from(line).length > 40);
-  return (
-    <article data-progress-card {...(own && rowProps(own))} className="ws-item">
-      <div className="ws-item-top">
-        <h3 title={item.title}>{item.title}</h3>
-        {n > 1 && <span className="ws-item-n">{t`同名 ${n} 条`}</span>}
-        {his ? <span data-waited className="ws-item-at" title={waitTime(item.since)}>{waited(item, now)}</span>
-          : lane === "doing" && !held(item) ? <span data-pace className="ws-item-at" title={waitTime(item.since)}>{elapsed(item.since, now)}</span>
-          : <time dateTime={item.since} className="ws-item-at" title={waitTime(item.since)}>{clockTime(item.since)}</time>}
-        {to && <Link className={linkClass} href={to} aria-label={opens} title={opens}>{t`打开`}<MoveUpRight size={12} /></Link>}
-        {canAnswer && item.mission_id && ["idle", "replied", "done"].includes(lane) && <DeleteMission icon="page" id={item.mission_id} title={item.title} />}
-      </div>
-      <div className="ws-item-now">
-        {phase && !item.detail.includes(phase) && <Badge size="sm" tone={brokeOff(item) ? "danger" : "warning"}>{phase}</Badge>}
-        <p title={line}>{item.trigger_id && <>{t`定时任务`} · </>}{project && <>{project} · </>}{line}</p>
-        <Live item={item} />
-        {stage?.there && <Link className={linkClass} href={RELEASES}>{t`看发布`}</Link>}
-        {lane === "waiting" && !item.limit && answers(item, canAnswer) && (
-          <button type="button" className={linkClass} onClick={() => ask(item, "cancel-wait")}>{askTitle("cancel-wait", item)}</button>
-        )}
-        {item.limit && <NoNeedLink thread={item.thread_id!} turn={item.limit} onReceipt={onReceipt} />}
-        {lane === "doing" && canAnswer && onReceipt && <StopCheck item={item} onReceipt={onReceipt} />}
-        {folded && <button type="button" className="ws-item-fold" aria-expanded={open} aria-controls={more} onClick={() => setOpen(!open)}>{t`详情`}<ChevronRight size={13} /></button>}
-      </div>
-      {lost && (
-        <div role="status" data-unheard className="alex-fade-in flex min-w-0 items-center gap-x-2 text-[12.5px] max-md:flex-wrap">
-          <span className="shrink-0 text-[var(--attention-fg)]">{t`没等到回音，不知道送到没有`}</span>
-          <span className="min-w-0 truncate text-[var(--ink-3)]">「{lost.text}」</span>
-          <IconButton size="sm" className="ml-auto" label={t`不管它了`} onClick={() => settle(lost)} icon={<X className="size-3.5" strokeWidth={1.75} />} />
-        </div>
-      )}
-      <Unsent item={item} />
-      {lane === "owner" ? <CriteriaStatus compact item={item} canAnswer={canAnswer} /> : <ReviewLines note={item} />}
-      {lane === "owner" && <Uncommitted files={item.files} />}
-      {own && acts.length > 0 && <Choices own={own}>{buttons(own, acts)}</Choices>}
-      {folded && (
-        <div id={more} className="ws-item-more" hidden={!open} data-item-more>
-          {item.mission_id && (
-            <p className={small}>
-              <code className="ws-code mr-3">{workCode(item.mission_id)}</code>
-              {!to.startsWith("/missions/") && <Link className={linkClass} href={"/missions/" + item.mission_id}>{t`事项详情`}<ChevronRight size={13} /></Link>}
-            </p>
-          )}
-          {wait ? <WaitContext wait={wait} compact full originalShown={originalTitle} /> : (his || (item.detail !== line && !(item.outcome && item.unassigned))) && <p>{item.detail}</p>}
-          {lane === "waiting" && !item.limit && (
-            <p className={small}>
-              {wait?.kind === "time"
-                ? t`到点自动继续`
-                : wait?.early
-                  ? t`做完就自动开始`
-                  : item.next_check && Date.parse(item.next_check) > now
-                    ? t`下次检查 ${waitTime(item.next_check)}`
-                    : t`等待下一次检查`}
-              {item.ask_at ? t` · ${waitTime(item.ask_at)} 仍无进展就问你` : ""}
-            </p>
-          )}
-          <Holds item={item} />
-          {lane !== "owner" && <Uncommitted files={item.files} />}
-          {item.notice && <p className={small}><OwnerNotice notice={item.notice} /></p>}
-          <DeliveryChecklist checks={item.evidence} />
-          {n > 1 && <div className="ws-item-same" role="group" aria-label={t`同名的另外几条`}>{same}</div>}
-        </div>
-      )}
-    </article>
-  );
-}
-
 /** 上线没有：一个点加两三个字，不铺底色。 */
 export function Live({ item }: { item: ProgressItem }) {
   const word = liveWord(item);
   return word && <span className="ws-live" data-live={item.live} title={item.live_at && t`${waitTime(item.live_at)} 上线`}>{word}</span>;
-}
-
-/** 等额度恢复的，和对话里那一行旁边的是同一个。 */
-function NoNeedLink({ thread, turn, onReceipt }: { thread: string; turn: string; onReceipt?: (said: string) => void }) {
-  const off = useNoNeed(thread, turn);
-  return (
-    <>
-      <button type="button" className={linkClass} disabled={off.isPending} onClick={() => off.mutate(undefined, { onSuccess: (res) => onReceipt?.(res.text) })}>{t`不用了`}</button>
-      <Issue error={off.error} />
-    </>
-  );
 }
 
 export function Holds({ item }: { item: ProgressItem }) {
@@ -552,18 +308,3 @@ export function Uncommitted({ files }: { files?: string[] }) {
   );
 }
 
-export function StopCheck({ item, onReceipt }: { item: ProgressItem; onReceipt: (said: string) => void }) {
-  const refresh = useRefreshWork();
-  const stop = useMutation({
-    mutationFn: () => api.interruptThread(item.thread_id!),
-    onSuccess: (res) => onReceipt(res.message ?? ""),
-    onSettled: () => refresh(),
-  });
-  if (!item.checking || !item.thread_id) return null;
-  return (
-    <div>
-      <Button size="sm" variant="secondary" loading={stop.isPending} onClick={() => stop.mutate()}>{t`停止检查`}</Button>
-      <Issue error={stop.error} />
-    </div>
-  );
-}

@@ -20,11 +20,9 @@ export const dailyPage: Page = { path: "/health?view=day", name: t`每日反馈`
 export const PAGES: Page[] = [
   { path: HOME, name: t`总台`, icon: "home" },
   { path: "/c", name: t`对话`, icon: "chat" },
-  { path: "/missions", name: t`事项`, icon: "spec", words: [t`全部事项`, t`目标`, t`推进记录`] },
-  { path: "/results", name: t`成果`, icon: "file", words: [t`全部事项`, t`交付物`] },
+  { path: "/missions", name: t`事项`, icon: "spec", words: [t`全部事项`, t`全部进度`, t`目标`, t`推进记录`, t`成果`, t`交付物`, t`正在做`, t`等你`, t`等条件`, t`需要我`, t`刚完成`] },
   { path: "/projects", name: t`项目`, icon: "folder" },
   { path: "/nodes", name: t({ message: "设备", context: "导航" }), icon: "monitor" },
-  { path: "/progress", name: t`全部进度`, icon: "target", words: [t`事项 · 进度概览`, t`正在做`, t`等你`, t`等条件`, t`需要我`, t`刚完成`] },
   { path: "/knowledge", name: t`知识库`, icon: "context", words: [t`长期记忆`, t`文档`, t`归档`, t`回收区`] },
   { path: "/automations", name: t`自动化`, icon: "calendarClock" },
   { path: "/repositories", name: t`仓库`, icon: "branch" },
@@ -35,6 +33,9 @@ export const PAGES: Page[] = [
   { path: "/models", name: t({ message: "模型", context: "导航" }), icon: "sparkles", full: t`模型与执行器`, under: SETTINGS },
   { path: "/telemetry", name: t`用量与额度`, icon: "target", words: [t`可观测`, t`用量`, t`预算`, "token"], under: RUN },
 ];
+
+/** 全部进度和成果并进了事项。存过的菜单、开着的标签和旧链接里还有它们。 */
+const JOINED: Record<string, string> = { "/progress": "/missions", "/results": "/missions" };
 
 const IN_MENU = PAGES.filter((p) => !p.under).map((p) => p.path);
 /** 手机的底栏放菜单的前这么几项，第五格是「更多」。 */
@@ -47,7 +48,7 @@ export const pageOf = (path: string) => PAGES.find((p) => p.path === path)!;
 /** 这个地址是哪一页。没有这一页的都打开总台，和路由一致。 */
 export function pageAt(pathname: string): Page {
   const root = "/" + (pathname.split("/")[1] ?? "");
-  return PAGES.find((p) => p.path === root) ?? pageOf(HOME);
+  return PAGES.find((p) => p.path === (JOINED[root] ?? root)) ?? pageOf(HOME);
 }
 
 /** 对话的地址里写着是哪一条。 */
@@ -65,7 +66,7 @@ export function cut(list: string[]) {
 /** 照他存下来的排。现在没有的页去掉，后来新加的接在最后，总台不会收起来。 */
 export function arranged(menu?: { order: string[]; more: string[] }): string[] {
   if (!menu?.order?.length) return usual;
-  const known = (list: string[]) => list.filter((path) => IN_MENU.includes(path));
+  const known = (list: string[]) => list.map((path) => JOINED[path] ?? path).filter((path) => IN_MENU.includes(path));
   const list = [...new Set([...known(menu.order), CUT, ...known(menu.more ?? []), ...IN_MENU])];
   return allowed(list) ? list : [HOME, ...list.filter((path) => path !== HOME)];
 }

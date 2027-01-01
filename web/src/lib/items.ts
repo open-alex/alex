@@ -183,4 +183,5 @@ const OLD: Record<string, ItemState> = {
   replied: "review", delivered: "review", unverified: "review", confirm: "review", running: "doing", active: "doing", queued: "doing",
   waiting: "wait", paused: "wait", idle: "todo", completed: "done", answer_only: "done", archived: "off", dropped: "off",
 };
+export const OLD_WORDS = Object.keys(OLD);
 export const oldState = (word?: string | null): ItemState | undefined => !word ? undefined : OLD[word] ?? STATES.find((state) => state === word);

@@ -1,5 +1,6 @@
 import "@/styles/graphite.css";
 import "./preferences.css";
+import "./workspace.css";
 import { t } from "@lingui/core/macro";
 import { MergeProject } from "@/components/MergeProject";
 import { DeleteProject } from "./DeleteProject";
