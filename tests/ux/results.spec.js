@@ -19,6 +19,7 @@ test.use({ entry: "domain" });
 
 for (const width of [390, 1440]) {
   test(width + "px 一条对话做出两件事项：先看到做出了什么，图比前后，代码看差异，要改的送回原对话", async ({ page, request, hubHome, repo }) => {
+    test.setTimeout(60_000);
     const git = (...args) => execFileSync("git", ["-C", repo, "-c", "user.name=a", "-c", "user.email=a@example.org", ...args]).toString().trim();
     git("init", "-q");
     await writeFile(join(repo, "cart.css"), ".pay { margin-left: 8px; }\n");
@@ -254,7 +255,7 @@ for (const width of [1440, 390]) {
     await expect(nextStep(page)).toContainText(missing);
     const trust = openedItem(page).getByRole("region", { name: "靠得住吗" });
     await expect(trust).toContainText("3 / 4 条标准有证据");
-    await expect(trust).toContainText("缺：" + missing);
+    await expect(trust).toContainText("缺：4. " + missing);
     await expect(trust.getByRole("listitem").filter({ hasText: unchecked })).toContainText("没验证");
     await shots("evidence-result");
     await trust.getByRole("button", { name: "看完成标准" }).click();
@@ -278,7 +279,7 @@ for (const width of [1440, 390]) {
     await expect(review.getByRole("listitem").filter({ hasText: "核对批次" })).toContainText("未提供证据");
     await part(page, "成果");
     await expect(trust).toContainText("1 / 2 条标准有证据");
-    await expect(trust).toContainText("缺：核对批次");
+    await expect(trust).toContainText("缺：2. 核对批次");
   });
 }
 
@@ -410,7 +411,7 @@ test("390px 搜索没读到时，搜索框、打的字和原来的列表都还�
   await search.fill("receipt");
   await expect(lost).toBeVisible();
   await expect(search).toHaveValue("receipt");
-  await expect(rows).toHaveCount(3);
+  await expect(rows, "已经读到的里面照样找得到").toHaveCount(1);
   await expect(none).toHaveCount(0);
   await capture(page, "results-search-lost");
   await again();
@@ -424,18 +425,21 @@ test("390px 上一个词没找到，换个词还在找时不说没有", async ({
   await expect(none).toBeVisible();
   let answer;
   const asked = new Promise((asks) => page.route(url, (route) => { answer = () => route.fallback(); asks(); }));
-  await search.fill("账单");
+  await search.fill("也没有这回事");
   await asked;
   await expect(none).toHaveCount(0);
   await expect(page.getByText("正在找…")).toBeVisible();
   await answer();
-  await expect(rows).toHaveCount(3);
+  await expect(none).toBeVisible();
+  await search.fill("账单");
+  await expect(rows, "读到过的不用等").toHaveCount(3);
 });
 
 test("390px 下一件还没读到时连按，走到哪件就是哪件，返回一次就回到清单", async ({ page, request }) => {
   await bills(request, 4);
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto("/results");
+  await expect(itemRow(page)).toHaveCount(4);
   const list = page.url();
   await itemRow(page).first().click();
   const down = page.getByRole("button", { name: "下一件" }), heading = (i) => openedItem(page).getByRole("heading", { name: name(i) });

@@ -8061,6 +8061,7 @@ msgid "左右滑动查看更多"
 msgstr "左右滑动查看更多"
 
 #: src/components/home/Publishing.tsx
+#: src/components/items/One.tsx
 #: src/components/Products.tsx
 #: src/lib/workStatus.ts
 #: src/pages/projects/Ship.tsx

@@ -21,7 +21,7 @@ for (const width of [1440, 390]) {
       await open("wait");
       await nextStep(page).getByRole("button", { name: "取消等待", exact: true }).click();
       await page.getByRole("button", { name: "确认取消等待", exact: true }).click();
-      await expect(openedItem(page), "就在这里变").toHaveAttribute("data-state", "stuck");
+      await expect(openedItem(page), "就在这里变").toHaveAttribute("data-state", "you");
       await expect(nextStep(page)).toContainText("等待已取消");
       await nextStep(page).getByRole("link", { name: "打开对话" }).click();
       await send("日志在哪");

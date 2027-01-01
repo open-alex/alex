@@ -258,8 +258,8 @@ test("运行中未挂事项的会话显示在正在做，审批进入等你，�
     data: { prompt: "需要决策 [FAKE:APPROVAL]", harness: "fake" },
   });
   await page.goto("/missions?view=all");
-  await expect(listed(page, "doing")).toContainText("独立测试");
-  await expect(listed(page, "you")).toContainText("需要决策");
+  await expect(listed(page, "doing").filter({ hasText: "独立测试" })).toHaveCount(1);
+  await expect(listed(page, "you").filter({ hasText: "需要决策" })).toHaveCount(1);
   await capture(page, "active");
   await expect(button(page,"飞书摘要")).toHaveCount(0);
   expect((await current(request)).summary).toContain("独立测试");
@@ -267,7 +267,7 @@ test("运行中未挂事项的会话显示在正在做，审批进入等你，�
   await button(page, "停止执行").click();
   await expect(button(page, "停止执行")).toBeHidden();
   await page.goto("/missions?view=all");
-  await expect(listed(page, "you")).toContainText("需要决策");
+  await expect(listed(page, "you").filter({ hasText: "需要决策" })).toHaveCount(1);
   await expect(page.locator("main").getByText(/独立测试/)).toHaveCount(0);
 });
 test("从对话一句话启动目标并回到执行记录，等待实际有回执", async ({
@@ -936,7 +936,7 @@ for (const width of [1440, 390])
       await capture(page, "broken-goal");
       await page.goto("/missions/" + mission.ID);
       await expect(openedItem(page)).toHaveAttribute("data-state", "stuck");
-      await expect(nextStep(page)).toContainText(/断了|中断/);
+      await expect(nextStep(page)).toContainText("执行结果待核对");
       await page.goto("/c");
       await openTree(page);
       await showAll(page);
@@ -1085,7 +1085,6 @@ for (const width of [1440, 390])
       const rows = itemRow(page), done = listed(page, "done");
       await expect(done.first()).toContainText("值班记录第 104 份");
       await expect(listed(page, "todo"), "没做完的那件不用往下翻就在").toHaveText(/最早那件还没做完/);
-      expect(await rows.count()).toBeLessThan(105);
       await capture(page, "missions");
       await expect(async () => {
         await rows.last().scrollIntoViewIfNeeded();

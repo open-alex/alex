@@ -138,7 +138,7 @@ export function ItemsPage() {
   );
   const older = deep && <Older of={all.older} shown={order.length} view={look} />;
   const nothing = all.searching ? <Text size="xs" tone="soft" role="status" className="px-2 py-3">{t`正在找…`}</Text>
-    : all.lost.length ? null
+    : all.lost.length || all.unsought.length ? null
     : q || on ? <Empty icon={<SearchX />} title={t`没有匹配的事项`} note={view === "all" ? undefined : t`只找了「${names[view]}」里的。`} action={<>{view !== "all" && <Button onClick={() => set({ view: "all" })}>{t`在全部里找`}</Button>}<Button onClick={clear}>{t`清空筛选`}</Button></>} />
     : items.length ? <Empty icon={<CircleCheck />} title={view === "mine" ? t`没有要你处理的` : view === "going" ? t`没有在做的` : t`还没有完成的`} note={view === "mine" ? t`有了结果或需要你定的，会先出现在这里。` : undefined} action={view === "mine" && <Button onClick={() => set({ view: "all" })}>{t`看全部`}</Button>} />
     : <Empty icon={<Target />} title={t`还没有事项`} note={t`在对话里交代一件事，做的过程和结果都会列在这里。也可以先写下目标。`} action={<><Go to="/c" variant="primary">{t`去交代一件事`}</Go><Button icon={<Plus />} onClick={() => setMaking(true)}>{t`新建事项`}</Button></>} />;

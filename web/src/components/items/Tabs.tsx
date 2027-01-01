@@ -201,7 +201,7 @@ export function Progress({ it, open, item }: Part) {
         );
       })}</Sec>}
       {(waits.length > 0 || mission && !closed) && (
-        <Sec name={t`等待条件`} note={now.length ? t`现在 ${now.length} 条` : t`现在没有在等的`} bare acts={mission && !closed && it.mine && !now.length && !it.busy && !it.uncertain && <Button onClick={() => open("wait")}>{t`等条件再开始`}</Button>}>
+        <Sec name={t`等待条件`} note={now.length ? t`现在 ${now.length} 条` : t`现在没有在等的`} bare acts={mission && !closed && it.mine && item.state !== "todo" && !now.length && !it.busy && !it.uncertain && <Button onClick={() => open("wait")}>{t`等条件再开始`}</Button>}>
           {now.length > 0 && <Rows>{now.map((w) => <Row key={w.id} title={w.plain || w.target || w.title} lead={<Mark tone="calm" dashed />} note={<WaitContext wait={w} compact full />} />)}</Rows>}
           {past.length > 0 && <Fold name={t`早先等过的`} note={older.hasNextPage ? undefined : past.length}><Rows>{past.map((w) => <Row key={w.id} title={w.title} note={<WaitContext wait={w} compact full />} />)}</Rows>{older.hasNextPage && <Button variant="ghost" loading={older.isFetchingNextPage} onClick={() => void older.fetchNextPage()}>{t`再看更早的`}</Button>}</Fold>}
         </Sec>

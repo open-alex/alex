@@ -13,7 +13,7 @@ const passed = (page, i) => page.getByRole("checkbox", { name: checklist[i], exa
 
 /** 做完以后还能重新打开。 */
 const reopenable = async (page) => {
-  await button(openedItem(page), "这件事，更多操作").click();
+  await button(page, "这件事，更多操作").click();
   await expect(page.getByRole("menuitem", { name: "重新打开" })).toBeVisible();
   await page.keyboard.press("Escape");
 };

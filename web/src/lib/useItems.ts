@@ -18,13 +18,16 @@ export function useItems(words: string, id?: string) {
   const results = useResults({ q: "", limit: String(most) }), now = useQuery({ queryKey: ["progress", "results"], queryFn: () => api.results({ for: "progress" }) });
   const missions = useMissionPages();
   const found = { results: useResults({ q: sought, limit: String(most) }, !!sought), missions: useMissionPages(sought, !!sought) };
-  const data = progress.data;
+  const data = progress.data, total = results.data?.groups.reduce((n, g) => n + g.count, 0) ?? 0;
 
   const sources = useMemo(() => {
     const seen = new Map([...now.data?.results ?? [], ...found.results.data?.results ?? [], ...results.data?.results ?? []].map((r) => [r.id, r]));
     const goals = new Map([...found.missions.rows, ...missions.rows].map((m) => [m.ID, m]));
-    return { progress: data, results: [...seen.values()], missions: [...goals.values()], missionTitle: (m: Parameters<typeof missionDisplay>[0]) => missionDisplay(m, data).title };
-  }, [data, now.data, results.data, found.results.data, missions.rows, found.missions.rows]);
+    // What ended before the oldest result that was read may have made one that is still to come, and would stand here under another name until then.
+    const since = !sought && total > (results.data?.results.length ?? 0) ? Math.min(...results.data!.results.map((r) => Date.parse(r.changed_at || r.at))) : 0;
+    const read = data && since ? { ...data, done: data.done.filter((it) => it.mission_id || it.matter || Date.parse(it.since) >= since) } : data;
+    return { progress: read, results: [...seen.values()], missions: [...goals.values()], missionTitle: (m: Parameters<typeof missionDisplay>[0]) => missionDisplay(m, data).title };
+  }, [data, sought, total, now.data, results.data, found.results.data, missions.rows, found.missions.rows]);
   const listed = useMemo(() => gather(sources), [sources]);
 
   // A link may lead to something that is not among the latest. Then it is read by its number.
@@ -40,8 +43,8 @@ export function useItems(words: string, id?: string) {
   }, [alone.data, known, listed, sources]);
 
   const hit = useMemo(() => new Set([...sought === said && !found.results.isPlaceholderData ? found.results.data?.results.map((r) => r.id) ?? [] : [], ...found.missions.rows.map((m) => m.ID)]), [said, sought, found.results.data, found.results.isPlaceholderData, found.missions.rows]);
-  const from = sought ? found : { results, missions }, total = from.results.data?.groups.reduce((n, g) => n + g.count, 0) ?? 0, had = from.results.data?.results.length ?? 0;
-  const moreResults = total > had, asked = sought !== said || (!!sought && (found.results.isFetching && found.results.isPlaceholderData || found.results.isLoading || found.missions.isLoading));
+  const from = sought ? found : { results, missions }, whole = from.results.data?.groups.reduce((n, g) => n + g.count, 0) ?? 0, had = from.results.data?.results.length ?? 0;
+  const moreResults = whole > had, asked = sought !== said || (!!sought && (found.results.isFetching && found.results.isPlaceholderData || found.results.isLoading || found.missions.isLoading));
   return {
     items, data, progress, ready,
     readAt: progress.dataUpdatedAt,
@@ -65,7 +68,7 @@ export function useItems(words: string, id?: string) {
       },
     },
     /** How many there are of each, as far back as anything is kept. */
-    kept: { results: results.data?.groups.reduce((n, g) => n + g.count, 0), missions: missions.total },
+    kept: { results: total, missions: missions.total },
     refetch: () => Promise.all([progress.refetch(), results.refetch(), now.refetch(), missions.refetch()]),
     refreshing: progress.isFetching,
   };

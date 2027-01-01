@@ -43,7 +43,8 @@ export async function part(page, name) {
 }
 /** 「更多操作」里的一项。 */
 export async function more(page, name) {
-  await openedItem(page).getByRole("button", { name: "这件事，更多操作", exact: true }).click();
+  // 手机上它在顶上那一条里。
+  await page.getByRole("button", { name: "这件事，更多操作", exact: true }).click();
   await page.getByRole("menuitem", { name }).click();
 }
 /** 问他选哪个做法：点一个，再说「就这么定」。 */
