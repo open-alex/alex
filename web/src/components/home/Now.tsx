@@ -35,19 +35,21 @@ export function useNow(goOn: ReturnType<typeof useGoOn>, topic?: Topic) {
     || !!topic?.members && [it.thread, ...it.ops.map((op) => op.item.thread_id), ...it.results.map((r) => r.thread_id)].some((id) => !!id && topic.members!.threads.includes(id));
   const narrow = only && !!topic, scoped = narrow ? all.items.filter(inTopic) : all.items;
 
+  const placed = useRef(new Map<string, { state: NowState; at: number; item: Item }>());
   // The first one is open when he comes, and when something comes to an empty list. What follows after he dealt with it is not: it would stand under his finger.
   const [chosen, choose] = useState<string | null>(), first = useRef<string>(undefined), top = scoped.find((it) => it.state === "you") ?? scoped.find((it) => it.state === "stuck") ?? scoped.find((it) => it.state === "review");
   if (all.ready && data && !first.current) first.current = top?.id;
-  if (all.ready && !top && !waiting.busy(first.current ?? "")) {
+  if (all.ready && !top && !waiting.busy(chosen ?? first.current ?? "")) {
     first.current = undefined;
     // What he once opened by hand is over as well, so the next one opens by itself again.
-    if (chosen !== undefined && !scoped.some((it) => it.id === chosen && it.state !== "done" && it.state !== "off")) choose(undefined);
+    const was = placed.current.get(chosen ?? "")?.state;
+    if (chosen !== undefined && (!was || mine(was))) choose(undefined);
   }
   const open = chosen === undefined ? first.current : chosen ?? undefined;
 
   // What he has open, or has just answered, stays where it is until he leaves it. What begins to wait for him goes to where he looks for it,
   // and what comes while one is open stands below it, so that its buttons stay under his finger.
-  const placed = useRef(new Map<string, { state: NowState; at: number; item: Item }>()), look = open + (narrow ? " here" : ""), late = useRef({ look, ids: new Set<string>() }), turned = late.current.look !== look;
+  const look = open + (narrow ? " here" : ""), late = useRef({ look, ids: new Set<string>() }), turned = late.current.look !== look;
   if (turned) late.current = { look, ids: new Set() };
   const over = (it: Item) => it.state === "done" || it.state === "off";
   const groups = NOW.map((state) => {
