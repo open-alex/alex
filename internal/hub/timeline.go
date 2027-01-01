@@ -362,8 +362,16 @@ func (b *timeline) learn(ctx context.Context, spots []store.Spot) error {
 	for _, c := range asked {
 		b.asked[c.Turn] = viewChoice(c)
 	}
+	threads := make([]domain.Thread, 0, len(talks))
+	for _, talk := range talks {
+		threads = append(threads, talk.Thread)
+	}
+	chats, err := b.h.store.ChatsOf(ctx, threads)
+	if err != nil {
+		return err
+	}
 	for id, talk := range talks {
-		if !b.h.localProfileAllowed(ctx, talk.Thread) {
+		if !ownedIn(ctx, b.h, id, chats[talk.ChatID]) {
 			continue
 		}
 		b.talks[id] = talk

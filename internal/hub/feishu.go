@@ -101,6 +101,7 @@ func (h *Hub) SetFeishuClient(c feishu.Client) {
 	}
 }
 
+// getFeishuClient is nil while nothing is set up to reach Feishu with.
 func (h *Hub) getFeishuClient(ctx context.Context) feishu.Client {
 	h.mu.Lock()
 	c := h.feishuClient
@@ -129,7 +130,10 @@ func (h *Hub) getFeishuClient(ctx context.Context) feishu.Client {
 	if cfg.Mode == "http" && cfg.BaseURL != "" {
 		return &feishu.HTTPClient{BaseURL: cfg.BaseURL}
 	}
-	return &feishu.LarkCLIClient{}
+	if cfg.Mode == "lark_cli" && cfg.Enabled {
+		return &feishu.LarkCLIClient{} // as whoever is signed in there
+	}
+	return nil
 }
 
 func (h *Hub) GetFeishuConfig(ctx context.Context) domain.FeishuConfig {

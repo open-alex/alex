@@ -39,12 +39,12 @@ func (nh *NodeHub) take(ctx context.Context, nc *nodeConn, ev protocol.NodeEvent
 		nc.replayThrough = max(nc.replayThrough, ev.Seq)
 		return
 	}
-	cur, err := nh.store.GetNode(ctx, nc.nodeID)
+	confirmed, err := nh.store.NodeAckSeq(ctx, nc.nodeID)
 	if errors.Is(err, sql.ErrNoRows) { // removed by the owner
 		_ = nc.conn.CloseNow()
 		return
 	}
-	if err == nil && ev.Seq > cur.LastHubEventSeq {
+	if err == nil && ev.Seq > confirmed {
 		if err = nh.keep(ctx, ev); err != nil && (store.Refused(err) || !store.Unavailable(err) && ctx.Err() == nil && nc.stuck.tries+1 >= recordTries) {
 			deviceLog.Printf("device %q: left out record %d (%s of %s): %v", nc.nodeID, ev.Seq, ev.EventType, ev.SessionID, err)
 			nh.onLeftOut(ctx, ev)

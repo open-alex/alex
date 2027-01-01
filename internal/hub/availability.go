@@ -195,15 +195,13 @@ func (a availability) restricted(kind domain.HarnessKind) bool {
 }
 
 // catalogOf is what an executor on a device told of its models.
-func catalogOf(n domain.Node, kind domain.HarnessKind) (catalog domain.HarnessCatalog) {
+func catalogOf(n domain.Node, kind domain.HarnessKind) domain.HarnessCatalog {
 	for _, on := range n.Harnesses {
-		if on.Harness == kind {
-			data, _ := json.Marshal(on.Capabilities["catalog"])
-			_ = json.Unmarshal(data, &catalog)
-			break
+		if on.Harness == kind && on.Catalog != nil {
+			return *on.Catalog
 		}
 	}
-	return catalog
+	return domain.HarnessCatalog{}
 }
 
 // catalogDefault is the default of this particular executor on this device.

@@ -159,6 +159,7 @@ test("飞书本人私聊查今天的安排，Codex 读取日程、提及和值�
       await commands.nth(i).click();
       const out = trace.locator("[data-shell-card] pre");
       await expect(out).toBeVisible();
+      await expect(out.getByRole("status"), "点开才取的输出已经到了").toHaveCount(0);
       const [line, ...body] = (await out.textContent()).split("\n");
       expect(line).toBe("$ " + step.command);
       const shown = body.join("\n");

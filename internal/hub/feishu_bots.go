@@ -201,7 +201,10 @@ func feishuStandIn(h *Hub, primary domain.FeishuConfig) string {
 // watch keeps what the page shows about the connection true while the SDK
 // connects, loses it and tries again on its own.
 func (b *botConnection) watch(h *Hub) []ws.ClientOption {
-	up := func() { b.now(h, feishu.BotConnected, "") }
+	up := func() {
+		h.ensureOutboxWorker().Hurry()
+		b.now(h, feishu.BotConnected, "")
+	}
 	return []ws.ClientOption{
 		ws.WithOnReady(up),
 		ws.WithOnReconnected(up),

@@ -64,21 +64,14 @@ func groupsOf(ctx context.Context, h *Hub, list []domain.Thread) (map[domain.Thr
 	for _, g := range groups {
 		known[domain.ExternalTrustDomain(feishu.BotKey(g.Bot, g.ChatID))] = &whichGroup{Name: g.Name, By: named(g.ProfileID)}
 	}
-	out, seen := map[domain.ThreadID]*whichGroup{}, map[domain.ChatID]*whichGroup{}
+	chats, err := h.store.ChatsOf(ctx, list)
+	if err != nil {
+		return nil, err
+	}
+	out := map[domain.ThreadID]*whichGroup{}
 	for _, th := range list {
-		in, ok := seen[th.ChatID]
-		if !ok && th.ChatID != "" {
-			chat, err := h.store.GetChat(ctx, th.ChatID)
-			if err != nil {
-				return nil, err
-			}
-			if domain.InGroup(chat.ExternalChatID) || domain.InGroup(chat.TrustDomain) {
-				in = cmp.Or(known[chat.ExternalChatID], &whichGroup{})
-			}
-			seen[th.ChatID] = in
-		}
-		if in != nil {
-			out[th.ID] = in
+		if chat := chats[th.ChatID]; domain.InGroup(chat.ExternalChatID) || domain.InGroup(chat.TrustDomain) {
+			out[th.ID] = cmp.Or(known[chat.ExternalChatID], &whichGroup{})
 		}
 	}
 	return out, nil
@@ -193,6 +186,7 @@ func threadHandlers(h *Hub, mux *http.ServeMux) {
 		writeJSON(w, http.StatusOK, map[string]any{"threads": items, "total": page.Total, "next": page.Next, "revision": revision})
 	})
 
+	mux.HandleFunc("GET /api/v1/steps/{step}", stepShown(h))
 	mux.HandleFunc("PUT /api/v1/threads/{thread}/pin", pinThread(h, true))
 	mux.HandleFunc("DELETE /api/v1/threads/{thread}/pin", pinThread(h, false))
 	mux.HandleFunc("PUT /api/v1/threads/{thread}/project", fileInProject(h))
@@ -226,7 +220,7 @@ func threadHandlers(h *Hub, mux *http.ServeMux) {
 				msgs[i].Content = displayReceipt(m)
 			}
 			h.labelPriorControlMessages(r.Context(), th, msgs)
-			allAprs, _ := h.store.ListApprovals(r.Context(), "")
+			asked, _ := h.store.ThreadApprovals(r.Context(), tid)
 			draft := window.Draft
 			followups := followupsIn(r.Context(), h, tid)
 			payload := map[string]any{
@@ -236,7 +230,7 @@ func threadHandlers(h *Hub, mux *http.ServeMux) {
 				"older_messages":      older,
 				"newer_messages":      newer,
 				"session":             latestSess,
-				"approvals":           approvalViews(h, allAprs, tid),
+				"approvals":           approvalViews(h, asked),
 				"asking_again":        askingAgain(h, latestSess),
 				"live_draft":          draft.Text,
 				"live_draft_id":       draft.ID,
@@ -333,7 +327,11 @@ func threadHandlers(h *Hub, mux *http.ServeMux) {
 				if onHisPage(h, r) {
 					payload["terminal"] = map[string]any{"access": h.nodes.terminalAccess(shown.NodeID), "open": h.nodes.terminals.of(shown.NodeID, his)}
 				}
-				payload["tool_runs"] = h.windowTools(r.Context(), *latestSess, window)
+				runs := h.windowTools(r.Context(), *latestSess, window)
+				if r.URL.Query().Get("steps") == "brief" {
+					runs = briefSteps(runs, turnBegan(th, window))
+				}
+				payload["tool_runs"] = runs
 				payload["permission_actual"] = tierInEffect(r.Context(), h, *latestSess)
 				if usageSummary, uErr := h.store.GetThreadUsageSummary(r.Context(), tid, latestSess.ID); uErr == nil {
 					payload["session_usage"] = usageSummary

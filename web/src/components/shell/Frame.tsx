@@ -4,7 +4,7 @@ import { t } from "@lingui/core/macro";
 import { useQuery } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 import { useLocation } from "wouter";
-import { api, type FeishuRuntimeStatus } from "@/api/client";
+import { api, type FeishuRuntimeStatus, type HarnessUsage } from "@/api/client";
 import { useAlex } from "@/api/meet";
 import { useSignedIn } from "@/api/webAccess";
 import { AlexFace } from "@/components/AlexFace";
@@ -115,20 +115,22 @@ function Dock() {
   const look = useSignedIn() ? t`外观和退出登录` : t`外观`;
   const me = useRef<HTMLButtonElement>(null), use = useRef<HTMLButtonElement>(null);
   const [open, setOpen] = useState<"look" | "usage">();
-  const usage = useQuery({ queryKey: ["telemetry", "usage", "24h"], queryFn: () => api.telemetryUsage("24h"), refetchInterval: 30_000 }).data;
-  const all = usage?.totals, tokens = (all?.input_tokens ?? 0) + (all?.output_tokens ?? 0);
-  const cost = all && estimate(all);
+  // 每一页都一直挂着，所以只问总数，每 30 秒一次，不跟着每条用量重读。
+  const used = useQuery({ queryKey: ["usageOfDay"], queryFn: api.usageOfDay, refetchInterval: 30_000 }).data?.by_harness;
+  const sum = (key: "runs" | "input_tokens" | "cached_tokens" | "output_tokens" | "cost_usd" | "cost_reports") => used?.reduce((n, row) => n + (row[key] ?? 0), 0) ?? 0;
+  const input = sum("input_tokens"), kept = input ? Math.round(Math.min(1, Math.max(0, sum("cached_tokens") / input)) * 100) : undefined;
+  const total = (row: HarnessUsage) => row.input_tokens + row.output_tokens;
+  const cost = estimate({ cost_usd: sum("cost_usd"), cost_reports: sum("cost_reports"), runs: sum("runs") });
   const compact = new Intl.NumberFormat(locale, { notation: "compact", maximumFractionDigits: 1 });
   // 中文的“万”和后面的字之间一样要空一格，不然和数字粘在一起。
   const many = (n: number) => compact.formatToParts(n).map((part) => part.type === "compact" && locale === "zh-CN" ? " " + part.value.trim() : part.value).join("");
-  const saved = all?.input_tokens ? t`缓存 ${Math.round((all.cache_hit_rate ?? 0) * 100)}%` : "";
   const themes: [Theme, string, IconName][] = [["light", t`浅色`, "sun"], ["dark", t`深色`, "moon"], ["system", t`跟随系统`, "monitor"]];
   const close = () => setOpen(undefined);
   return (
     <div className="sb-dock">
       <button ref={me} type="button" className="avatar is-dock" aria-haspopup="menu" aria-expanded={open === "look"} aria-label={look} title={look} onClick={() => setOpen(open === "look" ? undefined : "look")}><Icon name="user" /></button>
       <button ref={use} type="button" className="hm-usage" data-now aria-haspopup="dialog" aria-expanded={open === "usage"} aria-label={t`近 24 小时用量`} onClick={() => setOpen(open === "usage" ? undefined : "usage")}>
-        <span className="ell">{usage ? t`近 24 小时 ${many(tokens)} token` : t`近 24 小时 —`}</span>{saved && <span className="hm-sub">{saved}</span>}
+        <span className="ell">{used ? t`近 24 小时 ${many(input + sum("output_tokens"))} token` : t`近 24 小时 —`}</span>{kept !== undefined && <span className="hm-sub">{t`缓存 ${kept}%`}</span>}
       </button>
       <Menu open={open === "look"} onClose={close} anchor={me} title={look}>
         {themes.map(([to, name, icon]) => <Item key={to} icon={icon} name={name} on={theme === to} onPick={() => {
@@ -138,16 +140,16 @@ function Dock() {
         <SignOut onPick={close} />
       </Menu>
       <Menu open={open === "usage"} onClose={close} anchor={use} title={t`近 24 小时用量`} role="dialog">
-        {!usage?.by_harness?.length && <Note>{t`最近 24 小时暂无用量记录。`}</Note>}
-        {usage?.by_harness?.map((row) => (
-          <div key={row.key} className="hm-used">
-            <span className="logo"><ExecutorLogo executor={row.key} size="xs" variant="glyph" /></span><span className="ell">{HARNESS_DISPLAY[row.key]?.label ?? row.label}</span>
-            <span className="num">{t`${many(row.total_tokens)} · ${row.runs} 条记录`}</span>
+        {!used?.length && <Note>{t`最近 24 小时暂无用量记录。`}</Note>}
+        {[...used ?? []].sort((a, b) => total(b) - total(a)).map((row) => (
+          <div key={row.harness} className="hm-used">
+            <span className="logo"><ExecutorLogo executor={row.harness || "unknown"} size="xs" variant="glyph" /></span><span className="ell">{HARNESS_DISPLAY[row.harness]?.label ?? (row.harness || "unknown")}</span>
+            <span className="num">{t`${many(total(row))} · ${row.runs} 条记录`}</span>
           </div>
         ))}
         <Line />
-        <div className="hm-used"><span>{t`输入缓存命中率`}</span><span className="num">{all?.input_tokens ? Math.round((all.cache_hit_rate ?? 0) * 100) + "%" : "—"}</span></div>
-        {all && <Note>{cost ? t`${cost} · 订阅制仅作参考口径` : t`当前区间未上报费用`}</Note>}
+        <div className="hm-used"><span>{t`输入缓存命中率`}</span><span className="num">{kept === undefined ? "—" : kept + "%"}</span></div>
+        {used && <Note>{cost ? t`${cost} · 订阅制仅作参考口径` : t`当前区间未上报费用`}</Note>}
         <Item icon="target" name={t`查看可观测`} onPick={() => {
           close();
           navigate("/telemetry");

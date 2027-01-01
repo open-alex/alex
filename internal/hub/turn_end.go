@@ -279,7 +279,7 @@ func (h *Hub) finishTurn(ctx context.Context, ev protocol.NodeEventParams, th do
 	} else if st == domain.SessionCompleted {
 		go considerProject(context.WithoutCancel(ctx), h, th.ID)
 	}
-	if err := h.finishDelivery(ctx, sess.ID, command, outcome, how == "done" && meta.ID == ""); err != nil {
+	if err := h.finishDelivery(ctx, sess.ID, command, outcome, how == "done" && meta.ID == "", tookToEnd(ctx, ev)); err != nil {
 		return err
 	}
 	if th.MissionID != "" && !relayed {

@@ -318,7 +318,7 @@ export function humanizeToolRun(step: ToolRunSummary): HumanizedTool {
     category = "thinking";
   }
 
-  const rawTarget = step.path || step.target || "";
+  const rawTarget = step.target || "";
   // An external service/tool pair is a user-selected name, even if it contains "alex_".
   const external = lowName === "alex_extension_call";
   const cleanedTarget = !external && hasLeakedToolPrefix(rawTarget)
@@ -417,8 +417,7 @@ export function extractCommandText(step: ToolRunSummary): string {
 }
 
 export function extractOutputText(step: ToolRunSummary): string {
-  const raw = step.output || step.output_preview || "";
-  return unwrapToolOutput(raw);
+  return unwrapToolOutput(step.output_preview);
 }
 
 /** Extracts lightweight +add -del counts from a summary or patch preview string when present. */

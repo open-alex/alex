@@ -45,6 +45,7 @@ CREATE TABLE IF NOT EXISTS tool_runs (
 CREATE INDEX IF NOT EXISTS idx_tool_runs_session ON tool_runs(session_id, started_at);
 CREATE INDEX IF NOT EXISTS idx_tool_runs_thread ON tool_runs(thread_id, started_at);
 CREATE INDEX IF NOT EXISTS idx_tool_runs_reply ON tool_runs(thread_id, message_id) WHERE message_id<>'';
+CREATE INDEX IF NOT EXISTS idx_tool_runs_open ON tool_runs(session_id, started_at) WHERE status IN ('running','pending','started');
 
 CREATE TABLE IF NOT EXISTS consumed_grants (
 	approval_id TEXT PRIMARY KEY,
@@ -381,6 +382,26 @@ SELECT id,session_id,thread_id,message_id,kind,tool,target,input_preview,output_
 	}
 	defer func() { _ = rows.Close() }()
 	return scanToolRuns(rows)
+}
+
+// ShownToolRun is one step, unless the answer it belongs to is no longer shown, as in windowRuns.
+func (s *Store) ShownToolRun(ctx context.Context, id string) (domain.ToolRun, error) {
+	rows, err := s.reader.QueryContext(ctx, `SELECT id,session_id,thread_id,message_id,kind,tool,target,input_preview,output_preview,status,duration_ms,started_at,completed_at,
+ COALESCE(progress_before,''),progress_before IS NULL,pictures,scope
+ FROM tool_runs r WHERE id=? AND (message_id='' OR EXISTS(SELECT 1 FROM messages m WHERE m.id=r.message_id AND m.thread_id=r.thread_id
+ AND m.session_id=r.session_id AND m.sender_type='assistant' AND NOT m.recalled AND m.replaced_by=''))`, id)
+	if err != nil {
+		return domain.ToolRun{}, err
+	}
+	defer func() { _ = rows.Close() }()
+	runs, err := scanToolRuns(rows)
+	if err == nil && len(runs) == 0 {
+		err = sql.ErrNoRows
+	}
+	if err != nil {
+		return domain.ToolRun{}, err
+	}
+	return runs[0], nil
 }
 
 // onlyLooks picks the steps that leave everything as it was, by the kind of tool

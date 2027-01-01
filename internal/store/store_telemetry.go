@@ -560,11 +560,16 @@ func (s *Store) TurnPrefixReuse(ctx context.Context) (p PrefixReuse, err error) 
 	return p, err
 }
 
-func (s *Store) GetHarnessUsageSummary(ctx context.Context) ([]domain.HarnessUsage, error) {
+// HarnessUsageSince is what each executor used since then, or ever if it is no time.
+func (s *Store) HarnessUsageSince(ctx context.Context, since time.Time) ([]domain.HarnessUsage, error) {
+	when, args := "", []any{}
+	if !since.IsZero() {
+		when, args = ` WHERE created_at>=?`, append(args, since.UTC().Format(time.RFC3339Nano))
+	}
 	rows, err := s.reader.QueryContext(ctx,
 		`SELECT harness, COUNT(*), COALESCE(SUM(input_tokens),0), COALESCE(SUM(cached_input_tokens),0),
 		        COALESCE(SUM(output_tokens),0), COALESCE(SUM(cost_usd),0), COALESCE(SUM(cost_reported),0)
-		 FROM `+turnUsage+` GROUP BY harness ORDER BY harness ASC`,
+		 FROM `+turnUsage+when+` GROUP BY harness ORDER BY harness ASC`, args...,
 	)
 	if err != nil {
 		return nil, err

@@ -73,6 +73,28 @@ func TestTheOwnerGetsAFileFromWhereTheTurnWorked(t *testing.T) {
 		t.Errorf("%q %v", res.There, err)
 	}
 
+	// Who has it already gets it again only once it was written anew, and hears no more than others.
+	had := protocol.TurnFileParams{SessionID: "ses_a", Path: "从零装修手册.html"}
+	now, err := d.turnFile(t.Context(), had)
+	if had.Have = now.Version(); err != nil || len(now.Data) == 0 {
+		t.Fatal(err)
+	}
+	if res, err := d.turnFile(t.Context(), had); err != nil || res.Data != nil || res.Version() != had.Have {
+		t.Errorf("unchanged: %q %v", res.Data, err)
+	}
+	writeBytes(t, filepath.Join(work, had.Path), []byte("<h1>改修</h1>")) // as long as it was
+	if res, err := d.turnFile(t.Context(), had); err != nil || string(res.Data) != "<h1>改修</h1>" {
+		t.Errorf("written anew: %q %v", res.Data, err)
+	}
+	info, err := os.Stat(filepath.Join(other, "私事.txt"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	elsewhere := protocol.TurnFileResult{Size: info.Size(), Modified: info.ModTime()}
+	if _, err := d.turnFile(t.Context(), protocol.TurnFileParams{SessionID: "ses_a", Path: filepath.Join(other, "私事.txt"), Have: elsewhere.Version()}); err == nil {
+		t.Error("told that a file elsewhere is unchanged")
+	}
+
 	first, why := get("a", "表/预算.xlsx", 0)
 	rest, why2 := get("a", "表/预算.xlsx", int64(len(first.Data)))
 	if why+why2 != "" || !bytes.Equal(append(first.Data, rest.Data...), big) || first.Size != int64(len(big)) {

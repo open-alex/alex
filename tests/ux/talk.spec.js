@@ -307,7 +307,7 @@ for (const [entry, width] of [["domain", 1440], ["local", 1440], ["domain", 390]
       const long = title + "，" + "再把每一节的负责人和交接时间都核对一遍，".repeat(8);
       await named(long);
       // 同时有事项、话题和用量，顶栏仍要留得下项目操作和用量数字。
-      await page.route("**/api/v1/threads/" + thread_id, async route => {
+      await page.route("**/api/v1/threads/" + thread_id + "?*", async route => {
         const response = await route.fetch();
         const json = await response.json();
         json.topic = { id: "handoff", title: "核对值班手册的交接进度和近期更新记录，提醒下一位同事继续核对", n: 3 };

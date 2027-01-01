@@ -240,6 +240,26 @@ func persistModels(ctx context.Context, h *Hub, tiers []domain.ModelTier, tierID
 	return resolvedModels(tiers), nil
 }
 
+// choices is what a device and a model are picked by, read once for all that is picked
+// together: a page that shows who each tier would go to, or a turn that tries again.
+type choices struct {
+	tiers     []domain.ModelTier
+	config    domain.RuntimeConfig
+	nodes     []domain.Node // see byLoad
+	available availability
+	refused   refusals
+	err       error // without the devices or what he removed, nothing may be picked
+}
+
+func readChoices(ctx context.Context, h *Hub) (c choices) {
+	c.tiers, c.config = h.GetModelTiers(ctx), h.GetRuntimeConfig(ctx)
+	c.refused, _ = h.store.SystemStates(ctx, refusedPrefix)
+	if c.nodes, c.err = h.nodes.byLoad(ctx); c.err == nil {
+		c.available, c.err = h.nodes.availability(ctx)
+	}
+	return c
+}
+
 // resolveTierCandidate finds who runs a turn. stay is the session it had so far,
 // as much of it as counts, with the permission that the turn is to run in.
 func (h *Hub) resolveTierCandidate(
@@ -252,16 +272,21 @@ func (h *Hub) resolveTierCandidate(
 type modelPick struct{ model, effort string }
 
 func (h *Hub) resolveTierModel(ctx context.Context, tierID, overrideNode string, overrideHarness domain.HarnessKind, model modelPick, reqLabels map[string]string, stay domain.Session, among spots) (domain.Node, domain.ModelCandidate, bool, error) {
+	return pickFor(h, readChoices(ctx, h), tierID, overrideNode, overrideHarness, model, reqLabels, stay, among)
+}
+
+func pickFor(h *Hub, from choices, tierID, overrideNode string, overrideHarness domain.HarnessKind, model modelPick, reqLabels map[string]string, stay domain.Session, among spots) (domain.Node, domain.ModelCandidate, bool, error) {
 	// A tier selects a model, not a different default workstation. Give
 	// an existing session, explicit target and placement labels priority.
 	if stay.NodeID == "" && overrideNode == "" && len(reqLabels) == 0 {
-		stay.NodeID = defaultNode(ctx, h, stay.CWD, "", among)
+		stay.NodeID = from.defaultNode(h, stay.CWD, "", among)
 	}
-	return h.resolveTierCandidateExcluding(ctx, tierID, overrideNode, overrideHarness, model, reqLabels, nil, stay, among)
+	return pickExcluding(h, from, tierID, overrideNode, overrideHarness, model, reqLabels, nil, stay, among)
 }
 
-func (h *Hub) resolveTierCandidateExcluding(
-	ctx context.Context,
+func pickExcluding(
+	h *Hub,
+	from choices,
 	tierID string,
 	overrideNode string,
 	overrideHarness domain.HarnessKind,
@@ -271,7 +296,10 @@ func (h *Hub) resolveTierCandidateExcluding(
 	stay domain.Session,
 	among spots,
 ) (domain.Node, domain.ModelCandidate, bool, error) {
-	tiers := h.GetModelTiers(ctx)
+	if from.err != nil {
+		return domain.Node{}, domain.ModelCandidate{}, false, from.err
+	}
+	tiers, nodes, available := from.tiers, from.nodes, from.available
 	var tier *domain.ModelTier
 	if tierID == "" || tierID == "default" {
 		daily := primaryTier(tiers)
@@ -288,13 +316,8 @@ func (h *Hub) resolveTierCandidateExcluding(
 		return domain.Node{}, domain.ModelCandidate{}, false, fmt.Errorf("unknown model tier %q", tierID)
 	}
 
-	nodes, err := h.nodes.byLoad(ctx)
-	if err != nil {
-		return domain.Node{}, domain.ModelCandidate{}, false, err
-	}
-
 	// Build effective candidate list. When overrideHarness is set, never reuse another harness's model ID.
-	candidates := tier.Candidates
+	candidates := slices.Clone(tier.Candidates) // what is asked for is written into them
 	if overrideHarness != "" {
 		matched := make([]domain.ModelCandidate, 0, len(tier.Candidates))
 		for _, cand := range tier.Candidates {
@@ -315,10 +338,6 @@ func (h *Hub) resolveTierCandidateExcluding(
 		}
 	}
 
-	available, err := h.nodes.availability(ctx)
-	if err != nil {
-		return domain.Node{}, domain.ModelCandidate{}, false, err
-	}
 	// Apply exclusions to what will actually be sent, including an
 	// explicit replacement for a removed model in the saved tier.
 	if pick.effort != "" {
@@ -369,7 +388,7 @@ func (h *Hub) resolveTierCandidateExcluding(
 				if fits != nil && !fits(cand, n) {
 					continue
 				}
-				refused := pass < 3 && slices.Contains(refusedModels(ctx, h, n.ID, wantHarness), nameOn(n, wantHarness, cand.Model))
+				refused := pass < 3 && slices.Contains(from.refused.of(n.ID, wantHarness), nameOn(n, wantHarness, cand.Model))
 				switch {
 				case refused,
 					pass == 0 && (n.ID != stay.NodeID || effortOn(n, wantHarness, cand.Model, cand.Effort) != stay.Effort || stay.Status == domain.SessionFailed && unlisted(n, wantHarness)),
@@ -393,7 +412,7 @@ func (h *Hub) resolveTierCandidateExcluding(
 	}
 	if mode := stay.PermissionMode; mode != "" {
 		stay.PermissionMode = ""
-		if n, c, _, err := h.resolveTierCandidateExcluding(ctx, tierID, overrideNode, overrideHarness, pick, reqLabels, fits, stay, among); err == nil {
+		if n, c, _, err := pickExcluding(h, from, tierID, overrideNode, overrideHarness, pick, reqLabels, fits, stay, among); err == nil {
 			why := notThere(n, c.Harness, mode)
 			if why != nil && overrideHarness == "" {
 				why = feishu.RefusalError(say.T("现在没有别的执行器能用。%s", why.Error()))

@@ -39,6 +39,7 @@ type ReplyTarget struct {
 	WebBaseURL      string
 	LinkOpenMode    string
 	Restricted      bool
+	There           []string // the messages of this answer that an earlier try got there, in order
 }
 
 // TurnCardSession abstracts an active streaming turn card (CardKit v1 or IM Patch fallback).
@@ -62,7 +63,7 @@ type RichClient interface {
 	PatchCard(ctx context.Context, target ReplyTarget, messageID string, card map[string]any) error
 	AddStatusReaction(ctx context.Context, messageID string, state ReactionState) (reactionID string, err error)
 	RemoveReaction(ctx context.Context, messageID, reactionID string) error
-	ReplyRichText(ctx context.Context, chatID, replyToMsgID, chatType, text, idemKey string) error
+	ReplyRichText(ctx context.Context, to ReplyTarget, text, idemKey string) error
 	GetBotOpenID(ctx context.Context) (string, error)
 }
 
@@ -172,12 +173,15 @@ func withFeishuRetry[T any](ctx context.Context, fn func() (T, error)) (T, error
 		if err == nil {
 			return val, nil
 		}
+		var apiErr *APIError
+		if !errors.As(err, &apiErr) {
+			return zero, unanswered{err}
+		}
 		if attempt == maxAttempts || !IsRetryableError(err) || ctx.Err() != nil {
 			return zero, err
 		}
 		wait := backoff
-		var apiErr *APIError
-		if errors.As(err, &apiErr) && apiErr.RetryAfter > 0 {
+		if apiErr.RetryAfter > 0 {
 			wait = apiErr.RetryAfter
 		}
 		if wait < 50*time.Millisecond {
@@ -190,7 +194,7 @@ func withFeishuRetry[T any](ctx context.Context, fn func() (T, error)) (T, error
 		select {
 		case <-ctx.Done():
 			timer.Stop()
-			return zero, ctx.Err()
+			return zero, unanswered{ctx.Err()}
 		case <-timer.C:
 		}
 		backoff *= 2
@@ -496,12 +500,15 @@ func (c *OpenLarkClient) eachSince(ctx context.Context, chat, topic string, sinc
 		if page != "" {
 			req.PageToken(page)
 		}
-		resp, err := c.client.Im.Message.List(ctx, req.Build())
+		resp, err := withFeishuRetry(ctx, func() (*larkim.ListMessageResp, error) {
+			resp, err := c.client.Im.Message.List(ctx, req.Build())
+			if err == nil && !resp.Success() {
+				err = newFeishuAPIError("list messages", resp.ApiResp, resp.Code, resp.Msg)
+			}
+			return resp, err
+		})
 		if err != nil {
 			return err
-		}
-		if !resp.Success() {
-			return newFeishuAPIError("list messages", resp.ApiResp, resp.Code, resp.Msg)
 		}
 		if resp.Data == nil {
 			return nil
@@ -595,21 +602,14 @@ func (c *OpenLarkClient) SearchMessages(_ context.Context, _ string, _ int) ([]M
 }
 
 func (c *OpenLarkClient) ReplyMessage(ctx context.Context, to ReplyTarget, text string) error {
-	return c.ReplyRichText(ctx, to.ChatID, to.OriginMessageID, to.ChatType, text, "")
+	return c.ReplyRichText(ctx, ReplyTarget{ChatID: to.ChatID, OriginMessageID: to.OriginMessageID, ChatType: to.ChatType}, text, "")
 }
 
 // ReplyRichText renders text as Schema 2.0 reply card(s) with non-p2p fail-closed scrubbing.
-func (c *OpenLarkClient) ReplyRichText(ctx context.Context, chatID, replyToMsgID, chatType, text, idemKey string) error {
-	ct := strings.ToLower(strings.TrimSpace(chatType))
-	restricted := ct != "p2p"
-	target := ReplyTarget{
-		ChatID:          chatID,
-		OriginMessageID: replyToMsgID,
-		ChatType:        ct,
-		WebBaseURL:      c.getWebBaseURL(),
-		LinkOpenMode:    LinkOpenSidebarSemi,
-		Restricted:      restricted,
-	}
+func (c *OpenLarkClient) ReplyRichText(ctx context.Context, target ReplyTarget, text, idemKey string) error {
+	ct := strings.ToLower(strings.TrimSpace(target.ChatType))
+	target.ChatType, target.Restricted = ct, ct != "p2p"
+	target.WebBaseURL, target.LinkOpenMode = c.getWebBaseURL(), LinkOpenSidebarSemi
 	cards := BuildReplyCards(ReplyCardInput{
 		Markdown: text,
 		ChatType: ct,
@@ -710,6 +710,7 @@ func (c *OpenLarkClient) createMessageWithRetry(ctx context.Context, idType, rec
 // 2. Fallback Reply(OriginMessageID) on non-permission rejection
 // 3. Fallback Create(chat_id / open_id) on non-permission rejection
 // Permission denied codes (230002, 230006, 230027, 230035, 230050) NEVER degrade to Create.
+// Nor does what Feishu has not turned down: it may have arrived, and each way has a number of its own.
 func (c *OpenLarkClient) sendMessageWithChain(ctx context.Context, target ReplyTarget, msgType, contentJSON, idemKey string) (string, error) {
 	if err := target.Private(); err != nil {
 		return "", err
@@ -723,7 +724,7 @@ func (c *OpenLarkClient) sendMessageWithChain(ctx context.Context, target ReplyT
 		if err == nil {
 			return msgID, nil
 		}
-		if IsPermDeniedError(err) {
+		if IsPermDeniedError(err) || Outage(err) {
 			return "", err
 		}
 		lastErr = err
@@ -738,7 +739,7 @@ func (c *OpenLarkClient) sendMessageWithChain(ctx context.Context, target ReplyT
 		if err == nil {
 			return msgID, nil
 		}
-		if IsPermDeniedError(err) {
+		if IsPermDeniedError(err) || Outage(err) {
 			return "", err
 		}
 		lastErr = err
@@ -1080,6 +1081,11 @@ func (c *OpenLarkClient) SendReplyCards(ctx context.Context, target ReplyTarget,
 	cur := target
 	var lastMsgID string
 	for i, card := range cards {
+		if i < len(target.There) {
+			lastMsgID = target.There[i]
+			cur.ChainAnchorID = lastMsgID
+			continue
+		}
 		cardJSON, err := CardJSON(card)
 		if err != nil {
 			return lastMsgID, err
@@ -1094,6 +1100,9 @@ func (c *OpenLarkClient) SendReplyCards(ctx context.Context, target ReplyTarget,
 		}
 		msgID, err := c.sendMessageWithChain(ctx, cur, "interactive", cardJSON, partKey)
 		if err != nil {
+			if i > 0 {
+				err = partly{err}
+			}
 			return lastMsgID, err
 		}
 		if msgID != "" {

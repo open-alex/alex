@@ -60,27 +60,7 @@ func nameOn(n domain.Node, kind domain.HarnessKind, model string) string {
 	return model
 }
 
-// listedOn reads only the names. Choosing asks for them many times over, and a whole
-// catalog of some hundred models takes a millisecond to decode.
 func listedOn(n domain.Node, kind domain.HarnessKind) (ids []string, usual string) {
-	for _, on := range n.Harnesses {
-		if on.Harness != kind {
-			continue
-		}
-		raw, ok := on.Capabilities["catalog"].(map[string]any)
-		if !ok {
-			break
-		}
-		usual, _ = raw["default_model"].(string)
-		list, _ := raw["models"].([]any)
-		for _, m := range list {
-			one, _ := m.(map[string]any)
-			if id, _ := one["id"].(string); id != "" {
-				ids = append(ids, id)
-			}
-		}
-		return ids, usual
-	}
 	cat := catalogOf(n, kind)
 	for _, m := range cat.Models {
 		ids = append(ids, m.ID)

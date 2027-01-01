@@ -39,6 +39,7 @@ const (
 // At startup the local node can register before the machine holding the CLI
 // session. Give the original node a bounded chance to reconnect before fallback.
 func (h *Hub) waitForWarmNode(ctx context.Context, id domain.NodeID) error {
+	defer during(ctx, tookDevice)()
 	remaining := time.Until(h.startedAt.Add(10 * time.Second))
 	if id == "" || remaining <= 0 || h.nodes.IsOnline(id) {
 		return nil
@@ -117,6 +118,10 @@ func reachable(ctx context.Context, h *Hub, req *SendRequest, most int) ([]place
 	if err != nil {
 		return nil, err
 	}
+	chats, err := h.store.ChatsOf(ctx, threads)
+	if err != nil {
+		return nil, err
+	}
 	var out []place
 	var line []domain.ThreadID // a private chat of somebody else is one line of talk, and so is a topic in a group
 	for _, th := range threads {
@@ -127,7 +132,8 @@ func reachable(ctx context.Context, h *Hub, req *SendRequest, most int) ([]place
 			continue
 		}
 		taken := err == nil && sess.Status == domain.SessionDetachedExternal // the owner goes on with it in a terminal
-		p := place{Thread: th, shared: route == nil && !h.localProfileAllowed(ctx, th)}
+		ch := chats[th.ChatID]
+		p := place{Thread: th, shared: route == nil && !ownedIn(ctx, h, th.ID, ch)}
 		for _, d := range live {
 			if d.Item.ThreadID == th.ID {
 				p.running, p.turns = true, append(p.turns, d.Item.ID)
@@ -137,10 +143,6 @@ func reachable(ctx context.Context, h *Hub, req *SendRequest, most int) ([]place
 			p.running, p.turns = true, append(p.turns, handed.Run.ID)
 		}
 		if route != nil {
-			ch, err := h.store.GetChat(ctx, th.ChatID)
-			if err != nil {
-				return nil, err
-			}
 			if !pageConversation(ctx, h, *req, th) && (ch.ExternalChatID != req.ExternalChatID || (domain.IsExternalTrustDomain(req.ExternalChatID) && ch.TrustDomain != req.ExternalChatID)) {
 				continue
 			}
@@ -338,6 +340,7 @@ func byDefault(places []place) (choice, why string) {
 // conversation. What the owner pointed at counts first. Then the classifier
 // says what the words mean, or a fixed rule applies. Unsure, Alex asks.
 func (h *Hub) IntakeSend(ctx context.Context, req SendRequest) (SendResult, error) {
+	ctx = timed(ctx)
 	places, err := reachable(ctx, h, &req, 20)
 	if err != nil {
 		return SendResult{}, err
@@ -395,7 +398,9 @@ func (h *Hub) IntakeSend(ctx context.Context, req SendRequest) (SendResult, erro
 				return verb == decide.Say && k >= 0 && near[k].aside
 			})
 			started := time.Now()
+			answered := during(ctx, tookJudge)
 			v, err := choose(ctx, h, c, q)
+			answered()
 			if ctx.Err() != nil {
 				return SendResult{}, ctx.Err()
 			}

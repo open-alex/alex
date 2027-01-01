@@ -1045,6 +1045,7 @@ func probeDirectory(ctx context.Context, nh *NodeHub, id domain.NodeID, cwd stri
 	if !supported || ctx.Value(nodeReadLoopKey{}) == id {
 		return info, nil
 	}
+	defer during(ctx, tookDirectory)()
 	raw, err := nh.callRPC(ctx, id, protocol.MethodNodeWorkdirInfo, info, 5*time.Second)
 	if err != nil {
 		return info, err

@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/coder/websocket"
 
@@ -44,7 +45,7 @@ func (d *Daemon) accept(ctx context.Context, p protocol.DispatchCommandParams) (
 		return true, nil
 	}
 	d.activeCommands[p.SessionID] = p.CommandID
-	d.access[p.SessionID] = sessionAccess{harness: p.Harness, opened: opened, begun: begun, giveUp: giveUp}
+	d.access[p.SessionID] = sessionAccess{harness: p.Harness, opened: opened, begun: begun, giveUp: giveUp, marks: turnMarks{time.Now(), map[string]time.Time{}}}
 	d.jobs.begin(func() {
 		defer giveUp()
 		defer d.hasBegun(ctx, p.SessionID, begun)
@@ -88,6 +89,7 @@ func (d *Daemon) opens(p protocol.DispatchCommandParams, scopes []string, open f
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	if a, ok := d.access[p.SessionID]; ok {
+		a.marks.mark(protocol.TurnGit)
 		a.roots, a.readOnly = slices.Clone(scopes), p.PermissionMode == domain.PermPlan
 		d.access[p.SessionID] = a
 	}

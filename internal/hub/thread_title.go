@@ -104,8 +104,12 @@ var askOverhead = map[domain.HarnessKind]int{
 // that adds little to a question and has a device. Whoever had the conversation, the
 // owner reads in the settings who gets what he said.
 func titleCandidate(ctx context.Context, h *Hub) (c ClassifierCandidate, node domain.NodeID, ok bool) {
-	for _, candidate := range smallWork(ctx, h) {
-		if id, err := questionDevice(ctx, h, candidate, true); err == nil {
+	return readChoices(ctx, h).titleCandidate(h)
+}
+
+func (from choices) titleCandidate(h *Hub) (c ClassifierCandidate, node domain.NodeID, ok bool) {
+	for _, candidate := range from.smallWork() {
+		if id, err := from.questionDevice(h, candidate, true); err == nil {
 			return ClassifierCandidate{ModelCandidate: candidate}, id, true
 		}
 	}
@@ -113,9 +117,8 @@ func titleCandidate(ctx context.Context, h *Hub) (c ClassifierCandidate, node do
 }
 
 // smallWork are those of that tier that add little to a question.
-func smallWork(ctx context.Context, h *Hub) []domain.ModelCandidate {
-	tiers := h.GetModelTiers(ctx)
-	all := tiers[slices.IndexFunc(tiers, func(t domain.ModelTier) bool { return t.ID == "fast" })].Candidates
+func (from choices) smallWork() []domain.ModelCandidate {
+	all := from.tiers[slices.IndexFunc(from.tiers, func(t domain.ModelTier) bool { return t.ID == "fast" })].Candidates
 	return slices.DeleteFunc(slices.Clone(all), func(m domain.ModelCandidate) bool {
 		n, known := askOverhead[m.Harness]
 		return !known || n > titleOverhead
@@ -125,11 +128,10 @@ func smallWork(ctx context.Context, h *Hub) []domain.ModelCandidate {
 // mayNameLater tells whether one of them could, were its device there, or had it not
 // just failed.
 func mayNameLater(ctx context.Context, h *Hub) bool {
-	nodes, err := h.store.ListNodes(ctx)
-	available, readErr := h.nodes.availability(ctx)
-	return err != nil || readErr != nil || slices.ContainsFunc(smallWork(ctx, h), func(m domain.ModelCandidate) bool {
-		return slices.ContainsFunc(nodes, func(n domain.Node) bool {
-			return allowed(m, n) && available.allows(n, m) && IsHarnessReady(n, m.Harness)
+	from := readChoices(ctx, h)
+	return from.err != nil || slices.ContainsFunc(from.smallWork(), func(m domain.ModelCandidate) bool {
+		return slices.ContainsFunc(from.nodes, func(n domain.Node) bool {
+			return allowed(m, n) && from.available.allows(n, m) && IsHarnessReady(n, m.Harness)
 		})
 	})
 }
@@ -137,13 +139,12 @@ func mayNameLater(ctx context.Context, h *Hub) bool {
 // tiersPage also tells who names conversations just now, for whoever that is gets
 // what the owner says in them.
 func tiersPage(ctx context.Context, h *Hub) map[string]any {
-	usage, _ := h.store.GetHarnessUsageSummary(ctx)
-	tiers := spoken(h.GetModelTiers(ctx))
-	cfg := h.GetRuntimeConfig(ctx)
-	page := map[string]any{"tiers": tiers, "harness_usage": usage, "preview": previewModels(ctx, h, tiers),
-		"cli_choice":   domain.ModelCandidate{Harness: domain.HarnessKind(cfg.DefaultHarness), Model: cfg.DefaultModel, Effort: cfg.DefaultEffort},
+	usage, _ := h.store.HarnessUsageSince(ctx, time.Time{})
+	from := readChoices(ctx, h)
+	page := map[string]any{"tiers": spoken(from.tiers), "harness_usage": usage, "preview": previewModels(h, from),
+		"cli_choice":   domain.ModelCandidate{Harness: domain.HarnessKind(from.config.DefaultHarness), Model: from.config.DefaultModel, Effort: from.config.DefaultEffort},
 		"private_tier": h.GetFeishuConfig(ctx).DefaultTier}
-	if c, _, ok := titleCandidate(ctx, h); ok {
+	if c, _, ok := from.titleCandidate(h); ok {
 		page["titles_by"] = c.ModelCandidate
 	}
 	return page

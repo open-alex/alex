@@ -381,7 +381,12 @@ func (h *Hub) identifyWebRequest(r *http.Request, req *SendRequest) {
 
 func (h *Hub) localProfileAllowed(ctx context.Context, th domain.Thread) bool {
 	chat, err := h.store.GetChat(ctx, th.ChatID)
-	if err != nil || domain.IsExternalTrustDomain(chat.TrustDomain) {
+	return err == nil && ownedIn(ctx, h, th.ID, chat)
+}
+
+// ownedIn says the same for whoever has read already where the conversation takes place.
+func ownedIn(ctx context.Context, h *Hub, tid domain.ThreadID, chat domain.Chat) bool {
+	if chat.ID == "" || domain.IsExternalTrustDomain(chat.TrustDomain) {
 		return false
 	}
 	if chat.Channel != "feishu" || chat.ExternalChatID == progressChat {
@@ -394,13 +399,13 @@ func (h *Hub) localProfileAllowed(ctx context.Context, th domain.Thread) bool {
 		return false
 	}
 	var allowed int
-	err = h.store.Reader().QueryRowContext(ctx, `
+	err := h.store.Reader().QueryRowContext(ctx, `
 		SELECT CASE WHEN COUNT(DISTINCT json_extract(payload_json,'$.chat_id'))=1 THEN
 			MIN(CASE WHEN json_extract(payload_json,'$.chat_type')='p2p'
 				AND json_extract(payload_json,'$.chat_id') <> ''
 				AND COALESCE(json_extract(payload_json,'$.owner_scope'),'') IN ('',?)
 				THEN 1 ELSE 0 END)
 			ELSE 0 END
-		FROM outbox WHERE thread_id=? AND channel='feishu'`, binding, th.ID).Scan(&allowed)
+		FROM outbox WHERE thread_id=? AND channel='feishu'`, binding, tid).Scan(&allowed)
 	return err == nil && allowed == 1
 }

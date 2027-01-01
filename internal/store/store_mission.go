@@ -967,6 +967,10 @@ func (s *Store) ListApprovals(ctx context.Context, status string) ([]domain.Appr
 	return s.approvals(ctx, `?1='' OR status=?1`, status)
 }
 
+func (s *Store) ThreadApprovals(ctx context.Context, tid domain.ThreadID) ([]domain.Approval, error) {
+	return s.approvals(ctx, `thread_id=?`, tid)
+}
+
 func (s *Store) SessionApprovals(ctx context.Context, sid domain.SessionID) ([]domain.Approval, error) {
 	return s.approvals(ctx, `session_id=?`, sid)
 }

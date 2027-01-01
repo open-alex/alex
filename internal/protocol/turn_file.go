@@ -1,6 +1,7 @@
 package protocol
 
 import (
+	"fmt"
 	"time"
 
 	"github.com/open-alex/alex/internal/domain"
@@ -19,6 +20,9 @@ type TurnFileParams struct {
 	// Among asks which of these name a file that can be fetched, instead of
 	// fetching one. A device with an older Alex refuses it: there is no path.
 	Among []string `json:"among,omitempty"`
+	// Have is the Version the reader has. While the file is still that, it comes without
+	// its data. An older Alex sends that all the same.
+	Have string `json:"have,omitempty"`
 	// OnPage is for the owner's own page, which shows it to him and keeps nothing.
 	OnPage bool `json:"on_page,omitempty"`
 }
@@ -31,4 +35,9 @@ type TurnFileResult struct {
 	Age   time.Duration `json:"age,omitempty"`
 	Data  []byte        `json:"data,omitempty"`
 	There []string      `json:"there,omitempty"`
+}
+
+// Version is another one as soon as the file is written anew.
+func (r TurnFileResult) Version() string {
+	return fmt.Sprintf("%x-%x", r.Size, r.Modified.UnixNano())
 }

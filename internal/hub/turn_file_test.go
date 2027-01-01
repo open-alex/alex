@@ -64,6 +64,24 @@ func TestTheOwnerCanHaveTheFileATurnMade(t *testing.T) {
 	if kind := getFile(t, h, sid, "图", nil).Header().Get("Content-Type"); kind != "image/png" {
 		t.Error(kind)
 	}
+	// A page that has it asks whether that is still it. It hears so only where it would get it.
+	have := func(r *http.Request) { r.Header.Set("If-None-Match", w.Header().Get("ETag")) }
+	if w := getFile(t, h, sid, "./从零装修手册.html", have); w.Code != http.StatusNotModified || w.Body.Len() > 0 {
+		t.Errorf("unchanged: %d, %d bytes", w.Code, w.Body.Len())
+	}
+	if w := getFile(t, h, sid, "./从零装修手册.html", func(r *http.Request) { have(r); r.RemoteAddr = "192.0.2.2:5000" }); w.Code != http.StatusForbidden {
+		t.Errorf("unchanged, for another machine: %d", w.Code)
+	}
+	if w := getFile(t, h, sid, "/etc/hosts", have); w.Code != http.StatusConflict {
+		t.Errorf("unchanged, from elsewhere: %d", w.Code)
+	}
+	made[0]++
+	if err := os.WriteFile(filepath.Join(work, "从零装修手册.html"), made, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if w := getFile(t, h, sid, "./从零装修手册.html", have); w.Code != 200 || !bytes.Equal(w.Body.Bytes(), made) {
+		t.Errorf("written anew: %d, %d bytes", w.Code, w.Body.Len())
+	}
 	which := func(paths []string, edit func(*http.Request)) *httptest.ResponseRecorder {
 		return webCall(t, h, "POST", "/api/v1/sessions/"+string(sid)+"/files", map[string]any{"paths": paths}, edit)
 	}
@@ -99,7 +117,8 @@ func TestWhyAFileCannotBeHad(t *testing.T) {
 	}
 	mac.drop()
 	waitForCondition(t, 5*time.Second, func() bool { return !h.nodes.IsOnline(mac.id) }, "the device to be gone")
-	if w := getFile(t, h, sent.SessionID, "a.html", nil); w.Code != http.StatusConflict || !strings.Contains(w.Body.String(), "不在线") {
+	// Not asked is not turned down: the page goes on showing what it has.
+	if w := getFile(t, h, sent.SessionID, "a.html", nil); w.Code != http.StatusServiceUnavailable || !strings.Contains(w.Body.String(), "不在线") {
 		t.Errorf("a device that is off: %d %s", w.Code, w.Body)
 	}
 }
