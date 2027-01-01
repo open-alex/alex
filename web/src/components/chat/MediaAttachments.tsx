@@ -2,8 +2,8 @@ import { t } from "@lingui/core/macro";
 import { Download, Eye, FileAudio, FileText } from "lucide-react";
 import { useState } from "react";
 import { api, type MessageAttachment } from "@/api/client";
-import { Button } from "@/components/affect/button-clean";
-import { Dialog } from "@/components/affect/dialog-clean";
+import { Button as Base } from "@/components/ui/button";
+import { Dialog } from "@/components/kit/dialog";
 import { openPreview } from "@/components/preview/opened";
 
 const SAFE_INLINE_IMAGE_TYPES = new Set([
@@ -170,24 +170,16 @@ export function MessageAttachments({
           if (!open) setLightbox(null);
         }}
         title={lightbox?.name ?? t`图片预览`}
-        description={lightbox ? formatBytes(lightbox.size_bytes) : undefined}
-        size="lg"
-        footer={
+        note={lightbox ? formatBytes(lightbox.size_bytes) : undefined}
+        size="view"
+        foot={
           lightbox ? (
-            <div className="flex items-center gap-2">
-              <Button variant="secondary" size="sm" onClick={() => setLightbox(null)}>{t`关闭`}</Button>
-              <a
-                href={api.assetDownloadUrl(lightbox.id)}
-                download={lightbox.name}
-                className="inline-flex h-7 items-center gap-1.5 rounded-[7px] bg-[var(--primary)] px-3 text-[12px] font-medium text-[var(--on-primary)] no-underline hover:opacity-90"
-              >
-                <Download className="size-3.5" strokeWidth={1.75} />{t`下载原图`}</a>
-            </div>
+            <Base asChild size="sm" className="no-underline"><a href={api.assetDownloadUrl(lightbox.id)} download={lightbox.name}><Download />{t`下载原图`}</a></Base>
           ) : undefined
         }
       >
         {lightbox && (
-          <div className="flex items-center justify-center overflow-hidden rounded-lg bg-[var(--sunken)] p-2">
+          <div className="flex items-center justify-center overflow-hidden rounded-lg">
             <img
               src={api.assetInlineUrl(lightbox.id)}
               alt={lightbox.name}

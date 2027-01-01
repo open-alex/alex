@@ -82,7 +82,7 @@ async function checkLayout(dialog, count = 2) {
   await expect.poll(() => graph.evaluate((tree, count) => {
     if (!tree.matches(".ui-agt__tree")) return "missing tree";
     const wide = tree.closest(".ui-agt").hasAttribute("data-wide");
-    const map = tree.closest(".wf-map"), body = tree.closest(".ui-dlgc__body, .companion-stream-scroll");
+    const map = tree.closest(".wf-map"), body = tree.closest("[data-slot=dialog-content] > .overflow-y-auto, .companion-stream-scroll");
     if (count === 2 && map.clientWidth >= 320 && !wide) return "unexpected stacked layout";
     if (!body || body.scrollWidth > body.clientWidth + 1) return "horizontal overflow";
     const nodes = [...tree.querySelectorAll(".ui-agt__node")];
@@ -153,7 +153,7 @@ async function duringMotion(page, rate, act) {
     const speeds = new Map();
     let frame;
     function sample() {
-      const tree = document.querySelector("dialog[open] .ui-agt");
+      const tree = document.querySelector("[data-slot=dialog-content] .ui-agt");
       for (const animation of tree?.getAnimations({ subtree: true }) ?? []) {
         if (speeds.has(animation) || animation.playState !== "running" ||
             !Number.isFinite(animation.effect?.getComputedTiming().endTime)) continue;
@@ -192,7 +192,7 @@ async function foldBranches(page, dialog) {
   await duringMotion(page, 0.35, async () => {
     await expand.click();
     await page.waitForFunction(() => {
-      const card = document.querySelector('dialog[open] .ui-agt__node[data-depth="1"]');
+      const card = document.querySelector('[data-slot=dialog-content] .ui-agt__node[data-depth="1"]');
       const opacity = card && Number(getComputedStyle(card).opacity);
       return opacity > 0.08 && opacity < 0.95;
     }, null, { timeout: 4000 });
@@ -216,7 +216,7 @@ async function openFlow(page) {
   const dialog = diagram(page);
   await settledPanel(dialog);
   await expect(dialog.locator("[data-work-flow]")).toHaveCount(1);
-  expect(await dialog.locator(".ui-dlgc__body").evaluate(el => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
+  expect(await dialog.locator("> .overflow-y-auto").evaluate(el => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
   return dialog;
 }
 

@@ -4278,13 +4278,7 @@ msgstr "关联的仓库和目录也过去"
 msgid "关键文件"
 msgstr "关键文件"
 
-#: src/components/chat/DeviceFile.tsx
-#: src/components/chat/FlowDialog.tsx
-#: src/components/chat/MarkdownMessage.tsx
-#: src/components/chat/MediaAttachments.tsx
-#: src/components/chat/StepPictures.tsx
 #: src/components/chat/TableReader.tsx
-#: src/components/chat/TakeOver.tsx
 #: src/components/look/Menu.tsx
 #: src/components/nodes/HubDialog.tsx
 #: src/components/nodes/NodeDirectories.tsx
@@ -4295,7 +4289,6 @@ msgstr "关键文件"
 #: src/components/nodes/RepositoryImport.tsx
 #: src/components/shell/Nav.tsx
 #: src/components/shell/TabStrip.tsx
-#: src/components/topics/TopicNotes.tsx
 #: src/components/ui/dialog.tsx
 #: src/components/ui/sheet.tsx
 #: src/pages/projects/Recognize.tsx
@@ -9727,7 +9720,6 @@ msgstr "总台"
 msgid "总台：{words}"
 msgstr "总台：{words}"
 
-#: src/components/shell/Nav.tsx
 #: src/pages/settings/look.tsx
 msgid "总台一直留在菜单里"
 msgstr "总台一直留在菜单里"
@@ -17433,6 +17425,10 @@ msgstr "记录已变化，请关闭后重新查看。"
 #: src/pages/settings/botPicks.tsx
 msgid "记忆"
 msgstr "记忆"
+
+#: src/components/topics/TopicNotes.tsx
+msgid "记成"
+msgstr "记成"
 
 #: src/pages/knowledge/Library.tsx
 msgid "记第一条"

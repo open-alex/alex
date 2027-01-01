@@ -9,7 +9,7 @@ import { fileName } from "@/components/chat/DeviceFile";
 import { FileTypeIcon } from "@/components/chat/FileTypeIcon";
 import { formatBytes } from "@/components/chat/MediaAttachments";
 import { Apart } from "@/components/LoadLater";
-import { Spinner } from "@/components/affect/spinner-clean";
+import { Spinner } from "@/components/kit/button";
 import { hasSource, kindOf, textOf } from "./kind";
 import { cleanPath, closePreview, keyOf, lineOf, showPreview, type Previewed, usePreviews } from "./opened";
 import type { Got } from "./Shown";
@@ -144,4 +144,4 @@ function One({ it }: { it: Previewed }) {
   );
 }
 
-const Waiting = ({ part = "" }) => <p className="fp-note" role="status"><Spinner size={14} /> {t`正在取…`} {part}</p>;
+const Waiting = ({ part = "" }) => <p className="fp-note" role="status"><Spinner /> {t`正在取…`} {part}</p>;

@@ -3,7 +3,7 @@ import { ArrowUpRight, ChevronDown, GitBranch } from "lucide-react";
 import { Link } from "wouter";
 import { useQuery } from "@tanstack/react-query";
 import { api, type MessageInfo, type MissionDetail, type TaskInfo, type TaskSession } from "@/api/client";
-import { Badge } from "@/components/affect/badge-clean";
+import { Tag } from "@/components/kit/parts";
 import { harnessDisplayName } from "@/components/models/modelUtils";
 import { stateName } from "@/lib/workStatus";
 import "./subtasks.css";
@@ -45,8 +45,7 @@ export function taskReport({ task, session }: TaskRun, message: MessageInfo) {
 }
 
 function State({ status }: { status: string }) {
-  const tone = status === "done" ? "success" : status === "failed" ? "danger" : status === "blocked" ? "warning" : "neutral";
-  return <Badge size="md" tone={tone} dot>{stateName(status)}</Badge>;
+  return <Tag tone={status === "done" ? "good" : status === "failed" ? "bad" : status === "blocked" ? "warn" : "calm"} value={status === "done" ? 1 : undefined}>{stateName(status)}</Tag>;
 }
 
 export function SessionDetails({ run: { task, session }, inline = false }: { run: TaskRun; inline?: boolean }) {

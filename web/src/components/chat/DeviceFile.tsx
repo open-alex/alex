@@ -1,10 +1,9 @@
 import { t } from "@lingui/core/macro";
 import { ChevronRight, Download, Eye } from "lucide-react";
 import { createContext, use, useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
-import { createPortal } from "react-dom";
 import { fetchFile, whyNot } from "@/api/deviceFile";
 import { hubRequest } from "@/api/webAccess";
-import { Dialog } from "@/components/affect/dialog-clean";
+import { Dialog } from "@/components/kit/dialog";
 import { cleanPath, openPreview } from "@/components/preview/opened";
 import { useDevicePicture } from "./devicePictures";
 
@@ -122,12 +121,9 @@ export function DevicePicture({ path, alt, children }: { path: string; alt: stri
         <img {...image} alt={name} decoding="sync" className="m-0 block h-auto max-h-[420px] w-auto max-w-full" />
       </button>
       {Date.parse(at) > Date.parse(written) && <span className="mt-1 block text-[12px] text-[var(--ink-3)]">{t`这张图后来改过，这是现在的样子。`}</span>}
-      {createPortal(
-        <Dialog open={open} onOpenChange={setOpen} title={name} width="min(1400px, 96vw)" closeLabel={t`关闭`} footer={<TurnOf value={turn}><DeviceFile path={path} /></TurnOf>}>
+      <Dialog open={open} onOpenChange={setOpen} title={name} size="view" foot={<TurnOf value={turn}><DeviceFile path={path} /></TurnOf>}>
           <img {...image} alt={name} className="mx-auto my-0 block h-auto max-h-[75dvh] w-auto max-w-full" />
-        </Dialog>,
-        document.body,
-      )}
+      </Dialog>
     </span>
   );
 }

@@ -3,7 +3,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useSyncExternalStore, type ReactNode } from "react";
 import { useLocation } from "wouter";
 import { api } from "@/api/client";
-import { Dialog } from "@/components/affect/dialog-clean";
+import { Dialog } from "@/components/kit/dialog";
 import { Icon, type IconName } from "@/components/look/Icon";
 import { Spin } from "@/components/look/Fold";
 import { Issue } from "@/components/MissionActions";
@@ -72,10 +72,8 @@ export function TakeOver({ thread, open, onClose }: { thread: { id: string }; op
     <Dialog
       open={open}
       onOpenChange={(next) => !next && close()}
-      size="md"
-      closeLabel={t`关闭`}
       title={t`在终端里继续`}
-      description={!detail.data ? t`正在看这条对话现在怎么样。` : busy ? t`这一轮还在跑。选之前什么都不会停。` : t`这条对话在「${node}」上。选之前什么都不会变。`}
+      note={!detail.data ? t`正在看这条对话现在怎么样。` : busy ? t`这一轮还在跑。选之前什么都不会停。` : t`这条对话在「${node}」上。选之前什么都不会变。`}
     >
       <div className="hm-take-ways">
         <Way icon="term" name={t`在这里接管`} disabled={no || !!closed || !tells} onClick={() => act.mutate(() => here("term"))}

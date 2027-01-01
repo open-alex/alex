@@ -6,9 +6,9 @@ import remarkBreaks from "remark-breaks";
 import remarkCjk from "remark-cjk-friendly/parseOnly";
 import remarkCjkStrike from "remark-cjk-friendly-gfm-strikethrough/parseOnly";
 import remarkGfm from "remark-gfm";
-import { Button } from "@/components/affect/button-clean";
+import { Button } from "@/components/kit/button";
 import { CodeBlock } from "@/components/affect/code-block-clean";
-import { Dialog } from "@/components/affect/dialog-clean";
+import { Dialog } from "@/components/kit/dialog";
 import { isJson } from "./chatUtils";
 import { cleanPath, openPreview } from "@/components/preview/opened";
 import { DeviceFile, DevicePicture, FileInCode, Folder, readablePath, TurnOf } from "./DeviceFile";
@@ -165,11 +165,10 @@ function Diagram({ code, unfinished }: { code: string; unfinished: boolean }) {
           open={open}
           onOpenChange={setOpen}
           title={name}
-          width="min(1400px, 96vw)"
-          closeLabel={t`关闭`}
-          footer={
+          size="view"
+          foot={
             shrunk && (
-              <Button variant="secondary" size="sm" onClick={() => setLarge(!large)}>
+              <Button onClick={() => setLarge(!large)}>
                 {large ? t`看整张` : t`看细节`}
               </Button>
             )

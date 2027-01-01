@@ -46,8 +46,8 @@ export const Jump = ({ to, children, className, ...rest }: { to: string; childre
   <Link href={to} className={cn("relative z-10 text-inherit underline decoration-foreground/25 underline-offset-[3px] outline-none hover:text-foreground hover:decoration-foreground/60 focus-visible:rounded-sm focus-visible:ring-2 focus-visible:ring-ring", className)} {...rest}>{children}</Link>
 );
 /** A button that only goes to another page: a link, so it can be opened in a new tab. */
-export const Go = ({ to, children, variant = "ghost", size = "sm", icon, className }: { to: string; children: ReactNode; variant?: ButtonProps["variant"]; size?: ButtonProps["size"]; icon?: ReactNode; className?: string }) =>
-  <Base asChild variant={VARIANT[variant]} size={SIZE[size]} className={cn("no-underline", className)}><Link href={to}>{icon}{children}</Link></Base>;
+export const Go = ({ to, children, variant = "ghost", size = "sm", icon, className, onClick }: { to: string; onClick?: () => void; children: ReactNode; variant?: ButtonProps["variant"]; size?: ButtonProps["size"]; icon?: ReactNode; className?: string }) =>
+  <Base asChild variant={VARIANT[variant]} size={SIZE[size]} className={cn("no-underline", className)}><Link href={to} onClick={onClick}>{icon}{children}</Link></Base>;
 /** The same for an address outside Alex. It opens beside it. */
 export const Away = ({ href, children, variant = "secondary", size = "sm" }: { href: string; children: ReactNode; variant?: ButtonProps["variant"]; size?: ButtonProps["size"] }) =>
   <Base asChild variant={VARIANT[variant]} size={SIZE[size]} className="no-underline"><a href={href} target="_blank" rel="noopener noreferrer">{children}<ArrowUpRight /></a></Base>;
