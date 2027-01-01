@@ -270,7 +270,7 @@ test("进入对话时第一个慢快照不能盖过随后到达的结束回执",
       }
     };
   });
-  await page.route("**" + url, async (route) => {
+  await page.route("**" + url + "?*", async (route) => {
     if (held || route.request().method() !== "GET") return route.continue();
     held = true;
     const stale = await route.fetch();
@@ -321,7 +321,7 @@ test.describe(() => {
       await expect.poll(async () => (await detail()).live_draft).toBe(first);
       await Promise.all([page.waitForResponse("**/api/v1/events"), page.goto("/c")]);
       await showAll(page);
-      await page.route("**" + url, async route => {
+      await page.route("**" + url + "?*", async route => {
         if (route.request().method() !== "GET" || ++reads > 2) return route.continue();
         // Both responses come from the Hub. Neither may reach the page
         // before the real completed reply, even if its client aborted it.
@@ -430,7 +430,7 @@ test.describe(() => {
       expect(next.session_id).toBe(first.session_id);
       device.report(next, "assistant.delta", { text: "正在核对运输记录。" });
       await expect(said(page, "正在核对运输记录。")).toBeVisible();
-      const checked = page.waitForRequest("**/api/v1/threads/" + next.thread_id);
+      const checked = page.waitForRequest("**/api/v1/threads/" + next.thread_id + "?*");
       await page.evaluate(() => window.repeatEnd());
       const snapshot = await (await checked).response();
       expect((await snapshot.json()).thread.Status).toBe("running");
@@ -465,7 +465,7 @@ test.describe(() => {
     write();
     const { promise: reading, resolve: release } = Promise.withResolvers();
     let read = "";
-    await page.route("**/api/v1/threads/" + thread_id, async (route) => {
+    await page.route("**/api/v1/threads/" + thread_id + "?*", async (route) => {
       const response = await route.fetch();
       read = (await response.json()).live_draft ?? "";
       await reading;

@@ -380,7 +380,7 @@ test("首次详情仍在返回时任务完成，无需刷新就能看到唯一�
   // Keep the real pre-completion snapshot in flight while the event stream
   // reports the answer. A refresh that reuses this GET will never see it.
   let held;
-  await page.route("**" + path, (route) => { held = route; }, { times: 1 });
+  await page.route("**" + path + "?*", (route) => { held = route; }, { times: 1 });
   await talk(page, /并行任务/).click();
   await expect.poll(() => Boolean(held)).toBe(true);
   const before = await held.fetch();

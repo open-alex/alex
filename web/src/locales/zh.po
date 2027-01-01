@@ -4047,6 +4047,7 @@ msgstr "再看一些"
 msgid "再等多久"
 msgstr "再等多久"
 
+#: src/components/home/Steps.tsx
 #: src/components/Meet.tsx
 #: src/components/OwnerList.tsx
 msgid "再试一次"
@@ -12646,6 +12647,7 @@ msgstr "正在让节点退出"
 msgid "正在试 20 句"
 msgstr "正在试 20 句"
 
+#: src/components/home/Steps.tsx
 #: src/components/MeetPortrait.tsx
 #: src/components/telemetry/DailyFeedback.tsx
 #: src/components/telemetry/Patrol.tsx
@@ -13410,6 +13412,7 @@ msgstr "没说是哪件"
 
 #: src/components/home/AnswerRow.tsx
 #: src/components/home/ReportRow.tsx
+#: src/components/home/Steps.tsx
 #: src/components/shell/Tree.tsx
 #: src/components/Unread.tsx
 #: src/pages/AutomationsPage.tsx

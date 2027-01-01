@@ -350,7 +350,7 @@ test("新开的一句停下来等批准，那条对话第一次读得慢，要�
   // What the page reads first is from the moment before it asked, and comes after the news of it.
   const asked = page.waitForResponse(async (r) => r.url().endsWith("/api/v1/progress") && (await r.json()).owner?.some((i) => i.approval_id));
   let first = true;
-  await page.route(/\/api\/v1\/threads\/thr_[^/?]+$/, async (route) => {
+  await page.route(/\/api\/v1\/threads\/thr_[^/?]+(\?|$)/, async (route) => {
     if (!first || route.request().method() !== "GET") return route.continue();
     first = false;
     const response = await route.fetch();

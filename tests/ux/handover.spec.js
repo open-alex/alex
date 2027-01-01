@@ -25,7 +25,7 @@ for (const width of [1440, 390]) {
     // 早期交接清单只有登记的条目，没有一次执行。
     const sent = await request.post("/api/v1/chat/send", { data: { prompt: "列出待办事项", harness: "fake" } });
     const { thread_id } = await sent.json();
-    await page.route("**/api/v1/threads/" + thread_id, async route => {
+    await page.route("**/api/v1/threads/" + thread_id + "?*", async route => {
       const response = await route.fetch();
       const json = await response.json();
       json.handover = { state: "list", items: [{ mission_id: "manual", title, to: "/missions/manual", state: "idle", label: "待开始" }] };

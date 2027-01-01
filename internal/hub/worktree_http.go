@@ -8,7 +8,6 @@ import (
 	"os"
 	"path/filepath"
 	"sync"
-	"time"
 
 	"github.com/open-alex/alex/internal/domain"
 	"github.com/open-alex/alex/internal/node"
@@ -16,30 +15,6 @@ import (
 	"github.com/open-alex/alex/internal/say"
 	"github.com/open-alex/alex/internal/store"
 )
-
-// ToolRunSummary matches the Web ADE ToolRunSummaryBar REST contract.
-type ToolRunSummary struct {
-	Scope          domain.StepScope `json:"scope,omitzero"`
-	SessionID      string           `json:"session_id,omitempty"`
-	ProgressBefore string           `json:"progress_before,omitempty"`
-	ID             string           `json:"id"`
-	MessageID      string           `json:"message_id,omitempty"`
-	Kind           string           `json:"kind,omitempty"`
-	Tool           string           `json:"tool"`
-	DisplayName    string           `json:"display_name,omitempty"`
-	IsInternal     bool             `json:"is_internal,omitempty"`
-	Target         string           `json:"target,omitempty"`
-	Path           string           `json:"path,omitempty"`
-	InputPreview   string           `json:"input_preview,omitempty"`
-	OutputPreview  string           `json:"output_preview,omitempty"`
-	Status         string           `json:"status"` // "running" | "ok" | "error" | "denied" | "pending"
-	DurationMS     int64            `json:"duration_ms,omitempty"`
-	Output         string           `json:"output,omitempty"`
-	StartedAt      string           `json:"started_at,omitempty"`
-	CompletedAt    string           `json:"completed_at,omitempty"`
-
-	Pictures []domain.Picture `json:"pictures,omitempty"`
-}
 
 // ThreadExtras bundles optional fields appended to GET /api/v1/threads/{id}.
 type ThreadExtras struct {
@@ -203,41 +178,6 @@ func (h *Hub) windowTools(ctx context.Context, sess domain.Session, window store
 		}
 	}
 	return out
-}
-
-func toolRunsShown(list []domain.ToolRun) []ToolRunSummary {
-	runs := make([]ToolRunSummary, 0, len(list))
-	for _, r := range list {
-		r = bareStep(r)
-		lbl := protocol.HumanizeTool(r.Tool)
-		s := ToolRunSummary{
-			Scope:          r.Scope,
-			SessionID:      string(r.SessionID),
-			ProgressBefore: r.ProgressBefore,
-			ID:             r.ID,
-			MessageID:      string(r.MessageID),
-			Kind:           r.Kind,
-			Tool:           r.Tool,
-			DisplayName:    lbl.DisplayName,
-			IsInternal:     lbl.IsInternal,
-			Target:         r.Target,
-			Path:           r.Target,
-			InputPreview:   r.InputPreview,
-			OutputPreview:  r.OutputPreview,
-			Output:         r.OutputPreview,
-			Status:         r.Status,
-			DurationMS:     r.DurationMS,
-			Pictures:       r.Pictures,
-		}
-		if !r.StartedAt.IsZero() {
-			s.StartedAt = r.StartedAt.UTC().Format(time.RFC3339Nano)
-		}
-		if r.CompletedAt != nil && !r.CompletedAt.IsZero() {
-			s.CompletedAt = r.CompletedAt.UTC().Format("2006-01-02T15:04:05.000Z07:00")
-		}
-		runs = append(runs, s)
-	}
-	return runs
 }
 
 // HandleSessionWorktreeDiff serves GET /api/v1/sessions/{id}/worktree/diff.

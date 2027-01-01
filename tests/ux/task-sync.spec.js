@@ -24,7 +24,7 @@ test("另一件活不断更新时，慢连接仍能读完当前任务的结果�
     await expect(page.locator("main")).toContainText("检查了两项");
     let inFlight = 0, maxReads = 0;
     const reading = Promise.withResolvers();
-    await page.route("**/api/v1/threads/" + id, async route => {
+    await page.route("**/api/v1/threads/" + id + "?*", async route => {
       if (route.request().method() !== "GET") return route.continue();
       maxReads = Math.max(maxReads, ++inFlight);
       reading.resolve();
