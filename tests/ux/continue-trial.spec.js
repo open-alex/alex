@@ -36,7 +36,7 @@ test("域名交代两项工作，自动继续一轮后等本人验收，重启�
   expect(configured.ok(), await configured.text()).toBeTruthy();
   await page.goto("/c");
   const goal = "核对两份报告";
-  await page.locator("textarea:visible").fill(asks("两份报告都由你负责到底", "goal", { goal, milestones: ["核对甲", "核对乙"] }));
+  await page.locator(".composer-editor [role=textbox]:visible").fill(asks("两份报告都由你负责到底", "goal", { goal, milestones: ["核对甲", "核对乙"] }));
   await page.getByRole("button", { name: "发送消息" }).click();
   await expect(page).toHaveURL(/\/c\/thr_/);
   await expect(page.locator("[data-owner-receipt]")).toContainText("最多接着做 8 轮");
@@ -68,7 +68,7 @@ for (const width of [1440, 390]) {
     expect(configured.ok()).toBeTruthy();
     const goal = "核对两份出货记录";
     await page.goto("/c");
-    await page.locator("textarea:visible").fill(asks("核对两份出货记录，负责到底", "goal", { goal, milestones: ["确认箱数", "核对装运日期"] }));
+    await page.locator(".composer-editor [role=textbox]:visible").fill(asks("核对两份出货记录，负责到底", "goal", { goal, milestones: ["确认箱数", "核对装运日期"] }));
     await page.getByRole("button", { name: "发送消息" }).click();
     await expect(page).toHaveURL(/\/c\/thr_/);
     await expect(page.locator("[data-owner-receipt]")).toContainText("最多接着做 8 轮");
@@ -123,7 +123,7 @@ example("从事项详情按停当前交代，重启后不重发，旁观者看�
   await page.goto("/c");
   const prompt = "每周会议纪要请你负责到底，先核对到会人员。";
   await prepare({ prompt, goal, milestones: ["核对到会人员"], title: "会议纪要核对" });
-  await page.locator("textarea:visible").fill(prompt);
+  await page.locator(".composer-editor [role=textbox]:visible").fill(prompt);
   await page.getByRole("button", { name: "发送消息" }).click();
   await expect(page.locator("[data-owner-receipt]")).toContainText("最多接着做 8 轮");
   const thread = new URL(page.url()).pathname.split("/").pop();

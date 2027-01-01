@@ -49,7 +49,7 @@ const words = (img) => img.evaluate((e) => new DOMParser().parseFromString(decod
 const fits = (e) => e.scrollWidth <= e.clientWidth && e.scrollHeight <= e.clientHeight;
 const loaded = (img) => expect.poll(() => img.evaluate((e) => e.complete && e.naturalWidth > 0)).toBe(true);
 async function say(page, text) {
-  await page.locator("main textarea:visible").fill(text);
+  await page.locator("main .composer-editor [role=textbox]:visible").fill(text);
   await button(page, "发送消息").click();
 }
 async function told(page, text, end) {
@@ -201,7 +201,7 @@ for (const [entry, width] of [["local", 1440], ["domain", 390]]) {
       expect(tier.ok(), await tier.text()).toBeTruthy();
       await page.goto(path);
       const draw = await holdDrawing(page);
-      await page.locator("main textarea:visible").fill(`画一张 ⟦流程是这样：\n\n${"```mermaid"}\n${flow}\n${"```"}\n\n${lines(120)}⟧`);
+      await page.locator("main .composer-editor [role=textbox]:visible").fill(`画一张 ⟦流程是这样：\n\n${"```mermaid"}\n${flow}\n${"```"}\n\n${lines(120)}⟧`);
       await button(page, where ? "发送" : "发送消息").click();
       await expect(answer(page)).toContainText("第 10 段");
       await page.evaluate(() => { window.busy = 1500; });

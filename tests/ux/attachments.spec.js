@@ -8,7 +8,7 @@ import { showAll } from "./sidebar.js";
 test.use({ entry: "domain" });
 
 const button = (p, name) => p.getByRole("button", { name, exact: true });
-const draft = (p) => p.locator("main textarea:visible");
+const draft = (p) => p.locator("main .composer-editor [role=textbox]:visible");
 const waiting = (p) => p.locator("[data-pending-attachments]");
 const sheet = { name: "报价.xlsx", mimeType: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", buffer: Buffer.from("PK 单价 42") };
 const picture = {

@@ -13,7 +13,7 @@ async function runs(page) {
   await expect(spent(page)).not.toContainText("已暂停");
 }
 const button = (page, name) => page.getByRole("button", { name, exact: true });
-const box = (page) => page.locator("main textarea:visible");
+const box = (page) => page.locator("main .composer-editor [role=textbox]:visible");
 const foot = (page) => page.getByTitle("查看可观测", { exact: true });
 
 let office, answers;

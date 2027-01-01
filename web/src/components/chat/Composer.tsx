@@ -1,17 +1,17 @@
 import { t } from "@lingui/core/macro";
 import { useQuery } from "@tanstack/react-query";
-import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type MouseEvent, type ReactNode } from "react";
+import { useEffect, useRef, useState, type KeyboardEvent, type MouseEvent, type ReactNode } from "react";
 import { api, type ModelOption, type SessionInfo } from "@/api/client";
 import { ModelPicker, type PickerModel } from "@/components/affect/model-picker";
 import { ExecutorLogo } from "@/components/brand/ProductLogo";
-import { formatBytes } from "@/components/chat/MediaAttachments";
+import { DraftFiles } from "@/components/chat/DraftFiles";
+import { MarkdownBox, type Editor } from "@/components/chat/MarkdownBox";
 import { useComposer, type Box } from "@/components/chat/useComposer";
 import { MENTION_LIST, mentionIcon, MentionList, mentionRow } from "@/components/chat/MentionList";
 import { useDirs } from "@/components/chat/useDirs";
 import { typingAside } from "@/lib/aside";
 import { useMention } from "@/components/chat/useMention";
 import { useRunner } from "@/components/chat/useRunner";
-import { Spin } from "@/components/look/Fold";
 import { Icon, type IconName } from "@/components/look/Icon";
 import { useKeyboard } from "@/components/chat/useKeyboard";
 import { usePhone } from "@/components/look/Look";
@@ -120,7 +120,7 @@ export function Composer({ id, onSend, sendLabel = t`发送`, placeholder, permi
   const [menu, setMenu] = useState<{ kind: Kind; open: boolean }>({ kind: "perm", open: false });
   const anchor = useRef<HTMLElement | null>(null);
   const picker = useRef<HTMLInputElement>(null);
-  const editor = useRef<HTMLTextAreaElement>(null);
+  const editor = useRef<Editor>(null);
   const quote = choice.quote;
   const mention = useMention({ editor, text, setText, choice, choose, nodes, here: session?.ThreadID });
   /** 打了斜杠，还没打完。回车、Tab 补全，接着写要问的。 */
@@ -129,13 +129,13 @@ export function Composer({ id, onSend, sendLabel = t`发送`, placeholder, permi
     setText("/side ");
     editor.current?.focus();
   };
-  const commandKeys = (e: KeyboardEvent<HTMLTextAreaElement>) => {
+  const commandKeys = (e: KeyboardEvent<HTMLElement>) => {
     if (!command || e.nativeEvent.isComposing || e.shiftKey || (e.key !== "Enter" && e.key !== "Tab")) return false;
     e.preventDefault();
     complete();
     return true;
   };
-  const sendKeys = (e: KeyboardEvent<HTMLTextAreaElement>) => mention.onKeyDown(e) || commandKeys(e) || sendOnEnter(submit, restore)(e);
+  const sendKeys = (e: KeyboardEvent<HTMLElement>) => mention.onKeyDown(e) || commandKeys(e) || sendOnEnter(submit, restore)(e);
   const previous = talk?.previous;
   const restore = previous && !shut && mode && mode !== "plan" && actual?.mode !== "plan" &&
     !over && !quote && !files.items.length && !text && !menu.open ? () => setText(previous()) : undefined;
@@ -224,8 +224,6 @@ export function Composer({ id, onSend, sendLabel = t`发送`, placeholder, permi
   const hint = over ? t`松开就加进来，单个不超过 32 MB` : typeof placeholder === "string" ? placeholder : placeholder.full;
   const compactHint = phone && !expanded && !over && !text && typeof placeholder !== "string" ? placeholder.compact : undefined;
   useKeyboard(editor, phone, focused);
-  // 键盘已打开时，运行转为等待批准也可能让占位多出一行。
-  const height = useTall(editor, text || (expanded ? hint : ""), expanded);
 
   /** 手机上选过的，写成一片一片，点叉就恢复。 */
   const chosen: (readonly [string, string, Choose?])[] = !phone ? [] : [
@@ -239,7 +237,6 @@ export function Composer({ id, onSend, sendLabel = t`发送`, placeholder, permi
     ...(override.model ? [["model", override.model, { model: "" }] as const] : []),
     ...(override.effort ? [["effort", effortShort(override.effort), { effort: "" }] as const] : []),
   ];
-  const holding = files.items.some((it) => it.error) ? t`没传上的附件不会悄悄丢掉，移除它才能发送。` : files.items.some((it) => it.uploading) ? t`附件传完就能发送。` : "";
 
   return (
     <div className="dock companion-composer-dock">
@@ -292,19 +289,8 @@ export function Composer({ id, onSend, sendLabel = t`发送`, placeholder, permi
               <button type="button" className="ibtn sm" aria-label={t`去掉引用`} onClick={() => choose({ quote: undefined })}><Icon name="x" className="xs" /></button>
             </div>
           )}
-          {files.items.length + chosen.length + mention.there.length > 0 && (
-            <div className="hm-files is-draft" data-pending-attachments={files.items.length ? "" : undefined}>
-              {files.items.map((it) => {
-                const picture = it.previewUrl ?? (it.assetId && it.file.type.startsWith("image/") && it.file.type !== "image/svg+xml" ? api.assetInlineUrl(it.assetId) : "");
-                return (
-                  <span key={it.localId} className={"hm-file" + (it.error ? " is-bad" : "")}>
-                    {it.uploading ? <Spin /> : picture ? <img src={picture} alt={it.file.name} /> : <Icon name={it.file.type.startsWith("image/") ? "image" : "file"} className="xs" />}
-                    <span className="ell" title={it.file.name}>{it.file.name}</span>
-                    <span className="hm-sub">{it.error ?? (it.uploading ? t`上传中…` : formatBytes(it.file.size))}</span>
-                    <button type="button" aria-label={t`移除 ${it.file.name}`} onClick={() => files.remove([it])}><Icon name="x" className="xs" /></button>
-                  </span>
-                );
-              })}
+          {chosen.length + mention.there.length > 0 && (
+            <div className="hm-files is-draft">
               {mention.there.map((m) => (
                 <span key={m.name} className="hm-file" data-mentioned={m.kind}>
                   <Icon name={mentionIcon[m.kind]} className="xs" />
@@ -315,7 +301,6 @@ export function Composer({ id, onSend, sendLabel = t`发送`, placeholder, permi
               {chosen.map(([key, name, back]) => (
                 <span key={key} className="hm-file" data-chosen={key}><span className="ell">{name}</span>{back && <button type="button" aria-label={t`${name}，恢复原样`} onClick={() => choose(back)}><Icon name="x" className="xs" /></button>}</span>
               ))}
-              {holding && <p role="status" className="hm-sub">{holding}</p>}
             </div>
           )}
         </div>
@@ -330,14 +315,17 @@ export function Composer({ id, onSend, sendLabel = t`发送`, placeholder, permi
               </button>
             </div>
           )}
+          <DraftFiles files={files} />
           <div className="composer-editor-wrap">
-            <textarea ref={editor} rows={1} className="composer-editor" style={{ height }} value={text} disabled={shut}
-              placeholder={hint} aria-label={typeof placeholder === "string" ? undefined : hint}
-              spellCheck={false} enterKeyHint={phone ? "enter" : "send"} data-empty={!text.trim()}
-              aria-keyshortcuts={restore ? "ArrowUp" : undefined}
-              aria-autocomplete="list" aria-controls={mention.at ? MENTION_LIST : undefined} aria-activedescendant={mention.at && mention.found.length ? mentionRow(mention.now) : undefined}
-              onCompositionEnd={mention.onCompositionEnd} onSelect={mention.onSelect}
-              onChange={(e) => { setText(e.target.value); mention.onChange(e); }} onPaste={files.onPaste} onKeyDown={sendKeys} onFocus={() => setFocused(true)} onBlur={() => { mention.close(); window.setTimeout(() => setFocused(document.activeElement === editor.current), 90); }} />
+            <MarkdownBox editor={editor} box={id} value={text} disabled={shut} hint={hint}
+              field={{
+                spellcheck: "false", autocorrect: "on", autocapitalize: "sentences", enterkeyhint: phone ? "enter" : "send",
+                "aria-placeholder": hint, ...(typeof placeholder !== "string" && { "aria-label": hint }), ...(shut && { "aria-disabled": "true" }),
+                ...(restore && { "aria-keyshortcuts": "ArrowUp" }),
+                "aria-autocomplete": "list", ...(mention.at && { "aria-controls": MENTION_LIST, ...(mention.found.length && { "aria-activedescendant": mentionRow(mention.now) }) }),
+              }}
+              onEdit={(edit) => { setText(edit.value); mention.onEdit(edit); }} onMove={mention.onSelect} onCompositionEnd={mention.onCompositionEnd}
+              onPasteCapture={files.onPaste} onKeyDownCapture={sendKeys} onFocus={() => setFocused(true)} onBlur={() => { mention.close(); window.setTimeout(() => setFocused(document.activeElement === editor.current), 90); }} />
             {compactHint && <span data-rest-hint="" aria-hidden="true">{compactHint}</span>}
             {talk && !phone && <button type="button" className="ibtn sm hm-tall" aria-label={tall ? t`收起输入框高度` : t`展开输入框高度`} title={tall ? t`收起输入框高度` : t`展开输入框高度`} onClick={() => setTall(!tall)}><Icon name={tall ? "down" : "up"} className="xs" /></button>}
           </div>
@@ -638,31 +626,4 @@ function Offered({ offer, onTake, onDrop }: { offer: Offer; onTake: () => void; 
 function ago(at: string) {
   const min = Math.floor((Date.now() - Date.parse(at)) / 60_000);
   return min < 1 ? t`刚刚` : min < 60 ? t`${min} 分钟前` : min < 1440 ? t`${Math.floor(min / 60)} 小时前` : t`${Math.floor(min / 1440)} 天前`;
-}
-
-/** 写几行就长几行，到头了在里面滚，上限由样式定。量的时候外面那一层先定住，不让上面的对话跟着动。 */
-function useTall(editor: { current: HTMLTextAreaElement | null }, text: string, expanded: boolean) {
-  const [tall, setTall] = useState<number>();
-  useLayoutEffect(() => {
-    const el = editor.current!, wrap = el.parentElement!;
-    const measure = () => {
-      wrap.style.height = `${wrap.offsetHeight}px`;
-      const was = el.style.height;
-      el.style.height = "0px";
-      const height = el.scrollHeight;
-      el.style.height = was;
-      wrap.style.height = "";
-      setTall(height);
-    };
-    measure();
-    let width = el.clientWidth;
-    const seen = new ResizeObserver(() => {
-      if (el.clientWidth === width) return;
-      width = el.clientWidth;
-      measure();
-    });
-    seen.observe(el);
-    return () => seen.disconnect();
-  }, [editor, text, expanded]);
-  return tall;
 }

@@ -167,7 +167,7 @@ test("一样宽、叉一直在，加号挨着最后一个，开的新对话自�
   await capture(page, "three-dark");
   await plus.click();
   await expect(page).toHaveURL(/\/c$/);
-  await expect(page.locator("main .composer-editor")).toBeFocused();
+  await expect(page.locator("main .composer-editor [role=textbox]")).toBeFocused();
   expect(await names(page), "设置还在，不被顶掉").toEqual(["总台", "设置", "搬家清单", "阳台浇水提醒", "新对话"]);
   await tab(page, "搬家清单").click();
   await tab(page, "新对话").click();
@@ -298,7 +298,7 @@ test("左栏点一下只占一格临时的，下一次点击替换它；双击�
 test("临时的那一格，在里面说了话就留下来", async ({ page }) => {
   await page.goto("/c");
   await showAll(page);
-  const composer = page.locator("main textarea:visible");
+  const composer = page.locator("main .composer-editor [role=textbox]:visible");
   await composer.fill("记一下周末要买的东西");
   await page.getByRole("button", { name: "发送消息", exact: true }).click();
   await expect(page).toHaveURL(/\/c\/thr_/);

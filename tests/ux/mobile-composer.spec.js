@@ -1,5 +1,5 @@
 import { writeFile } from "node:fs/promises";
-import { test, expect, capture } from "./fixture.js";
+import { test, expect, capture, wearSkin } from "./fixture.js";
 
 // 完全放开但没回报实际权限的 Claude 会在输入框上方留下两行说明。
 const claude = `#!${process.execPath}
@@ -27,7 +27,7 @@ async function observe(page) {
       const top = style.visibility === "visible" && +style.opacity > 0 ? nav.getBoundingClientRect().top : innerHeight;
       const view = visualViewport.height + visualViewport.offsetTop;
       const bottom = box.getBoundingClientRect().bottom;
-      const controls = [...box.querySelectorAll("textarea, .cbar button")].filter((el) => el.offsetWidth);
+      const controls = [...box.querySelectorAll(".composer-editor [role=textbox], .cbar button")].filter((el) => el.offsetWidth);
       const bad = [];
       let low = 0;
       for (const el of controls) {
@@ -63,7 +63,7 @@ for (const width of [390, 320]) {
       const tier = await request.put("/api/v1/tiers/workhorse", { headers: { "X-Alex-Web": "1" }, data: { candidates: [{ harness: "cc" }], is_default: true } });
       expect(tier.ok()).toBeTruthy();
       await page.goto("/c");
-      const box = page.locator("main textarea:visible");
+      const box = page.locator("main .composer-editor [role=textbox]:visible");
       const send = page.getByRole("button", { name: "发送消息" });
       const nav = page.locator(".mob-bnav");
       const dock = page.locator(".companion-composer-dock:visible");
@@ -92,14 +92,14 @@ for (const width of [390, 320]) {
       await capture(page, "rest");
 
       const fullHint = "接着说《先记下》";
-      await expect(box).toHaveAttribute("placeholder", fullHint);
+      await expect(box).toHaveAttribute("aria-placeholder", fullHint);
       // 整页不横向滚动也可能只露出半个字。按真实字体量空框里可见的那句话。
       const fit = await box.evaluate(el => {
-        const hint = el.parentElement.querySelector("[data-rest-hint]") ?? el;
+        const hint = el.closest(".composer-editor-wrap").querySelector("[data-rest-hint]") ?? el;
         const style = getComputedStyle(hint);
         const canvas = document.createElement("canvas").getContext("2d");
         canvas.font = [style.fontWeight, style.fontSize, style.fontFamily].join(" ");
-        const text = hint === el ? el.placeholder : hint.textContent;
+        const text = hint === el ? el.getAttribute("aria-placeholder") : hint.textContent;
         return { text, needed: canvas.measureText(text).width,
           space: hint.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight) };
       });
@@ -108,11 +108,11 @@ for (const width of [390, 320]) {
       const rest = page.locator("[data-rest-hint]");
       await expect(rest).toHaveText("接着说…");
       await expect(rest).toBeVisible();
-      expect(await box.evaluate(el => getComputedStyle(el, "::placeholder").opacity)).toBe("0");
+      expect(await box.evaluate(el => getComputedStyle(el.querySelector(".cm-placeholder")).opacity)).toBe("0");
       await box.tap();
       await expect(rest).toHaveCount(0);
-      await expect(box).toHaveAttribute("placeholder", fullHint);
-      expect(await box.evaluate(el => getComputedStyle(el, "::placeholder").opacity)).toBe("1");
+      await expect(box).toHaveAttribute("aria-placeholder", fullHint);
+      expect(await box.evaluate(el => getComputedStyle(el.querySelector(".cm-placeholder")).opacity)).toBe("1");
       await box.fill("再记下");
       await keyboard(page, [96, 192, 336]);
       await expect(nav).toBeHidden();
@@ -148,16 +148,16 @@ for (const width of [390, 320]) {
       if (width === 320 && calm) {
         const talk = page.url();
         await page.goto("/settings?section=appearance");
-        await page.locator('[data-skin-editor="light"] select').selectOption("catppuccin");
+        await wearSkin(page, "light", "catppuccin");
         await page.goto(talk);
         await expect(page.locator("html")).toHaveAttribute("data-skin", "catppuccin");
         await expect(rest).toBeVisible();
         await expect(box).toHaveAccessibleName(/^接着说《.+》$/);
         expect(await rest.evaluate(el => {
-          const input = el.parentElement.querySelector("textarea");
+          const input = el.parentElement.querySelector(".composer-editor [role=textbox]");
           return el.scrollWidth <= el.clientWidth + 1 &&
             getComputedStyle(el).fontFamily === getComputedStyle(input).fontFamily &&
-            getComputedStyle(el).color === getComputedStyle(input, "::placeholder").color;
+            getComputedStyle(el).color === getComputedStyle(input.querySelector(".cm-placeholder")).color;
         }), "换肤后沿用输入框字体与占位色，文字仍然完整").toBe(true);
         await capture(page, "rest-skin");
       }

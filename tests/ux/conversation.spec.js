@@ -8,7 +8,7 @@ import { letGo, models, more, runBy } from "./home.js";
 import { showAll, act, arrange, openTree, seek, talk, tree } from "./sidebar.js";
 
 const button = (p, name) => p.getByRole("button", { name, exact: true });
-const draft = (p) => p.locator("main textarea:visible");
+const draft = (p) => p.locator("main .composer-editor [role=textbox]:visible");
 const file = { name: "notes.txt", mimeType: "text/plain", buffer: Buffer.from("release 42") };
 const picture = {
   name: "photo.png",
@@ -289,7 +289,7 @@ example("一整段没有换行的长话，折起来也露出开头和结尾", as
   const answer = page.locator("[data-turn-answer]");
   await expect(answer).toContainText("昨天部署后，");
   await expect(answer).toContainText("线上缓存保持原样。"); // 收到完整回答，页面会跟到它的末尾
-  await expect(draft(page)).toHaveAttribute("placeholder", `接着说《${title}》`);
+  await expect(draft(page)).toHaveAttribute("aria-placeholder", `接着说《${title}》`);
   // Hovering the off-screen question scrolls it into view before the wheel
   // event can arrive. Start inside the visible pane, as a reader would.
   const latest = button(page, "滚动到最新消息");
@@ -348,7 +348,7 @@ test("终端接管后禁止继续发消息，强制新会话后恢复", async ({
   await ask.getByRole("button", { name: "转到自己的终端" }).click();
   await expect(draft(page)).toBeDisabled();
   await expect(page.getByText("这条对话转到终端里继续了")).toBeVisible();
-  await expect(draft(page)).toHaveAttribute("placeholder", "先点「交还给 Alex」，再在这里说");
+  await expect(draft(page)).toHaveAttribute("aria-placeholder", "先点「交还给 Alex」，再在这里说");
   await button(page, "强制开启新会话").click();
   await chat(page, "恢复网页操作");
   expect(await session()).not.toBe(before);

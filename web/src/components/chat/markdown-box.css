@@ -1,0 +1,51 @@
+/* The box that is written into. The look gives .composer-editor its size and letters, here it is told how
+   CodeMirror fills it, and how Markdown is drawn while it is written. */
+.composer-editor.cm-editor { overflow: hidden; outline: none; }
+.composer-editor.cm-editor .cm-scroller {
+  flex: 1; align-items: stretch !important; min-height: 0; overflow: hidden auto; overscroll-behavior: contain;
+  font: inherit; line-height: inherit;
+}
+.composer-editor.cm-editor .cm-content { min-width: 0; padding: 0; caret-color: var(--text); }
+.composer-editor.cm-editor .cm-line { padding: 0; }
+.composer-editor.cm-editor .cm-placeholder { color: var(--draft-label, var(--secondary)); overflow-wrap: anywhere; }
+:root[data-skin]:not([data-skin=alex]) .composer-editor.cm-editor .cm-content { caret-color: var(--working); }
+
+.composer-editor .md-mark { color: var(--secondary); font-weight: 400; }
+.composer-editor .md-strong { font-weight: 650; }
+.composer-editor .md-em { font-style: italic; }
+.composer-editor .md-del { text-decoration: line-through; }
+.composer-editor .md-link { color: var(--link); }
+.composer-editor .md-code { padding: 1px 4px; border-radius: 4px; background: var(--md-fill); font-family: var(--aui-font-mono); font-size: .9em; }
+.composer-editor.cm-editor { --md-fill: color-mix(in oklab, var(--text) 8%, transparent); }
+
+.composer-editor.cm-editor .md-h { font-weight: 650; line-height: 1.4; }
+.composer-editor .md-h1 { font-size: 1.4em; }
+.composer-editor .md-h2 { font-size: 1.25em; }
+.composer-editor .md-h3 { font-size: 1.1em; }
+
+.composer-editor .md-lead { letter-spacing: .35em; }
+.composer-editor.cm-editor .md-item { padding-left: var(--md-in); text-indent: calc(-1 * var(--md-in)); }
+.composer-editor .md-dot { display: inline-block; width: 1.2em; padding-left: .3em; text-indent: 0; color: var(--secondary); }
+.composer-editor .md-num { color: var(--secondary); font-variant-numeric: tabular-nums; }
+
+.composer-editor.cm-editor .md-quote { padding-left: 12px; color: var(--secondary); box-shadow: inset 3px 0 var(--md-fill); }
+.composer-editor.cm-editor .md-block { padding: 0 10px; background: var(--md-fill); font-family: var(--aui-font-mono); font-size: .88em; }
+.composer-editor.cm-editor .md-fence { font-size: .75em; }
+.composer-editor .md-first { border-radius: 8px 8px 0 0; }
+.composer-editor .md-last { border-radius: 0 0 8px 8px; }
+.composer-editor .md-first.md-last { border-radius: 8px; }
+.composer-editor .md-table { font-family: var(--aui-font-mono); font-size: .88em; }
+.composer-editor .md-hr { background: linear-gradient(var(--md-fill), var(--md-fill)) center / 100% 2px no-repeat; }
+
+/* What goes along with the words: a picture large enough to tell which one it is, above them. */
+.draft-files { display: flex; flex-direction: column; gap: 8px; margin-bottom: 8px; }
+.draft-files > * { margin: 0 !important; }
+.draft-pics { display: flex; flex-wrap: wrap; gap: 10px; max-height: 262px; padding: 6px 6px 0 0; overflow: hidden auto; overscroll-behavior: contain; }
+.draft-pic { position: relative; width: 120px; height: 120px; }
+.draft-pic > button:first-child { display: block; position: relative; width: 100%; height: 100%; padding: 0; overflow: hidden; border: 1px solid var(--border); border-radius: 12px; background: var(--sunken); cursor: zoom-in; }
+.draft-pic img { display: block; width: 100%; height: 100%; object-fit: cover; }
+.draft-pic > button:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
+.draft-wait { position: absolute; inset: 0; display: grid; place-items: center; background: color-mix(in oklab, var(--sunken) 60%, transparent); }
+.draft-x { position: absolute; top: -6px; right: -6px; display: grid; place-items: center; width: 20px; height: 20px; padding: 0; border: 1px solid var(--border); border-radius: 50%; background: var(--raised); color: var(--text); }
+.draft-x::after { content: ""; position: absolute; inset: -8px; }
+@container composer (max-width: 480px) { .draft-pic { width: 96px; height: 96px; } .draft-pics { max-height: 214px; } }

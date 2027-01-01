@@ -193,7 +193,7 @@ test("从聊天询问身份，助手知道为什么没有档案，打开「对�
 }) => {
   async function ask() {
     await page.goto("/c");
-    await page.locator("main textarea").fill("我是谁？[FAKE:NOTE]");
+    await page.locator("main .composer-editor [role=textbox]").fill("我是谁？[FAKE:NOTE]");
     await button(page, "发送消息").click();
   }
   await ask();
@@ -221,7 +221,7 @@ test.describe("从域名进来", () => {
   test.use({ entry: "domain" });
   const heard = async (page, words) => {
     await page.goto("/c");
-    await page.locator("main textarea").fill("我是谁？[FAKE:NOTE]");
+    await page.locator("main .composer-editor [role=textbox]").fill("我是谁？[FAKE:NOTE]");
     await button(page, "发送消息").click();
     await expect(page.getByText(words)).toBeVisible();
   };

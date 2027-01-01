@@ -5,7 +5,7 @@ import { models, runBy, tiers } from "./home.js";
 // 输入框旁边挑模型和思考强度的那张单子：键盘走得通，换了设备就换清单，发出去的值和单子上勾着的一致。
 test.use({ here: false, sealed: true });
 const button = (page, name) => page.getByRole("button", { name, exact: true });
-const input = (page) => page.locator("main textarea:visible");
+const input = (page) => page.locator("main .composer-editor [role=textbox]:visible");
 const levels = ["low", "medium", "high", "xhigh", "max", "ultra"];
 const many = [
   { id: "gpt-5.4", description: "Most capable model for long coding and research tasks that need several tools in a row", is_default: true, supported_efforts: levels },

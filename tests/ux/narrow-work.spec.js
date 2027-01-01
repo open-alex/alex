@@ -48,7 +48,7 @@ test("窄屏英文表头不拆单词，横向滚到末列仍能排序", async ({
   await page.goto("/c");
   await expect(page.locator("html")).toHaveAttribute("lang", "en-GB");
   const reply = "| Area | Build | Status | Assigned team |\n|---|---|---|---|\n| API | 4 | Pass | Search |\n| DB | 2 | Review | Data |";
-  await page.locator("main textarea:visible").fill("[FAKE:SAY:" + reply + "]");
+  await page.locator("main .composer-editor [role=textbox]:visible").fill("[FAKE:SAY:" + reply + "]");
   await page.getByRole("button", { name: "Send message", exact: true }).click();
   await page.locator("[data-turn-answer]").getByRole("button", { name: "View full table" }).click();
   const dialog = page.getByRole("dialog", { name: "Full table" });

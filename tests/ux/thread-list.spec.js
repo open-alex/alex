@@ -176,7 +176,7 @@ it("改名后刷新仍在，搜索用新名字能找到；归档后数字减一�
   await expect(total(page)).toHaveText("300");
   await act(page, row(page, name), "归档");
   await expect(total(page)).toHaveText("299");
-  await page.locator("main textarea:visible").fill("接着做");
+  await page.locator("main .composer-editor [role=textbox]:visible").fill("接着做");
   await button(page, "发送消息").click();
   await expect(total(page)).toHaveText("300");
 });

@@ -7,7 +7,7 @@ import { asks } from "./tools.js";
 
 // 首页就是一条对话：在哪儿说的都在这条线上，回答也在，回来先看到离开时发生了什么。
 const headers = { "X-Alex-Web": "1" };
-const box = (page) => page.locator("main textarea:visible");
+const box = (page) => page.locator("main .composer-editor [role=textbox]:visible");
 const button = (root, name) => root.getByRole("button", { name, exact: true });
 const rows = (page) => page.locator("[data-mine], [data-answer], [data-alex-news], [data-owner-receipt]");
 const pane = (page) => page.locator("[data-timeline]");

@@ -3,7 +3,7 @@ import { decider, useDecider } from "./decider.js";
 import { anew, answers, enter } from "./home.js";
 
 const button = (page, name) => page.getByRole("button", { name, exact: true });
-const box = (page) => page.locator("main textarea:visible");
+const box = (page) => page.locator("main .composer-editor [role=textbox]:visible");
 const reply = (page, text) => page.getByText("ack: " + text);
 const uses = (tool, text, args = {}) => `${text} [FAKE:TOOL:${tool}:${JSON.stringify(args)}]`;
 const threadOf = (page) => page.url().match(/\/c\/(thr_\w+)/)[1];

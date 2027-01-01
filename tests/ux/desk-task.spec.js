@@ -27,7 +27,7 @@ for (const width of [1440, 390]) {
       await expect(on).toBeChecked();
       await expect(on).toBeEnabled();
       await page.goto("/");
-      await page.locator("main textarea:visible").fill(said);
+      await page.locator("main .composer-editor [role=textbox]:visible").fill(said);
       await button(page, "发送").click();
       const desk = await start();
       const event_id = desk.ledger_block.match(/evt_\w+/)[0];

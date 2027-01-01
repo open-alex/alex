@@ -72,7 +72,7 @@ export async function threadOf(page, text) {
 
 /** 手机上没在写的时候输入框收成一行，点一下才摊开，权限也才看得到。 */
 export async function unfold(page) {
-  if (page.viewportSize().width < 768) await page.locator("main textarea:visible").click();
+  if (page.viewportSize().width < 768) await page.locator("main .composer-editor [role=textbox]:visible").click();
 }
 /** 输入框边上的一个选项。桌面上各有一个按钮，手机上收在加号里。 */
 export async function option(page, name) {

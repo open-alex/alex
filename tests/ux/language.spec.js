@@ -61,7 +61,7 @@ for (const width of [390, 1440]) {
     expect((await request.patch("/api/v1/config", { data: { ...config, language: "en" } })).ok()).toBeTruthy();
     await page.goto("/c");
     await expect(page.locator("html")).toHaveAttribute("lang", "en-GB"); // it loads twice to get there
-    await page.locator("main textarea:visible").fill("Say hello");
+    await page.locator("main .composer-editor [role=textbox]:visible").fill("Say hello");
     await page.keyboard.press("Enter");
     await expect(page.getByText("ack: Say hello")).toBeVisible();
     const left = {};
@@ -154,7 +154,7 @@ for (const [entry, width] of [["local", 1440], ["domain", 390]]) {
           return page.goto("/c");
         });
         await expect(page.locator("html")).toHaveAttribute("lang", lang);
-        await page.locator("main textarea:visible").fill(text);
+        await page.locator("main .composer-editor [role=textbox]:visible").fill(text);
         await page.keyboard.press("Enter");
       };
       // 对话页、总台和进度页一起看，看完回到对话页。替身助手自己的回答是中文的，不算。

@@ -10,7 +10,7 @@ import { showAll, talk } from "./sidebar.js";
 // 有量的那个库里有三台在线的设备。哪台做的，看对话里写的设备，再向它要目录核对。
 test.use({ volume: true });
 const button = (page, name) => page.getByRole("button", { name, exact: true });
-const box = (page) => page.locator("main textarea:visible");
+const box = (page) => page.locator("main .composer-editor [role=textbox]:visible");
 const session = async (request, page) => (await (await request.get("/api/v1/threads/" + page.url().match(/\/c\/(thr_\w+)/)[1])).json()).session;
 
 let service;

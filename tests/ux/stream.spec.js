@@ -11,7 +11,7 @@ const said = (page, text) => talked(page).getByText(text, { exact: true });
 const begun = (page) => talked(page).getByText(/^我先检查(项目目录。)?$/);
 const start = async (page, script = "STREAM") => {
   await page.goto("/c");
-  await page.locator("textarea:visible").fill(`请检查项目 [FAKE:${script}]`);
+  await page.locator(".composer-editor [role=textbox]:visible").fill(`请检查项目 [FAKE:${script}]`);
   await page.getByRole("button", { name: "发送消息" }).click();
   await expect(page).toHaveURL(/\/c\/[^/]+$/);
 };
@@ -178,7 +178,7 @@ test("中断的一轮留在原位，之后的继续按时间往下排", async ({
   await expect(notice).toHaveCount(1);
   await expect(page.locator("[data-live-activity]")).toHaveCount(0);
   for (const prompt of ["继续", "再继续"]) {
-    await page.locator("textarea:visible").fill(prompt);
+    await page.locator(".composer-editor [role=textbox]:visible").fill(prompt);
     await page.getByRole("button", { name: "发送消息" }).click();
     await expect(page.locator("[data-turn-answer]").last()).toContainText(
       "ack: " + prompt,
@@ -382,7 +382,7 @@ test.describe(() => {
         };
       });
       const send = async (text) => {
-        await page.locator("main textarea:visible").fill(text);
+        await page.locator("main .composer-editor [role=textbox]:visible").fill(text);
         await page.getByRole("button", { name: "发送消息", exact: true }).click();
         const turn = await device.turn();
         active.push(turn.session_id);
@@ -493,8 +493,8 @@ test.describe(() => {
         service = await decider();
         await useDecider(request, service);
         await page.goto("/");
-        await page.locator("main textarea:visible").fill("给楼下邻居写封信");
-        await page.locator("main textarea:visible").press("Enter");
+        await page.locator("main .composer-editor [role=textbox]:visible").fill("给楼下邻居写封信");
+        await page.locator("main .composer-editor [role=textbox]:visible").press("Enter");
         const turn = await laptop.turn();
         await page.goto("/c/" + turn.thread_id);
         laptop.report(turn, "session.started", {});

@@ -6,7 +6,7 @@ import { laptop } from "./device.js";
 import { test, expect, capture } from "./fixture.js";
 
 test.use({ entry: "domain", viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
-const box = page => page.locator("main textarea:visible");
+const box = page => page.locator("main .composer-editor [role=textbox]:visible");
 const rest = page => page.locator("[data-rest-hint]");
 const send = async (page, words) => {
   await box(page).fill(words);
@@ -16,7 +16,7 @@ const send = async (page, words) => {
 
 // scrollWidth 量不出末尾半个字被裁，逐行量文字本身、点击位置和相邻按钮。
 function layout(hint) {
-  const editor = hint.parentElement.querySelector("textarea");
+  const editor = hint.parentElement.querySelector(".composer-editor [role=textbox]");
   const area = editor.getBoundingClientRect();
   const buttons = [...hint.closest(".composer").querySelectorAll(".cbar button")].filter(el => el.offsetWidth);
   const bad = [];
@@ -32,7 +32,7 @@ function layout(hint) {
       bad.push({ outsideLine: line.toJSON() });
     if (line.left < area.left - 1 || line.right > area.right + 1 || line.top < area.top - 1 || line.bottom > area.bottom + 1)
       bad.push({ clipped: line.toJSON(), editor: area.toJSON() });
-    if (document.elementFromPoint(line.left + line.width / 2, line.top + line.height / 2) !== editor)
+    if (document.elementFromPoint(line.left + line.width / 2, line.top + line.height / 2)?.closest("[role=textbox]") !== editor)
       bad.push("点提示不能输入");
   }
   for (const button of buttons) {
@@ -49,11 +49,11 @@ function layout(hint) {
 async function sizes(page, settings, id, compact, full) {
   const hint = rest(page), input = box(page);
   await input.blur();
-  await expect(input).toHaveAttribute("placeholder", full);
+  await expect(input).toHaveAttribute("aria-placeholder", full);
   await expect(input).toHaveAccessibleName(full);
   await expect(hint).toHaveText(compact);
   await expect(hint).toHaveAttribute("aria-hidden", "true");
-  expect(await input.evaluate(el => getComputedStyle(el, "::placeholder").opacity)).toBe("0");
+  expect(await input.evaluate(el => getComputedStyle(el.querySelector(".cm-placeholder")).opacity)).toBe("0");
   for (const scale of [100, 150]) {
     const slider = settings.getByRole("slider", { name: "对话正文", exact: true });
     if (scale === 150) await slider.press("End");
@@ -74,9 +74,9 @@ async function sizes(page, settings, id, compact, full) {
   }
   await input.tap();
   await expect(hint).toHaveCount(0);
-  await expect(input).toHaveAttribute("placeholder", full);
+  await expect(input).toHaveAttribute("aria-placeholder", full);
   await expect(input).toHaveAccessibleName(full);
-  expect(await input.evaluate(el => getComputedStyle(el, "::placeholder").opacity)).toBe("1");
+  expect(await input.evaluate(el => getComputedStyle(el.querySelector(".cm-placeholder")).opacity)).toBe("1");
 }
 
 test.describe("默认权限", () => {

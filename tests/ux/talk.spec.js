@@ -8,7 +8,7 @@ import { join } from "node:path";
 
 // 点开的一条对话：和首页是同一套气泡、步骤和输入框，再加上它自己才有的标题、改动和提示。
 const headers = { "X-Alex-Web": "1" };
-const box = (page) => page.locator("main textarea:visible");
+const box = (page) => page.locator("main .composer-editor [role=textbox]:visible");
 const button = (root, name) => root.getByRole("button", { name, exact: true });
 const pane = (page) => page.locator("[data-talk]");
 const doing = (page) => page.locator("[data-live-activity]");

@@ -63,7 +63,7 @@ for (const width of [390, 1440]) {
     const progress = async () => (await (await request.get("/api/v1/progress")).json());
     await expect.poll(async () => (await progress()).owner.some(row => row.thread_id === approval && row.approval_id === "apr_contract")).toBe(true);
     await page.goto("/");
-    const draft = page.locator("main textarea:visible").first();
+    const draft = page.locator("main .composer-editor [role=textbox]:visible").first();
     await draft.fill("下一轮还要核对单价");
     await draft.blur();
     // The desktop list can stay open when selecting or leaving a topic.

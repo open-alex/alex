@@ -38,7 +38,7 @@ for (const width of [1440, 390]) test.describe(width + "px", () => {
 
     const block = page.locator("[data-publishing]:visible");
     await page.goto("/");
-    await expect(page.locator(".composer-editor")).toBeVisible();
+    await expect(page.locator(".composer-editor [role=textbox]")).toBeVisible();
     await expect(block, "没有文件就不显示").toHaveCount(0);
 
     const live = (n) => ({ commit: String(n).repeat(40), title: "上线过的 " + n, state: "live", at: at(60 + n), version: "v1." + n });

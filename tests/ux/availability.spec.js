@@ -5,7 +5,7 @@ import { mode, models, option, runBy, tiers } from "./home.js";
 
 test.use({ entry: "domain", here: false, sealed: true });
 const button = (p, name) => p.getByRole("button", { name, exact: true });
-const input = (p) => p.locator("main textarea:visible");
+const input = (p) => p.locator("main .composer-editor [role=textbox]:visible");
 const point = "/api/v1/settings/availability";
 const api = async (request, path) => {
   const answer = await request.get(path);

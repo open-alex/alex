@@ -207,7 +207,7 @@ test("总台一句话建项目并绑定原会话，查全局进度无需模型",
   request,
 }) => {
   await page.goto("/");
-  const input = page.locator("main textarea:visible");
+  const input = page.locator("main .composer-editor [role=textbox]:visible");
   await input.fill(asks("开始做一个新任务，先帮我创建一个项目", "create_project"));
   await button(page, "发送").click();
   await enter(page, "开始做一个新任务");
@@ -282,7 +282,7 @@ test("从对话一句话启动目标并回到执行记录，等待实际有回�
   request,
 }) => {
   await page.goto("/c");
-  const input = page.locator("textarea:visible");
+  const input = page.locator(".composer-editor [role=textbox]:visible");
   const receipt = page.locator("[data-owner-receipt]").last();
   await input.fill(asks("继续帮我把这个项目做好", "goal", { goal: "把这个项目做好" }));
   await button(page, "发送消息").click();
@@ -307,7 +307,7 @@ test("原对话提问可直接回复中文时长，过期后再发自然语言�
   hubHome,
 }) => {
   await page.goto("/c");
-  const input = page.locator("textarea:visible");
+  const input = page.locator(".composer-editor [role=textbox]:visible");
   const send = async (text) => {
     await input.fill(text);
     await button(page, "发送消息").click();
@@ -353,7 +353,7 @@ test("停滞时的人工指令立即送进正在执行的原会话", async ({
   hubHome,
 }) => {
   await page.goto("/c");
-  const input = page.locator("textarea:visible");
+  const input = page.locator(".composer-editor [role=textbox]:visible");
   await input.fill(asks("持续推进这个工作", "goal", { goal: "推进这个工作" }));
   await button(page, "发送消息").click();
   await expect(page.locator("[data-owner-receipt]")).toContainText("已接手目标");
@@ -390,7 +390,7 @@ for (const mobile of [false, true]) {
       const service = await decider({ [prompt]: ["overall"] });
       await useDecider(request, service);
       await page.goto("/");
-      const input = page.locator("main textarea:visible");
+      const input = page.locator("main .composer-editor [role=textbox]:visible");
       await input.fill(prompt);
       const start = Date.now();
       await button(page, "发送").click();
@@ -457,7 +457,7 @@ for (const width of [1440, 390]) {
       await useDecider(request, service);
       await page.goto("/");
       await expect(count(page, "owner")).toHaveText(tally("等你", 5));
-      const input = page.locator("main textarea:visible");
+      const input = page.locator("main .composer-editor [role=textbox]:visible");
       await input.fill("现在在做什么，哪些做了，哪些还没做");
       await button(page, "发送").click();
       const block = answers(page);
@@ -478,7 +478,7 @@ for (const width of [1440, 390]) {
   );
 }
 
-const box = (page) => page.locator("main textarea:visible");
+const box = (page) => page.locator("main .composer-editor [role=textbox]:visible");
 /** 线上最后一行：发出去、还没有下文的那句。 */
 const going = (page) => page.locator("[data-sending]");
 /** 那一行先是他的话，下面写着到哪一步了；还在路上的，前面写着从哪儿说的。 */

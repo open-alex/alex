@@ -4,7 +4,7 @@ import { connect, pair } from "./device.js";
 import { anew, answers, count, enter, goesTo, mine } from "./home.js";
 
 const button = (page, name) => page.getByRole("button", { name, exact: true });
-const box = (page) => page.locator("main textarea:visible");
+const box = (page) => page.locator("main .composer-editor [role=textbox]:visible");
 const reply = (page, text) => page.getByText("ack: " + text);
 const question = (page, said) => page.getByRole("region", { name: "没听准：" + said });
 

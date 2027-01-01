@@ -12,7 +12,7 @@ const start = async (request) => {
   expect(res.ok()).toBeTruthy();
 };
 async function send(page, device, words, model) {
-  await page.locator("main textarea:visible").fill(words);
+  await page.locator("main .composer-editor [role=textbox]:visible").fill(words);
   await button(page, "发送消息").click();
   const turn = await device.turn();
   expect(turn.model).toBe(model);

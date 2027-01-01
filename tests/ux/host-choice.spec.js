@@ -9,7 +9,7 @@ import { runBy, tiers } from "./home.js";
 test.use({ entry: "domain", initialPermission: "auto" });
 const headers = { "X-Alex-Web": "1" };
 const send = (page) => page.getByRole("button", { name: "发送消息", exact: true }).click();
-const box = (page) => page.locator("main textarea:visible");
+const box = (page) => page.locator("main .composer-editor [role=textbox]:visible");
 const choice = (page) => page.locator("[data-host-choice]");
 async function begin(page, request, cwd) {
   const res = await request.post("/api/v1/chat/send", { headers, data: { prompt: "初始需求", node: "local", harness: "fake", cwd } });

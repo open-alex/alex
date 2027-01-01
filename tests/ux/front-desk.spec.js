@@ -6,7 +6,7 @@ import { mine, answers, place, openBar } from "./home.js";
 import { seek, showAll } from "./sidebar.js";
 
 // 空闲时总台接着听下一句，派出去的会回来，内部处置留在收件箱。忙时换接待的场景见 busy-followups。
-const box = (page) => page.locator("main textarea:visible");
+const box = (page) => page.locator("main .composer-editor [role=textbox]:visible");
 const button = (page, name) => page.getByRole("button", { name, exact: true });
 const tool = (name, args) => `[FAKE:TOOL:alex_desk_${name}:${JSON.stringify(args)}]`;
 const settle = (as, note) => tool("settle", { items: [{ event_id: "$EVENT", as, note }] });
@@ -117,7 +117,7 @@ for (const [entry, width] of [["local", 1440], ["domain", 390]]) {
       await capture(page, "unsent-on-desk");
       await button(words.filter({ hasText: "删掉这一句" }), "删除").click();
       await expect(words).toHaveCount(1);
-      await expect(page.locator("main textarea").first()).toHaveValue("删掉这一句");
+      await expect(page.locator("main .composer-editor [role=textbox]").first()).toHaveValue("删掉这一句");
       await expect(words).toContainText("补上目录和日期");
       await button(words, "重发").click();
       await expect(matter).toHaveCount(0);

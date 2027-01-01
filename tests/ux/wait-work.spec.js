@@ -18,7 +18,7 @@ async function begin(page, request) {
   expect(named.ok(), await named.text()).toBeTruthy();
   await expect.poll(async () => (await progress(request)).owner.some((i) => i.thread_id === first && i.approval_id)).toBe(true);
   await page.goto("/c");
-  await page.locator("textarea:visible").fill(asks("等依赖升级那条做完，再发新版", "wait", { until: "conversation", thread_id: first, then: "发新版" }));
+  await page.locator(".composer-editor [role=textbox]:visible").fill(asks("等依赖升级那条做完，再发新版", "wait", { until: "conversation", thread_id: first, then: "发新版" }));
   await page.getByRole("button", { name: "发送消息", exact: true }).click();
   await expect(page.getByText("那条做完，做完就开始这一件。它要是没做成，我会来问你。").first()).toBeVisible();
   await expect(page).toHaveURL(/\/c\/thr_/);

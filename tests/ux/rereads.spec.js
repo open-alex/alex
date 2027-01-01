@@ -147,7 +147,7 @@ test.describe("离开与恢复", () => {
     await page.goto("/c");
     const opened = () => page.evaluate(() => window.testStream?.readyState === EventSource.OPEN);
     await expect.poll(opened).toBe(true);
-    const box = page.locator("main textarea:visible");
+    const box = page.locator("main .composer-editor [role=textbox]:visible");
     await box.fill("留在原对话的内容");
     const [closed, stream, refreshed] = await Promise.all([
       page.evaluate(() => {

@@ -37,7 +37,7 @@ for (const [entry, width] of [["local", 1440], ["domain", 390]]) {
       await list.getByRole("radio", { name: /^steve/ }).click();
       await expect(list).toHaveCount(0);
 
-      await page.locator("main textarea:visible").fill("看看项目");
+      await page.locator("main .composer-editor [role=textbox]:visible").fill("看看项目");
       const said = page.waitForRequest("**/api/v1/chat/send");
       await page.getByRole("button", { name: "发送消息", exact: true }).click();
       expect((await said).postDataJSON().cwd).toBe(repos[1]);
@@ -57,7 +57,7 @@ for (const [entry, width] of [["local", 1440], ["domain", 390]]) {
       const open = () => folders(page);
       const ticked = list.getByRole("radio", { checked: true });
       const send = async () => {
-        await page.locator("main textarea:visible").fill("看看项目");
+        await page.locator("main .composer-editor [role=textbox]:visible").fill("看看项目");
         const said = page.waitForRequest("**/api/v1/chat/send");
         await page.getByRole("button", { name: "发送消息", exact: true }).click();
         const { cwd, node } = (await said).postDataJSON();
@@ -98,7 +98,7 @@ for (const [entry, width] of [["local", 1440], ["domain", 390]]) {
       await folders(page);
       await page.locator("[data-workdir-popover]").getByRole("radio", { name: "不绑定目录" }).click();
       await expect(page.locator("[data-will-move]")).toContainText("未绑定目录");
-      await page.locator("main textarea:visible").fill("继续记录");
+      await page.locator("main .composer-editor [role=textbox]:visible").fill("继续记录");
       const sent = page.waitForRequest("**/api/v1/chat/send");
       await page.getByRole("button", { name: "发送消息", exact: true }).click();
       expect((await sent).postDataJSON().cwd).toBe(".");
@@ -116,7 +116,7 @@ for (const [entry, width] of [["local", 1440], ["domain", 390]]) {
     test(`没绑目录的对话写明没绑、文件放在哪，不露出一个点 ${entry} ${width}`, async ({ page }) => {
       await page.setViewportSize({ width, height: 844 });
       await page.goto("/c");
-      await page.locator("main textarea:visible").fill("看看项目");
+      await page.locator("main .composer-editor [role=textbox]:visible").fill("看看项目");
       await page.getByRole("button", { name: "发送消息", exact: true }).click();
       await expect(page.locator("[data-turn-answer]")).toBeVisible();
       await folders(page);

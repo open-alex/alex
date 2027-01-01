@@ -3,7 +3,7 @@ import { test, expect, capture } from "./fixture.js";
 
 // 输入框里打 @ 找会话、项目和设备，打 # 只找会话。选中的是哪个，设备收到的话里写着准确的编号。
 const headers = { "X-Alex-Web": "1" };
-const box = (page) => page.locator("main textarea:visible");
+const box = (page) => page.locator("main .composer-editor [role=textbox]:visible");
 const list = (page) => page.getByRole("listbox");
 const option = (page, name) => list(page).getByRole("option").filter({ hasText: name });
 const chips = (page) => page.locator("[data-mentioned]");

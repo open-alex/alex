@@ -27,7 +27,7 @@ test.describe("同一个模型在两台设备上叫法不同", () => {
     for (const [on, model] of [["study", "silver-5-6"], ["attic", "px/silver/silver-5-6"]]) {
       await page.goto("/c");
       await runBy(page, { on });
-      await page.locator("main textarea:visible").fill("在" + on + "看一下");
+      await page.locator("main .composer-editor [role=textbox]:visible").fill("在" + on + "看一下");
       await button(page, "发送消息").click();
       const turn = await devices[on].turn();
       expect(turn.model).toBe(model);

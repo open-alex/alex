@@ -1694,7 +1694,7 @@ msgstr "上下文 {0}%"
 msgid "上下文：{filled}"
 msgstr "上下文：{filled}"
 
-#: src/components/chat/Composer.tsx
+#: src/components/chat/DraftFiles.tsx
 msgid "上传中…"
 msgstr "上传中…"
 
@@ -13756,7 +13756,7 @@ msgstr "汇总中"
 msgid "汇总回复"
 msgstr "汇总回复"
 
-#: src/components/chat/Composer.tsx
+#: src/components/chat/DraftFiles.tsx
 msgid "没传上的附件不会悄悄丢掉，移除它才能发送。"
 msgstr "没传上的附件不会悄悄丢掉，移除它才能发送。"
 
@@ -15752,6 +15752,7 @@ msgstr "移出"
 msgid "移出我的画像"
 msgstr "移出我的画像"
 
+#: src/components/chat/DraftFiles.tsx
 #: src/components/models/AvailabilityPanel.tsx
 #: src/components/topics/TopicNotes.tsx
 #: src/pages/projects/Place.tsx
@@ -15759,7 +15760,7 @@ msgid "移除"
 msgstr "移除"
 
 #. placeholder {0}: it.file.name
-#: src/components/chat/Composer.tsx
+#: src/components/chat/DraftFiles.tsx
 msgid "移除 {0}"
 msgstr "移除 {0}"
 
@@ -19623,7 +19624,7 @@ msgstr "问过你"
 msgid "附件、引用和其他选项"
 msgstr "附件、引用和其他选项"
 
-#: src/components/chat/Composer.tsx
+#: src/components/chat/DraftFiles.tsx
 msgid "附件传完就能发送。"
 msgstr "附件传完就能发送。"
 
@@ -19829,6 +19830,7 @@ msgstr "预览"
 #. placeholder {0}: att.name
 #. placeholder {0}: f.name
 #. placeholder {0}: img.name
+#: src/components/chat/DraftFiles.tsx
 #: src/components/chat/MediaAttachments.tsx
 #: src/components/home/Bubble.tsx
 msgid "预览 {0}"

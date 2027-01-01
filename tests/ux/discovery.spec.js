@@ -10,7 +10,7 @@ for (const width of [390, 1440]) {
       test.use({ entry, viewport: { width, height: 860 } });
       test("说一句以后怎么称呼、怎么回答，档案当场照改，写明换掉了什么，还能退回", async ({ page }) => {
         const says = async (words, call) => {
-          await page.locator("main textarea:visible").fill(words + "[FAKE:TOOL:alex_owner_request:" + JSON.stringify({ action: "update_profile", ...call }) + "]");
+          await page.locator("main .composer-editor [role=textbox]:visible").fill(words + "[FAKE:TOOL:alex_owner_request:" + JSON.stringify({ action: "update_profile", ...call }) + "]");
           await btn(page, "发送消息").click();
         };
         const receipts = page.locator("[data-owner-receipt]");

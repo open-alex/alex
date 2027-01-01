@@ -28,7 +28,7 @@ async function serve(home) {
 }
 
 async function say(page, text) {
-  await page.locator("main textarea").fill(text);
+  await page.locator("main .composer-editor [role=textbox]").fill(text);
   await page.getByRole("button", { name: "发送消息" }).click();
   await expect(page.getByText("ack: " + text)).toBeVisible();
 }

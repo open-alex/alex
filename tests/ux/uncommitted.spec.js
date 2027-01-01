@@ -158,7 +158,7 @@ async function host(page, repo) {
 }
 
 async function say(page, text) {
-  await page.locator("textarea:visible").fill(text);
+  await page.locator(".composer-editor [role=textbox]:visible").fill(text);
   await page.getByRole("button", { name: "发送消息" }).click();
 }
 

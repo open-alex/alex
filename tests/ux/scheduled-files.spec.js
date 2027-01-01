@@ -22,7 +22,7 @@ for (const [entry, width] of [["local", 390], ["domain", 1440]]) {
       const fast = await request.put("/api/v1/tiers/fast", { data: { candidates: [{ harness: "cc" }] } });
       expect(fast.ok(), await fast.text()).toBeTruthy();
       await page.goto("/c");
-      await page.locator("main textarea:visible").fill(asks("每小时巡检，发图和报告", "schedule", { what: "do", name: "定时巡检", cron: "@every 1h", then: "生成巡检图和报告" }));
+      await page.locator("main .composer-editor [role=textbox]:visible").fill(asks("每小时巡检，发图和报告", "schedule", { what: "do", name: "定时巡检", cron: "@every 1h", then: "生成巡检图和报告" }));
       await page.getByRole("button", { name: "发送消息", exact: true }).click();
       await expect(page.locator("[data-owner-receipt]").last()).toContainText("定好了");
       const chat = page.url();

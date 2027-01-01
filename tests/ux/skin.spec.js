@@ -98,7 +98,7 @@ example("改字体、三色和对比度后，总台、菜单、项目、输入�
   await expect(control(page, "heading", "项目")).toHaveCSS("font-family", /Georgia/);
   await capture(page, "projects");
   await page.goto("/");
-  await expect(page.locator("main textarea:visible")).toHaveCSS("font-family", /Georgia/);
+  await expect(page.locator("main .composer-editor [role=textbox]:visible")).toHaveCSS("font-family", /Georgia/);
   await expect(page.locator(".hm-nav a").first()).toHaveCSS("font-family", /Georgia/);
   await expect(page.locator(".app-name")).toHaveCSS("color", "rgb(34, 25, 50)");
   await page.goto("/c");
@@ -118,7 +118,7 @@ example("改字体、三色和对比度后，总台、菜单、项目、输入�
     "```",
   ].join("\n");
   await prepare({ prompt, reply, title: "订单发货条件" });
-  await page.locator("main textarea:visible").fill(prompt);
+  await page.locator("main .composer-editor [role=textbox]:visible").fill(prompt);
   await control(page, "button", "发送消息").click();
   const answer = page.locator("[data-turn-answer]").last();
   await expect(answer).toContainText("已付款、有库存");
@@ -393,7 +393,7 @@ test("高对比度和临界前景色下，当前页名称和本人消息仍然�
     await expect(dialog).toBeHidden();
     await measure(mode + "-" + background.slice(1) + "-settings", page.locator("main .k-list .k-row[data-current]"));
     await page.goto("/c");
-    await page.locator("main textarea:visible").fill("对照资料确定日期");
+    await page.locator("main .composer-editor [role=textbox]:visible").fill("对照资料确定日期");
     await control(page, "button", "发送消息").click();
     await expect(page.locator("[data-turn-answer]").last()).toContainText("ack: 对照资料确定日期");
     const name = mode + "-" + background.slice(1);
@@ -431,10 +431,10 @@ test("Codex 的每个主题都能选，正文、次要文字、强调色和按�
   const phone = await page.context().newPage();
   await phone.setViewportSize({ width: 390, height: 844 });
   await phone.goto("/c");
-  await phone.locator("main textarea:visible").fill("对照资料确定日期");
+  await phone.locator("main .composer-editor [role=textbox]:visible").fill("对照资料确定日期");
   await control(phone, "button", "发送消息").click();
   await expect(phone.locator("[data-turn-answer]")).toContainText("ack: 对照资料确定日期");
-  await phone.locator("main textarea:visible").blur();
+  await phone.locator("main .composer-editor [role=textbox]:visible").blur();
   const said = phone.locator("[data-user-message]");
   const tab = phone.locator(".mob-bnav [aria-current=page]");
   await expect(tab).toBeVisible();

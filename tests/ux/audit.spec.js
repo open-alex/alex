@@ -13,7 +13,7 @@ async function post(request, baseURL, path, data) {
   return r.json();
 }
 async function ask(page, text) {
-  const input = page.locator("textarea:visible");
+  const input = page.locator(".composer-editor [role=textbox]:visible");
   await input.fill(text);
   await page.getByRole("button", { name: "发送消息" }).click();
   await expect(input).toHaveValue("");

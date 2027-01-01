@@ -1,4 +1,4 @@
-import { test as base, expect } from "@playwright/test";
+import { test as base } from "@playwright/test";
 import { execFileSync, spawn } from "node:child_process";
 import { createHash, randomUUID } from "node:crypto";
 import { once } from "node:events";
@@ -8,7 +8,7 @@ import https from "node:https";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { openFixtureDatabase } from "./fixture-db.js";
-import { inMenu, openAccount, settingsSection, signOut, visit } from "./fixture.js";
+import { expect, inMenu, openAccount, settingsSection, signOut, visit } from "./fixture.js";
 import { count, mine, tally } from "./home.js";
 
 const LIVE = "/api/v1/events";
@@ -148,7 +148,7 @@ test.describe.configure({ mode: "parallel" });
 test.use({ ignoreHTTPSErrors: true, trace: "off" });
 
 const button = (page, name) => page.getByRole("button", { name, exact: true });
-const box = (page) => page.locator("main textarea:visible");
+const box = (page) => page.locator("main .composer-editor [role=textbox]:visible");
 /** 已经在对话里的那句。还在交出去、没送到的不算。 */
 const said = (page, text) => page.locator("[data-user-message]:not([data-sending] *, [data-unheard] *)").filter({ hasText: text });
 const answer = (page, text) => page.locator("[data-turn-answer]").filter({ hasText: "ack: " + text });
@@ -789,7 +789,7 @@ for (const home of [false, true]) test((home ? "首页：" : "") + "断开时说
   // 接上以后是退回框里等他自己发，断着的时候就不能写成会自己发。
   if (home) {
     await expect(page.getByText("正在做的不会停。话可以先写，连上再发。")).toBeVisible();
-    await expect(box(page)).toHaveAttribute("placeholder", "可以先写，连上再发");
+    await expect(box(page)).toHaveAttribute("aria-placeholder", "可以先写，连上再发");
   }
   await box(page).fill("断开时说的一句");
   await send.click();

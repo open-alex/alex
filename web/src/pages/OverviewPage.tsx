@@ -325,7 +325,7 @@ function Blank({ alex, onStart }: { alex: Face; onStart: (words: string) => void
         <div className="companion-choice-row hm-starters">
           {starts.map(([icon, name]) => <button key={name} type="button" className="companion-choice-pill" onClick={() => {
             onStart(t`${name}：`);
-            document.querySelector<HTMLTextAreaElement>(".composer-editor")?.focus();
+            document.querySelector<HTMLElement>(".composer-editor [role=textbox]")?.focus();
           }}><Icon name={icon} /><span className="ell">{name}</span></button>)}
         </div>
       </div>

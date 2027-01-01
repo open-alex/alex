@@ -1,4 +1,4 @@
-import { test, expect } from "@playwright/test";
+import { test } from "@playwright/test";
 import { execFileSync, spawn } from "node:child_process";
 import { once } from "node:events";
 import { mkdir, mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
@@ -7,7 +7,7 @@ import { join, resolve } from "node:path";
 import { openFixtureDatabase } from "./fixture-db.js";
 import { decider } from "./decider.js";
 import { feishuTown } from "./feishu-town.js";
-import { capture, ownerHTTPS, visit } from "./fixture.js";
+import { capture, expect, ownerHTTPS, visit } from "./fixture.js";
 import { showAll, talk } from "./sidebar.js";
 
 // The owner's own Alex behind his domain, signed in, with something to pick on
@@ -539,7 +539,7 @@ test("和第二个机器人说的话，换到网页接着说、再回飞书，�
     await page.goto(site.url + "/c");
     await showAll(page);
     await talk(page, /退款暗号是菠萝/).click();
-    const box = page.locator("main textarea:visible");
+    const box = page.locator("main .composer-editor [role=textbox]:visible");
     await box.fill("网页上问暗号 [FAKE:RECALL]");
     await button(page, "发送消息").click();
     await expect(page.getByText(/^听到过：/)).toContainText("退款暗号是菠萝");

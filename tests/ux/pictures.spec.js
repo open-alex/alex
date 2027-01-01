@@ -63,7 +63,7 @@ for (const width of [1440, 390])
       expect((await works(request)).ok()).toBeTruthy();
       await page.goto("/c");
       const say = async (text) => {
-        await page.locator("main textarea:visible").fill(text);
+        await page.locator("main .composer-editor [role=textbox]:visible").fill(text);
         await page.getByRole("button", { name: "发送消息", exact: true }).click();
       };
       await say("截个登录页的图给我看看");
@@ -170,7 +170,7 @@ test.describe(() => {
       return route.fulfill(path.endsWith(".png") ? { contentType: "image/png", body: first } : { contentType: "application/octet-stream", body: "<h1>账本</h1>" });
     });
     await page.goto("/c");
-    await page.locator("main textarea:visible").fill("都发我：![甲](/root/.alex/nodes/lab/work/thr_a/甲.png)，![乙](/Volumes/data/alex/乙.png)，![指南](/root/.alex/nodes/lab/work/thr_a/使用指南.html)，"
+    await page.locator("main .composer-editor [role=textbox]:visible").fill("都发我：![甲](/root/.alex/nodes/lab/work/thr_a/甲.png)，![乙](/Volumes/data/alex/乙.png)，![指南](/root/.alex/nodes/lab/work/thr_a/使用指南.html)，"
       + `![没有](/opt/alex/没有.png)，![附件](/api/v1/assets/${id}?inline=1)`);
     await page.getByRole("button", { name: "发送消息", exact: true }).click();
     const answer = answers(page).last(), picture = (name) => answer.getByRole("img", { name, exact: true });
@@ -238,7 +238,7 @@ hosted.describe(() => {
     expect((await works(request)).ok()).toBeTruthy();
     await page.goto("/c");
     const say = async (text) => {
-      await page.locator("main textarea:visible").fill(text);
+      await page.locator("main .composer-editor [role=textbox]:visible").fill(text);
       await page.getByRole("button", { name: "发送消息", exact: true }).click();
     };
     await say("用示例数据画一张每月支出的柱状图，给我看看");

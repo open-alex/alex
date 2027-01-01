@@ -253,7 +253,7 @@ test.describe("从域名进来", () => {
 
       await page.goto("/c");
       const say = async (at, words) => {
-        await at.locator("main textarea").fill(words);
+        await at.locator("main .composer-editor [role=textbox]").fill(words);
         await at.getByRole("button", { name: "发送消息", exact: true }).click();
         await expect(at.getByText("ack: " + words)).toBeVisible();
       };

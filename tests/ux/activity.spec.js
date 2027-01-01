@@ -107,7 +107,7 @@ test("等待结束后恢复原话，事项最新和历史结果按 Markdown 显�
   test.setTimeout(44000);
   await page.goto("/c");
   const prompt = asks("等 1 秒后再核对结果", "wait", { until: "time", seconds: 1, then: "核对结果" });
-  await page.locator("textarea:visible").fill(prompt);
+  await page.locator(".composer-editor [role=textbox]:visible").fill(prompt);
   await button(page, "发送消息").click();
   await page.waitForURL(/\/c\/thr_/);
   const thread = page.url().split("/").at(-1);
@@ -189,7 +189,7 @@ test("旧等待不会被五十条新对话挤走，五十条之外的也都在�
   hubHome,
 }) => {
   await page.goto("/c");
-  await page.locator("textarea:visible").fill(asks("等 3 小时后再核对手机布局", "wait", { until: "time", seconds: 10800, then: "核对手机布局" }));
+  await page.locator(".composer-editor [role=textbox]:visible").fill(asks("等 3 小时后再核对手机布局", "wait", { until: "time", seconds: 10800, then: "核对手机布局" }));
   await button(page, "发送消息").click();
   await expect(page.getByText(/接着做：核对手机布局/)).toBeVisible();
   const id = page.url().split("/").at(-1);

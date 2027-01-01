@@ -51,7 +51,7 @@ const asked = args.at(-1);
 
 const headers = { "X-Alex-Web": "1" };
 const button = (page, name) => page.getByRole("button", { name, exact: true });
-const box = (page) => page.locator("main textarea:visible");
+const box = (page) => page.locator("main .composer-editor [role=textbox]:visible");
 const picker = (page) => page.locator("[data-model-node-trigger]");
 /** 这一句交给谁做。桌面写在输入框边上，手机点开加号看。 */
 async function runsBy(page, by, on = "") {

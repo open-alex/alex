@@ -173,13 +173,9 @@
   .look .hm-file a.ell { display: block; }
   .look :is(.hm-all, .hm-rest) { display: inline-block; padding: 4px 8px; font-size: var(--text-caption); color: var(--link); }
 
-  /* A box that grows by itself. The prototype writes into a div, which cannot hold a long text safely. */
-  .look .composer textarea.composer-editor { field-sizing: fixed; }
-  .look .composer textarea.composer-editor::placeholder { opacity: 1; }
-  .look .app[data-companion-talk] .companion-composer[data-compact=auto] textarea.composer-editor::placeholder { font-size: inherit; }
-  .look .composer .composer-editor-wrap:has(> [data-rest-hint]) textarea.composer-editor::placeholder { opacity: 0; }
+  .look .composer .composer-editor-wrap:has(> [data-rest-hint]) .cm-placeholder { opacity: 0; }
   /* On narrow screens with large type the hint may need a second line.
-     Let it size the cell and keep the whole cell tappable as a textarea. */
+     Let it size the cell and keep the whole cell tappable. */
   .look .composer[data-compact=auto] > .composer-editor-wrap:has(> [data-rest-hint]) {
     display: grid;
     align-items: center;
@@ -187,9 +183,13 @@
     min-height: var(--composer-rest-control);
     max-height: none;
   }
-  .look .composer[data-compact=auto] > .composer-editor-wrap:has(> [data-rest-hint]) > textarea.composer-editor {
+  .look .composer[data-compact=auto] > .composer-editor-wrap:has(> [data-rest-hint]) > .composer-box {
     position: absolute;
     inset: 0;
+    height: 100% !important;
+    max-height: none;
+  }
+  .look .composer[data-compact=auto] > .composer-editor-wrap:has(> [data-rest-hint]) > .composer-box > .composer-editor {
     height: 100% !important;
     max-height: none;
   }

@@ -64,7 +64,7 @@ test("从页面配对第二个设备，指定设备执行，断开后显示离�
     await page.getByRole("button", { name: "完成", exact: true }).click();
     await page.goto("/c");
     await runBy(page, { on: "Quality Runner" });
-    await page.locator("main textarea").fill("指定设备运行");
+    await page.locator("main .composer-editor [role=textbox]").fill("指定设备运行");
     await page.getByRole("button", { name: "发送消息" }).click();
     await expect(page.getByText(/ack: 指定设备运行/)).toBeVisible();
     const id = page.url().split("/").pop();

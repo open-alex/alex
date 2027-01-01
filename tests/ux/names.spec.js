@@ -6,7 +6,7 @@ import { showAll, seek, talk } from "./sidebar.js";
 test.use({ entry: "domain" });
 
 const button = (p, name) => p.getByRole("button", { name, exact: true });
-const draft = (p) => p.locator("main textarea:visible");
+const draft = (p) => p.locator("main .composer-editor [role=textbox]:visible");
 
 test("第一轮答完，对话列表里写的是哪件事，不是照抄第一句", async ({ page, request }) => {
   const cheap = await request.put("/api/v1/tiers/fast", { data: { candidates: [{ harness: "fake" }] } });

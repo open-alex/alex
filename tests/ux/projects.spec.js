@@ -385,7 +385,7 @@ for (const width of [1440, 390])
     await expect(place(page, path)).toBeVisible();
     await capture(page, "project-with-directory");
     await talkHere(page);
-    await expect(page.locator("main textarea:visible").first()).toBeFocused();
+    await expect(page.locator("main .composer-editor [role=textbox]:visible").first()).toBeFocused();
     if (width === 1440) await expect(page.locator("main").getByRole("button", { name: /个人学习/ })).toBeVisible();
 
     // 项目重名：没存成，也没留下目录。

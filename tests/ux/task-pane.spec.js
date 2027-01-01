@@ -36,7 +36,7 @@ async function seedReview(request) {
 }
 const button = (el, name) => el.getByRole("button", { name, exact: true });
 const original = (outcome) => outcome.getByRole("link", { name: "查看原回复", exact: true });
-const composer = (page) => page.locator("main textarea:visible").first();
+const composer = (page) => page.locator("main .composer-editor [role=textbox]:visible").first();
 
 async function traceReply(page, read, draft, expected) {
   const from = page.url();
@@ -74,7 +74,7 @@ for (const width of [1440,390]) {
     reviewDevice.report(turn, "session.completed", { mission_item_id: turn.command_id });
     const { read, tid } = await seeded;
     await page.goto("/");
-    const compose = page.locator("main textarea:visible").first();
+    const compose = page.locator("main .composer-editor [role=textbox]:visible").first();
     await compose.fill("下次再讨论的草稿");
     if (width === 390) await compose.blur();
     await openBar(page);

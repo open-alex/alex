@@ -126,7 +126,7 @@ for (const width of [1440, 390, 320]) {
       const name = "离线记账工具", path = join(hubHome, "ledger");
       await mkdir(path);
       await page.goto("/");
-      const composer = page.locator("main textarea:visible").first();
+      const composer = page.locator("main .composer-editor [role=textbox]:visible").first();
       await composer.fill("总台里没写完的周报");
       await composer.blur();
       await visit(page, "项目");

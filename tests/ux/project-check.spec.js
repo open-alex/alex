@@ -77,7 +77,7 @@ async function project(page, folder) {
 
 const command = (page) => page.getByLabel("检查命令");
 const say = async (page, text) => {
-  await page.locator("textarea:visible").fill(text);
+  await page.locator(".composer-editor [role=textbox]:visible").fill(text);
   await page.getByRole("button", { name: "发送消息" }).click();
 };
 

@@ -17,7 +17,7 @@ test("长时间没有新动静的回合在首页和原对话显示相同提示�
     await route.fulfill({ response, json });
   });
   await page.goto("/c");
-  await page.locator("textarea:visible").fill("整理这周的会议记录 [FAKE:SLOW]");
+  await page.locator(".composer-editor [role=textbox]:visible").fill("整理这周的会议记录 [FAKE:SLOW]");
   await page.getByRole("button", { name: "发送消息" }).click();
   await expect(page).toHaveURL(/\/c\/[^/]+$/);
   const url = page.url();

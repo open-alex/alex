@@ -4,7 +4,7 @@ import { test, expect } from "./fixture.js";
 const files = (page) => page.evaluate(() => performance.getEntriesByType("resource")
   .filter((r) => /\/assets\/.*\.(js|css)$/.test(r.name))
   .map((r) => ({ name: r.name.split("/").at(-1), sent: r.transferSize, small: r.encodedBodySize, whole: r.decodedBodySize })));
-const ready = (page) => expect(page.locator("main textarea:visible")).toBeVisible();
+const ready = (page) => expect(page.locator("main .composer-editor [role=textbox]:visible")).toBeVisible();
 const viewport = { width: 390, height: 844 };
 
 test.describe(() => {
