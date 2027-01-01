@@ -15,6 +15,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 	"unicode/utf8"
 
@@ -55,6 +56,7 @@ type Hub struct {
 	importing  sync.Map // devices whose conversations are being fetched, see importWords
 	placing    sync.Map // sentences being placed right now, see holdRoute
 	scanMu     sync.Mutex
+	scanning   atomic.Bool // the owner had his devices scanned for repositories and that is not over
 	store      *store.Store
 	vault      *store.Vault
 	slots      *SlotManager

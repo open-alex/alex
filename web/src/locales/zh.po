@@ -10733,6 +10733,10 @@ msgstr "扫描设备上的 Git 仓库，同一远端的副本会合并显示。"
 msgid "扫描过了，没有发现会话。"
 msgstr "扫描过了，没有发现会话。"
 
+#: src/components/nodes/RepositoryScanDialog.tsx
+msgid "扫描还在进行，完成后清单自动更新。"
+msgstr "扫描还在进行，完成后清单自动更新。"
+
 #: src/pages/settings/feishu.tsx
 msgid "扫码就能建好机器人，权限一起配好。不需要公网域名，也不用另装软件。"
 msgstr "扫码就能建好机器人，权限一起配好。不需要公网域名，也不用另装软件。"
@@ -13939,6 +13943,10 @@ msgstr "正在打开终端"
 #: src/components/nodes/NodeUpgrade.tsx
 msgid "正在执行 {step}"
 msgstr "正在执行 {step}"
+
+#: src/components/nodes/RepositoryView.tsx
+msgid "正在扫描，完成后清单自动更新"
+msgstr "正在扫描，完成后清单自动更新"
 
 #: src/components/chat/MentionList.tsx
 #: src/pages/ItemsPage.tsx

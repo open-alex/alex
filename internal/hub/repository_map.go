@@ -293,7 +293,11 @@ func (h *Hub) repositoryMapHandler(w http.ResponseWriter, r *http.Request) {
 				http.Error(w, say.T("只读识别仅限一次，不能定时执行"), 400)
 				return
 			}
-			s, e = h.discover(ctx, s, in.Nodes, in.DiscoveryOnce)
+			if !h.scanning.CompareAndSwap(false, true) {
+				http.Error(w, say.T("正在扫描，完成后清单自动更新"), http.StatusConflict)
+				return
+			}
+			s, e = h.scanForHim(context.WithoutCancel(ctx), s, in)
 		case "clear":
 			s = repositoryState{Revision: s.Revision}
 		case "link":
@@ -306,7 +310,7 @@ func (h *Hub) repositoryMapHandler(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, say.T("无效操作"), 400)
 			return
 		}
-		if e == nil && in.Action != "link" {
+		if e == nil && in.Action == "clear" {
 			e = h.saveRepoState(ctx, &s)
 		}
 		if e != nil {
@@ -326,7 +330,20 @@ func (h *Hub) repositoryMapHandler(w http.ResponseWriter, r *http.Request) {
 	for i := range s.Nodes {
 		s.Nodes[i].Data.Copies = nil
 	}
-	writeJSON(w, 200, map[string]any{"State": s, "Groups": groups})
+	writeJSON(w, 200, map[string]any{"State": s, "Groups": groups, "Scanning": h.scanning.Load()})
+}
+
+// scanForHim goes on without his page: a phone that is put away or a page that is
+// loaded again would otherwise throw away what the devices had already found.
+func (h *Hub) scanForHim(ctx context.Context, s repositoryState, in mapRequest) (repositoryState, error) {
+	defer h.scanning.Store(false)
+	begun := time.Now()
+	s, err := h.discover(ctx, s, in.Nodes, in.DiscoveryOnce)
+	if err == nil {
+		err = h.saveRepoState(ctx, &s)
+	}
+	deviceLog.Printf("repository scan of %d devices took %s: %v", len(in.Nodes), time.Since(begun).Round(time.Millisecond), err)
+	return s, err
 }
 func (h *Hub) refreshMap(ctx context.Context) {
 	s, e := h.repoState(ctx)

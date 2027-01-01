@@ -7,6 +7,7 @@ import { Dialog } from "@/components/kit/dialog";
 import { CheckField, SwitchField } from "@/components/kit/form";
 import { Stack, Text } from "@/components/kit/layout";
 import { useRefreshWork } from "@/components/MissionActions";
+import { toast } from "@/components/shell/Toast";
 
 export function RepositoryScanDialog({ nodes, state, close }: { nodes: NodeInfo[]; state: RepositoryMapData["State"]; close: (done?: boolean) => void }) {
   const qc = useQueryClient(), refresh = useRefreshWork();
@@ -18,6 +19,14 @@ export function RepositoryScanDialog({ nodes, state, close }: { nodes: NodeInfo[
       qc.setQueryData(["repositoryMap"], result);
       await refresh();
       close(true);
+    },
+    // 回音断了，扫描不一定停：还在进行就不用他再点一次。
+    onError: async () => {
+      const now = await api.repositoryMap().catch(() => undefined);
+      if (now) qc.setQueryData(["repositoryMap"], now);
+      if (!now?.Scanning) return;
+      toast(t`扫描还在进行，完成后清单自动更新。`);
+      close();
     },
   });
   const busy = scan.isPending;
