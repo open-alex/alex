@@ -446,6 +446,9 @@ for (const width of [1440, 390])
     expect(talk - top, "对话比它的项目往里一级").toBeGreaterThanOrEqual(12);
     expect(matter, "一件事和单条对话在同一级").toBe(talk);
     expect(inside - matter, "一件事里的对话再往里一级").toBeGreaterThanOrEqual(12);
+    const mid = (key) => node(page, key).locator(".row-chev .i").evaluate((el) => { const at = el.getBoundingClientRect(); return at.left + at.width / 2; });
+    const rail = await node(page, "p:prj_01").locator("xpath=..").locator(".sb-flip").first().evaluate((el) => el.getBoundingClientRect().left + parseFloat(getComputedStyle(el, "::before").left));
+    expect(Math.abs(rail - await mid("p:prj_01")), "竖线从项目的箭头正下方下来").toBeLessThanOrEqual(1.5);
     const turned = () => node(page, "thr_mail3").locator(".k-mark").evaluate((el) => getComputedStyle(el).rotate + getComputedStyle(el).transform);
     const was = await turned();
     await expect.poll(turned, "在跑的圈在转").not.toBe(was);
