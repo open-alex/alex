@@ -255,6 +255,9 @@ for (const width of [1440, 390]) {
     await itemRow(page, title).click();
     await expect(nextStep(page)).toContainText("还缺 1 条证据");
     await expect(nextStep(page)).toContainText(missing);
+    // 有完成标准的，打开先看标准；做出来的东西在旁边那一页。
+    await expect(openedItem(page).getByRole("tab", { name: /^目标与验收/ })).toHaveAttribute("aria-selected", "true");
+    await part(page, "成果");
     const trust = openedItem(page).getByRole("region", { name: "靠得住吗" });
     await expect(trust).toContainText("3 / 4 条标准有证据");
     await expect(trust).toContainText("缺：4. " + missing);

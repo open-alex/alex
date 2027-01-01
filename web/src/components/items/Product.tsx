@@ -104,7 +104,7 @@ const Picture = ({ id, name, note }: { id: string; name: string; note?: string }
 );
 
 /** One of them, as it is: the picture, the page, the changes, the words. */
-export function ProductView({ product: p, named }: { product: Product; /** Its name stands above already */ named?: boolean }) {
+export function ProductView({ product: p, named, proves = [], onProves }: { product: Product; /** Its name stands above already */ named?: boolean; /** The numbers of the criteria that it is proof of */ proves?: number[]; onProves?: () => void }) {
   const media = mediaOf(p), url = p.asset_id && api.assetInlineUrl(p.asset_id), words = p.note || (named ? "" : p.title), finding = p.kind === "finding" || p.kind === "change";
   const copy = () => void navigator.clipboard.writeText([p.title, p.note].filter(Boolean).join("\n")).then(() => toast(t`已复制`), () => toast(t`没复制成，请手动选择`, { bad: true }));
   return (
@@ -113,7 +113,7 @@ export function ProductView({ product: p, named }: { product: Product; /** Its n
         <Stack className="flex-1 gap-1 [overflow-wrap:anywhere]">
           {!named && <Text strong>{p.title}</Text>}
           {words && words !== p.title && (finding ? <div className="text-sm leading-6"><MarkdownMessage evidence content={words} /></div> : <Text block tone={named ? "ink" : "soft"} className="leading-6">{words}</Text>)}
-          <Flex wrap className="gap-x-2"><Text size="xs" tone="faint">{kindOf(p).name}</Text><ProductState product={p} /></Flex>
+          <Flex wrap className="gap-x-2"><Text size="xs" tone="faint">{kindOf(p).name}</Text><ProductState product={p} />{proves.length > 0 && <Button variant="ghost" className="-my-1 h-6 px-1.5 text-xs font-normal text-muted-foreground" data-proves onClick={onProves}>{t`证明第 ${proves.join(t`、`)} 条标准`}</Button>}</Flex>
         </Stack>
         <Flex className="shrink-0">
           {p.url && <Base asChild size="sm" variant="outline"><a href={p.url} target="_blank" rel="noreferrer">{t`打开`}<ExternalLink aria-hidden /></a></Base>}

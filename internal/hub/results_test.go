@@ -226,8 +226,8 @@ func TestResultsNameTheirGoal(t *testing.T) {
 	want[produce(tid, "没写目标的", "", now.Add(2*time.Minute))] = mid
 	alone := newConversation(t, h, "没有目标", "completed")
 	want[produce(alone, "单独的", "", now)] = ""
-	_, other := linked("另一个目标", func(domain.ThreadID) {})
-	want[produce(tid, "为别的目标做的", other, now.Add(3*time.Minute))] = other
+	elsewhere, other := linked("另一个目标", func(domain.ThreadID) {})
+	want[produce(elsewhere, "写明目标的", other, now.Add(3*time.Minute))] = other // the same title, and another goal
 
 	check := func(when string) {
 		t.Helper()

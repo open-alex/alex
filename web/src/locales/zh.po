@@ -53,6 +53,7 @@ msgstr "，这里列出前 {MOST} 个，写几个字缩小范围"
 
 #: src/components/chat/ChangesView.tsx
 #: src/components/items/Asks.tsx
+#: src/components/items/Product.tsx
 #: src/components/items/Tabs.tsx
 #: src/components/nodes/RepositoryChange.tsx
 #: src/components/nodes/RepositoryScanDialog.tsx
@@ -503,6 +504,11 @@ msgstr "{0} 条验收条件未勾选"
 msgid "{0} 查还是改"
 msgstr "{0} 查还是改"
 
+#. placeholder {0}: r.products.length
+#: src/components/items/Tabs.tsx
+msgid "{0} 样"
+msgstr "{0} 样"
+
 #. placeholder {0}: history.length
 #: src/components/items/Tabs.tsx
 msgid "{0} 次"
@@ -603,6 +609,11 @@ msgstr "{0} 采样"
 #: src/pages/health/Analyze.tsx
 msgid "{0} 采样，Alex 版本 {1}，最近启动 {2}："
 msgstr "{0} 采样，Alex 版本 {1}，最近启动 {2}："
+
+#. placeholder {0}: results.length
+#: src/components/items/Tabs.tsx
+msgid "{0} 项"
+msgstr "{0} 项"
 
 #. placeholder {0}: s.Rules.length
 #: src/pages/settings/personal.tsx
@@ -6598,6 +6609,10 @@ msgstr "各设备上的执行器报来的模型和强度。点右边复制 ID。
 #: src/components/models/TierSheet.tsx
 msgid "各设备报上来的模型"
 msgstr "各设备报上来的模型"
+
+#: src/components/items/Tabs.tsx
+msgid "各项成果"
+msgstr "各项成果"
 
 #: src/pages/settings/profile.tsx
 #: src/pages/SettingsPage.tsx
@@ -15943,6 +15958,10 @@ msgstr "登记等待"
 msgid "登记设备上的会话"
 msgstr "登记设备上的会话"
 
+#: src/components/items/Tabs.tsx
+msgid "登记过的成果已经换掉、作废或没上线，要重新交证据"
+msgstr "登记过的成果已经换掉、作废或没上线，要重新交证据"
+
 #: src/components/nodes/HubDialog.tsx
 msgid "监听中"
 msgstr "监听中"
@@ -15995,6 +16014,10 @@ msgstr "目标"
 #: src/pages/knowledge/Library.tsx
 msgid "目标、经过和验收都在那里"
 msgstr "目标、经过和验收都在那里"
+
+#: src/components/items/One.tsx
+msgid "目标与验收"
+msgstr "目标与验收"
 
 #: src/components/items/Dialogs.tsx
 #: src/components/items/Tabs.tsx
@@ -16055,6 +16078,11 @@ msgstr "看 {0} 个授权目录"
 #: src/pages/health/Board.tsx
 msgid "看 {0} 的详情"
 msgstr "看 {0} 的详情"
+
+#. placeholder {0}: r.title
+#: src/components/items/Tabs.tsx
+msgid "看「{0}」"
+msgstr "看「{0}」"
 
 #. placeholder {0}: r.Label || r.Sender
 #: src/pages/settings/personal.tsx
@@ -18168,6 +18196,11 @@ msgstr "设置「{name}」"
 #: src/shell/RemoteAccess.tsx
 msgid "访问令牌"
 msgstr "访问令牌"
+
+#. placeholder {0}: proves.join(t`、`)
+#: src/components/items/Product.tsx
+msgid "证明第 {0} 条标准"
+msgstr "证明第 {0} 条标准"
 
 #: src/review/main.tsx
 msgid "评论"

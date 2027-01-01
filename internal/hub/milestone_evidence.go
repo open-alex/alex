@@ -4,10 +4,12 @@ import (
 	"cmp"
 	"context"
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 
 	"github.com/open-alex/alex/internal/domain"
+	"github.com/open-alex/alex/internal/say"
 	"github.com/open-alex/alex/internal/store"
 )
 
@@ -19,16 +21,25 @@ func milestoneInstruction(names []string) string {
 	for i, name := range names {
 		list = append(list, fmt.Sprintf("%d. %s", i+1, inOneLine(name)))
 	}
-	return "[本人完成标准] " + strings.Join(list, "；") + "。登记成果时在 alex_product 的 milestones 逐条填 number 和 evidence（命令及结果、提交、网址或截图），没做到或没验证则改填 reason 说明原因。"
+	return "[本人完成标准] " + strings.Join(list, "；") + "。登记成果时在 alex_product 的 milestones 逐条填 number 和 evidence（命令及结果、提交、网址或截图），没做到或没验证则改填 reason 说明原因。products 里每样东西用 for 写它证明第几条。"
 }
 
-func recordMilestones(ctx context.Context, h *Hub, mid domain.MissionID, turn string, reports []store.MilestoneReport, receipt map[string]any) {
+func recordMilestones(ctx context.Context, h *Hub, mid domain.MissionID, turn string, reports []store.MilestoneReport, proves map[int][]string, words map[int]string, receipt map[string]any) {
 	for i := range reports {
 		r := &reports[i]
 		r.Evidence = shorten(inOneLine(r.Evidence), longestProductNote)
 		r.Reason = shorten(inOneLine(r.Reason), longestProductNote)
 		if r.Reason != "" {
 			r.Evidence = ""
+		}
+		if r.Products = proves[r.Number]; r.Evidence == "" && r.Reason == "" {
+			r.Evidence = words[r.Number]
+		}
+		delete(proves, r.Number)
+	}
+	for _, number := range slices.Sorted(maps.Keys(proves)) { // what was made for it says enough
+		if words[number] != "" {
+			reports = append(reports, store.MilestoneReport{Number: number, Evidence: words[number], Products: proves[number]})
 		}
 	}
 	missing, err := h.store.RecordMilestones(ctx, mid, alexAuthor, turn, reports)
@@ -59,7 +70,11 @@ func itemNames(items []store.MilestoneItem) []string {
 	var names []string
 	for _, item := range items {
 		if item.Evidence == "" {
-			names = append(names, fmt.Sprintf("%d. %s", item.Number, inOneLine(item.Text)))
+			name := fmt.Sprintf("%d. %s", item.Number, inOneLine(item.Text))
+			if item.Lost {
+				name += say.T("（登记过的「%s」已换掉、作废或没上线）", item.Made[len(item.Made)-1].Title)
+			}
+			names = append(names, name)
 		}
 	}
 	return names
@@ -90,35 +105,6 @@ func milestoneViews(ctx context.Context, h *Hub, ids []domain.MissionID) (map[do
 	return views, nil
 }
 
-// A goal set in conversation can be attached to the product alone. Do not
-// change the result's identity or its close action when projecting the review.
-func resultMission(r store.Result) domain.MissionID {
-	mid := r.Mission
-	for _, p := range r.Products {
-		if p.State == store.ProductReplaced || p.State == "dropped" || p.Mission == "" {
-			continue
-		}
-		if mid != "" && mid != p.Mission {
-			return ""
-		}
-		mid = p.Mission
-	}
-	return mid
-}
-
-// resultGoal is the goal that a list shows a result under. What is on record from
-// before products named theirs, or from before its conversation was linked, goes by
-// that conversation, unless the goal is the younger of the two.
-func resultGoal(r store.Result) domain.MissionID {
-	if mid := resultMission(r); mid != "" {
-		return mid
-	}
-	if r.Mission != "" || slices.ContainsFunc(r.Products, func(p store.Product) bool { return p.Mission != "" }) {
-		return "" // it was made for several
-	}
-	return r.Under
-}
-
 type reviewNote struct {
 	Unchecked string         `json:"unchecked_note,omitempty"`
 	Standards *milestoneView `json:"standards,omitempty"`
@@ -131,14 +117,14 @@ func resultNote(r store.Result, views map[domain.MissionID]*milestoneView) revie
 			notes = append(notes, note)
 		}
 	}
-	return reviewNote{Unchecked: strings.Join(notes, "；"), Standards: views[resultMission(r)]}
+	return reviewNote{Unchecked: strings.Join(notes, "；"), Standards: views[r.Mission]}
 }
 
 func deskReviews(ctx context.Context, h *Hub, p *Progress, results []store.Result) error {
 	var ids []domain.MissionID
 	for _, r := range results {
-		if mid := resultMission(r); mid != "" {
-			ids = append(ids, mid)
+		if r.Mission != "" {
+			ids = append(ids, r.Mission)
 		}
 	}
 	for _, r := range p.Desk {

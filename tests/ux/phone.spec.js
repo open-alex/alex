@@ -138,6 +138,9 @@ test("在手机上调整菜单，底栏当场跟着变，电脑上也是这个�
   // 按住左边那几个点拖，手指划别处是滚动。
   const spot = async (name) => { const b = await panel(page).locator(".hm-ns-row").filter({ hasText: name }).locator(".hm-ns-grip").boundingBox(); return [b.x + b.width / 2, b.y + b.height / 2]; };
   await still(page);
+  // 刚才挪的那一下滑到位了再量。
+  const gap = async (a, b) => Math.round((await spot(b))[1] - (await spot(a))[1]);
+  await expect(async () => expect(await gap("项目", "事项")).toBe(await gap("总台", "对话"))).toPass();
   const [x, from] = await spot("设备"), [, to] = await spot("事项");
   await page.mouse.move(x, from);
   await page.mouse.down();

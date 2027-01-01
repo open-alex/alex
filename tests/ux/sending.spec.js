@@ -21,7 +21,12 @@ const permission = async (page, mode) => {
   await page.locator("[data-perm-trigger]:visible").click();
   await page.locator(`[data-perm-option="${mode}"]`).click();
 };
-const startOver = (page) => button(page, "新建对话").locator("visible=true").first().click();
+/** 手机上收在这条对话的「更多」里。 */
+const startOver = async (page) => {
+  if (page.viewportSize().width > 768) return button(page, "新建对话").locator("visible=true").first().click();
+  await button(page.locator(".mob-top"), "更多").click();
+  await page.getByRole("menuitem", { name: "新建对话", exact: true }).click();
+};
 
 const pass = (r) => r.continue();
 const refuse = (r) => r.fulfill({ status: 400, contentType: "text/plain", body: "这台设备上没有装 Codex" });

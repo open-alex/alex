@@ -3039,5 +3039,6 @@
   "无法读取项目和对话": "Projects and conversations could not be read",
   "有对话正在这里做事，等它做完或先停下它": "A conversation is at work here. Wait until it is done, or stop it first",
   "项目「%s」在用这个目录，先从项目里移除它": "The project “%s” uses this directory. Remove it from the project first",
-  "设备上已经做完，但清单没能更新，请重新扫描": "It is done on the device, but the list could not be updated. Scan again"
+  "设备上已经做完，但清单没能更新，请重新扫描": "It is done on the device, but the list could not be updated. Scan again",
+  "（登记过的「%s」已换掉、作废或没上线）": " (what was on record for it, \"%s\", was replaced, dropped or did not go live)"
 }

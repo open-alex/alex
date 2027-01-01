@@ -197,6 +197,26 @@ func releaseProblem(state, reason string) string {
 	return ""
 }
 
+// ofOneGoal makes one matter of all that was made for a goal: it is one thing that he wants,
+// however many things come of it. Each stays on its own on the page of the goal.
+func ofOneGoal(results []store.Result, titles map[domain.MissionID]string) []store.Result {
+	at := map[domain.MissionID]int{}
+	var out []store.Result
+	for _, r := range results { // the latest first
+		i, more := at[r.Mission]
+		if !more || r.Mission == "" {
+			at[r.Mission] = len(out)
+			out = append(out, r)
+			continue
+		}
+		one := &out[i]
+		one.Title = cmp.Or(titles[r.Mission], one.Title)
+		one.Products = slices.Concat(one.Products, r.Products)
+		one.Guessed = false
+	}
+	return out
+}
+
 func showDesk(ctx context.Context, h *Hub, d frontDesk, p *Progress) error {
 	tips := map[string]string{}
 	releases := map[string]time.Time{}
@@ -221,6 +241,7 @@ func showDesk(ctx context.Context, h *Hub, d frontDesk, p *Progress) error {
 	if err != nil {
 		return err
 	}
+	results = ofOneGoal(results, p.goalTitles)
 	parents, words, err := h.store.DeskOrigins(ctx, append(seats(ctx, h), d.Thread))
 	if err != nil {
 		return err

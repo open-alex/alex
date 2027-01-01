@@ -86,8 +86,9 @@ func (it ProgressItem) choiceID() string {
 }
 
 type Progress struct {
-	openGoals map[domain.MissionID]int
-	projects  map[domain.MissionID]string // that they belong to
+	openGoals  map[domain.MissionID]int
+	goalTitles map[domain.MissionID]string
+	projects   map[domain.MissionID]string // that they belong to
 
 	Workspaces  []ProgressItem `json:"workspaces,omitempty"`
 	Home        []deskMatter   `json:"home,omitzero"` // same list without enabling the front desk agent or its other views
@@ -186,8 +187,9 @@ func progressSince(ctx context.Context, h *Hub, since time.Time) (Progress, erro
 	failed = slices.DeleteFunc(failed, func(f failedTurn) bool { // the row of the task says it all, also when it was put away
 		return f.Trigger != "" && slices.ContainsFunc(missed, func(it ProgressItem) bool { return it.Trigger == f.Trigger })
 	})
-	p.openGoals = make(map[domain.MissionID]int, len(missions))
+	p.openGoals, p.goalTitles = make(map[domain.MissionID]int, len(missions)), make(map[domain.MissionID]string, len(missions))
 	for _, m := range missions {
+		p.goalTitles[m.ID] = m.Title
 		if m.Status != domain.MissionCompleted && m.Status != domain.MissionArchived {
 			p.openGoals[m.ID] = m.CurrentRevisionNo
 		}

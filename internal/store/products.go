@@ -162,6 +162,12 @@ func (s *Store) SaveProduct(ctx context.Context, p Product, replaces string) err
 	return tx.Commit()
 }
 
+// ProductAt is what the one of this place is known by. It keeps the number it had first.
+func (s *Store) ProductAt(ctx context.Context, p Product) (id string, err error) {
+	err = s.writer.QueryRowContext(ctx, `SELECT id FROM products WHERE thread_id=? AND place=?`, p.Thread, p.place()).Scan(&id)
+	return id, err
+}
+
 // WaitedCommit puts a commit on record that a conversation waits for. If what it made is
 // there already, in better words, nothing changes.
 func (s *Store) WaitedCommit(ctx context.Context, p Product) error {
