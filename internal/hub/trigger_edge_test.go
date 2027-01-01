@@ -200,6 +200,63 @@ func TestTaskWithoutItsTierOrDeviceIsRefused(t *testing.T) {
 	}
 }
 
+// busy has every turn run a command that does not come to an end.
+func (r *awayRig) busy() {
+	r.Helper()
+	live, err := r.h.store.LiveTurns(r.Context(), "")
+	if err != nil || len(live) == 0 {
+		r.Fatal(live, err)
+	}
+	for _, d := range live {
+		if _, err = r.h.store.UpsertToolRun(r.Context(), domain.ToolRun{ThreadID: d.Item.ThreadID, SessionID: d.Item.SessionID, ID: "long", Kind: "command", Tool: "shell", Target: "make", Status: "running", StartedAt: time.Now()}); err != nil {
+			r.Fatal(err)
+		}
+	}
+}
+
+// A run that shows nothing at all also keeps the next ones from beginning. That is one
+// thing, and he hears of it once, whichever of the two comes first.
+func TestOwnerHearsOnceOfARunThatHangs(t *testing.T) {
+	for name, silentLater := range map[string]bool{"silent first": false, "in the way first": true} {
+		t.Run(name, func(t *testing.T) {
+			r := started(t)
+			r.task(nil)
+			for r.h.TickTriggers(t.Context()) == 0 {
+				r.forward(5 * time.Minute)
+			}
+			words := "没动静"
+			if silentLater {
+				r.busy()
+				words = "上一轮还没跑完"
+			}
+			pass := func(hours int) {
+				for range hours {
+					r.forward(55 * time.Minute)
+					r.h.TickTriggers(t.Context())
+					r.wait(5 * time.Minute)
+				}
+			}
+			pass(5)
+			r.want(1, "晨报", words, "停掉", "%2Fc%2F")
+			if silentLater { // the command has ended, and nothing follows
+				live, err := r.h.store.LiveTurns(t.Context(), "")
+				if err != nil || len(live) != 1 {
+					t.Fatal(live, err)
+				}
+				at := time.Now()
+				if _, err = r.h.store.UpsertToolRun(t.Context(), domain.ToolRun{ThreadID: live[0].Item.ThreadID, SessionID: live[0].Item.SessionID, ID: "long", Kind: "command", Tool: "shell", Target: "make", Status: "ok", StartedAt: at, CompletedAt: &at}); err != nil {
+					t.Fatal(err)
+				}
+				if runs, err := silentRuns(t.Context(), r.h); err != nil || len(runs) != 1 {
+					t.Fatalf("%+v %v", runs, err)
+				}
+			}
+			pass(8)
+			r.want(1)
+		})
+	}
+}
+
 // Nothing tells a run that hangs from one that is slow. Once it has cost a few
 // times the owner hears of it, and is led to the one that holds things up.
 func TestOwnerHearsOfARunThatHoldsUpItsTask(t *testing.T) {
@@ -218,6 +275,7 @@ func TestOwnerHearsOfARunThatHoldsUpItsTask(t *testing.T) {
 			for r.h.TickTriggers(t.Context()) == 0 {
 				r.forward(5 * time.Minute)
 			}
+			r.busy()
 			began := r.now()
 			for r.now().Sub(began) < tc.within && len(r.cards()) == 0 {
 				r.forward(5 * time.Minute)
@@ -619,6 +677,7 @@ func TestOwnerHearsOfAnotherTaskThatHoldsUpThisOne(t *testing.T) {
 	if _, _, err := r.h.FireTriggerByID(t.Context(), long); err != nil {
 		t.Fatal(err)
 	}
+	r.busy()
 	id := r.task(map[string]any{"schedule_expr": "5m", "coalesce_key": "nightly"})
 	began := r.now()
 	for r.now().Sub(began) < 90*time.Minute && len(r.cards()) == 0 {

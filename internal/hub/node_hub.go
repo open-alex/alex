@@ -120,6 +120,7 @@ type NodeHub struct {
 	onReconcile    func(ctx context.Context, nodeID domain.NodeID, activeIDs []domain.SessionID)
 	onAnswer       func(ctx context.Context, conn *nodeConn, id string, refused *protocol.WireError) // to a request nobody waits on
 
+	onBack     func(was domain.Node, before store.NodeSince, p protocol.NodeRegisterParams) // on a new socket
 	onLeftOut  func(ctx context.Context, ev protocol.NodeEventParams)
 	onStranger func(nodeID domain.NodeID)
 	silence    time.Duration
@@ -527,8 +528,13 @@ func (nh *NodeHub) handleMessage(ctx context.Context, nc *nodeConn, nodeID domai
 			}
 			cur.Harnesses = p.Harnesses
 			cur.Status = domain.NodeOnline
+			was := cur
+			since, unknown := nh.store.GetNodeSince(ctx, nodeID)
 			cur.LastSeenAt = time.Now().UTC()
 			if err = nh.store.UpdateNode(ctx, cur); err == nil {
+				if !nc.registered && unknown == nil && nh.onBack != nil {
+					nh.onBack(was, since, p)
+				}
 				if !maps.Equal(before, detected) {
 					_ = nh.store.SetNodeDetected(ctx, nodeID, detected)
 				}

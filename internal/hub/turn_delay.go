@@ -2,7 +2,10 @@ package hub
 
 import (
 	"context"
+	"database/sql"
+	"errors"
 	"regexp"
+	"slices"
 	"time"
 
 	"github.com/open-alex/alex/internal/domain"
@@ -19,12 +22,15 @@ const (
 	queueAfter     = 10 * time.Minute
 	offlineAfter   = 5 * time.Minute
 	askAfterNotice = 15 * time.Minute
+	// Nobody watches a scheduled task, so the owner is told when it has been silent for this long.
+	scheduleSilent = time.Hour
 )
 
 type turnDelay struct {
 	Kind string `json:"kind"`
 	Text string `json:"text"`
 	key  string
+	lag  time.Duration
 }
 
 func delayKey(turn string, since time.Time) string { return "delay:" + turn + ":" + sqlTime(since) }
@@ -35,7 +41,7 @@ func delay(kind string, since, now time.Time, turn string) *turnDelay {
 	if minutes >= 60 {
 		took = say.T("%d 小时 %d 分", minutes/60, minutes%60)
 	}
-	d := &turnDelay{Kind: kind, key: delayKey(turn, since)}
+	d := &turnDelay{Kind: kind, key: delayKey(turn, since), lag: now.Sub(since)}
 	switch kind {
 	case "silent":
 		d.Text = say.T("%s没有新动静", took)
@@ -166,6 +172,85 @@ func inspectTurn(ctx context.Context, h *Hub, d store.Delivery, now time.Time) (
 	return nil, nil
 }
 
+// stuck tells whether a scheduled task has been silent for too long.
+func (d *turnDelay) stuck() bool {
+	return d != nil && d.Kind == "silent" && d.lag >= scheduleSilent
+}
+
+// isSchedule leaves out what work waits for. Mission control asks about that itself.
+func isSchedule(ctx context.Context, h *Hub, d store.Delivery) bool {
+	if d.Item.Firing == nil {
+		return false
+	}
+	tr, err := h.store.GetTrigger(ctx, d.Item.Firing.Trigger)
+	return err == nil && tr.Kind != "condition"
+}
+
+// silentRun is a run of a scheduled task that is under way and shows nothing for it.
+type silentRun struct {
+	task  domain.Trigger
+	turn  store.Delivery
+	delay *turnDelay
+}
+
+func silentRuns(ctx context.Context, h *Hub) (out []silentRun, err error) {
+	live, err := h.store.LiveTurns(ctx, "")
+	if err != nil {
+		return nil, err
+	}
+	for _, d := range live {
+		if !isSchedule(ctx, h, d) {
+			continue
+		}
+		s, err := inspectTurn(ctx, h, d, h.now())
+		if err != nil {
+			return nil, err
+		}
+		if !s.stuck() {
+			continue
+		}
+		tr, err := h.store.GetTrigger(ctx, d.Item.Firing.Trigger)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, silentRun{tr, d, s})
+	}
+	return out, nil
+}
+
+// silentNotices tells the owner of each silence once. It stops nothing.
+func silentNotices(ctx context.Context, h *Hub, since time.Time) (out []notice, err error) {
+	runs, err := silentRuns(ctx, h)
+	for _, r := range runs {
+		if h.now().Add(scheduleSilent - r.delay.lag).Before(since) {
+			continue // it was so before he switched notices on
+		}
+		out = append(out, notice{id: r.delay.key, label: say.T("没动静"), title: say.T("定时任务「%s」", r.task.Name), thread: r.turn.Item.ThreadID,
+			why: r.delay.Text, next: say.T("%s看看它停在哪，不要了就停掉")})
+	}
+	return out, err
+}
+
+// oncePerHang puts both lists together. A run that hangs can also keep the next one from
+// beginning, and that is one thing to tell: whichever came first has said it.
+func oncePerHang(ctx context.Context, h *Hub, missed, silent []notice) ([]notice, error) {
+	for _, s := range silent {
+		i := slices.IndexFunc(missed, func(m notice) bool { return m.thread == s.thread })
+		if i >= 0 {
+			row, err := h.store.OutboxByKey(ctx, noticePrefix+missed[i].id)
+			if err != nil && !errors.Is(err, sql.ErrNoRows) {
+				return nil, err
+			}
+			if row.Status == "sent" {
+				continue
+			}
+			missed = slices.Delete(missed, i, i+1)
+		}
+		missed = append(missed, s)
+	}
+	return missed, nil
+}
+
 // Reconcile only desk assignments. A later owner turn in the same conversation
 // is private to the page. Leave an existing notice alone on a failed read.
 func deskDelays(ctx context.Context, h *Hub, tasks []store.DeskTask) {
@@ -237,7 +322,12 @@ func showDelays(ctx context.Context, h *Hub, p *Progress, desk bool) {
 	doing := p.Doing[:0]
 	for _, it := range p.Doing {
 		if d, ok := turns[it.Thread]; ok {
-			it.Delay, _ = inspectTurn(ctx, h, d, now)
+			if it.Delay, _ = inspectTurn(ctx, h, d, now); it.Delay.stuck() && isSchedule(ctx, h, d) &&
+				!slices.ContainsFunc(p.Owner, func(o ProgressItem) bool { return o.Thread == it.Thread }) {
+				it.Step, it.Phase, it.Detail, it.Since = it.Delay.Text, "attention", it.Delay.Text, now.Add(-it.Delay.lag)
+				p.Owner = append(p.Owner, it)
+				continue
+			}
 		} else if !it.queuedAt.IsZero() && now.Sub(it.queuedAt) >= queueAfter && now.Sub(h.startedAt) >= queueAfter {
 			it.Delay = delay("queued", it.queuedAt, now, string(it.Mission))
 			it.Phase, it.Since = "queued", it.queuedAt
