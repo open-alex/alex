@@ -1,7 +1,7 @@
 import { spawnSync } from "node:child_process";
 import { mkdir, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { test as base, expect, capture } from "./fixture.js";
+import { test as base, expect, capture, settledPanel } from "./fixture.js";
 import { fillLocalSlots, more, toTerminal, waits, info } from "./home.js";
 
 const id = "0b7a51c6-6f0e-4d7b-9d0c-1f2e3d4c5b6a";
@@ -93,6 +93,7 @@ for (const width of [390, 1440]) {
     // 这台设备限定了目录，不给网页终端，写明为什么。
     await expect(ask).toContainText("限定了工作目录，没有开放网页终端");
     await expect(ask.getByRole("button", { name: "在这里接管" })).toBeDisabled();
+    await settledPanel(ask);
     await capture(page, "ask-idle");
     await ask.getByRole("button", { name: "复制命令" }).click();
     await expect(ask).toBeHidden();
@@ -166,6 +167,7 @@ for (const width of [390, 1440]) {
     await expect.poll(writes).toBeGreaterThan(0);
     await more(page, "终端接管");
     const ask = page.getByRole("dialog", { name: "在终端里继续" });
+    await settledPanel(ask);
     await capture(page, "ask-busy");
     await ask.getByRole("button", { name: "关闭" }).click();
     await expect(ask).toBeHidden();
