@@ -26,6 +26,8 @@ test("每一页正文居中，标题、行、按钮落在左右两条线上，�
   }
   expect(off).toEqual([]);
   // And it does see one: pushed 6px aside, the page is off.
+  await page.goto("/automations");
+  await expect(page.locator(".k-column").first()).toBeVisible();
   await page.addStyleTag({ content: ".k-column { translate: 6px 0 }" });
   expect(await page.evaluate(measure)).not.toEqual([]);
 });

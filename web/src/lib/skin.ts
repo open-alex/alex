@@ -120,10 +120,10 @@ export function palette(mode: Mode, skin: Skin) {
   // Where the text has no contrast to spare for a fill, the accent has to tell.
   const fill = quiet(dark ? .11 : .085), flat = ratio(fill, rail) < 1.04;
   const clear = (n: number) => `color-mix(in srgb, ${ink} ${n}%, transparent)`, heat = (n: number) => mix(panel, accent, n);
-  // The same under the open row of a list: only as much as the words on it can take, and a fine ring when that is nothing.
+  // The same under the open row of a list: only as much as the words on it can take (a little over 4.5, as it is rounded when painted), and a fine ring when that is nothing.
   const pane = quiet(.01 + .0225 * c);
   let row = 9;
-  while (row && ratio(ink, mix(pane, ink, row / 100)) < 4.5) row--;
+  while (row && ratio(ink, mix(pane, ink, row / 100)) < 4.6) row--;
   const own = isHouse(mode, skin) ? Object.fromEntries(Object.entries(house[mode]).map(([name, color]) => ["--skin-" + name, color])) : {};
   return {
     "--skin-button": button,
@@ -150,7 +150,7 @@ export function palette(mode: Mode, skin: Skin) {
     // For the grounds and controls of components/kit.
     "--skin-pane": pane, "--skin-raise": quiet(.015 + .028 * c), "--skin-pop": bg,
     "--skin-line": mix(bg, ink, .16 + .24 * c), "--skin-rule": mix(bg, ink, .09 + .20 * c), "--skin-ctl": "transparent",
-    "--skin-fill": clear(Math.min(5, row)), "--skin-fill-2": clear(row), "--skin-row-ring": row < 4 ? "inset 0 0 0 1px currentColor" : "",
+    "--skin-fill": clear(Math.min(5, row)), "--skin-fill-2": clear(row), "--skin-row": clear(row), "--skin-row-ring": row < 4 ? "inset 0 0 0 1px currentColor" : "",
     "--skin-dot-warn": label(dark ? "#EBB36A" : "#9A5514"), "--skin-dot-bad": label(dark ? "#F0898D" : "#B63B40"),
     "--skin-dot-live": action, "--skin-dot-ok": label(dark ? "#77D19B" : "#236C45"),
     "--skin-heat-0": panel, "--skin-heat-1": heat(.22), "--skin-heat-2": heat(.45), "--skin-heat-3": heat(.7), "--skin-heat-4": accent,
