@@ -74,7 +74,7 @@ const DRY = 3;
 
 export function MissionsPage() {
   const [, navigate] = useLocation();
-  const { missionId } = useParams<{ missionId?: string }>();
+  const { id: missionId } = useParams<{ id?: string }>();
   const params = new URLSearchParams(useSearch());
   const [search, setSearch] = useState(params.get("q") ?? "");
   const [filter, setFilter] = useState(params.get("status") ?? "");

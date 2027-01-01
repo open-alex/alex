@@ -1,0 +1,73 @@
+import { t } from "@lingui/core/macro";
+import { useEffect, useRef, useState } from "react";
+import type { ProgressSnapshot } from "@/api/client";
+import { Button, Spinner } from "@/components/kit/button";
+import { Checkbox } from "@/components/kit/form";
+import { Flex, Stack, Text } from "@/components/kit/layout";
+import { Group, Mark, Row, Tag } from "@/components/kit/parts";
+import { asks, MARKS, stateMeans, stateName, STATES, type Item, type ItemState } from "@/lib/items";
+import { itemLine } from "@/lib/itemWords";
+import type { Items } from "@/lib/useItems";
+import { clockTime } from "@/lib/workStatus";
+
+export const StateMark = ({ state }: { state: ItemState }) => <Mark {...MARKS[state]} />;
+export const StateTag = ({ state }: { state: ItemState }) => <Tag {...MARKS[state]}>{stateName(state)}</Tag>;
+
+export interface Pane { id: string; state: ItemState; quiet: boolean; items: Item[] }
+/** By state, the latest on top. Questions that were only answered have a group of their own, out of the way. */
+export const panes = (items: Item[]): Pane[] => STATES.flatMap((state) => {
+  const all = items.filter((it) => it.state === state), quiet = all.filter((it) => it.quiet), rest = all.filter((it) => !it.quiet);
+  return [{ id: state, state, quiet: false, items: rest }, { id: "quiet", state, quiet: true, items: quiet }].filter((g) => g.items.length);
+});
+
+export interface Picking { on: boolean; has: (it: Item) => boolean; may: (it: Item) => boolean; turn: (items: Item[], on: boolean) => void }
+
+export function ItemGroups({ of, data, now, current, project, onOpen, pick, at }: {
+  of: Pane[]; data?: ProgressSnapshot; now?: string; current?: string; project: (it: Item) => string | undefined; onOpen: (it: Item) => void; pick: Picking; /** The group a link asked for */ at?: ItemState | null;
+}) {
+  const sought = useRef<HTMLElement>(null), [shut, setShut] = useState<Record<string, boolean>>({});
+  useEffect(() => { sought.current?.scrollIntoView({ block: "start" }); }, [at, of.length > 0]);
+  return of.map(({ id, state, quiet, items }) => {
+    const name = quiet ? t`只是问答` : stateName(state), may = items.filter(pick.may), all = may.length > 0 && may.every(pick.has);
+    const open = !(shut[id] ?? ((quiet || state === "off") && of.length > 1 && at !== state)) || items.some((it) => it.id === current && it.id === now);
+    return (
+      <Stack key={id} as="section" aria-label={name} data-item-group={id} ref={at === state && !quiet ? sought : undefined}>
+        <Group name={name} count={state === "you" ? items.reduce((n, it) => n + asks(it), 0) : items.length} hint={quiet ? t`问一句答一句的，没有要做的` : stateMeans(state)} lead={<StateMark state={state} />} open={open} onOpenChange={(to) => setShut({ ...shut, [id]: !to })}>
+          {pick.on && may.length > 1 && <Flex className="px-2 pb-1"><Checkbox label={t`全选${name}`} checked={all} some={may.some(pick.has)} onChange={(on) => pick.turn(may, on)} /><Text size="xs" tone="soft">{t`全选 ${may.length} 件`}</Text></Flex>}
+          <Stack role="list" aria-label={name}>
+            {items.map((it) => {
+              const line = itemLine(it, data), may = pick.may(it);
+              return (
+                <Row key={it.id} title={it.title} note={line && line !== it.title ? line : it.unsaid ? t`没有单独确认` : undefined} time={it.at ? clockTime(it.at) : ""} end={project(it)} current={current === it.id}
+                  lead={pick.on ? <Checkbox label={t`选择 ${it.title}`} checked={pick.has(it)} disabled={!may} onChange={(on) => pick.turn([it], on)} /> : undefined}
+                  onOpen={() => pick.on && may ? pick.turn([it], !pick.has(it)) : onOpen(it)} hooks={{ "data-item": it.id, "data-state": it.state }} />
+              );
+            })}
+          </Stack>
+        </Group>
+      </Stack>
+    );
+  });
+}
+
+const DRY = 3;
+/** Older ones are read when the end of the list comes into view. When a few turns bring nothing that fits, it stops and asks. */
+export function Older({ of, shown, view }: { of: Items["older"]; shown: number; /** A change of what is looked for starts again */ view: string }) {
+  const end = useRef<HTMLDivElement>(null), [dry, setDry] = useState({ view, shown: -1, times: 0 });
+  const rare = dry.view === view && dry.shown === shown && dry.times >= DRY;
+  const turn = () => { setDry({ view, shown, times: dry.view === view && dry.shown === shown ? (dry.times % DRY) + 1 : 1 }); of.turn(); };
+  useEffect(() => {
+    if (!end.current || !of.more || of.turning || of.stuck || rare) return;
+    const io = new IntersectionObserver(([seen]) => seen?.isIntersecting && turn(), { rootMargin: "600px 0px" });
+    io.observe(end.current);
+    return () => io.disconnect();
+  });
+  if (!of.more && !of.stuck) return null;
+  return (
+    <Flex ref={end} data-older className="h-10 shrink-0 px-2">
+      {of.stuck ? <><Text size="xs" tone="soft">{t`更早的没读到`}</Text><Button size="xs" onClick={turn}>{t`重试`}</Button></>
+        : rare && !of.turning ? <><Text size="xs" tone="soft">{t`已看过最近 ${of.seen} 条`}</Text><Button size="xs" onClick={turn}>{t`继续往前找`}</Button></>
+        : <Spinner label={t`正在读更早的`} />}
+    </Flex>
+  );
+}

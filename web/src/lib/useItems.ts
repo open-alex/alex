@@ -1,0 +1,73 @@
+import { keepPreviousData, useQuery } from "@tanstack/react-query";
+import { useMemo, useState } from "react";
+import { api, type ResultAsk } from "@/api/client";
+import { find, gather, type Item } from "./items";
+import { useMissionPages } from "./useMissionPages";
+import { useSettled } from "./useSettled";
+import { missionDisplay, useWorkStatus } from "./workStatus";
+
+const STEP = 40;
+const useResults = (ask: ResultAsk, enabled = true) => useQuery({ queryKey: ["results", ask], queryFn: () => api.results(ask), enabled, placeholderData: keepPreviousData });
+
+/** Every item, read from the three places that know about them. Each answers for itself: what one of them cannot say is
+ *  missing until it can, and the rest is shown. `id` is one that has to be there however old it is. */
+export function useItems(words: string, id?: string) {
+  const [most, setMost] = useState(STEP);
+  const said = words.trim().replace(/^#/, ""), sought = useSettled(said);
+  const progress = useWorkStatus();
+  const results = useResults({ q: "", limit: String(most) }), now = useQuery({ queryKey: ["progress", "results"], queryFn: () => api.results({ for: "progress" }) });
+  const missions = useMissionPages();
+  const found = { results: useResults({ q: sought, limit: String(most) }, !!sought), missions: useMissionPages(sought, !!sought) };
+  const data = progress.data;
+
+  const sources = useMemo(() => {
+    const seen = new Map([...now.data?.results ?? [], ...found.results.data?.results ?? [], ...results.data?.results ?? []].map((r) => [r.id, r]));
+    const goals = new Map([...found.missions.rows, ...missions.rows].map((m) => [m.ID, m]));
+    return { progress: data, results: [...seen.values()], missions: [...goals.values()], missionTitle: (m: Parameters<typeof missionDisplay>[0]) => missionDisplay(m, data).title };
+  }, [data, now.data, results.data, found.results.data, missions.rows, found.missions.rows]);
+  const listed = useMemo(() => gather(sources), [sources]);
+
+  // A link may lead to something that is not among the latest. Then it is read by its number.
+  const ready = ![progress, results, missions].some((q) => q.isLoading), known = find(listed, id);
+  const alone = useQuery({
+    queryKey: ["item", id], enabled: !!id && ready && !known, retry: false,
+    queryFn: async () => id!.startsWith("mis_") ? { mission: (await api.missionDetail(id!)).mission } : id!.startsWith("thr_") ? { thread: (await api.threadDetail(id!)).thread } : { result: await api.result(id!) },
+  });
+  const items = useMemo((): Item[] => {
+    const { mission, result, thread } = known ? {} : alone.data as { mission?: Item["mission"]; result?: Item["results"][number]; thread?: { ID: string; Title: string; UpdatedAt: string } } ?? {};
+    if (mission || result) return gather({ ...sources, missions: mission ? [...sources.missions, mission] : sources.missions, results: result ? [...sources.results, result] : sources.results });
+    return thread ? [...listed, { id: thread.ID, ids: [thread.ID], title: thread.Title, state: "done", unsaid: true, at: thread.UpdatedAt, thread: thread.ID, results: [], ops: [] }] : listed;
+  }, [alone.data, known, listed, sources]);
+
+  const hit = useMemo(() => new Set([...sought === said && !found.results.isPlaceholderData ? found.results.data?.results.map((r) => r.id) ?? [] : [], ...found.missions.rows.map((m) => m.ID)]), [said, sought, found.results.data, found.results.isPlaceholderData, found.missions.rows]);
+  const from = sought ? found : { results, missions }, total = from.results.data?.groups.reduce((n, g) => n + g.count, 0) ?? 0, had = from.results.data?.results.length ?? 0;
+  const moreResults = total > had, asked = sought !== said || (!!sought && (found.results.isFetching && found.results.isPlaceholderData || found.results.isLoading || found.missions.isLoading));
+  return {
+    items, data, progress, ready,
+    readAt: progress.dataUpdatedAt,
+    /** What could not be read at all. */
+    lost: [progress, results, missions].filter((q) => q.data === undefined && !q.isLoading),
+    /** The Hub found it by words that are not in the list. */
+    hit: (it: Item) => it.ids.some((one) => hit.has(one)),
+    searching: asked,
+    /** The search itself could not be made. What matches in what is here is still shown. */
+    unsought: !!sought && !asked && (found.results.isError || found.missions.isError) ? [found.results, found.missions].filter((q) => q.isError) : [],
+    one: { loading: !!id && !known && (!ready || alone.isLoading), gone: alone.isError, again: () => void alone.refetch() },
+    older: {
+      more: moreResults || from.missions.more,
+      turning: from.results.isFetching && from.results.isPlaceholderData || from.missions.turning,
+      stuck: from.missions.stuck || from.results.isError,
+      seen: had + from.missions.rows.length,
+      turn: () => {
+        if (from.results.isError) void from.results.refetch();
+        else if (moreResults) setMost((n) => n + STEP);
+        if (from.missions.more) from.missions.turn();
+      },
+    },
+    /** How many there are of each, as far back as anything is kept. */
+    kept: { results: results.data?.groups.reduce((n, g) => n + g.count, 0), missions: missions.total },
+    refetch: () => Promise.all([progress.refetch(), results.refetch(), now.refetch(), missions.refetch()]),
+    refreshing: progress.isFetching,
+  };
+}
+export type Items = ReturnType<typeof useItems>;

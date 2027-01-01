@@ -13,9 +13,9 @@ import { Item, ItemContent, ItemDescription, ItemGroup, ItemMedia, ItemTitle } f
 
 /* One way to write each thing: a row is an Item, a group is a Collapsible, a fact is a term and its value. */
 
-export type Tone = "warn" | "bad" | "live" | "calm" | "good" | "faint";
-const INK: Record<Tone, string> = { warn: "text-dot-warn", bad: "text-dot-bad", live: "text-dot-live", calm: "text-muted-foreground", good: "text-dot-ok", faint: "text-muted-foreground opacity-60" };
-/** A state in three shapes: a full dot is for the owner to look at, a ring is moving (filled as far as the standards are met),
+export type Tone = "warn" | "bad" | "info" | "live" | "calm" | "good" | "faint";
+const INK: Record<Tone, string> = { warn: "text-dot-warn", bad: "text-dot-bad", info: "text-dot-live", live: "text-dot-live", calm: "text-muted-foreground", good: "text-dot-ok", faint: "text-muted-foreground opacity-60" };
+/** A state in three shapes: a full dot is for the owner to look at (info: when he has the time), a ring is moving (filled as far as the standards are met),
  *  a dashed ring has not begun. Done is a check; online and ready are a green dot. */
 export function Mark({ tone, value, dashed }: { tone: Tone; value?: number; dashed?: boolean }) {
   const round = 2 * Math.PI * 4, part = !!value && value < 1, ring = (tone === "live" || (tone === "good" && part)) && !dashed;
