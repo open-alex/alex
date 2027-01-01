@@ -7,8 +7,8 @@ import { Button, Spinner } from "@/components/kit/button";
 import { Dialog } from "@/components/kit/dialog";
 import { CheckField } from "@/components/kit/form";
 import { Flex, Stack, Text } from "@/components/kit/layout";
-import { getUpgradePlan, installUpgrade, upgrading, type Plan } from "./NodeUpgrade";
-import { buildLabel } from "./NodeVersion";
+import { getUpgradePlan, installUpgrade, type Plan } from "./NodeUpgrade";
+import { behind, buildLabel } from "./NodeVersion";
 
 type Batch = { nodes: NodeInfo[]; alex: VersionInfo };
 
@@ -102,12 +102,12 @@ function BatchDialog({ nodes, alex, close }: Batch & { close: () => void }) {
 }
 
 /** 有落后的才有这个按钮。 */
-export function NodeBatchUpgrade({ nodes, alex }: Batch) {
+export function NodeBatchUpgrade({ nodes, alex, disabled }: { nodes: NodeInfo[]; alex: VersionInfo; /** 没有能升的也留着位置 */ disabled?: boolean }) {
   const owner = useOwnerPage(), [batch, setBatch] = useState<Batch>();
   if (!owner) return null;
-  const candidates = nodes.filter((n) => n.Status === "online" && !n.InHub && !upgrading(n) && (n.Version !== alex.version || n.Commit !== alex.commit));
+  const candidates = nodes.filter((n) => behind(n, alex)), count = candidates.length;
   return <>
-    {!!candidates.length && <Button variant="ghost" onClick={() => setBatch({ nodes: candidates, alex })}>{t`批量升级`}</Button>}
+    {(count > 0 || disabled) && <Button disabled={!count} onClick={() => setBatch({ nodes: candidates, alex })}>{count ? t`升级 ${count} 台` : t`升级`}</Button>}
     {batch && <BatchDialog {...batch} close={() => setBatch(undefined)} />}
   </>;
 }

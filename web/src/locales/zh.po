@@ -697,6 +697,11 @@ msgstr "{0}：{why}"
 msgid "{0}：已提交，没有上线记录"
 msgstr "{0}：已提交，没有上线记录"
 
+#. placeholder {0}: nodes.map((n) => n.Name).join("、")
+#: src/components/nodes/NodeForms.tsx
+msgid "{0}。只改你在这里动过的，别的标签各台照旧。"
+msgstr "{0}。只改你在这里动过的，别的标签各台照旧。"
+
 #. placeholder {0}: node.Name
 #: src/components/nodes/NodeDirectories.tsx
 msgid "{0}。只管浏览和选择，对话能改哪里的文件仍由它自己的权限决定。"
@@ -930,6 +935,11 @@ msgstr "{granted} 个已授权"
 msgid "{groups} 组待核实"
 msgstr "{groups} 组待核实"
 
+#. placeholder {0}: kinds[0]
+#: src/components/nodes/NodeForms.tsx
+msgid "{having} 台是 {0}"
+msgstr "{having} 台是 {0}"
+
 #: src/components/nodes/PairNodeDialog.tsx
 msgid "{host} (局域网)"
 msgstr "{host} (局域网)"
@@ -946,6 +956,11 @@ msgstr "{hours} 小时 {0} 分钟"
 #: src/pages/health/Use.tsx
 msgid "{hours} 小时额度"
 msgstr "{hours} 小时额度"
+
+#. placeholder {0}: alex.version
+#: src/components/nodes/Devices.tsx
+msgid "{late} 台可以升级到 {0}"
+msgstr "{late} 台可以升级到 {0}"
 
 #. placeholder {0}: wait.action
 #: src/lib/itemWords.ts
@@ -2079,6 +2094,11 @@ msgstr "下边开一条新对话"
 msgid "下面是 {0} 的情况。"
 msgstr "下面是 {0} 的情况。"
 
+#. placeholder {0}: r.differs.now
+#: src/components/nodes/NodeForms.tsx
+msgid "不一样：{0}"
+msgstr "不一样：{0}"
+
 #: src/components/nodes/NodeUpgrade.tsx
 msgid "不会自动接着做（{stays}）"
 msgstr "不会自动接着做（{stays}）"
@@ -2480,9 +2500,9 @@ msgstr "之前的说法"
 msgid "之后的新对话都这样做，直到你换回来。"
 msgstr "之后的新对话都这样做，直到你换回来。"
 
-#: src/components/nodes/NodeForms.tsx
-msgid "也叫 {v}"
-msgstr "也叫 {v}"
+#: src/components/nodes/labels.ts
+msgid "也叫 {value}"
+msgstr "也叫 {value}"
 
 #: src/pages/settings/profile.tsx
 msgid "也可以在对话里直接说，比如「以后叫我小林」「以后回答先给结论」。Alex 照你的原话改这里，并当场告诉你改了什么。"
@@ -4147,14 +4167,15 @@ msgid "全选可导入仓库"
 msgstr "全选可导入仓库"
 
 #: src/components/items/Batch.tsx
+#: src/components/nodes/Devices.tsx
 msgid "全选这里的"
 msgstr "全选这里的"
 
 #: src/components/home/Now.tsx
+#: src/components/nodes/Devices.tsx
 #: src/components/nodes/RepositoryView.tsx
 #: src/components/shell/Tree.tsx
 #: src/pages/ItemsPage.tsx
-#: src/pages/NodesPage.tsx
 #: src/pages/projects/Work.tsx
 #: src/pages/settings/executors.tsx
 msgid "全部"
@@ -4230,6 +4251,10 @@ msgstr "全部机器人"
 #: src/pages/settings/capability.tsx
 msgid "全部来源"
 msgstr "全部来源"
+
+#: src/components/nodes/Devices.tsx
+msgid "全部标签"
+msgstr "全部标签"
 
 #: src/pages/knowledge/Sources.tsx
 msgid "全部核对通过"
@@ -5487,6 +5512,14 @@ msgstr "助理风格"
 msgid "勾上后，你在网页上点确认，总台就能把那台设备上的 alex 程序换成它自己的那一版并重启。等于让总台决定那台设备上跑什么程序，只在你信任这个总台时勾。不勾就只能到那台设备上手动换。"
 msgstr "勾上后，你在网页上点确认，总台就能把那台设备上的 alex 程序换成它自己的那一版并重启。等于让总台决定那台设备上跑什么程序，只在你信任这个总台时勾。不勾就只能到那台设备上手动换。"
 
+#: src/components/nodes/Devices.tsx
+msgid "勾选几台一起改标签或升级，拖着排先后"
+msgstr "勾选几台一起改标签或升级，拖着排先后"
+
+#: src/components/nodes/Devices.tsx
+msgid "勾选要一起改的"
+msgstr "勾选要一起改的"
+
 #. placeholder {0}: at.db_path
 #: src/pages/settings/system.tsx
 msgid "包含：{0}"
@@ -5501,6 +5534,7 @@ msgid "北京时间"
 msgstr "北京时间"
 
 #: src/components/nodes/DeviceDetail.tsx
+#: src/components/nodes/NodeBatchUpgrade.tsx
 msgid "升级"
 msgstr "升级"
 
@@ -6495,6 +6529,10 @@ msgstr "可关联对话"
 msgid "可关联本人已有讨论，也可在推进时新建。"
 msgstr "可关联本人已有讨论，也可在推进时新建。"
 
+#: src/components/nodes/Devices.tsx
+msgid "可升级"
+msgstr "可升级"
+
 #: src/components/nodes/NodeUpgrade.tsx
 msgid "可在与总台相同的提交上运行 make build-releases，将匹配的程序放入总台的 releases 目录，再重新核对。"
 msgstr "可在与总台相同的提交上运行 make build-releases，将匹配的程序放入总台的 releases 目录，再重新核对。"
@@ -7442,9 +7480,9 @@ msgid "在等模型接着写，{silence} 没有动静"
 msgstr "在等模型接着写，{silence} 没有动静"
 
 #: src/components/chat/MentionList.tsx
+#: src/components/nodes/Devices.tsx
 #: src/components/nodes/NodeVersion.tsx
 #: src/pages/health/model.ts
-#: src/pages/NodesPage.tsx
 #: src/pages/settings/botPicks.tsx
 msgid "在线"
 msgstr "在线"
@@ -7916,6 +7954,7 @@ msgstr "完全放开时，执行器可直接运行命令、读写账号能访问
 #: src/components/home/Steps.tsx
 #: src/components/items/Batch.tsx
 #: src/components/items/Next.tsx
+#: src/components/nodes/Devices.tsx
 #: src/components/nodes/PairNodeDialog.tsx
 #: src/components/nodes/RepositoryChange.tsx
 #: src/lib/items.ts
@@ -8217,7 +8256,7 @@ msgstr "尚未填写称呼"
 msgid "尚未导入技能。导入后需单独启用。"
 msgstr "尚未导入技能。导入后需单独启用。"
 
-#: src/pages/NodesPage.tsx
+#: src/components/nodes/Devices.tsx
 msgid "尚未配对设备"
 msgstr "尚未配对设备"
 
@@ -9325,6 +9364,11 @@ msgstr "已选 {0} 个仓库"
 #: src/components/items/Batch.tsx
 msgid "已选 {0} 件"
 msgstr "已选 {0} 件"
+
+#. placeholder {0}: chosen.length
+#: src/components/nodes/Devices.tsx
+msgid "已选 {0} 台"
+msgstr "已选 {0} 台"
 
 #: src/components/home/Ways.tsx
 msgid "已选择"
@@ -10765,7 +10809,7 @@ msgstr "批量升级"
 msgid "批量处理"
 msgstr "批量处理"
 
-#: src/pages/NodesPage.tsx
+#: src/components/nodes/Devices.tsx
 msgid "找不到设备 {picked}"
 msgstr "找不到设备 {picked}"
 
@@ -10905,6 +10949,11 @@ msgstr "拉取失败，请检查地址、网络和设备的 Git 凭据"
 msgid "拒绝"
 msgstr "拒绝"
 
+#. placeholder {0}: it.Name
+#: src/components/nodes/Devices.tsx
+msgid "拖动「{0}」排先后，也可以按上下键"
+msgstr "拖动「{0}」排先后，也可以按上下键"
+
 #: src/components/shell/Nav.tsx
 msgid "拖动排顺序，关掉的收进「更多」。在左栏里直接拖也行。手机底栏放前 {BAR} 个。"
 msgstr "拖动排顺序，关掉的收进「更多」。在左栏里直接拖也行。手机底栏放前 {BAR} 个。"
@@ -11022,6 +11071,10 @@ msgstr "按机器人看"
 #: src/components/nodes/DeviceSessions.tsx
 msgid "按来源筛选"
 msgstr "按来源筛选"
+
+#: src/components/nodes/Devices.tsx
+msgid "按标签筛选"
+msgstr "按标签筛选"
 
 #: src/components/home/MoveMenu.tsx
 #: src/components/shell/Tree.tsx
@@ -11758,6 +11811,11 @@ msgctxt "调整菜单里的分隔"
 msgid "收进更多"
 msgstr "收进更多"
 
+#. placeholder {0}: nodes.length
+#: src/components/nodes/NodeForms.tsx
+msgid "改 {0} 台设备的标签"
+msgstr "改 {0} 台设备的标签"
+
 #: src/pages/health/Use.tsx
 msgid "改上限"
 msgstr "改上限"
@@ -11922,6 +11980,10 @@ msgstr "改文件、删文件、跑命令、联网、推送代码，都不再问
 msgid "改标准"
 msgstr "改标准"
 
+#: src/components/nodes/Devices.tsx
+msgid "改标签"
+msgstr "改标签"
+
 #: src/components/chat/Composer.tsx
 msgid "改用 {name}"
 msgstr "改用 {name}"
@@ -12077,6 +12139,7 @@ msgstr "整个目录移进这台设备的废纸篓，清空之前都能找回。
 msgid "整条对话"
 msgstr "整条对话"
 
+#: src/components/nodes/Devices.tsx
 #: src/pages/projects/Setup.tsx
 msgid "整理"
 msgstr "整理"
@@ -12373,6 +12436,10 @@ msgstr "无分支"
 #: src/pages/settings/groups.tsx
 msgid "无发言权"
 msgstr "无发言权"
+
+#: src/components/nodes/labels.ts
+msgid "无桌面"
+msgstr "无桌面"
 
 #: src/pages/settings/personal.tsx
 msgid "无法列出来源，请检查设备连接和版本，或手填已登记的名称。"
@@ -12869,9 +12936,17 @@ msgstr "有未保存的更改。启用后，网页和飞书私聊都会用你的
 msgid "有未发布的更改"
 msgstr "有未发布的更改"
 
+#: src/components/nodes/labels.ts
+msgid "有桌面"
+msgstr "有桌面"
+
 #: src/components/chat/TalkInfo.tsx
 msgid "有没做完的"
 msgstr "有没做完的"
+
+#: src/components/nodes/labels.ts
+msgid "有浏览器"
+msgstr "有浏览器"
 
 #: src/pages/settings/system.tsx
 msgid "有独立工作区授权的设备使用受管环境，个人指令、技能和 MCP 不再按目录继承"
@@ -14510,7 +14585,7 @@ msgstr "没有 @ 也答"
 msgid "没有，只有说明"
 msgstr "没有，只有说明"
 
-#: src/pages/NodesPage.tsx
+#: src/components/nodes/Devices.tsx
 msgid "没有一台设备在线"
 msgstr "没有一台设备在线"
 
@@ -14682,7 +14757,7 @@ msgstr "没有可选的模型"
 msgid "没有在做的"
 msgstr "没有在做的"
 
-#: src/pages/NodesPage.tsx
+#: src/components/nodes/Devices.tsx
 msgid "没有在线的设备"
 msgstr "没有在线的设备"
 
@@ -14745,7 +14820,7 @@ msgid "没有执行中的任务"
 msgstr "没有执行中的任务"
 
 #: src/components/nodes/DeviceDetail.tsx
-#: src/pages/NodesPage.tsx
+#: src/components/nodes/Devices.tsx
 msgid "没有执行器"
 msgstr "没有执行器"
 
@@ -14853,13 +14928,17 @@ msgstr "没有目录也能用，对话和事项照样归类。"
 msgid "没有确认送达，请先查看执行记录。"
 msgstr "没有确认送达，请先查看执行记录。"
 
-#: src/pages/NodesPage.tsx
+#: src/components/nodes/Devices.tsx
 msgid "没有离线的设备"
 msgstr "没有离线的设备"
 
 #: src/pages/health/Daily.tsx
 msgid "没有符合条件的事项。"
 msgstr "没有符合条件的事项。"
+
+#: src/components/nodes/Devices.tsx
+msgid "没有符合这两个条件的设备"
+msgstr "没有符合这两个条件的设备"
 
 #: src/components/shell/Tree.tsx
 msgid "没有等你的"
@@ -15425,7 +15504,7 @@ msgstr "点一下就不归"
 msgid "点一个就保存，下一件事起生效。"
 msgstr "点一个就保存，下一件事起生效。"
 
-#: src/pages/NodesPage.tsx
+#: src/components/nodes/Devices.tsx
 msgid "点上面的「配对设备」，把第一台接进来。"
 msgstr "点上面的「配对设备」，把第一台接进来。"
 
@@ -15620,7 +15699,7 @@ msgstr "现在没有在等的条件"
 msgid "现在没有能坐总台的设备"
 msgstr "现在没有能坐总台的设备"
 
-#: src/pages/NodesPage.tsx
+#: src/components/nodes/Devices.tsx
 msgid "现在没法派活。把其中一台打开，或者配对一台新的。"
 msgstr "现在没法派活。把其中一台打开，或者配对一台新的。"
 
@@ -16497,12 +16576,12 @@ msgstr "视频"
 #: src/components/models/ExecSheet.tsx
 #: src/components/models/modelUtils.ts
 #: src/components/models/TierSheet.tsx
+#: src/components/nodes/Devices.tsx
 #: src/components/nodes/NodeVersion.tsx
 #: src/components/nodes/RepositoryImport.tsx
 #: src/components/nodes/RepositoryScanDialog.tsx
 #: src/components/nodes/RepositoryView.tsx
 #: src/pages/health/model.ts
-#: src/pages/NodesPage.tsx
 #: src/pages/settings/botPicks.tsx
 #: src/pages/settings/capability.tsx
 #: src/pages/settings/connections.tsx
@@ -17341,7 +17420,7 @@ msgstr "编辑{0}"
 msgid "编辑{name}"
 msgstr "编辑{name}"
 
-#. placeholder {0}: node.Name
+#. placeholder {0}: one.Name
 #: src/components/nodes/NodeForms.tsx
 msgid "编辑「{0}」的标签"
 msgstr "编辑「{0}」的标签"
@@ -17974,6 +18053,7 @@ msgstr "设为默认档位"
 msgid "设备"
 msgstr "设备"
 
+#: src/components/nodes/Devices.tsx
 #: src/components/shell/pages.ts
 #: src/components/shell/Tree.tsx
 #: src/pages/NodesPage.tsx
@@ -18131,7 +18211,7 @@ msgstr "设备没连上，话照样写，连上就发…"
 msgid "设备没连上，连上就发，这一页先别关"
 msgstr "设备没连上，连上就发，这一页先别关"
 
-#: src/pages/NodesPage.tsx
+#: src/components/nodes/Devices.tsx
 msgid "设备清单"
 msgstr "设备清单"
 
@@ -18139,7 +18219,7 @@ msgstr "设备清单"
 msgid "设备版本"
 msgstr "设备版本"
 
-#: src/pages/NodesPage.tsx
+#: src/components/nodes/Devices.tsx
 msgid "设备状态"
 msgstr "设备状态"
 
@@ -19054,7 +19134,7 @@ msgstr "返回正文"
 msgid "返回清单"
 msgstr "返回清单"
 
-#: src/pages/NodesPage.tsx
+#: src/components/nodes/Devices.tsx
 msgid "返回设备列表"
 msgstr "返回设备列表"
 
@@ -19558,6 +19638,10 @@ msgstr "这一问不回了"
 msgid "这一项由设备上报，不能改"
 msgstr "这一项由设备上报，不能改"
 
+#: src/components/nodes/NodeForms.tsx
+msgid "这一项要一台一台改"
+msgstr "这一项要一台一台改"
+
 #: src/pages/settings/personal.tsx
 msgid "这个人在本会话的新消息"
 msgstr "这个人在本会话的新消息"
@@ -19690,6 +19774,11 @@ msgstr "这份机器人档案刚刚在别处改过。点「放弃」看最新的
 #: src/components/nodes/NodeUpgrade.tsx
 msgid "这几件要先处理，现在不能打断："
 msgstr "这几件要先处理，现在不能打断："
+
+#. placeholder {0}: failed.join("；")
+#: src/components/nodes/NodeForms.tsx
+msgid "这几台没改成，其余的已经改了：{0}"
+msgstr "这几台没改成，其余的已经改了：{0}"
 
 #: src/components/shell/filed.ts
 msgid "这几条你后来都挪过了，没有动"
@@ -20351,8 +20440,10 @@ msgid "选择"
 msgstr "选择"
 
 #. placeholder {0}: dirOf(l.Path)
+#. placeholder {0}: it.Name
 #. placeholder {0}: it.title
 #: src/components/items/ItemList.tsx
+#: src/components/nodes/Devices.tsx
 #: src/components/nodes/RepositoryChange.tsx
 msgid "选择 {0}"
 msgstr "选择 {0}"

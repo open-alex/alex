@@ -20,7 +20,8 @@ import { DeleteNodeDialog } from "./DeleteNodeDialog";
 import { DeviceSessions } from "./DeviceSessions";
 import { NodeCapacity } from "./NodeCapacity";
 import { NodeDirectories } from "./NodeDirectories";
-import { DiagDialog, labelWords, LabelsDialog, NameDialog } from "./NodeForms";
+import { labelWords } from "./labels";
+import { DiagDialog, LabelsDialog, NameDialog } from "./NodeForms";
 import { RestartDialog, ServiceDialog } from "./NodeRestart";
 import { UpgradeDialog, UpgradeProgress, upgrading } from "./NodeUpgrade";
 import { busy, nodeState, NodeVersion, runnerName, startedWords, startTime } from "./NodeVersion";
@@ -76,7 +77,7 @@ export function DeviceDetail({ node: n, nodes, alex, onRemoved }: { node: NodeIn
       </Detail>
       {ask === "upgrade" && <UpgradeDialog node={n} close={close} />}
       {ask === "name" && <NameDialog node={n} save={save} close={close} />}
-      {ask === "labels" && <LabelsDialog node={n} save={save} close={close} />}
+      {ask === "labels" && <LabelsDialog nodes={[n]} save={(_, body) => save(body)} close={close} />}
       {ask === "slots" && <NodeCapacity node={n} onSave={save} close={close} />}
       {ask === "dirs" && <NodeDirectories node={n} close={close} />}
       {ask === "restart" && <RestartDialog node={n} close={close} />}

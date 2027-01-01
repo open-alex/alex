@@ -381,9 +381,9 @@ test("高对比度和临界前景色下，当前页名称和本人消息仍然�
   await page.goto(settings);
   await wearSkin(page, "light", "catppuccin");
   await colour(page, "#EFF1F5");
-  await measure("catppuccin", page.locator(".hm-nav a[aria-current=page]"));
   await measure("catppuccin-settings", page.locator("main .k-list .k-row[data-current]"));
-  await page.goto("/missions");
+  await page.goto("/missions"); // 设置不在菜单里，菜单里亮着的那一项换一页量
+  await measure("catppuccin", page.locator(".hm-nav a[aria-current=page]"));
   markers.catppuccin = await paintedNavigation(desktop, "catppuccin", false);
   for (const [mode, background, foreground, accent] of [
     ["light", "#FFFFFF", "#767676", "#000000"], ["dark", "#000000", "#757575", "#FFFFFF"],

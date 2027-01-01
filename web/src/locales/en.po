@@ -697,6 +697,11 @@ msgstr "{0}: {why}"
 msgid "{0}：已提交，没有上线记录"
 msgstr "{0}: committed, no record of it going live"
 
+#. placeholder {0}: nodes.map((n) => n.Name).join("、")
+#: src/components/nodes/NodeForms.tsx
+msgid "{0}。只改你在这里动过的，别的标签各台照旧。"
+msgstr "{0}. Only what you change here is saved. Every other label stays as it is on each device."
+
 #. placeholder {0}: node.Name
 #: src/components/nodes/NodeDirectories.tsx
 msgid "{0}。只管浏览和选择，对话能改哪里的文件仍由它自己的权限决定。"
@@ -930,6 +935,11 @@ msgstr "{granted} allowed"
 msgid "{groups} 组待核实"
 msgstr "{groups} to sort out"
 
+#. placeholder {0}: kinds[0]
+#: src/components/nodes/NodeForms.tsx
+msgid "{having} 台是 {0}"
+msgstr "{0} on {having}"
+
 #: src/components/nodes/PairNodeDialog.tsx
 msgid "{host} (局域网)"
 msgstr "{host} (LAN)"
@@ -946,6 +956,11 @@ msgstr "{hours} h {0} min"
 #: src/pages/health/Use.tsx
 msgid "{hours} 小时额度"
 msgstr "{hours}-hour quota"
+
+#. placeholder {0}: alex.version
+#: src/components/nodes/Devices.tsx
+msgid "{late} 台可以升级到 {0}"
+msgstr "{late, plural, one {# device can be updated to {0}} other {# devices can be updated to {0}}}"
 
 #. placeholder {0}: wait.action
 #: src/lib/itemWords.ts
@@ -2079,6 +2094,11 @@ msgstr "New conversation below"
 msgid "下面是 {0} 的情况。"
 msgstr "What follows is as of {0}."
 
+#. placeholder {0}: r.differs.now
+#: src/components/nodes/NodeForms.tsx
+msgid "不一样：{0}"
+msgstr "Differs: {0}"
+
 #: src/components/nodes/NodeUpgrade.tsx
 msgid "不会自动接着做（{stays}）"
 msgstr "Will not go on by themselves ({stays})"
@@ -2480,9 +2500,9 @@ msgstr "Previous wording"
 msgid "之后的新对话都这样做，直到你换回来。"
 msgstr "All new conversations will work this way until you switch back."
 
-#: src/components/nodes/NodeForms.tsx
-msgid "也叫 {v}"
-msgstr "also {v}"
+#: src/components/nodes/labels.ts
+msgid "也叫 {value}"
+msgstr "also {value}"
 
 #: src/pages/settings/profile.tsx
 msgid "也可以在对话里直接说，比如「以后叫我小林」「以后回答先给结论」。Alex 照你的原话改这里，并当场告诉你改了什么。"
@@ -4147,14 +4167,15 @@ msgid "全选可导入仓库"
 msgstr "Select all importable repositories"
 
 #: src/components/items/Batch.tsx
+#: src/components/nodes/Devices.tsx
 msgid "全选这里的"
 msgstr "Select all of these"
 
 #: src/components/home/Now.tsx
+#: src/components/nodes/Devices.tsx
 #: src/components/nodes/RepositoryView.tsx
 #: src/components/shell/Tree.tsx
 #: src/pages/ItemsPage.tsx
-#: src/pages/NodesPage.tsx
 #: src/pages/projects/Work.tsx
 #: src/pages/settings/executors.tsx
 msgid "全部"
@@ -4230,6 +4251,10 @@ msgstr "All bots"
 #: src/pages/settings/capability.tsx
 msgid "全部来源"
 msgstr "All sources"
+
+#: src/components/nodes/Devices.tsx
+msgid "全部标签"
+msgstr "All labels"
 
 #: src/pages/knowledge/Sources.tsx
 msgid "全部核对通过"
@@ -5487,6 +5512,14 @@ msgstr "Assistant style"
 msgid "勾上后，你在网页上点确认，总台就能把那台设备上的 alex 程序换成它自己的那一版并重启。等于让总台决定那台设备上跑什么程序，只在你信任这个总台时勾。不勾就只能到那台设备上手动换。"
 msgstr "With this on, once you confirm on the web page, the Hub can replace the alex program on that device with its own version and restart it. In effect the Hub decides which program runs there, so only tick it if you trust this Hub. Otherwise you have to upgrade by hand on that device."
 
+#: src/components/nodes/Devices.tsx
+msgid "勾选几台一起改标签或升级，拖着排先后"
+msgstr "Tick several to change labels or update together. Drag to reorder."
+
+#: src/components/nodes/Devices.tsx
+msgid "勾选要一起改的"
+msgstr "Tick the ones to change"
+
 #. placeholder {0}: at.db_path
 #: src/pages/settings/system.tsx
 msgid "包含：{0}"
@@ -5501,6 +5534,7 @@ msgid "北京时间"
 msgstr "Beijing time"
 
 #: src/components/nodes/DeviceDetail.tsx
+#: src/components/nodes/NodeBatchUpgrade.tsx
 msgid "升级"
 msgstr "Update"
 
@@ -6495,6 +6529,10 @@ msgstr "Chats you can link"
 msgid "可关联本人已有讨论，也可在推进时新建。"
 msgstr "Link one of your conversations, or start one with the next step."
 
+#: src/components/nodes/Devices.tsx
+msgid "可升级"
+msgstr "Update available"
+
 #: src/components/nodes/NodeUpgrade.tsx
 msgid "可在与总台相同的提交上运行 make build-releases，将匹配的程序放入总台的 releases 目录，再重新核对。"
 msgstr "Run make build-releases at the same commit as the Hub. Place the matching program in the Hub’s releases directory and check again."
@@ -7442,9 +7480,9 @@ msgid "在等模型接着写，{silence} 没有动静"
 msgstr "Waiting for the model to go on, nothing for {silence}"
 
 #: src/components/chat/MentionList.tsx
+#: src/components/nodes/Devices.tsx
 #: src/components/nodes/NodeVersion.tsx
 #: src/pages/health/model.ts
-#: src/pages/NodesPage.tsx
 #: src/pages/settings/botPicks.tsx
 msgid "在线"
 msgstr "Online"
@@ -7916,6 +7954,7 @@ msgstr "With full access an executor can run commands and read and write every f
 #: src/components/home/Steps.tsx
 #: src/components/items/Batch.tsx
 #: src/components/items/Next.tsx
+#: src/components/nodes/Devices.tsx
 #: src/components/nodes/PairNodeDialog.tsx
 #: src/components/nodes/RepositoryChange.tsx
 #: src/lib/items.ts
@@ -8217,7 +8256,7 @@ msgstr "No name entered yet"
 msgid "尚未导入技能。导入后需单独启用。"
 msgstr "No skills imported yet. Enable each one separately after importing."
 
-#: src/pages/NodesPage.tsx
+#: src/components/nodes/Devices.tsx
 msgid "尚未配对设备"
 msgstr "No devices paired yet"
 
@@ -9324,6 +9363,11 @@ msgstr "{0, plural, one {{0} repository} other {{0} repositories}} selected"
 #: src/components/home/DeskActions.tsx
 #: src/components/items/Batch.tsx
 msgid "已选 {0} 件"
+msgstr "{0} selected"
+
+#. placeholder {0}: chosen.length
+#: src/components/nodes/Devices.tsx
+msgid "已选 {0} 台"
 msgstr "{0} selected"
 
 #: src/components/home/Ways.tsx
@@ -10765,7 +10809,7 @@ msgstr "Batch update"
 msgid "批量处理"
 msgstr "Select items"
 
-#: src/pages/NodesPage.tsx
+#: src/components/nodes/Devices.tsx
 msgid "找不到设备 {picked}"
 msgstr "No device {picked}"
 
@@ -10905,6 +10949,11 @@ msgstr "Fetch failed. Check the address, network and Git credentials on the devi
 msgid "拒绝"
 msgstr "Deny"
 
+#. placeholder {0}: it.Name
+#: src/components/nodes/Devices.tsx
+msgid "拖动「{0}」排先后，也可以按上下键"
+msgstr "Drag “{0}” to reorder, or use the up and down keys"
+
 #: src/components/shell/Nav.tsx
 msgid "拖动排顺序，关掉的收进「更多」。在左栏里直接拖也行。手机底栏放前 {BAR} 个。"
 msgstr "Drag to reorder. What you switch off goes under More. You can also drag in the sidebar itself. The bar on your phone holds the first {BAR}."
@@ -11022,6 +11071,10 @@ msgstr "Filter by bot"
 #: src/components/nodes/DeviceSessions.tsx
 msgid "按来源筛选"
 msgstr "Filter by source"
+
+#: src/components/nodes/Devices.tsx
+msgid "按标签筛选"
+msgstr "Filter by label"
 
 #: src/components/home/MoveMenu.tsx
 #: src/components/shell/Tree.tsx
@@ -11758,6 +11811,11 @@ msgctxt "调整菜单里的分隔"
 msgid "收进更多"
 msgstr "Under More"
 
+#. placeholder {0}: nodes.length
+#: src/components/nodes/NodeForms.tsx
+msgid "改 {0} 台设备的标签"
+msgstr "Change labels on {0} devices"
+
 #: src/pages/health/Use.tsx
 msgid "改上限"
 msgstr "Change limit"
@@ -11922,6 +11980,10 @@ msgstr "It changes and deletes files, runs commands, goes online and pushes code
 msgid "改标准"
 msgstr "Change standards"
 
+#: src/components/nodes/Devices.tsx
+msgid "改标签"
+msgstr "Labels"
+
 #: src/components/chat/Composer.tsx
 msgid "改用 {name}"
 msgstr "Use {name}"
@@ -12077,6 +12139,7 @@ msgstr "The whole directory goes to the trash of this device and can be taken ba
 msgid "整条对话"
 msgstr "Whole conversation"
 
+#: src/components/nodes/Devices.tsx
 #: src/pages/projects/Setup.tsx
 msgid "整理"
 msgstr "Tidy up"
@@ -12373,6 +12436,10 @@ msgstr "No branch"
 #: src/pages/settings/groups.tsx
 msgid "无发言权"
 msgstr "Not the speaker"
+
+#: src/components/nodes/labels.ts
+msgid "无桌面"
+msgstr "No desktop"
 
 #: src/pages/settings/personal.tsx
 msgid "无法列出来源，请检查设备连接和版本，或手填已登记的名称。"
@@ -12869,9 +12936,17 @@ msgstr "Unsaved changes. Once on, the web page and Feishu direct messages both u
 msgid "有未发布的更改"
 msgstr "Unpublished changes"
 
+#: src/components/nodes/labels.ts
+msgid "有桌面"
+msgstr "Desktop"
+
 #: src/components/chat/TalkInfo.tsx
 msgid "有没做完的"
 msgstr "Some did not finish"
+
+#: src/components/nodes/labels.ts
+msgid "有浏览器"
+msgstr "Browser"
 
 #: src/pages/settings/system.tsx
 msgid "有独立工作区授权的设备使用受管环境，个人指令、技能和 MCP 不再按目录继承"
@@ -14510,7 +14585,7 @@ msgstr "Answer without a mention"
 msgid "没有，只有说明"
 msgstr "None, instructions only"
 
-#: src/pages/NodesPage.tsx
+#: src/components/nodes/Devices.tsx
 msgid "没有一台设备在线"
 msgstr "No device is online"
 
@@ -14682,7 +14757,7 @@ msgstr "No models to pick from"
 msgid "没有在做的"
 msgstr "Nothing in progress"
 
-#: src/pages/NodesPage.tsx
+#: src/components/nodes/Devices.tsx
 msgid "没有在线的设备"
 msgstr "No devices online"
 
@@ -14745,7 +14820,7 @@ msgid "没有执行中的任务"
 msgstr "No active tasks"
 
 #: src/components/nodes/DeviceDetail.tsx
-#: src/pages/NodesPage.tsx
+#: src/components/nodes/Devices.tsx
 msgid "没有执行器"
 msgstr "No executors"
 
@@ -14853,13 +14928,17 @@ msgstr "A directory is optional. Conversations and work items are grouped either
 msgid "没有确认送达，请先查看执行记录。"
 msgstr "Delivery is unconfirmed. Check the run history first."
 
-#: src/pages/NodesPage.tsx
+#: src/components/nodes/Devices.tsx
 msgid "没有离线的设备"
 msgstr "No devices offline"
 
 #: src/pages/health/Daily.tsx
 msgid "没有符合条件的事项。"
 msgstr "No matching missions."
+
+#: src/components/nodes/Devices.tsx
+msgid "没有符合这两个条件的设备"
+msgstr "No device matches both filters"
 
 #: src/components/shell/Tree.tsx
 msgid "没有等你的"
@@ -15425,7 +15504,7 @@ msgstr "Click to take it out"
 msgid "点一个就保存，下一件事起生效。"
 msgstr "Press one to save it. It counts from the next task on."
 
-#: src/pages/NodesPage.tsx
+#: src/components/nodes/Devices.tsx
 msgid "点上面的「配对设备」，把第一台接进来。"
 msgstr "Choose “Pair device” above to connect your first one."
 
@@ -15620,7 +15699,7 @@ msgstr "Nothing is being waited for"
 msgid "现在没有能坐总台的设备"
 msgstr "No device can run the front desk right now"
 
-#: src/pages/NodesPage.tsx
+#: src/components/nodes/Devices.tsx
 msgid "现在没法派活。把其中一台打开，或者配对一台新的。"
 msgstr "Nothing can be handed out right now. Turn one of them on, or pair a new one."
 
@@ -16497,12 +16576,12 @@ msgstr "Video"
 #: src/components/models/ExecSheet.tsx
 #: src/components/models/modelUtils.ts
 #: src/components/models/TierSheet.tsx
+#: src/components/nodes/Devices.tsx
 #: src/components/nodes/NodeVersion.tsx
 #: src/components/nodes/RepositoryImport.tsx
 #: src/components/nodes/RepositoryScanDialog.tsx
 #: src/components/nodes/RepositoryView.tsx
 #: src/pages/health/model.ts
-#: src/pages/NodesPage.tsx
 #: src/pages/settings/botPicks.tsx
 #: src/pages/settings/capability.tsx
 #: src/pages/settings/connections.tsx
@@ -17341,7 +17420,7 @@ msgstr "Edit {0}"
 msgid "编辑{name}"
 msgstr "Edit {name}"
 
-#. placeholder {0}: node.Name
+#. placeholder {0}: one.Name
 #: src/components/nodes/NodeForms.tsx
 msgid "编辑「{0}」的标签"
 msgstr "Edit labels of “{0}”"
@@ -17974,6 +18053,7 @@ msgstr "Make default tier"
 msgid "设备"
 msgstr "Device"
 
+#: src/components/nodes/Devices.tsx
 #: src/components/shell/pages.ts
 #: src/components/shell/Tree.tsx
 #: src/pages/NodesPage.tsx
@@ -18131,7 +18211,7 @@ msgstr "No device connected. Write as usual, it is sent once one is back…"
 msgid "设备没连上，连上就发，这一页先别关"
 msgstr "No device connected. Sent once one is back, keep this page open"
 
-#: src/pages/NodesPage.tsx
+#: src/components/nodes/Devices.tsx
 msgid "设备清单"
 msgstr "Device list"
 
@@ -18139,7 +18219,7 @@ msgstr "Device list"
 msgid "设备版本"
 msgstr "Device version"
 
-#: src/pages/NodesPage.tsx
+#: src/components/nodes/Devices.tsx
 msgid "设备状态"
 msgstr "Device status"
 
@@ -19054,7 +19134,7 @@ msgstr "Back to the text"
 msgid "返回清单"
 msgstr "Back to list"
 
-#: src/pages/NodesPage.tsx
+#: src/components/nodes/Devices.tsx
 msgid "返回设备列表"
 msgstr "Back to devices"
 
@@ -19558,6 +19638,10 @@ msgstr "This question stays unanswered"
 msgid "这一项由设备上报，不能改"
 msgstr "The device reports this one. It cannot be changed"
 
+#: src/components/nodes/NodeForms.tsx
+msgid "这一项要一台一台改"
+msgstr "Change this one device at a time"
+
 #: src/pages/settings/personal.tsx
 msgid "这个人在本会话的新消息"
 msgstr "New messages from this person in this chat"
@@ -19690,6 +19774,11 @@ msgstr "This profile was just changed somewhere else. Discard your changes to se
 #: src/components/nodes/NodeUpgrade.tsx
 msgid "这几件要先处理，现在不能打断："
 msgstr "Settle these first. They cannot be interrupted now:"
+
+#. placeholder {0}: failed.join("；")
+#: src/components/nodes/NodeForms.tsx
+msgid "这几台没改成，其余的已经改了：{0}"
+msgstr "These were not changed, the others were: {0}"
 
 #: src/components/shell/filed.ts
 msgid "这几条你后来都挪过了，没有动"
@@ -20351,8 +20440,10 @@ msgid "选择"
 msgstr "Choose"
 
 #. placeholder {0}: dirOf(l.Path)
+#. placeholder {0}: it.Name
 #. placeholder {0}: it.title
 #: src/components/items/ItemList.tsx
+#: src/components/nodes/Devices.tsx
 #: src/components/nodes/RepositoryChange.tsx
 msgid "选择 {0}"
 msgstr "Select {0}"

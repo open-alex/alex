@@ -867,6 +867,8 @@ export interface PageLayout {
   colors?: Record<string, DotColor>;
   /** 项目照他排的先后，写的是编号。不在里面的是新的 */
   projects?: string[];
+  /** 设备照他排的先后，写的是编号。不在里面的是新的，排在最后 */
+  devices?: string[];
 }
 
 /** What the list of conversations is narrowed to. q is looked for in titles only. */

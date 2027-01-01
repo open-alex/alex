@@ -47,6 +47,10 @@ export function buildHint(version: string, commit: string | undefined, alex: { v
   return commit === alex.commit ? "" : t`和 Alex 不是同一版`;
 }
 
+/** 从这一页就能把它换成 Alex 这一版：连着，不是随总台跑的，也没有比 Alex 新。 */
+export const behind = (n: NodeInfo, alex?: VersionInfo) => !!alex && n.Status === "online" && !n.InHub && !upgrading(n)
+  && (n.Version !== alex.version || n.Commit !== alex.commit) && (n.Version ?? "").localeCompare(alex.version, "en", { numeric: true }) <= 0;
+
 function versionHint(node: NodeInfo, alex?: VersionInfo): string {
   if (node.Refused) return node.Refused.Why;
   if (!node.Version) return node.Status === "online" ? t`这台设备要更新` : t`连上后才知道`;

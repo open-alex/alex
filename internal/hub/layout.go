@@ -25,6 +25,8 @@ type pageLayout struct {
 	Colors map[string]string `json:"colors,omitempty"`
 	// The projects by their id, in his order. One that is not here is new and comes first.
 	Projects []string `json:"projects,omitempty"`
+	// The devices by their id, in his order. One that is not here is new and comes last.
+	Devices []string `json:"devices,omitempty"`
 }
 
 type menuLayout struct {
@@ -49,7 +51,7 @@ var (
 const maxLayoutBytes, maxLayoutItems = 64 << 10, 1000
 
 func (l pageLayout) sound() bool {
-	if l.Menu != nil && len(l.Menu.Order)+len(l.Menu.More) > maxLayoutItems || len(l.Colors) > maxLayoutItems || len(l.Projects) > maxLayoutItems {
+	if l.Menu != nil && len(l.Menu.Order)+len(l.Menu.More) > maxLayoutItems || len(l.Colors) > maxLayoutItems || len(l.Projects) > maxLayoutItems || len(l.Devices) > maxLayoutItems {
 		return false
 	}
 	if l.Tree != nil && (!slices.Contains(groupings, l.Tree.By) || len(l.Tree.Shut) > maxLayoutItems) {
@@ -103,6 +105,9 @@ func (h *Hub) layoutHandler(w http.ResponseWriter, r *http.Request) {
 		}
 		if to.Projects != nil {
 			now.Projects = to.Projects
+		}
+		if to.Devices != nil {
+			now.Devices = to.Devices
 		}
 		kept, err := json.Marshal(now)
 		if err == nil {

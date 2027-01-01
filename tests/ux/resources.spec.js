@@ -388,7 +388,7 @@ test.describe("域名设备清单", () => {
     await button(page.getByRole("dialog"), "关闭").last().click();
     const panel = await inspectDevice(page, local.Name);
     await expect(page).toHaveURL("/nodes/" + local.ID);
-    await expect(panel.getByText("display=" + local.Labels.display)).toBeVisible();
+    await expect(panel.locator("[data-node-labels]")).toContainText(local.Labels.display === "gui" ? "有桌面" : "无桌面");
     await capture(page, "auto-labels");
   });
 });
