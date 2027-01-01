@@ -6,6 +6,7 @@ import (
 	"errors"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/open-alex/alex/internal/domain"
 	"github.com/open-alex/alex/internal/say"
@@ -164,6 +165,34 @@ func (s *Store) StartStep(ctx context.Context, run domain.ToolRun) (domain.ToolR
 	return run, tx.Commit()
 }
 
+// appendDraft stores a message made of a draft, and has what cut the draft cut the
+// message. One that broke off is as old as its first word, so that it stands above
+// what was asked next. Cut by what the owner added meanwhile, it ends below that:
+// the words up to there are shown above it anyway, and the last ones came after.
+func appendDraft(ctx context.Context, tx *sql.Tx, m domain.Message, d Draft) (_ domain.Message, err error) {
+	if d.ID == "" {
+		return appendMessage(ctx, tx, m)
+	}
+	if !m.CreatedAt.IsZero() {
+		var last string
+		if err = tx.QueryRowContext(ctx, `SELECT coalesce(max(rtrim(json_extract(i.item,'$.enqueued_at'),'Z')),'') FROM draft_cuts c
+ JOIN instructions i ON i.source='followup' AND json_extract(i.item,'$.message')=c.message WHERE c.part=? AND c.letters<?`,
+			d.ID, utf8.RuneCountInString(strings.TrimRight(d.Text, " \n"))).Scan(&last); err != nil {
+			return m, err
+		}
+		if at := parseTime(last + "Z"); at.After(m.CreatedAt) {
+			m.CreatedAt = at.Add(time.Microsecond)
+		}
+	}
+	if m, err = appendMessage(ctx, tx, m); err != nil {
+		return m, err
+	}
+	if said := strings.TrimSpace(d.Text); strings.HasPrefix(m.Content, said) || m.Unfinished && strings.HasPrefix(said, m.Content) { // without why it failed
+		_, err = tx.ExecContext(ctx, `UPDATE draft_cuts SET part=? WHERE part=?`, m.ID, d.ID)
+	}
+	return m, err
+}
+
 // SettleDraft puts a message in the place of what a session was saying. rest is
 // what the message does not hold; it stays open. front is what the steps keep in
 // front of them of which the message has taken a part. A device that was given up on
@@ -175,13 +204,8 @@ func (s *Store) SettleDraft(ctx context.Context, m domain.Message, d Draft, rest
 		return m, "", err
 	}
 	defer func() { _ = tx.Rollback() }()
-	if m, err = appendMessage(ctx, tx, m); err != nil {
+	if m, err = appendDraft(ctx, tx, m, d); err != nil {
 		return m, "", err
-	}
-	if d.ID != "" && strings.HasPrefix(m.Content, strings.TrimSpace(d.Text)) {
-		if _, err = tx.ExecContext(ctx, `UPDATE draft_cuts SET part=? WHERE part=?`, m.ID, d.ID); err != nil {
-			return m, "", err
-		}
 	}
 	if !m.Unfinished {
 		const told = ` FROM messages WHERE thread_id=?1 AND session_id=?2 AND unfinished=1 AND instr(?3,content)>0

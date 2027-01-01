@@ -254,7 +254,7 @@ export function Talk({ detail, readAt, reply, flowLabel, taskRuns, older: turned
     const next = msgs.findIndex((it, j) => j > i && it.SenderType === "user");
     const said = plain(extractDeltaBlock(m.Content).clean) || (m.Attachments ?? []).map((f) => f.name).join("，");
     return [{ id: m.ID, text: said.slice(0, 200), answer: () => {
-      const last = msgs.find((it) => detail.reply_inputs?.[it.ID] === m.ID && it.Content) ??
+      const last = msgs.filter((it) => detail.reply_inputs?.[it.ID] === m.ID && it.Content).at(-1) ??
         msgs.slice(i + 1, next < 0 ? undefined : next).filter((it) => it.SenderType === "assistant" && !detail.reply_inputs?.[it.ID] && it.Content).at(-1);
       return last ? plain(turnParts(byMessage.get(last.ID) ?? [], last.Content, false).final || last.Content).slice(0, 300) : "";
     } }];
@@ -367,7 +367,7 @@ export function Talk({ detail, readAt, reply, flowLabel, taskRuns, older: turned
     const steps = byMessage.get(m.ID) ?? [], next = msgs[i + 1];
     return (
       <WrittenAt value={m.CreatedAt}>
-        {interrupted && <InReplyTo text={reference(question)} />}
+        {interrupted && (steps.length > 0 || bodies.get(m.ID) !== "") && <InReplyTo text={reference(question)} />}
         <Answer id={m.ID} turn={upon || undefined} at={at} ended={m.CreatedAt} reading={place.reading}
         fresh={watched.has(upon || "doing " + id) && !next} going={atWork && !next && !past && (going(steps) || watched.has(upon))} text={bodies.get(m.ID) ?? m.Content} report={report} steps={steps} active={going(steps)} files={m.Attachments} half={m.Unfinished} truncated={m.Truncated} last={!next || next.SenderType === "user"} session={m.SessionID}
         executor={changed ? named(harness, m.SenderID || m.SenderType) : undefined}
