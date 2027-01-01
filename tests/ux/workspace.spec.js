@@ -375,7 +375,7 @@ test("失效的事项链接需要显示错误，仍能切回有效事项", async
   await createMission(page, "现有事项");
   await page.goto("/missions/unknown");
   await expect(page.getByText("没找到这件事")).toBeVisible();
-  await button(page, "看全部").click();
+  await button(page.locator(".k-detail"), "看全部").click();
   await itemRow(page, "现有事项").getByRole("button").click();
   await expect(page.getByRole("heading", { name: "现有事项" })).toBeVisible();
 });

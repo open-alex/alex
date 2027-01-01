@@ -28,7 +28,7 @@ test("推进记录在事项的进展里，搜索框与标题分开", async ({ pa
     const title = await page.getByRole("heading", { level: 1, name: "事项" }).boundingBox();
     expect.soft((await search.boundingBox()).y - title.y - title.height).toBeGreaterThanOrEqual(8);
     await itemRow(page).getByRole("button").click();
-    await expect((await part(page, "进展")).getByText("执行记录")).toBeVisible();
+    await expect((await part(page, "进展")).getByText("执行记录", { exact: true })).toBeVisible();
     await capture(page, "records-" + width);
   }
 });
