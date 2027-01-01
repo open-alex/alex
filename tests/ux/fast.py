@@ -251,6 +251,10 @@ def plan(paths):
             packages.setdefault("./internal/store", set()).add("TestEmptyTestStoresAreIndependent")
         if path in ("internal/hub/intake.go", "internal/protocol/adapter.go", "internal/node/daemon.go"):
             packages.setdefault("./internal/hub", set()).add("TestUsageCostPresenceFromDevice")
+        # The tools a turn is given are written in these packages and compared
+        # with the kept lists in the adapter package.
+        if path.startswith(("internal/protocol/", "internal/mcpshim/")) and path.endswith(".go"):
+            packages.setdefault("./internal/adapter", set()).add("TestBuiltinListsGolden")
         # A release, a refused one and one with work going on, each on a station of its own.
         if path in ("scripts/release.py", "scripts/ship.py", "scripts/snapshots.py"):
             packages.setdefault("./scripts", set()).update({

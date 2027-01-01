@@ -36,6 +36,10 @@ func inTime[T any](ctx context.Context, patience time.Duration, read func() (T, 
 		got T
 		err error
 	}
+	var none T
+	if err := ctx.Err(); err != nil {
+		return none, err // nobody waits for it any more
+	}
 	got := make(chan answer, 1)
 	go func() {
 		v, err := read()
@@ -43,7 +47,6 @@ func inTime[T any](ctx context.Context, patience time.Duration, read func() (T, 
 	}()
 	late := time.NewTimer(patience)
 	defer late.Stop()
-	var none T
 	select {
 	case a := <-got:
 		return a.got, a.err
