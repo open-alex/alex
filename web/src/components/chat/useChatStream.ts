@@ -3,7 +3,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import type { api, ToolRunSummary } from "@/api/client";
 import { subscribeToStream } from "@/api/useEvents";
-import { useLive, type LiveNow, type LiveTail } from "./liveTail";
+import { useLive, type LiveNow, type LiveTail } from "@/lib/liveTail";
 
 type Detail = Awaited<ReturnType<typeof api.threadDetail>>;
 type Paragraph = { id: string; at?: string; revision: number; text: string; input?: string };

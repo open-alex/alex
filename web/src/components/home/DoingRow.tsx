@@ -8,7 +8,7 @@ import { api, type TimelineRow } from "@/api/client";
 import { Answer, Who } from "@/components/chat/Answer";
 import { WrittenAt } from "@/components/chat/DeviceFile";
 import { Doing, RunsWith } from "@/components/chat/Talk";
-import { everything, useLive, wordsFrom } from "@/components/chat/liveTail";
+import { everything, useLive, wordsFrom } from "@/lib/liveTail";
 import { useAtWork } from "@/components/chat/useAtWork";
 import { Needs } from "@/components/home/Need";
 import { Reply } from "@/components/home/Reply";

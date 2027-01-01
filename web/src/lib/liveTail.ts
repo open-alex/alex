@@ -1,6 +1,6 @@
 import { useMemo, useSyncExternalStore } from "react";
 import type { DraftCuts, ToolRunSummary } from "@/api/client";
-import { compareTime } from "./LiveExecutionTimeline";
+import { compareTime } from "./compareTime";
 
 /** What is heard of the turn at work, with what was read of it. */
 export type LiveNow = {

@@ -2,7 +2,7 @@ import { t } from "@lingui/core/macro";
 import type { ToolRunSummary } from "@/api/client";
 import { Answer } from "./Answer";
 import { isRunningStatus } from "./LiveExecutionTimeline";
-import { useLive, type LiveTail } from "./liveTail";
+import { useLive, type LiveTail } from "@/lib/liveTail";
 import { hasProcess } from "./Process";
 
 export function InReplyTo({ text }: { text: string }) {
