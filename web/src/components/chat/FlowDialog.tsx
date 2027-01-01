@@ -1,7 +1,7 @@
 import { t } from "@lingui/core/macro";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { ArrowUpRight, Bot, ChevronDown, CircleStop, GitBranch, Monitor, Workflow } from "lucide-react";
-import { lazy, Suspense, useRef, useState, type ReactNode } from "react";
+import { useRef, useState, type ReactNode } from "react";
 import { Link } from "wouter";
 import { harnessDisplayName } from "@/components/models/modelUtils";
 import { api, type WorkFlow } from "@/api/client";
@@ -10,6 +10,7 @@ import { Badge } from "@/components/affect/badge-clean";
 import { Button } from "@/components/affect/button-clean";
 import { useAlex } from "@/api/meet";
 import { AlexFace } from "@/components/AlexFace";
+import { later } from "@/components/LoadLater";
 import type { TreeAgent, TreeAgentStatus } from "@/components/affect/agent-tree";
 import { locale } from "@/i18n";
 import "./flow-dialog.css";
@@ -32,7 +33,7 @@ function statusText(state: string) {
 const stamp = (flow: WorkFlow) => flow.at && Number.isFinite(Date.parse(flow.at))
   ? new Date(flow.at).toLocaleString(locale, { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" }) : "";
 
-const AgentTree = lazy(() => import("@/components/affect/agent-tree").then(m => ({ default: m.AgentTree })));
+const AgentTree = later(() => import("@/components/affect/agent-tree").then(m => m.AgentTree));
 
 function agentStatus(state: string): TreeAgentStatus {
   switch (state) {
@@ -251,9 +252,7 @@ export function InlineFlow({ flow, open, onOpen, onGraph }: { flow: WorkFlow; op
       <span className="wf-inline-state">{count}/{parts.length} · {statusText(flow.state)}</span>
       <ChevronDown size={14} aria-hidden />
     </button>
-    {open && (parts.length >= LISTED ? <Branches flow={flow} onGraph={onGraph} /> : <Suspense fallback={<div className="wf-map" aria-busy="true" />}>
-      <Diagram flow={flow} thread={flow.root} inline />
-    </Suspense>)}
+    {open && (parts.length >= LISTED ? <Branches flow={flow} onGraph={onGraph} /> : <Diagram flow={flow} thread={flow.root} inline />)}
   </section>;
 }
 
@@ -318,9 +317,7 @@ export function FlowDialog({ thread, flows, open, onOpenChange, anchor, pick }: 
             {flows.map((item, i) => <option key={item.id} value={item.id}>{[stamp(item) || "#" + (flows.length - i), item.title].join(" · ")}</option>)}
           </select>
         )}
-        <Suspense fallback={<div className="wf-map" aria-busy="true" />}>
-          <Diagram key={flow.id} flow={flow} thread={thread} close={close} />
-        </Suspense>
+        <Diagram key={flow.id} flow={flow} thread={thread} close={close} />
         {mine && stop.error && <p role="alert" className="wf-error">{stop.error.message}</p>}
       </div>
     </Dialog>

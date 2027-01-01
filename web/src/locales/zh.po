@@ -4615,6 +4615,7 @@ msgstr "到点自动继续"
 msgid "到设备上找目录"
 msgstr "到设备上找目录"
 
+#: src/components/LoadLater.tsx
 #: src/components/telemetry/DailyFeedback.tsx
 #: src/components/topics/TopicNotes.tsx
 #: src/pages/health/HealthPage.tsx
@@ -10812,6 +10813,10 @@ msgstr "新标签"
 msgid "新版本 · {0}"
 msgstr "新版本 · {0}"
 
+#: src/components/LoadLater.tsx
+msgid "新版本已上线，刷新后可以继续用这里"
+msgstr "新版本已上线，刷新后可以继续用这里"
+
 #: src/pages/MissionsPage.tsx
 msgid "新目标"
 msgstr "新目标"
@@ -15344,6 +15349,10 @@ msgstr "缺少配置"
 msgid "网关会过滤未订阅的事件，序号差不能换算成缺失消息数。"
 msgstr "网关会过滤未订阅的事件，序号差不能换算成缺失消息数。"
 
+#: src/components/LoadLater.tsx
+msgid "网络断了，连上以后刷新，就可以继续用这里"
+msgstr "网络断了，连上以后刷新，就可以继续用这里"
+
 #: src/components/chat/chatUtils.ts
 msgid "网络检索"
 msgstr "网络检索"
@@ -17105,7 +17114,6 @@ msgid "这个文件改了什么没有列出来。"
 msgstr "这个文件改了什么没有列出来。"
 
 #: src/components/preview/FilePreview.tsx
-#: src/components/preview/Shown.tsx
 msgid "这个文件画不出来，可能坏了，也可能是浏览器不认识的格式。可以下载下来打开。"
 msgstr "这个文件画不出来，可能坏了，也可能是浏览器不认识的格式。可以下载下来打开。"
 

@@ -1,12 +1,13 @@
 import { t } from "@lingui/core/macro";
 import { useQuery } from "@tanstack/react-query";
 import { Check, Copy, Download, Maximize2, Minimize2, RotateCw, WrapText, X } from "lucide-react";
-import { Component, lazy, Suspense, useEffect, useRef, useState, type KeyboardEvent, type PointerEvent, type ReactNode } from "react";
+import { lazy, Suspense, useEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
 import { api } from "@/api/client";
 import { hubRequest } from "@/api/webAccess";
 import { fetchFile, fileName, whyNot } from "@/components/chat/DeviceFile";
 import { FileTypeIcon } from "@/components/chat/FileTypeIcon";
 import { formatBytes } from "@/components/chat/MediaAttachments";
+import { Apart } from "@/components/LoadLater";
 import { Spinner } from "@/components/affect/spinner-clean";
 import { hasSource, kindOf, textOf } from "./kind";
 import { cleanPath, closePreview, keyOf, lineOf, showPreview, type Previewed, usePreviews } from "./opened";
@@ -136,19 +137,10 @@ function One({ it }: { it: Previewed }) {
       <div className="fp-body" data-kind={got?.kind} aria-busy={q.isFetching}>
         {q.isError && !q.isFetching ? <p className="fp-note" role="alert">{whyNot(q.error)}</p>
           : !got ? <Waiting part={part} />
-          : <Broken key={`${q.dataUpdatedAt}${source}`}><Suspense fallback={<Waiting />}><Shown it={it} got={got} source={asText} wrap={wrap} /></Suspense></Broken>}
+          : <Apart key={`${q.dataUpdatedAt}${source}`} broken={<p className="fp-note" role="alert">{t`这个文件画不出来，可能坏了，也可能是浏览器不认识的格式。可以下载下来打开。`}</p>}><Suspense fallback={<Waiting />}><Shown it={it} got={got} source={asText} wrap={wrap} /></Suspense></Apart>}
       </div>
     </>
   );
 }
 
 const Waiting = ({ part = "" }) => <p className="fp-note" role="status"><Spinner size={14} /> {t`正在取…`} {part}</p>;
-
-/** 内容和名字对不上的，比如坏掉的笔记本，只影响这一栏。 */
-class Broken extends Component<{ children: ReactNode }, { bad: boolean }> {
-  state = { bad: false };
-  static getDerivedStateFromError = () => ({ bad: true });
-  render() {
-    return this.state.bad ? <p className="fp-note" role="alert">{t`这个文件画不出来，可能坏了，也可能是浏览器不认识的格式。可以下载下来打开。`}</p> : this.props.children;
-  }
-}

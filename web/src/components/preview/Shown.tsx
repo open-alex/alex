@@ -16,17 +16,17 @@ export interface Got { file: Blob; kind: Kind; name: string; type?: string; text
 const memory = `<script>for(const n of["localStorage","sessionStorage"])try{window[n]}catch{const m=new Map;Object.defineProperty(window,n,{value:{getItem:k=>m.get(String(k))??null,setItem:(k,v)=>void m.set(String(k),String(v)),removeItem:k=>void m.delete(String(k)),clear:()=>m.clear(),key:i=>[...m.keys()][i]??null,get length(){return m.size}}})}</script>`;
 const page = (html: string) => html.replace(/^\s*(?:<!--[^]*?-->\s*)*(?:<!doctype[^>]*>)?/i, (start) => start + memory);
 
-/** 照它的种类画出来。画不出来就说一声，还可以下载。 */
+/** 照它的种类画出来。画不出来的交给外面说，还可以下载。 */
 export default function Shown({ it, got, source, wrap }: { it: Previewed; got: Got; source: boolean; wrap: boolean }) {
   const { file, kind, name, type, text = "" } = got;
-  const [failed, setFailed] = useState(false);
+  const [failed, setFailed] = useState<unknown>();
   const onFail = useCallback((e: unknown) => {
     console.warn("preview", e);
-    setFailed(true);
+    setFailed(e);
   }, []);
   const src = useBlob(file, type, kind === "picture" || kind === "video" || kind === "audio");
   const rows = useMemo(() => (kind === "table" && !source ? cellsOf(text, endingOf(name) === "tsv" ? "\t" : ",") : []), [kind, source, text, name]);
-  if (failed) return <p className="fp-note" role="alert">{t`这个文件画不出来，可能坏了，也可能是浏览器不认识的格式。可以下载下来打开。`}</p>;
+  if (failed) throw failed;
   if (source || kind === "text") return <Code text={text} name={name} wrap={wrap} line={lineOf(it.path)} />;
   switch (kind) {
     case "picture": return src && <div className="fp-picture"><img src={src} alt={name} onError={onFail} /></div>;

@@ -102,6 +102,9 @@ AREAS = {
     r"trigger|schedule|automation": {"automations"},
     r"project": {"projects"},
     r"access|login|auth": {"owner-https"},
+    r"/webui/embed[.]go|/loadlater[.]tsx|web/(?:vite[.]config[.]ts|index[.]html)": {"old-tab", "light"},
+    # Who loads a part on demand: the command line, the picture of who did what, a file.
+    r"/(?:chatpage|flowdialog|preview/(?:filepreview|shown|pdf))[.]tsx": {"old-tab"},
 }
 
 
@@ -630,7 +633,9 @@ def browser(specs, out, binary, expected, required_ids, exact, timed):
     with tempfile.TemporaryDirectory(prefix="alex-quick-") as temp, ThreadPoolExecutor(max_workers=1) as aside:
         root = Path(temp)
         if not binary:
-            if run(["bash", HERE / "build.sh", root, "--quick-web"], out / "build.log", ALEX_KEEP_TEST_BUILD="0"):
+            # A kept program can go live as it is, so it is built as for a release. Only the other platforms come later.
+            if run(["bash", HERE / "build.sh", root, "--quick-web"], out / "build.log", ALEX_KEEP_TEST_BUILD="0",
+                   ALEX_SQUEEZE_WEB=os.environ.get("ALEX_KEEP_TEST_BUILD", "0")):
                 return 1
             binary = root / "bin/alex"
             if os.environ.get("ALEX_KEEP_TEST_BUILD") == "1" and out.parent == ROOT / ".alex-test":

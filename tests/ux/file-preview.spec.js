@@ -48,10 +48,12 @@ const excel = () => zip({
   "xl/worksheets/sheet2.xml": sheet([["集群", "谁"], ["缓存甲", "阿青"]]),
 });
 function pdf() {
-  const draw = "BT /F 40 Tf 40 120 Td (Report) Tj ET", all = ["<</Type/Catalog/Pages 2 0 R>>", "<</Type/Pages/Kids[3 0 R 3 0 R]/Count 2>>", "<</Type/Page/Parent 2 0 R/MediaBox[0 0 300 200]/Contents 4 0 R/Resources<</Font<</F 5 0 R>>>>>>", `<</Length ${draw.length}>>stream\n${draw}\nendstream`, "<</Type/Font/Subtype/Type1/BaseFont/Helvetica>>"];
+  const draw = "BT /F 40 Tf 40 120 Td (Report) Tj /G 40 Tf 0 -60 Td <4E2D6587> Tj ET", all = ["<</Type/Catalog/Pages 2 0 R>>", "<</Type/Pages/Kids[3 0 R 3 0 R]/Count 2>>", "<</Type/Page/Parent 2 0 R/MediaBox[0 0 300 200]/Contents 4 0 R/Resources<</Font<</F 5 0 R/G 6 0 R>>>>>>", `<</Length ${draw.length}>>stream\n${draw}\nendstream`, "<</Type/Font/Subtype/Type1/BaseFont/Helvetica>>",
+    // 中文字体没有带在文件里，要去取它的字表。
+    "<</Type/Font/Subtype/Type0/BaseFont/STSong-Light/Encoding/UniGB-UCS2-H/DescendantFonts[7 0 R]>>", "<</Type/Font/Subtype/CIDFontType0/BaseFont/STSong-Light/CIDSystemInfo<</Registry(Adobe)/Ordering(GB1)/Supplement 2>>>>"];
   let text = "%PDF-1.4\n";
   const at = all.map((body, i) => { const here = text.length; text += `${i + 1} 0 obj${body}endobj\n`; return here; });
-  return `${text}xref\n0 6\n0000000000 65535 f \n${at.map((n) => String(n).padStart(10, "0") + " 00000 n \n").join("")}trailer<</Size 6/Root 1 0 R>>\nstartxref\n${text.length}\n%%EOF`;
+  return `${text}xref\n0 ${all.length + 1}\n0000000000 65535 f \n${at.map((n) => String(n).padStart(10, "0") + " 00000 n \n").join("")}trailer<</Size ${all.length + 1}/Root 1 0 R>>\nstartxref\n${text.length}\n%%EOF`;
 }
 function wav() {
   const b = Buffer.alloc(44 + 8000);
@@ -150,10 +152,12 @@ for (const width of [1440, 390])
       await expect(body.getByText("42", { exact: true })).toBeVisible();
       await seen("notebook");
 
+      const table = page.waitForResponse(/\/cmaps\//);
       await open("报告.pdf");
       await expect(body.locator("canvas")).toHaveCount(2);
       await expect(body.locator("canvas[data-drawn]").first()).toBeVisible();
       await expect.poll(() => body.locator("canvas").first().evaluate((el) => el.getContext("2d").getImageData(0, 0, el.width, el.height).data.some((v, i) => i % 4 < 3 && v < 100)), "字画出来了").toBe(true);
+      expect([(await table).status(), (await table).headers()["cache-control"]], "字表只下一次").toEqual([200, expect.stringContaining("immutable")]);
       await seen("pdf");
 
       await open("复盘.docx");

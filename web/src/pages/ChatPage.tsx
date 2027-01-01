@@ -1,6 +1,6 @@
 import { t } from "@lingui/core/macro";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { lazy, Suspense, useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState, type ReactNode, type Ref } from "react";
+import { useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState, type ReactNode, type Ref } from "react";
 import { useLocation, useParams, useSearch } from "wouter";
 import { api, type CopyInfo, type MessageInfo, type PermissionMode } from "@/api/client";
 import { useOwnerPage } from "@/api/webAccess";
@@ -30,6 +30,7 @@ import { usePlace } from "@/components/home/usePlace";
 import { Spin } from "@/components/look/Fold";
 import { Icon } from "@/components/look/Icon";
 import { Look, usePhone } from "@/components/look/Look";
+import { later } from "@/components/LoadLater";
 import { OwnerAsk } from "@/components/OwnerAsk";
 import { useHere, useStillAt } from "@/components/shell/PaneStage";
 import { hasRoom, keyOf, openAlone, splitHere } from "@/components/shell/panes";
@@ -50,7 +51,7 @@ import { useWorkStatus } from "@/lib/workStatus";
 import "@/styles/graphite.css";
 import "@/components/chat/conversation.css";
 
-const WebTerminal = lazy(() => import("@/components/chat/WebTerminal").then((m) => ({ default: m.WebTerminal })));
+const WebTerminal = later(() => import("@/components/chat/WebTerminal").then((m) => m.WebTerminal), <div className="hm-term" />);
 
 const CITABLE = 6;
 
@@ -550,17 +551,15 @@ export function ChatPage() {
             />
 
             {viewed && activeId ? (
-              <Suspense fallback={<div className="hm-term" />}>
-                <WebTerminal key={activeId + viewed} thread={activeId} shell={viewed === "shell"} id={terminalOf(viewed)}
-                  onOpened={() => void qc.invalidateQueries({ queryKey: ["thread", activeId] })}
-                  onLeave={() => setMainTab("chat")}
-                  onEnded={(clean) => {
-                    for (const key of ["thread", "threads"]) void qc.invalidateQueries({ queryKey: [key] });
-                    if (!clean) return;
-                    setMainTab("chat");
-                    if (viewed === "term") toast(t`终端里的程序退出了，对话交还给 Alex 了`);
-                  }} />
-              </Suspense>
+              <WebTerminal key={activeId + viewed} thread={activeId} shell={viewed === "shell"} id={terminalOf(viewed)}
+                onOpened={() => void qc.invalidateQueries({ queryKey: ["thread", activeId] })}
+                onLeave={() => setMainTab("chat")}
+                onEnded={(clean) => {
+                  for (const key of ["thread", "threads"]) void qc.invalidateQueries({ queryKey: [key] });
+                  if (!clean) return;
+                  setMainTab("chat");
+                  if (viewed === "term") toast(t`终端里的程序退出了，对话交还给 Alex 了`);
+                }} />
             ) : mainTab === "diff" && diffTabOpen ? (
               <WorktreeDrawer
                 open
