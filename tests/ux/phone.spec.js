@@ -78,7 +78,7 @@ for (const theme of ["light", "dark"])
       for (const path of PAGES) {
         await page.goto(path);
         await expect(bar(page)).toBeVisible();
-        await expect(page.locator("main").locator("h1, [data-companion-talk]").first()).toBeVisible();
+        await expect(page.locator("main").locator("h1, .k-detail h2, [data-companion-talk]").first()).toBeVisible();
         await page.waitForLoadState("networkidle").catch(() => {}); // 有一条一直开着的连接，等不到就算了
         const seen = await page.evaluate(async () => {
           const main = document.querySelector("main"), top = document.querySelector(".mob-bnav").getBoundingClientRect().top;
@@ -219,7 +219,7 @@ test("用键盘往下走，停下的地方不会压在底栏底下", async ({ pa
   test.setTimeout(60_000);
   for (const path of ["/settings", "/models"]) {
     await page.goto(path);
-    await expect(page.getByRole("heading", { level: 1 }).first()).toBeVisible();
+    await expect(page.locator("main").locator("h1, .k-detail h2").first()).toBeVisible();
     const top = (await page.locator(".mob-bnav").boundingBox()).y, under = [];
     let walked = 0;
     for (let i = 0; i < 40; i++) {

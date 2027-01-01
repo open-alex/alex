@@ -301,7 +301,7 @@ test("390px 底栏与更多菜单可达全部页面，主题切换生效", async
   for (const [label, path] of Object.entries(routes)) {
     await visit(page, label);
     await expect(page).toHaveURL(path);
-    await expect(page.locator("main h1")).toBeVisible();
+    await expect(page.locator("main").locator("h1, .k-detail h2").first()).toBeVisible();
     expect(await page.locator("main").evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
   }
   await openSearch(page);

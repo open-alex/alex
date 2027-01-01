@@ -3788,10 +3788,6 @@ msgstr "先在开放平台配好"
 msgid "先在目标机器停止 Alex Node 进程，再执行以下命令清理本地目录："
 msgstr "先在目标机器停止 Alex Node 进程，再执行以下命令清理本地目录："
 
-#: src/pages/settings/bot.tsx
-msgid "先存着。没人 @ 它也自己接，这一步还没做。"
-msgstr "先存着。没人 @ 它也自己接，这一步还没做。"
-
 #: src/components/nodes/PairNodeDialog.tsx
 msgid "先安装再配对"
 msgstr "先安装再配对"
@@ -5222,6 +5218,10 @@ msgstr "单位"
 #: src/components/kit/chart.tsx
 msgid "单位：{unit}"
 msgstr "单位：{unit}"
+
+#: src/pages/settings/bot.tsx
+msgid "单位是分钟。先存着，没人 @ 它也自己接，这一步还没做。"
+msgstr "单位是分钟。先存着，没人 @ 它也自己接，这一步还没做。"
 
 #: src/pages/settings/tiers.tsx
 #: src/pages/SettingsPage.tsx
@@ -7293,8 +7293,8 @@ msgid "多久以内的还算？"
 msgstr "多久以内的还算？"
 
 #: src/pages/settings/bot.tsx
-msgid "多久没人回答就接（分钟）"
-msgstr "多久没人回答就接（分钟）"
+msgid "多久没人回答就接"
+msgstr "多久没人回答就接"
 
 #: src/pages/health/Use.tsx
 msgid "多在快用完时才报"

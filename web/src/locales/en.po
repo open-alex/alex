@@ -3788,10 +3788,6 @@ msgstr "First, on the open platform"
 msgid "先在目标机器停止 Alex Node 进程，再执行以下命令清理本地目录："
 msgstr "Stop the Alex Node process on the target machine first, then run these commands to clean up the local directory:"
 
-#: src/pages/settings/bot.tsx
-msgid "先存着。没人 @ 它也自己接，这一步还没做。"
-msgstr "Kept for later. It does not answer without being mentioned yet."
-
 #: src/components/nodes/PairNodeDialog.tsx
 msgid "先安装再配对"
 msgstr "Install first, then pair"
@@ -5222,6 +5218,10 @@ msgstr "Unit"
 #: src/components/kit/chart.tsx
 msgid "单位：{unit}"
 msgstr "Unit: {unit}"
+
+#: src/pages/settings/bot.tsx
+msgid "单位是分钟。先存着，没人 @ 它也自己接，这一步还没做。"
+msgstr "In minutes. Kept for later: it does not step in without a mention yet."
 
 #: src/pages/settings/tiers.tsx
 #: src/pages/SettingsPage.tsx
@@ -7293,8 +7293,8 @@ msgid "多久以内的还算？"
 msgstr "How far back should it go?"
 
 #: src/pages/settings/bot.tsx
-msgid "多久没人回答就接（分钟）"
-msgstr "Steps in after (minutes)"
+msgid "多久没人回答就接"
+msgstr "Steps in after"
 
 #: src/pages/health/Use.tsx
 msgid "多在快用完时才报"

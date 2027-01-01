@@ -9,6 +9,7 @@ import { AreaField, CheckField, ChipsField, Find, PickField, SwitchField, TextFi
 import { Flex, Stack, Text } from "@/components/kit/layout";
 import { Notice, Sec } from "@/components/kit/page";
 import { Facts, Fold, Row, Tag, type Tone } from "@/components/kit/parts";
+import { harnessDisplayName } from "@/components/models/modelUtils";
 import { toast } from "@/components/shell/Toast";
 import { Reading } from "@/components/Unread";
 import { Trouble } from "./capability";
@@ -188,7 +189,7 @@ function Online({ s, change, busy }: { s: Source; change: (action: string) => vo
 
 const rangeOf = (r: Delegation) => r.Anchor ? t`只跟进对消息 ${r.Anchor} 的直接回复` : r.Thread ? t`只跟进话题 ${r.Thread}` : t`该人在此会话的全部新消息`;
 const Terms = ({ r, devices }: { r: Delegation; devices: Device[] }) => <Facts wide of={[
-  [t`跟进谁`, `${r.Chat} · ${r.Sender}`], [t`范围`, rangeOf(r)], [t`谁来写`, `${r.ProfileName || t`个人拟稿助理`} · ${devices.find((d) => d.ID === r.Executor)?.Name || r.Executor} · ${r.Harness} ${r.Model}`],
+  [t`跟进谁`, `${r.Chat} · ${r.Sender}`], [t`范围`, rangeOf(r)], [t`谁来写`, `${r.ProfileName || t`个人拟稿助理`} · ${devices.find((d) => d.ID === r.Executor)?.Name || r.Executor} · ${[harnessDisplayName(r.Harness), r.Model].filter(Boolean).join(" ")}`],
   [t`多少次`, [r.Once ? t`只处理一次` : r.Hourly ? t`每小时最多 ${r.Hourly} 次` : t`沿用原委托`, r.DelaySeconds > 0 && t`等待 ${r.DelaySeconds} 秒`, r.Until > 0 && t`截至 ${date(r.Until)}`].filter(Boolean).join(" · ")], [t`要求`, r.Instruction]]} />;
 
 function Rule({ s, r, devices, busy, onStop }: { s: Source; r: Delegation; devices: Device[]; busy: boolean; onStop: () => void }) {

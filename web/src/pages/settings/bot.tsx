@@ -108,7 +108,7 @@ function Editor({ profile, others }: { profile?: ProfileInfo; others: ProfileInf
         </Sec>
         <Sec name={t`回答的时候`}>
           <SwitchField name={t`可以讲代码细节`} note={t`关着的时候只讲用的人自己会碰到的：页面、命令、结果和规则。源码、函数、表和内部地址不讲，问到了先来问你。`} checked={v.code_details} onChange={(code_details) => set({ code_details })} />
-          <TextField name={t`多久没人回答就接（分钟）`} note={t`先存着。没人 @ 它也自己接，这一步还没做。`} error={fine ? undefined : t`填 1 到 1440`} type="number" inputMode="numeric" min={1} max={1440} value={Number.isNaN(v.wait_minutes) ? "" : String(v.wait_minutes)} onChange={(to) => set({ wait_minutes: to ? Number(to) : NaN })} />
+          <TextField name={t`多久没人回答就接`} note={t`单位是分钟。先存着，没人 @ 它也自己接，这一步还没做。`} error={fine ? undefined : t`填 1 到 1440`} type="number" inputMode="numeric" min={1} max={1440} value={Number.isNaN(v.wait_minutes) ? "" : String(v.wait_minutes)} onChange={(to) => set({ wait_minutes: to ? Number(to) : NaN })} />
         </Sec>
         <Sec name={t`用谁来跑`} note={t`可以不选，由 Alex 自己挑；选了就只用选中的。`}>
           <Picks {...there.devices} name={t({ message: "设备", context: "导航" })} picked={v.devices} keyOf={byId} nameOf={byName} nothing={t`还没有设备。`} onChange={(devices) => set({ devices })} />
