@@ -3,7 +3,7 @@ import http from "node:http";
 import { captureProof, example } from "./demo-device.js";
 import { test, expect, capture } from "./fixture.js";
 import { asks } from "./tools.js";
-import { inGroup, nextStep, openedItem, openItem, part } from "./items.js";
+import { inGroup, nextStep, openedItem, openItem, part, spill } from "./items.js";
 
 test.use({ initialPermission: "auto",
   entry: "domain",
@@ -50,7 +50,8 @@ test("域名交代两项工作，自动继续一轮后等本人验收，重启�
   expect(before.mission.Status).toBe("active");
   expect(before.mailbox).toHaveLength(1);
   expect(before.mailbox[0].bounded_round).toBe(2);
-  await openItem(page, goal, { view: "mine", state: "review" });
+  // 回复里漏掉的另列一条，名字里也有这几个字。
+  await openItem(page, new RegExp("^" + goal), { view: "mine", state: "review" });
   const review = nextStep(page);
   await expect(review).toContainText("等你确认");
   await capture(page, "review");
@@ -93,7 +94,7 @@ for (const width of [1440, 390]) {
     expect(JSON.stringify(result.continuation)).not.toMatch(/fingerprint|grant|judge|location|input_preview|output_preview/);
     await expect(page.locator("main")).not.toContainText("这是你负责的同一个目标");
     await expect(page.locator("main")).not.toContainText("只用获准的本地文件工具");
-    expect(await box.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
+    expect(await spill(box)).toBeLessThanOrEqual(1);
     await capture(page, "rounds");
     await (await part(page, "验收")).getByRole("checkbox", { name: "确认箱数", exact: true }).check();
     await part(page, "进展");

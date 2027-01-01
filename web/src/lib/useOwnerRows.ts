@@ -240,8 +240,12 @@ export function useStill(box: RefObject<HTMLDivElement | null>) {
     for (const el of panes) el.addEventListener("scroll", look, { passive: true });
     // 新到的一条是滑进来的，滑动不会惊动上面那两样。停下时量一次，不然要等到按下去才发现，好好的一下就不算了。
     for (const el of panes) el.addEventListener("animationend", look);
+    // 手机上整张抽屉滑上来也一样：里面的排版没变，滑停了才量得到最后的位置。
+    const landed = (e: TransitionEvent) => (e.target as Element).contains(box.current) && look();
+    document.addEventListener("transitionend", landed);
     document.addEventListener("visibilitychange", look);
     return () => {
+      document.removeEventListener("transitionend", landed);
       seen.disconnect();
       for (const el of panes) el.removeEventListener("scroll", look);
       for (const el of panes) el.removeEventListener("animationend", look);

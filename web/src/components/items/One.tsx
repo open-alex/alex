@@ -1,6 +1,6 @@
 import { t } from "@lingui/core/macro";
 import { useQueries, useQuery, type UseQueryResult } from "@tanstack/react-query";
-import { useRef, useState, type ReactNode } from "react";
+import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { api, type MilestoneView, type MissionDetail, type Product, type ProgressItem, type ProgressSnapshot, type WaitInfo, type WorkResult } from "@/api/client";
 import { runDesk } from "@/components/home/DeskActions";
 import { Jump } from "@/components/kit/button";
@@ -94,14 +94,16 @@ function WithReview({ of, disabled, children }: { of: MissionDetail; disabled: b
 export const TABS = ["out", "check", "run", "talk"] as const;
 export type Tab = (typeof TABS)[number];
 
-export function One({ item, data, project, projectID, at, of, onPrev, onNext, tab, onTab, now, owner, approve, whose, mineOf, acts, goOn }: {
+export function One({ item, data, project, projectID, at, of, onPrev, onNext, tab, onTab, now, owner, approve, whose, mineOf, acts, goOn, focus }: {
   item: Item; data?: ProgressSnapshot; project?: string; projectID?: string;
   at: number; of: number; onPrev?: () => void; onNext?: () => void;
   tab?: Tab; onTab: (tab: Tab) => void; now: number;
-  owner: OwnerRows; approve: ReturnType<typeof useToApprove>; whose: (key?: string) => string | undefined; mineOf: (row: ProgressItem) => boolean; acts: ItemActs; goOn: ReturnType<typeof useGoOn>;
+  owner: OwnerRows; approve: ReturnType<typeof useToApprove>; whose: (key?: string) => string | undefined; mineOf: (row: ProgressItem) => boolean; acts: ItemActs; goOn: ReturnType<typeof useGoOn>; /** It came in the place of one that was dealt with: the cursor goes on from here. */ focus?: boolean;
 }) {
   const it = useOne(item, data, { project, projectID }, acts.renew), settle = useSettle(item, acts), { mission, mine, results } = it, m = mission?.mission;
   const [dialog, open] = useState<Dialogs>(), [receipt, registered] = useState(""), shut = () => open(undefined), threads = useQuery({ queryKey: ["threads"], queryFn: api.threads }).data;
+  const root = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => { if (focus && document.activeElement === document.body) root.current?.focus({ preventScroll: true }); }, [focus]);
   // Where it opens is settled once. It does not turn to another part under his eyes when more is known.
   const first = useRef<Tab>(undefined), has = item.results.some((r) => r.products.length) || it.products.length > 0 || !!mission?.latest_result;
   if (!first.current && (has || !it.reading)) first.current = has ? "out" : mission || item.state === "doing" || item.state === "wait" ? "run" : results.some((r) => r.summary) ? "out" : "talk";
@@ -128,7 +130,7 @@ export function One({ item, data, project, projectID, at, of, onPrev, onNext, ta
   ];
   const part_ = { it, item, open, say, go: (to: string) => onTab(to as Tab) };
   return (
-    <Stack className="shrink-0" data-item-page={item.id} data-state={item.state}>
+    <Stack ref={root} tabIndex={-1} className="shrink-0 outline-none" data-item-page={item.id} data-state={item.state}>
       <Detail title={item.title} nav={<><Pager at={at} of={of} onPrev={onPrev} onNext={onNext} /><Menu items={menu} label={t`这件事，更多操作`} /></>}
         facts={<Flex wrap className="gap-x-3 gap-y-1 text-xs"><StateTag state={item.state} /><Facts of={[
           [t`项目`, it.project && (it.projectID ? <Jump to={"/projects/" + it.projectID}>{it.project}</Jump> : it.project)], [t`设备`, it.device?.name],

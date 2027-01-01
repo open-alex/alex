@@ -35,7 +35,7 @@ export function Rounds({ data }: { data: MissionDetail }) {
   const status = historical ? t`历史记录` : waiting ? t`待你验收` : state === "ready" ? t`等待下一轮` : active ? t`正在推进` : state === "stopped" ? t`已停止续轮` : decision(state);
   const context = historical ? t`这是第 ${record.revision} 版目标的记录，不代表当前进展。` : reason || (state === "ready" ? t`上轮还有内容要核对，正在等执行位置。` : t`本轮结束后会核对结果，再决定是否继续。`);
   return (
-    <Stack as="section" aria-label={t`自动推进`} data-rounds>
+    <Stack data-rounds>
       <Sec name={t`自动推进`} note={t`第 ${round} 轮，最多 ${limit} 轮`} acts={record.can_stop && active && !historical && <Button disabled={stop.isPending} loading={stop.isPending} onClick={() => stop.mutate(record)}>{t`停止自动推进`}</Button>}>
         <Row title={status} lead={<Mark {...active && !historical ? { tone: "live" as const } : waiting || state === "ask_owner" && !historical ? { tone: "warn" as const } : { tone: "calm" as const, dashed: true }} />}
           note={<Stack className="gap-0.5"><Text size="xs" tone="soft" role="status">{context}</Text>{active && !historical && <Text size="xs" tone="faint">{t`只在 ${new Date(until).toLocaleString(locale)} 前安排下一轮。停止后，已写入的文件会保留。`}</Text>}{stop.error && <Text size="xs" tone="bad" role="alert">{stop.error.message}</Text>}</Stack>}

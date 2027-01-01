@@ -70,6 +70,7 @@ for (const { from, width, entry } of [
       await noNeed(page).click();
       if (from === "进度页") {
         await expect(page.locator(".toast").filter({ hasText: "好，到点不接着做了。" })).toBeVisible();
+        await expect(openedItem(page), "没做完就写没做完").toHaveAttribute("data-state", "stuck");
         await see.进度页();
         await expect(page.getByText("还没有事项")).toBeVisible();
         await expect(lane.locator("[data-item]")).toHaveCount(0);

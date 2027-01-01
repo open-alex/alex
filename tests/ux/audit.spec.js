@@ -2,7 +2,7 @@ import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { test, expect, capture, visit } from "./fixture.js";
 import { asks, looks } from "./tools.js";
-import { inGroup, part, view } from "./items.js";
+import { inGroup, part, spill, view } from "./items.js";
 
 const headers = { "X-Alex-Web": "1" };
 async function post(request, baseURL, path, data) {
@@ -95,9 +95,7 @@ for (const width of [1440, 390]) {
       await expect(delivery).toContainText("已标记完成，未核实独立交付");
       await expect(delivery).toContainText("没有独立检查记录");
       await expect(delivery).not.toContainText("已核验完结");
-      expect(
-        await delivery.evaluate((el) => el.scrollWidth - el.clientWidth),
-      ).toBeLessThanOrEqual(1);
+      expect(await spill(delivery)).toBeLessThanOrEqual(1);
       await capture(page, "manual-completion");
     },
   );

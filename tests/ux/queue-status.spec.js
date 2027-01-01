@@ -26,7 +26,7 @@ for (const width of [1440, 390]) {
       await nextStep(page).getByRole("link", { name: "打开对话" }).click();
       await send("日志在哪");
       await expect(page.getByText("ack: 日志在哪").first()).toBeVisible();
-      await open("stuck");
+      await open("you"); // 停在那里等他拿主意，写着没做完
       await expect(openedItem(page)).toContainText("没做完");
       await expect(inGroup(page, "done").filter({ hasText: "核对文档" })).toHaveCount(0);
       await capture(page, "unfinished");

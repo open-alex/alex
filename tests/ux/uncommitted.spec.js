@@ -219,7 +219,7 @@ async function putsBack(page, repo, plan) {
 // 事项页上的那一件。等他的可能是要他定、没做完，或者等他看过。
 const HIS = /^(you|stuck|review)$/;
 const open = async (page) => {
-  await openItem(page, "计算结果改对");
+  await openItem(page, /^计算结果改对/); // 回复里没交代的另列一条，叫「把计算结果改对」
   return openedItem(page);
 };
 // A short title can end before the queued task is named. Go by the conversation it runs in.

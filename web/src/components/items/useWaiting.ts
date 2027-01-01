@@ -3,7 +3,7 @@ import { useMemo, useRef } from "react";
 import { api, type ProgressItem, type ProgressSnapshot } from "@/api/client";
 import { useItemActs } from "@/components/items/useItemActs";
 import { useToApprove } from "@/components/OwnerList";
-import { VIEWS, type Item, type ItemState } from "@/lib/items";
+import { find, VIEWS, type Item, type ItemState } from "@/lib/items";
 import { useGoOn } from "@/lib/useGoOn";
 import { ownerKey, useOwnerRows } from "@/lib/useOwnerRows";
 
@@ -24,7 +24,10 @@ export function useWaiting(items: Item[], data: ProgressSnapshot | undefined, re
   const rows = useMemo(() => items.filter((it) => (VIEWS.mine as readonly ItemState[]).includes(it.state)).flatMap((it) => it.ops.filter((op) => op.lane === "owner" || op.lane === "interrupted").map((op) => ({ id: it.id, op: { ...op.item, title: it.title } }))), [items]);
   for (const { id, op } of rows) whose.current.set(ownerKey(op), id);
   const owner = useOwnerRows(rows.map((r) => r.op), readAt), approve = useToApprove(owner);
-  const of = (row: ProgressItem) => whose.current.get(ownerKey(row));
-  return { owner, approve, acts, goOn, of, busy: (id: string) => owner.rows.some((r) => (r.said || r.doing) && of(r.item) === id), whose: (key?: string) => key ? whose.current.get(key) : undefined };
+  const of = (row: ProgressItem) => whose.current.get(ownerKey(row)), asking = owner.asking?.item;
+  for (const r of owner.rows) if (r.said) acts.dealt.current.add(of(r.item)!);
+  return { owner, approve, acts, goOn, of, busy: (id: string) => owner.rows.some((r) => (r.said || r.doing) && of(r.item) === id), 
+    /** Whose row it was. What is said without a row is about the one he was last asked about in the dialog. */
+    whose: (key?: string) => key ? whose.current.get(key) : asking && (of(asking) ?? find(items, asking.mission_id ?? asking.thread_id)?.id) };
 }
 export type Waiting = ReturnType<typeof useWaiting>;

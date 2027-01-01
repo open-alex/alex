@@ -814,8 +814,8 @@ for (const width of [1440, 390])
       const watched = page.evaluate(() => new Promise((done) => {
         const seen = {};
         const step = () => {
-          const box = [...document.querySelectorAll("[role=dialog]")].at(-1); // 手机上清单自己也是一张，说话的在最上面
-          const yes = [...box.querySelectorAll("button")].find((b) => b.textContent === "交给原事项");
+          // 手机上清单自己也在一个抽屉里。
+          const yes = [...document.querySelectorAll("[role=dialog] button")].find((b) => b.textContent === "交给原事项"), box = yes.closest("[role=dialog]");
           const news = box.innerText.includes("有了变化");
           if (news && !seen.pressed) {
             seen.pressed = performance.now();
