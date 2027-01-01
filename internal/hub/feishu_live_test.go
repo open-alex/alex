@@ -60,6 +60,7 @@ type mockFeishuOpenAPI struct {
 	cardSeqs          []int
 	elementSeqs       []int
 	listMessagesItems []map[string]any
+	noList            bool             // it may not read the chat
 	inbox             []string         // new messages that arrived, whether or not Alex knows
 	groups            []map[string]any // what the bot sees under im/v1/chats
 	createFailures    int              // refuse this many direct messages first
@@ -292,6 +293,9 @@ func newMockFeishuOpenAPI(t *testing.T) *mockFeishuOpenAPI {
 			}
 			m.mu.Unlock()
 			_, _ = fmt.Fprintf(w, `{"code":%d,"msg":"","data":{}}`, code)
+
+		case r.URL.Path == "/open-apis/im/v1/messages" && r.Method == http.MethodGet && m.noList:
+			_, _ = w.Write([]byte(`{"code":230027,"msg":"Lack of necessary permissions"}`))
 
 		case r.URL.Path == "/open-apis/im/v1/messages" && r.Method == http.MethodGet:
 			m.mu.Lock()

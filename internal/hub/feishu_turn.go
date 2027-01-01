@@ -342,6 +342,7 @@ func (m *feishuLiveManager) settle(ctx context.Context, client feishu.RichClient
 		p.Shown.Message = ""
 	}
 	t := m.reopen(ctx, client, row, p, SendResult{})
+	t.outage = p.Outage
 	defer t.cancel()
 	_, t.snap.Markdown, _, _ = answerTo(ctx, m.hub, domain.Message{ID: p.Shown.Turn, ThreadID: row.ThreadID}) // stays above why it failed
 	t.end(p.Text, p.Shown.State)

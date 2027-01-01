@@ -194,7 +194,7 @@ func scanRoutes(rows *sql.Rows, err error) ([]Route, error) {
 // nothing that comes under a number it has seen.
 func (s *Store) ReopenOutbox(ctx context.Context, id domain.OutboxID) (again int, err error) {
 	err = s.writer.QueryRowContext(ctx, `UPDATE outbox SET status='pending', retry_count=0, updated_at=?,
- payload_json=json_set(json_remove(payload_json,'$.text','$.shown.state'),'$.shown.again',coalesce(json_extract(payload_json,'$.shown.again'),0)+1) WHERE id=?
+ payload_json=json_set(json_remove(payload_json,'$.text','$.shown.state','$.outage'),'$.shown.again',coalesce(json_extract(payload_json,'$.shown.again'),0)+1) WHERE id=?
  RETURNING json_extract(payload_json,'$.shown.again')`, nowRFC3339(), string(id)).Scan(&again)
 	return again, err
 }

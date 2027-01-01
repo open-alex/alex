@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"slices"
 	"strings"
@@ -46,6 +47,7 @@ type feishuLiveTurn struct {
 	delivered bool
 	stopSaid  bool // the owner reads elsewhere that it was stopped
 	again     int  // how often its message was to be answered once more by then
+	outage    outage
 
 	ctx    context.Context
 	cancel context.CancelFunc
@@ -638,6 +640,7 @@ func (m *feishuLiveManager) showPlace(t *feishuLiveTurn) {
 }
 
 func (m *feishuLiveManager) finalizeTurn(turnCtx context.Context, t *feishuLiveTurn) error {
+	began := m.hub.now()
 	t.mu.Lock()
 	if t.delivered {
 		t.mu.Unlock()
@@ -710,9 +713,8 @@ func (m *feishuLiveManager) finalizeTurn(turnCtx context.Context, t *feishuLiveT
 				Whole:      got.whole,
 			}, links)
 			var rErr error
-			if last, rErr = t.client.SendReplyCards(bgCtx, relayTarget, cards, "relay:"+t.seed); rErr != nil && deliveryErr == nil {
-				deliveryErr = rErr
-			}
+			last, rErr = t.client.SendReplyCards(bgCtx, relayTarget, cards, "relay:"+t.seed)
+			deliveryErr = errors.Join(deliveryErr, rErr)
 		} else {
 			anew, deliveryErr = false, sess.Update(bgCtx, snap, opts)
 		}
@@ -766,14 +768,16 @@ func (m *feishuLiveManager) finalizeTurn(turnCtx context.Context, t *feishuLiveT
 			_ = m.hub.store.CloseOutbox(bgCtx, outboxID, status, again)
 		}
 	} else {
-		m.reactions.SetState(bgCtx, t.client, target.OriginMessageID, feishu.ReactionFailed)
+		if !feishu.Outage(deliveryErr) { // it is still on its way
+			m.reactions.SetState(bgCtx, t.client, target.OriginMessageID, feishu.ReactionFailed)
+		}
 		// As it was said: whoever sends it again adds the rest.
 		fallback := cmp.Or(said, finalText)
 		if fallback == "" || snap.State == feishu.TurnStateFailed { // the new card has the answer from the conversation
 			fallback = cmp.Or(snap.ErrorMessage, fallback)
 		}
 		if fallback != "" && feishuAgain(bgCtx, m.hub, outboxID) == again {
-			_, _ = m.hub.store.PatchOutbox(bgCtx, outboxID, OutboxPayload{Text: fallback, Shown: feishu.Shown{State: snap.State}})
+			_, _ = m.hub.store.PatchOutbox(bgCtx, outboxID, OutboxPayload{Text: fallback, Shown: feishu.Shown{State: snap.State}, Outage: t.outage.after(began, deliveryErr)})
 		}
 	}
 	m.reactions.Forget(target.OriginMessageID)

@@ -172,12 +172,15 @@ func withFeishuRetry[T any](ctx context.Context, fn func() (T, error)) (T, error
 		if err == nil {
 			return val, nil
 		}
+		var apiErr *APIError
+		if !errors.As(err, &apiErr) {
+			return zero, unanswered{err}
+		}
 		if attempt == maxAttempts || !IsRetryableError(err) || ctx.Err() != nil {
 			return zero, err
 		}
 		wait := backoff
-		var apiErr *APIError
-		if errors.As(err, &apiErr) && apiErr.RetryAfter > 0 {
+		if apiErr.RetryAfter > 0 {
 			wait = apiErr.RetryAfter
 		}
 		if wait < 50*time.Millisecond {
@@ -190,7 +193,7 @@ func withFeishuRetry[T any](ctx context.Context, fn func() (T, error)) (T, error
 		select {
 		case <-ctx.Done():
 			timer.Stop()
-			return zero, ctx.Err()
+			return zero, unanswered{ctx.Err()}
 		case <-timer.C:
 		}
 		backoff *= 2
@@ -496,12 +499,15 @@ func (c *OpenLarkClient) eachSince(ctx context.Context, chat, topic string, sinc
 		if page != "" {
 			req.PageToken(page)
 		}
-		resp, err := c.client.Im.Message.List(ctx, req.Build())
+		resp, err := withFeishuRetry(ctx, func() (*larkim.ListMessageResp, error) {
+			resp, err := c.client.Im.Message.List(ctx, req.Build())
+			if err == nil && !resp.Success() {
+				err = newFeishuAPIError("list messages", resp.ApiResp, resp.Code, resp.Msg)
+			}
+			return resp, err
+		})
 		if err != nil {
 			return err
-		}
-		if !resp.Success() {
-			return newFeishuAPIError("list messages", resp.ApiResp, resp.Code, resp.Msg)
 		}
 		if resp.Data == nil {
 			return nil
@@ -710,6 +716,7 @@ func (c *OpenLarkClient) createMessageWithRetry(ctx context.Context, idType, rec
 // 2. Fallback Reply(OriginMessageID) on non-permission rejection
 // 3. Fallback Create(chat_id / open_id) on non-permission rejection
 // Permission denied codes (230002, 230006, 230027, 230035, 230050) NEVER degrade to Create.
+// Nor does what Feishu has not turned down: it may have arrived, and each way has a number of its own.
 func (c *OpenLarkClient) sendMessageWithChain(ctx context.Context, target ReplyTarget, msgType, contentJSON, idemKey string) (string, error) {
 	if err := target.Private(); err != nil {
 		return "", err
@@ -723,7 +730,7 @@ func (c *OpenLarkClient) sendMessageWithChain(ctx context.Context, target ReplyT
 		if err == nil {
 			return msgID, nil
 		}
-		if IsPermDeniedError(err) {
+		if IsPermDeniedError(err) || Outage(err) {
 			return "", err
 		}
 		lastErr = err
@@ -738,7 +745,7 @@ func (c *OpenLarkClient) sendMessageWithChain(ctx context.Context, target ReplyT
 		if err == nil {
 			return msgID, nil
 		}
-		if IsPermDeniedError(err) {
+		if IsPermDeniedError(err) || Outage(err) {
 			return "", err
 		}
 		lastErr = err
@@ -1094,6 +1101,9 @@ func (c *OpenLarkClient) SendReplyCards(ctx context.Context, target ReplyTarget,
 		}
 		msgID, err := c.sendMessageWithChain(ctx, cur, "interactive", cardJSON, partKey)
 		if err != nil {
+			if i > 0 {
+				err = partly{err}
+			}
 			return lastMsgID, err
 		}
 		if msgID != "" {

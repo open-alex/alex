@@ -113,7 +113,7 @@ func (r *feishuReply) follow(ctx context.Context, cfg domain.FeishuConfig, res S
 func (r *feishuReply) say(ctx context.Context, state feishu.TurnState, thread domain.ThreadID, text string, buttons ...map[string]any) {
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 20*time.Second)
 	defer cancel()
-	err := say.Errorf("机器人没有连上")
+	began, err := r.h.now(), say.Errorf("机器人没有连上")
 	if rich, ok := r.client.(feishu.RichClient); ok {
 		r.target.ThreadID = string(thread)
 		r.h.feishuLive.reactions.Keep(r.route.ReplyTo, r.id, feishuMark(ctx, r.h, r.id))
@@ -129,7 +129,7 @@ func (r *feishuReply) say(ctx context.Context, state feishu.TurnState, thread do
 		if len(buttons) > 0 { // what is sent later is plain text
 			text += say.T("\n\n到网页首页点选：%s", webBase(r.h))
 		}
-		r.route.Text = text
+		r.route.Text, r.route.Outage = text, outage{}.after(began, err)
 		payload, _ := json.Marshal(r.route)
 		_, err = r.h.store.UpdateOutboxPayload(ctx, r.id, string(payload))
 	}
