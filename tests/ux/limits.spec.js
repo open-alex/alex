@@ -72,7 +72,7 @@ for (const { from, width, entry } of [
         await expect(page.locator(".toast")).toContainText("好，到点不接着做了。");
         await expect(openedItem(page), "没做完就写没做完").toHaveAttribute("data-state", "stuck");
         await see.进度页();
-        await expect(page.getByText("没有在做的")).toBeVisible();
+        await expect(page.getByText("还没有事项")).toBeVisible();
         await expect(lane.locator("[data-item]")).toHaveCount(0);
       }
       for (const where of from === "对话" ? ["对话", "时间线"] : ["时间线", "对话"]) {

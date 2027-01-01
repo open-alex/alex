@@ -46,7 +46,7 @@ export function useItems(words: string, id?: string) {
     const { mission, result, thread } = known ? {} : alone.data as { mission?: Item["mission"]; result?: Item["results"][number]; thread?: { ID: string; Title: string; Status: string; UpdatedAt: string } } ?? {};
     if (mission || result) return gather({ ...sources, missions: mission ? [...sources.missions, mission] : sources.missions, results: result ? [...sources.results, result] : sources.results });
     // What broke off and was let go is not done because nobody waits for it.
-    const broke = !!thread && ["failed", "interrupted", "outcome_unknown"].includes(thread.Status);
+    const broke = !!thread && ["failed", "paused_quota", "interrupted", "outcome_unknown"].includes(thread.Status);
     return thread ? [...listed, { id: thread.ID, ids: [thread.ID], title: thread.Title, state: broke ? "stuck" : "done", unsaid: !broke || undefined, apart: broke || undefined, at: thread.UpdatedAt, thread: thread.ID, results: [], ops: [] }] : listed;
   }, [alone.data, known, listed, sources]);
 

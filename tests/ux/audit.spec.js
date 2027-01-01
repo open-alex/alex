@@ -95,8 +95,13 @@ for (const width of [1440, 390]) {
       await expect(delivery).toContainText("已标记完成，未核实独立交付");
       await expect(delivery).toContainText("没有独立检查记录");
       await expect(delivery).not.toContainText("已核验完结");
+      // 清单的底色有意向两边各伸出 12px，落在这一栏的留白里。要看的是字有没有出这一行，这一栏能不能横着滚。
       expect(
-        await delivery.evaluate((el) => el.scrollWidth - el.clientWidth),
+        await delivery.evaluate((el) => {
+          const over = [...el.querySelectorAll("*")].filter((x) => x.clientWidth && getComputedStyle(x).overflowX === "visible" && x.closest(".k-rows") && !x.matches(".k-rows")).map((x) => x.scrollWidth - x.clientWidth);
+          for (let up = el.parentElement; up; up = up.parentElement) if (getComputedStyle(up).overflowX !== "visible" || up === document.documentElement) over.push(up.scrollWidth - up.clientWidth);
+          return Math.max(...over);
+        }),
       ).toBeLessThanOrEqual(1);
       await capture(page, "manual-completion");
     },
