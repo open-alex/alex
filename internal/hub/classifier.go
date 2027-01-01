@@ -462,6 +462,7 @@ func inPassing(ctx context.Context, h *Hub, q decide.Question, whom func(Classif
 	if !c.On || len(c.Candidates) == 0 || h.classifier.rests(placeKey, h.now()) {
 		return verdict{}, false
 	}
+	defer during(ctx, tookJudge)()
 	within, cancel := context.WithTimeout(ctx, patience)
 	defer cancel()
 	v, err := choose(within, h, c, q)

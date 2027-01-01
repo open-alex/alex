@@ -126,6 +126,7 @@ func healthRoutes(h *Hub, mux *http.ServeMux) {
 		w.Header().Set("Cache-Control", "no-store")
 		writeJSON(w, 200, time.Now().UnixMilli())
 	})
+	mux.HandleFunc("GET /api/v1/health/turns", turnTimes(h))
 	mux.HandleFunc("GET /api/v1/health", func(w http.ResponseWriter, r *http.Request) {
 		if !h.ownerWorkspace(r) {
 			w.WriteHeader(403)

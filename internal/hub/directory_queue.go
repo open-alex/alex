@@ -32,6 +32,7 @@ func checkoutState(ctx context.Context, h *Hub, node domain.NodeID, root string)
 	if ctx.Value(nodeReadLoopKey{}) == node {
 		return ""
 	}
+	defer during(ctx, tookDirectory)()
 	raw, err := h.nodes.callRPC(ctx, node, protocol.MethodNodeWorkdirInfo, protocol.WorkdirInfo{Dir: root, CheckCopy: true}, 5*time.Second)
 	var info protocol.WorkdirInfo
 	if err != nil || json.Unmarshal(raw, &info) != nil || info.GitRoot != root {

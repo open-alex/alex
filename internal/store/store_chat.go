@@ -258,7 +258,7 @@ func (s *Store) InterruptOrphan(ctx context.Context, stop Interruption) (bool, e
 		if stop.Left {
 			state = "left"
 		}
-		if err := settleTurnTx(ctx, tx, id, sess.ID, state, false); err != nil {
+		if err := settleTurnTx(ctx, tx, id, sess.ID, state, false, nil); err != nil {
 			return false, err
 		}
 	}

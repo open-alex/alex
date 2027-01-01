@@ -1826,7 +1826,7 @@ func routes(h *Hub) *http.ServeMux {
 			http.Error(w, "prompt required", http.StatusBadRequest)
 			return
 		}
-		res, err := h.submitWeb(r.WithContext(context.WithoutCancel(r.Context())), req, req.AutoRoute && req.ThreadID == "") // refreshing the page must not drop what it sent
+		res, err := h.submitWeb(r.WithContext(timed(context.WithoutCancel(r.Context()))), req, req.AutoRoute && req.ThreadID == "") // refreshing the page must not drop what it sent
 		if err != nil {
 			sendFailure(w, r, h, err)
 			return
@@ -1847,7 +1847,7 @@ func routes(h *Hub) *http.ServeMux {
 			http.Error(w, "prompt required", http.StatusBadRequest)
 			return
 		}
-		res, err := h.submitWeb(r.WithContext(context.WithoutCancel(r.Context())), req, true)
+		res, err := h.submitWeb(r.WithContext(timed(context.WithoutCancel(r.Context()))), req, true)
 		if err != nil {
 			sendFailure(w, r, h, err)
 			return

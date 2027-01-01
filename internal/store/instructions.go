@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/open-alex/alex/internal/domain"
+	"github.com/open-alex/alex/internal/protocol"
 	"github.com/open-alex/alex/internal/say"
 )
 
@@ -47,7 +48,7 @@ func (s *Store) migrateInstructions(ctx context.Context) error {
 	if err != nil {
 		return fmt.Errorf("create instructions: %w", err)
 	}
-	for _, col := range []string{"project_id", "files"} { // files: what the turn changed
+	for _, col := range []string{"project_id", "files", "times"} { // files: what the turn changed. times: see TurnReady
 		var present int
 		if err = tx.QueryRowContext(ctx, "SELECT count(*) FROM pragma_table_info('instructions') WHERE name=?", col).Scan(&present); err != nil {
 			return err
@@ -153,9 +154,10 @@ type Delivery struct {
 	PriorID      string
 	CoalesceKey  string
 	Transfer     *FollowupTransfer
-	Followups    []string         // the waiting words this turn is made of
-	Firing       *Firing          // of the scheduled task that begins it
-	From         domain.SessionID // whose turn it goes on with
+	Followups    []string           // the waiting words this turn is made of
+	Firing       *Firing            // of the scheduled task that begins it
+	From         domain.SessionID   // whose turn it goes on with
+	Times        protocol.TurnTimes // so far, see TurnReady
 }
 
 func (s *Store) QueueDelivery(ctx context.Context, d Delivery) error {
@@ -199,9 +201,13 @@ func (s *Store) QueueDelivery(ctx context.Context, d Delivery) error {
 			return err
 		}
 	}
-	res, err := tx.ExecContext(ctx, `UPDATE instructions SET delivery='queued',project_id=?,queue_json=?,exclusive_key=?,reversible=?,prior_id=?,coalesce_key=?,updated_at=?,
+	times, err := json.Marshal(d.Times)
+	if err != nil {
+		return err
+	}
+	res, err := tx.ExecContext(ctx, `UPDATE instructions SET delivery='queued',times=json_insert(iif(times='','[]',times),'$[#]',json(?)),project_id=?,queue_json=?,exclusive_key=?,reversible=?,prior_id=?,coalesce_key=?,updated_at=?,
   item=CASE WHEN ?<>'' THEN json_set(item,'$.project_scope',?) ELSE item END
-  WHERE id=? AND session_id=? AND node_id=? AND source=? AND delivery='' AND status='in_flight'`, d.ProjectID, d.Payload, d.ExclusiveKey, d.Reversible, d.PriorID, d.CoalesceKey, nowRFC3339(), it.ProjectScope, it.ProjectScope, it.ID, it.SessionID, it.NodeID, d.Source)
+  WHERE id=? AND session_id=? AND node_id=? AND source=? AND delivery='' AND status='in_flight'`, string(times), d.ProjectID, d.Payload, d.ExclusiveKey, d.Reversible, d.PriorID, d.CoalesceKey, nowRFC3339(), it.ProjectScope, it.ProjectScope, it.ID, it.SessionID, it.NodeID, d.Source)
 	if err != nil {
 		return err
 	}
@@ -279,10 +285,10 @@ func belongsTo(ctx context.Context, tx *sql.Tx, d Delivery, it *MissionMailboxIt
 // Claim before send. After this transition the original command must never
 // be sent again on the basis of missing acknowledgement alone.
 func (s *Store) ClaimDelivery(ctx context.Context, id string) error {
-	r, err := s.writer.ExecContext(ctx, `UPDATE instructions SET delivery='sent',queue_json='',updated_at=?1,item=json_set(item,'$.started_at',?1)
- WHERE id=?2 AND delivery='queued' AND status='in_flight'
+	r, err := s.writer.ExecContext(ctx, `UPDATE instructions SET delivery='sent',queue_json='',updated_at=?1,item=json_set(item,'$.started_at',?1),times=iif(times='','',json_set(times,'$[#-1].`+TurnSent+`',?2-json_extract(times,'$[#-1].`+TurnReady+`')))
+ WHERE id=?3 AND delivery='queued' AND status='in_flight'
  AND json_extract(item,'$.unqueued') IS NULL
- AND NOT EXISTS (SELECT 1 FROM sessions s WHERE s.id=session_id AND s.status='detached_external')`, nowRFC3339(), id)
+ AND NOT EXISTS (SELECT 1 FROM sessions s WHERE s.id=session_id AND s.status='detached_external')`, nowRFC3339(), time.Now().UnixMilli(), id)
 	if err != nil {
 		return err
 	}
@@ -438,13 +444,13 @@ func (s *Store) LeftTurns(ctx context.Context, node domain.NodeID) (list []Missi
 }
 
 func (s *Store) SettleDelivery(ctx context.Context, id string, sid domain.SessionID, status string) error {
-	return s.SettleTurn(ctx, id, sid, status, false)
+	return s.SettleTurn(ctx, id, sid, status, false, nil)
 }
 
 // SettleTurn can also mark an ordinary answer when it really finished.
 // A stopped process can have completed already, and a handoff can leave
 // intermediate text. Neither is a new result for the owner.
-func (s *Store) SettleTurn(ctx context.Context, id string, sid domain.SessionID, status string, answered bool) error {
+func (s *Store) SettleTurn(ctx context.Context, id string, sid domain.SessionID, status string, answered bool, took protocol.TurnTimes) error {
 	if id == "" {
 		return nil
 	}
@@ -453,16 +459,21 @@ func (s *Store) SettleTurn(ctx context.Context, id string, sid domain.SessionID,
 		return err
 	}
 	defer func() { _ = tx.Rollback() }()
-	if err := settleTurnTx(ctx, tx, id, sid, status, answered); err != nil {
+	if err := settleTurnTx(ctx, tx, id, sid, status, answered, took); err != nil {
 		return err
 	}
 	return tx.Commit()
 }
 
-func settleTurnTx(ctx context.Context, tx *sql.Tx, id string, sid domain.SessionID, status string, answered bool) error {
-	res, err := tx.ExecContext(ctx, `UPDATE instructions SET delivery=?,queue_json='',updated_at=?,
-	item=CASE WHEN source='chat' THEN json_set(item,'$.status',?,'$.processed_at',?) ELSE item END
-	WHERE session_id=? AND delivery IN ('queued','sent','needs_review') AND (id=? OR json_extract(item,'$.stop_requested_at') IS NOT NULL)`, status, nowRFC3339(), status, nowRFC3339(), sid, id)
+func settleTurnTx(ctx context.Context, tx *sql.Tx, id string, sid domain.SessionID, status string, answered bool, took protocol.TurnTimes) error {
+	times, err := json.Marshal(took)
+	if err != nil {
+		return err
+	}
+	res, err := tx.ExecContext(ctx, `UPDATE instructions SET delivery=?1,queue_json='',updated_at=?2,
+	item=CASE WHEN source='chat' THEN json_set(item,'$.status',?1,'$.processed_at',?2) ELSE item END,
+	times=CASE WHEN id=?4 AND ?5<>'null' THEN json_set(iif(times='','[{}]',times),'$[#-1]',json_patch(iif(times='','{}',json_extract(times,'$[#-1]')),?5)) ELSE times END
+	WHERE session_id=?3 AND delivery IN ('queued','sent','needs_review') AND (id=?4 OR json_extract(item,'$.stop_requested_at') IS NOT NULL)`, status, nowRFC3339(), sid, id, string(times))
 	if err != nil {
 		return err
 	}

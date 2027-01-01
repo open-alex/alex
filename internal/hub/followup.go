@@ -104,6 +104,7 @@ func hold(ctx context.Context, h *Hub, tid domain.ThreadID) (context.Context, fu
 
 // Send takes a sentence for a conversation, or for a new one.
 func (h *Hub) Send(ctx context.Context, req SendRequest) (SendResult, error) {
+	ctx = timed(ctx)
 	if req.switchedFrom != "" { // the ending of that turn goes on with it right here
 		return h.startTurn(ctx, req)
 	}
@@ -942,6 +943,7 @@ func (h *Hub) endTurn(ctx context.Context, ev protocol.NodeEventParams, th domai
 			return err
 		}
 	}
+	ctx = turnEnded(ctx)
 	windingUp(h, th.ID, 1)
 	err := h.finishTurn(ctx, ev, th, sess, meta)
 	windingUp(h, th.ID, -1)
@@ -1470,6 +1472,7 @@ func askNarrower(ctx context.Context, h *Hub, id string, tier domain.PermissionM
 // sayWords puts what a turn is asked into its conversation. What waited stands
 // there sentence by sentence, although it is one turn.
 func sayWords(ctx context.Context, h *Hub, req SendRequest, m domain.Message) ([]domain.Message, error) {
+	turnTo(ctx, tookSave)
 	if req.taken != nil {
 		return req.taken.words, nil
 	}

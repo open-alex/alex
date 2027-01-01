@@ -57,6 +57,7 @@ func (h *Hub) queueTurn(ctx context.Context, turn QueuedTurn, mid domain.Mission
 			opt.word = store.Followup{ID: domain.NewID("flw"), ThreadID: turn.ThreadID, Key: req.ExternalMsgID, Text: req.Prompt, At: input.CreatedAt, Message: input.ID, Request: d.Payload}
 		}
 	}
+	d.Times = readyToGo(ctx)
 	if err := h.store.QueueDelivery(ctx, d); err != nil {
 		return err
 	}
@@ -373,14 +374,14 @@ func recoverTurn(ctx context.Context, h *Hub, d store.Delivery) bool {
 	return giveUp(ctx, h, sess, d, why)
 }
 
-func (h *Hub) finishDelivery(ctx context.Context, sid domain.SessionID, id, status string, answered bool) error {
+func (h *Hub) finishDelivery(ctx context.Context, sid domain.SessionID, id, status string, answered bool, took protocol.TurnTimes) error {
 	if id == "" {
 		return nil
 	}
 	h.mu.Lock()
 	delete(h.recoveries, id)
 	h.mu.Unlock()
-	return h.store.SettleTurn(ctx, id, sid, status, answered)
+	return h.store.SettleTurn(ctx, id, sid, status, answered, took)
 }
 
 func commandID(mission, wire string) string {

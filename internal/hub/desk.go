@@ -217,6 +217,7 @@ func deskShortcut(ctx context.Context, h *Hub, req SendRequest, places []place, 
 	if record.Reason != "" {
 		return place{}, "", verdict{}
 	}
+	defer during(ctx, tookJudge)()
 	within, cancel := context.WithTimeout(ctx, placePatience)
 	defer cancel()
 	near := nearest(slices.DeleteFunc(slices.Clone(places), func(p place) bool { return p.shared || p.aside && !p.running }), 8)
