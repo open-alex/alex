@@ -1485,7 +1485,7 @@ func TestTheCheckSpeaksForAFailedTurn(t *testing.T) {
 			tid, mid, turn := s.goal("登录页你盯到上线", "登录页上线")
 			s.edit("login.go", "2")
 			s.ends(turn, "failed")
-			s.wants(mid, "等你", "failed", "模型服务出错")
+			s.wants(mid, "等你", "failed", "执行器报了错")
 			s.checks(verdict)
 			s.says(tid, "检查并提交", nil)
 			s.wants(mid, want[0], want[1], want[2])

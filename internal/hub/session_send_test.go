@@ -332,7 +332,11 @@ func TestSessionSendNotificationFailure(t *testing.T) {
 			}
 			next := d.dispatched(3)
 			d.begins(next)
-			d.fails(next, domain.ErrModel, "model unavailable")
+			class := domain.ErrModel
+			if kind != "notification" {
+				class = domain.ErrNotRun // nobody else can help that
+			}
+			d.fails(next, class, "model unavailable")
 			settled(t, h, target.ThreadID)
 			page := openThread(t, h, target.ThreadID)
 			if kind != "notification" {

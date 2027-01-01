@@ -130,7 +130,7 @@ func canLeave(ctx context.Context, h *Hub, sess domain.Session, input turnInput)
 		return true, "", nil // whoever began it asks the next one, or says that there is none, see lookAt
 	}
 	th, err := h.store.GetThread(ctx, sess.ThreadID)
-	if err != nil || input.onlyTool != "" {
+	if err != nil || input.onlyTool != "" || !mayReplace(ctx, h, sess, input, domain.ErrUnreachable) {
 		return false, "", err
 	}
 	last, _, err := h.store.LastTurn(ctx, th.ID)
@@ -145,12 +145,6 @@ func canLeave(ctx context.Context, h *Hub, sess domain.Session, input turnInput)
 		return false, "", err
 	}
 	nobody := say.T("现在没有别的执行器能接手。可以检查那台设备的网络，或者停下来换一台设备")
-	if sess.Tier == "" {
-		if other := couldTakeOver(ctx, h, th, sess, input); other != "" {
-			return false, say.T("这条对话指定了它，所以没有自动换。%s 现在能接着做，停下来换成它，再说「继续」", other), nil
-		}
-		return false, nobody, nil
-	}
 	_, _, _, why, err = successor(ctx, h, th, asNarrowed(ctx, h, sess, input), input)
 	switch {
 	case err != nil: // that is how it says that nobody fits
@@ -161,18 +155,11 @@ func canLeave(ctx context.Context, h *Hub, sess domain.Session, input turnInput)
 	return true, "", nil
 }
 
-// couldTakeOver names who would go on with a turn if the owner had not named its executor
-// himself. That choice is his, so nobody takes over without being asked.
-func couldTakeOver(ctx context.Context, h *Hub, th domain.Thread, sess domain.Session, input turnInput) string {
-	if held, _ := h.store.GetSystemState(ctx, historyThread(th.ID)); held != "" {
-		return "" // not everyone can be held to reading the history, see readersLimit
-	}
-	sess.Tier = "default"
-	_, other, _, why, err := successor(ctx, h, th, asNarrowed(ctx, h, sess, input), input)
-	if err != nil || why != "" {
-		return ""
-	}
-	return feishu.FriendlyHarnessName(string(other.Harness))
+// mayReplace tells whether somebody else may take the place of the executor of a turn.
+// If the owner named it himself, he wants another one all the same when it cannot be
+// used. At a limit he decides himself: it comes back at a known time.
+func mayReplace(ctx context.Context, h *Hub, sess domain.Session, input turnInput, class domain.ErrorClass) bool {
+	return sess.Tier != "" || !class.Limited() && input.onlyTool == "" && h.verifiedOwner(ctx, input.ownerBinding)
 }
 
 // endedUnanswered turns the end of a turn that Alex itself broke off into the failure
@@ -196,17 +183,4 @@ func endedUnanswered(ctx context.Context, h *Hub, ev protocol.NodeEventParams, s
 	p["error_class"], p["message"] = domain.ErrUnreachable, report
 	ev.Payload, _ = json.Marshal(p)
 	return ev
-}
-
-// whoElse tells the owner who could go on after a failure where he named the executor.
-func whoElse(ctx context.Context, h *Hub, th domain.Thread, sess domain.Session, input turnInput, command string) string {
-	if input.onlyTool != "" || input.missionItemID != "" || !h.verifiedOwner(ctx, input.ownerBinding) || !mayHandOn(ctx, h, th, sess, input, command) {
-		return ""
-	}
-	other := couldTakeOver(ctx, h, th, sess, input)
-	if other == "" {
-		return ""
-	}
-	return aside(ctx, h, th, sess, say.T("没有自动换执行器：这条对话指定了 %s。%s 现在能接着做，换成它再说「继续」。",
-		feishu.FriendlyHarnessName(string(sess.Harness)), other))
 }

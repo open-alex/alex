@@ -736,6 +736,9 @@ func limitReason(ctx context.Context, h *Hub, from domain.Session, to domain.Nod
 	default:
 		why = say.T(" %s（%s）连不上模型，改由 %s（%s）接着做", was, on, now, to.Name)
 	}
+	if from.Tier == "" {
+		why += say.T("，想用回 %s 随时可以再选它", was)
+	}
 	if harness == domain.HarnessAgy && from.PermissionMode == domain.PermAuto {
 		why += say.T("，它改文件、跑命令都会直接做，拦不拦由它自己定")
 	}

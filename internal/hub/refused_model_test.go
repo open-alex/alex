@@ -71,6 +71,11 @@ func TestAWrongModelIsNoFaultOfTheExecutor(t *testing.T) {
 	// Or until the owner has the lists read again, because the account changed.
 	res = chat(t, h, "1 亩是几平方米", map[string]string{"thread_id": string(res.ThreadID), "harness": "cc", "model": "claude-nope"})
 	mac.refuses(mac.dispatched(4))
+	took := mac.dispatched(5) // he named Claude, and gets his answer all the same
+	if took.Harness != domain.HarnessAgy {
+		t.Fatalf("%s went on", took.Harness)
+	}
+	mac.done(took)
 	rest(res.ThreadID)
 	if _, refused := state(h); len(refused) != 1 {
 		t.Fatal(refused)

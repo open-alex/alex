@@ -199,7 +199,7 @@ func (h *Hub) finishTurn(ctx context.Context, ev protocol.NodeEventParams, th do
 	h.mu.Unlock()
 	// If somebody else may go on with it, the conversation has not come to an end yet.
 	elsewhere := broke.class.Elsewhere() && !broke.copyPending && !trialTurn(ctx, h, th.MissionID, commandID(meta.ID, meta.Command))
-	open := elsewhere && sess.Tier != "" && meta.ID == savedPrompt.missionItemID && (meta.ID == "" || mayRelayMission(ctx, h, th, sess, meta.ID, savedPrompt))
+	open := elsewhere && mayReplace(ctx, h, sess, savedPrompt, broke.class) && meta.ID == savedPrompt.missionItemID && (meta.ID == "" || mayRelayMission(ctx, h, th, sess, meta.ID, savedPrompt))
 	if !open {
 		_ = h.store.UpdateThreadState(ctx, sess.ID, domain.SlotReleased, thStatus)
 	}
@@ -229,9 +229,6 @@ func (h *Hub) finishTurn(ctx context.Context, ev protocol.NodeEventParams, th do
 		if takenOver, alone = h.attemptQuotaHandoff(ctx, th, sess, savedPrompt, commandID(meta.ID, meta.Command), broke.class); !takenOver {
 			_ = h.store.UpdateThreadState(ctx, sess.ID, domain.SlotReleased, thStatus)
 		}
-	}
-	if elsewhere && !broke.class.Limited() && sess.Tier == "" {
-		alone = whoElse(ctx, h, th, sess, savedPrompt, commandID(meta.ID, meta.Command))
 	}
 	ended, waits := strings.TrimSpace(stopLine(thStatus, broke.String())+"\n\n"+alone), false
 	if st == domain.SessionPausedQuota && !takenOver {
@@ -340,6 +337,7 @@ func (h *Hub) attemptQuotaHandoff(ctx context.Context, th domain.Thread, oldSess
 		return false, ""
 	}
 	to := going{Node: node.Name, Dir: cmp.Or(dir, oldSess.CWD), ModelCandidate: cand, Why: limitReason(ctx, h, oldSess, node, cand.Harness, class)}
+	oldSess.Tier = cmp.Or(oldSess.Tier, "default") // he did not name this one
 	err = handOn(ctx, h, th, oldSess, input, to, true)
 	if input.missionItemID != "" && (errors.Is(err, errMissionSendUncertain) || errors.Is(err, store.ErrStopped)) {
 		// If the new attempt already owns the item, only it may settle it.

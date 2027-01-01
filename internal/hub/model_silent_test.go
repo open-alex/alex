@@ -182,16 +182,53 @@ func TestOtherFailuresStayWhereTheyAre(t *testing.T) {
 	}
 }
 
-// He chose this one himself, so it stays, and he reads why nobody took over.
-func TestTheExecutorHeChoseIsNotReplaced(t *testing.T) {
+// He named this one, and wants the work done all the same when it cannot be used. What he
+// says next stays with the one that took over, and that one is no choice of his.
+func TestAnExecutorHeNamedIsReplacedWhenItCannotBeUsed(t *testing.T) {
+	for name, breaks := range map[string]func(*relay){
+		"signed out": func(r *relay) { r.mac.failed(r.cmd, domain.ErrAuthInvalid) },
+		"silent": func(r *relay) {
+			r.asksAgain("4")
+			r.after(unansweredMost + time.Second)
+			r.interrupts(1)
+			r.cutOff()
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			r := newRelay(t, map[string]any{"harness": "cc"}, map[string]any{"harness": "agy"})
+			r.begin(map[string]any{"tier": "", "harness": "codex"})
+			if v := openThread(t, r.h, r.res.ThreadID); v.Session.Tier != "" {
+				t.Fatalf("it is not named, but of %q", v.Session.Tier)
+			}
+			breaks(r)
+			took := r.mac.dispatched(2)
+			if took.Harness != domain.HarnessCC || took.UserPrompt != "整理值班手册" {
+				t.Fatalf("%s got %q", took.Harness, took.UserPrompt)
+			}
+			if said := openThread(t, r.h, r.res.ThreadID).said(); !strings.Contains(said, "改由 Claude Code（mac）接着做，想用回 Codex 随时可以再选它") {
+				t.Fatal(said)
+			}
+			r.mac.done(took)
+			waitForCondition(t, 3*time.Second, func() bool { return r.h.AtRest(t.Context(), r.res.ThreadID) }, "the turn to end")
+			tell(t, r.h, r.res.ThreadID, "再补一节", nil)
+			next := r.mac.dispatched(3)
+			if next.Harness != domain.HarnessCC {
+				t.Fatalf("what he said next went to %s", next.Harness)
+			}
+			r.mac.failed(next, domain.ErrQuotaExhaust)
+			if last := r.mac.dispatched(4); last.Harness != domain.HarnessAgy {
+				t.Fatalf("%s went on", last.Harness)
+			}
+		})
+	}
+}
+
+// A used up quota comes back at a known time, so there he still decides himself.
+func TestAnExecutorHeNamedStaysAtItsLimit(t *testing.T) {
 	r := newRelay(t, map[string]any{"harness": "cc"})
 	r.begin(map[string]any{"tier": "", "harness": "codex"})
-	r.mac.failed(r.cmd, domain.ErrAuthInvalid)
-	waitForCondition(t, 3*time.Second, func() bool { return r.h.AtRest(t.Context(), r.res.ThreadID) }, "the turn to end")
-	r.mac.noMore(1)
-	if said := openThread(t, r.h, r.res.ThreadID).said(); !strings.Contains(said, "没有自动换执行器：这条对话指定了 Codex。Claude Code 现在能接着做") {
-		t.Fatal(said)
-	}
+	r.limit()
+	r.stays("")
 }
 
 // An instruction on a goal goes on as well, on the same receipt.
