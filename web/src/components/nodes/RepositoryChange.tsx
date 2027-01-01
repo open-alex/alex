@@ -109,9 +109,9 @@ function Branch({ place, close, changed }: Props) {
       {!!now?.Changed && <Text block tone="warn">{t`${now.Changed} 个文件没提交，会带到新分支；和新分支冲突时 Git 会拒绝切换。`}</Text>}
       {(failed || at.error) && <Text block role="alert" tone="bad">{failed || at.error!.message}</Text>}
       {!at.data && !at.error && <Text block tone="soft" role="status">{t`正在读取分支…`}</Text>}
-      {now && <div className="px-3"><Rows label={t`分支`}>
+      {now && <Rows label={t`分支`}>
         {all.slice(0, 100).map((b) => <Row key={b} title={b} value={b === now.Branch ? t`当前` : b === busy ? t`正在切换…` : undefined} onOpen={b === now.Branch || busy ? undefined : () => void go(b)} />)}
-      </Rows></div>}
+      </Rows>}
       {now && !all.length && <Text block tone="soft">{t`没有匹配的分支`}</Text>}
       {all.length > 100 && <Text block size="xs" tone="soft">{t`还有 ${all.length - 100} 个，搜名字来找`}</Text>}
     </Dialog>
@@ -160,10 +160,10 @@ function Tidy({ places, close, changed }: { places: Place[]; close: () => void; 
       <Dialog open size="lg" hold onOpenChange={(open) => { if (!open && !busy) finish(); }} title={t`清理工作树`} note={t`干净的直接删，分支和提交都保留；有没提交改动的移进废纸篓。干净不代表没人在用，请自己挑。`}
         foot={<><Text size="xs" tone="soft" role="status">{busy ? t`正在删除，还剩 ${picked.length} 个` : seen < left.length ? t`核对了 ${seen} / ${left.length}` : t`${left.length} 个工作树，${clean.length} 个干净`}</Text><Grow /><Button variant="ghost" disabled={!!busy} onClick={finish}>{t`关闭`}</Button><Button variant="destructive" loading={!!busy} disabled={!picked.length} onClick={() => ask(true)}>{picked.length ? t`删除 ${picked.length} 个` : t`删除`}</Button></>}>
         <Flex><Button disabled={!clean.length || !!busy} onClick={() => choose(new Set(clean.map(key)))}>{t`选中干净的 ${clean.length} 个`}</Button>{!!picked.length && <Button variant="ghost" disabled={!!busy} onClick={() => choose(new Set())}>{t`全不选`}</Button>}</Flex>
-        {left.length ? <div className="px-3"><Rows label={t`附加工作树`}>
+        {left.length ? <Rows label={t`附加工作树`}>
           {left.map((l) => <Row key={key(l)} hooks={{ "data-tidy": l.Path }} title={dirOf(l.Path)} note={note(l)}
             lead={<Checkbox label={t`选择 ${dirOf(l.Path)}`} disabled={!free(l) || !!busy} checked={chosen.has(key(l))} onChange={() => choose((was) => { const next = new Set(was); if (!next.delete(key(l))) next.add(key(l)); return next; })} />} />)}
-        </Rows></div> : <Text block tone="soft">{t`都清理完了`}</Text>}
+        </Rows> : <Text block tone="soft">{t`都清理完了`}</Text>}
       </Dialog>
       <Confirm open={asking} onOpenChange={ask} danger title={t`删除选中的 ${picked.length} 个工作树？`} yes={t`确认删除`}
         note={risky ? t`其中 ${risky} 个不干净：没提交的改动随目录移进废纸篓，没有分支的提交留成 kept/ 开头的分支。其余直接删掉。` : t`都是干净的，直接删掉，不进废纸篓。没交给 Git 的依赖、构建产物和 .env 一起删。`}
