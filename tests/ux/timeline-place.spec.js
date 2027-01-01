@@ -344,6 +344,7 @@ for (const [entry, width] of [["domain", 1440], ["local", 390]])
       await expect(patrol).toContainText("已收起");
       await expect(count(page, "needs")).toHaveText(tally("要你处理", 2));
       const report = await unfoldHere(page, "生成压测报表");
+      await expect(here(page), "看过结果的那件收走了，清单不再挪").toHaveCount(2);
       await expect(button(report, "接着做")).toBeEnabled();
       await button(report, "接着做").click();
       await shutBar(page);

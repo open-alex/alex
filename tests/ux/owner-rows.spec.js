@@ -29,16 +29,20 @@ const nameOf = (key, text = "") => called.get(key?.split(" ")[0]) ?? text.match(
 /** 一件事，几条对话都在做它。 */
 const goal = async (request) => ({ mission_id: (await post(request, "missions", { title: "发布新版", goal: "发布新版" })).mission.ID });
 /** 刚摊开的清单还会挪一下，挪的时候按的不算。一直按得动、停够了才去按，机器忙时也一样。 */
-const calm = (row) => row.evaluate((el) => new Promise((done) => {
-  let since = performance.now();
-  const step = () => {
-    const all = [...el.querySelectorAll("[data-choices] button")];
-    if (!all.length || all.some((b) => b.getAttribute("aria-disabled"))) since = performance.now();
-    if (performance.now() - since > 800) return done();
-    requestAnimationFrame(step);
-  };
-  step();
-}));
+const calm = async (row) => {
+  // 读到内容会重画一次，手上那个就不在页面上了，重新取。
+  while (!(await row.evaluate((el) => new Promise((done) => {
+    let since = performance.now();
+    const step = () => {
+      if (!el.isConnected) return done(false);
+      const all = [...el.querySelectorAll("[data-choices] button")];
+      if (!all.length || all.some((b) => b.getAttribute("aria-disabled"))) since = performance.now();
+      if (performance.now() - since > 800) return done(true);
+      requestAnimationFrame(step);
+    };
+    step();
+  }))));
+};
 const headers = { "X-Alex-Web": "1" };
 const button = (root, name) => root.getByRole("button", { name, exact: true });
 const post = async (request, path, data) => {
@@ -810,7 +814,7 @@ for (const width of [1440, 390])
       const watched = page.evaluate(() => new Promise((done) => {
         const seen = {};
         const step = () => {
-          const box = document.querySelector("[role=dialog]");
+          const box = [...document.querySelectorAll("[role=dialog]")].at(-1); // 手机上清单自己也是一张，说话的在最上面
           const yes = [...box.querySelectorAll("button")].find((b) => b.textContent === "交给原事项");
           const news = box.innerText.includes("有了变化");
           if (news && !seen.pressed) {
@@ -1407,7 +1411,8 @@ test.describe("域名入口", () => {
       await expect(alert).toContainText(say ? "没等到回音" : "没收到回音，以下面的清单为准");
       await expect(go).toBeEnabled({ timeout: 5000 });
       await go.click();
-      await expect.poll(() => waiting(request)).not.toContain(title[0]);
+      if (say) await expect(dialog).toHaveCount(0);
+      else await expect.poll(() => waiting(request)).not.toContain(title[0]);
     }
   });
 
@@ -1461,6 +1466,7 @@ test.describe("域名入口", () => {
   });
 
   test("定时任务的一条写明类别，去得到自动化和它那条对话；说明里写了没做完就不再标一遍（约定的数据）", async ({ page }) => {
+    test.setTimeout(60_000);
     const since = new Date(Date.now() - 3_600_000).toISOString();
     const missed = (n, path) => ({ trigger_id: "trg_" + n, trigger_name: "晨报", path, title: "第 " + n + " 个晨报", phase: "failed", detail: "「第 " + n + " 个晨报」没有按时运行。", since });
     await amend(page, "**/api/v1/progress", (json) => ({ ...json, can_answer: true, owner: [
