@@ -142,6 +142,7 @@ test("选中的标签填了底色、整栏高都点得到，左栏收起后正�
   await expect(page.getByRole("tree", { name: "对话" })).not.toBeInViewport();
   await capture(page, "left-off");
   await page.reload();
+  await expect(chosen(page)).toBeVisible();
   expect((await join())[2], "收着也记得").toBe(0);
   await page.getByRole("button", { name: "打开左侧栏" }).click();
   await expect.poll(async () => (await join())[2]).toBe(264);
