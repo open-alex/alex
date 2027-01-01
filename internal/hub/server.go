@@ -896,8 +896,7 @@ func (h *Hub) startTurn(ctx context.Context, req SendRequest) (_ SendResult, fai
 			return SendResult{}, e
 		}
 		if forget {
-			fresh = say.T("你改过记忆或个人档案，旧会话里可能还留着删掉的内容")
-			forgot = true
+			fresh, forgot = say.T("你改过记忆或个人档案，旧会话里可能还留着删掉的内容"), true
 		}
 	}
 	if branch != nil {
@@ -911,12 +910,7 @@ func (h *Hub) startTurn(ctx context.Context, req SendRequest) (_ SendResult, fai
 		}
 	}
 	ownerData := askedBy(req, h.ownerTurnData(ctx, knows, ag, req.Prompt))
-	// What he removed is in what the old session was told, not in what was said here. So
-	// the words go along, if this turn may know them, and only that session is left behind.
-	clean = clean || forgot && !(owner && ownerData.Shared)
-	if branch != nil {
-		branch.clean = branch.forgot && !(owner && ownerData.Shared)
-	}
+	clean = leavesWords(branch, clean, forgot, owner && ownerData.Shared)
 	knowledge, err := turnKnowledge(ctx, h, req, th, &ownerData, mainAssistant && speaks && !external)
 	if err != nil {
 		return SendResult{}, err

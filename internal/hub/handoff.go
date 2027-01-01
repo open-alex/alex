@@ -211,6 +211,16 @@ func mustForget(ctx context.Context, h *Hub, last domain.Session, revision strin
 	return err == nil && last.CreatedAt.Before(at), err
 }
 
+// leavesWords reports whether what was said stays behind with the old session. What he
+// removed is in what that session was told, not in what was said here, so the words go
+// along if this turn may know them.
+func leavesWords(from *branching, clean, forgot, his bool) bool {
+	if from != nil {
+		from.clean = from.forgot && !his
+	}
+	return clean || forgot && !his
+}
+
 // noteForgotten is for what the owner removes outside the knowledge base.
 func noteForgotten(ctx context.Context, h *Hub) error {
 	if idx := h.gateway.sag2(); idx != nil {
