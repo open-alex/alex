@@ -94,11 +94,11 @@ function WithReview({ of, disabled, children }: { of: MissionDetail; disabled: b
 export const TABS = ["out", "check", "run", "talk"] as const;
 export type Tab = (typeof TABS)[number];
 
-export function One({ item, data, project, projectID, at, of, onPrev, onNext, tab, onTab, now, owner, approve, mineOf, acts, goOn }: {
+export function One({ item, data, project, projectID, at, of, onPrev, onNext, tab, onTab, now, owner, approve, whose, mineOf, acts, goOn }: {
   item: Item; data?: ProgressSnapshot; project?: string; projectID?: string;
   at: number; of: number; onPrev?: () => void; onNext?: () => void;
   tab?: Tab; onTab: (tab: Tab) => void; now: number;
-  owner: OwnerRows; approve: ReturnType<typeof useToApprove>; mineOf: (row: ProgressItem) => boolean; acts: ItemActs; goOn: ReturnType<typeof useGoOn>;
+  owner: OwnerRows; approve: ReturnType<typeof useToApprove>; whose: (key?: string) => string | undefined; mineOf: (row: ProgressItem) => boolean; acts: ItemActs; goOn: ReturnType<typeof useGoOn>;
 }) {
   const it = useOne(item, data, { project, projectID }, acts.renew), settle = useSettle(item, acts), { mission, mine, results } = it, m = mission?.mission;
   const [dialog, open] = useState<Dialogs>(), [receipt, registered] = useState(""), shut = () => open(undefined), threads = useQuery({ queryKey: ["threads"], queryFn: api.threads }).data;
@@ -137,7 +137,7 @@ export function One({ item, data, project, projectID, at, of, onPrev, onNext, ta
         ]} /></Flex>}>
         <Reviewed of={mission} disabled={!!it.uncertain || it.busy}>{(review) => (
           <>
-            <NextBlock item={item} it={it} now={now} owner={owner} approve={approve} mineOf={mineOf} settle={settle} goOn={goOn} review={review} open={open} go={part_.go} receipt={receipt} />
+            <NextBlock item={item} it={it} now={now} owner={owner} approve={approve} whose={whose} mineOf={mineOf} settle={settle} goOn={goOn} review={review} open={open} go={part_.go} receipt={receipt} />
             {part ? (
               <Tabs name={t`事项内容`} value={part} onChange={(to) => onTab(to as Tab)} of={[
                 { id: "out", name: t`成果`, n: it.products.filter((p) => !past(p)).length }, { id: "check", name: t`验收`, n: checks ? `${standards ? standards.count : review?.checked.length ?? 0}/${checks}` : undefined },

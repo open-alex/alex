@@ -37,6 +37,7 @@
 main.sh-main { top: 56px; right: max(var(--sh-r), 8px); bottom: 8px; left: max(var(--sh-l), 8px); background: none; border-radius: 0 0 10px 10px; }
 main.sh-main[data-place=page] { top: 8px; border-radius: 10px; }
 .sh-open { position: absolute; z-index: 30; left: 12px; bottom: 12px; }
+.sh-open[data-n]::after { content: attr(data-n); position: absolute; top: -6px; right: -6px; min-width: 16px; padding: 0 4px; border-radius: 8px; background: var(--foreground); color: var(--background); font-size: 10px; line-height: 16px; text-align: center; font-variant-numeric: tabular-nums; }
 
 /* The top of the card: the open conversations, or the name of the front desk on the edge of its column. */
 .look.sh-frame .tabs { height: var(--head); min-height: var(--head); margin-top: var(--card-edge); padding: 0 var(--top-w, 120px) 0 8px; align-items: center; gap: 2px; border: 0; box-shadow: none; }

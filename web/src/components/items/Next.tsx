@@ -25,7 +25,7 @@ import type { Dialogs, One } from "./One";
 
 interface Props {
   item: Item; it: One; now: number;
-  owner: OwnerRows; approve: ReturnType<typeof useToApprove>; mineOf: (row: ProgressItem) => boolean;
+  owner: OwnerRows; approve: ReturnType<typeof useToApprove>; whose: (key?: string) => string | undefined; mineOf: (row: ProgressItem) => boolean;
   settle: Settle; goOn: ReturnType<typeof useGoOn>; review?: Review;
   open: (dialog: Dialogs) => void; go: (tab: string) => void;
   /** What the Hub said when he set it to wait. It names what it waits for, and leads there. */
@@ -34,7 +34,7 @@ interface Props {
 
 /** What comes next, in one place: what waits for him when something does, and else what can be done with it as it stands. */
 export function NextBlock(p: Props) {
-  const { owner, item, it, now, settle } = p, { data } = it, shown = owner.rows.filter((row) => p.mineOf(row.item)), about = (key?: string) => !key || shown.some((row) => row.key === key);
+  const { owner, item, it, now, settle } = p, { data } = it, shown = owner.rows.filter((row) => p.mineOf(row.item)), about = (key?: string) => !key || p.whose(key) === item.id;
   const list = { ...owner, problem: about(owner.about.problem) ? owner.problem : undefined };
   /** What can also be done with it, unless one of its own buttons does that. */
   const more = ({ phase, message_id }: ProgressItem) => it.mine ? (["complete", "shelve"] as const).filter((act) => can(item, act) && (act === "complete" ? phase !== "confirm" : !message_id)).map((act): MenuEntry => ({ label: act === "complete" ? t`算做完` : t`放下`, onSelect: () => void settle.run(act) })) : [];
@@ -86,7 +86,7 @@ function State({ item, it, now, open, go, review, settle, owner }: Props) {
   switch (state) {
     case "stuck": {
       const release = item.results.length > 0 && item.desk?.state !== "failed";
-      return <Panel tone={tone} title={line || t`没有做完`} note={item.desk?.quote || (item.desk?.source && item.desk.source !== item.title ? t`出自「${item.desk.source}」` : undefined) || (release ? t`做出来的都在，交付还差一步。` : t`做到一半的改动都在，可以接着做。`)}
+      return <Panel tone={tone} title={line || t`没有做完`} note={item.desk?.quote || (item.desk?.source && item.desk.source !== item.title ? t`出自「${item.desk.source}」` : undefined) || (release ? t`做出来的都在，交付还差一步。` : t`可以从断开的地方接着做。`)}
         foot={<>{act("continue", t`继续`, "primary")}{act("complete", t`完成`)}{act("shelve", t`放下`, "ghost")}{talk(t`打开对话`, "ghost")}</>} />;
     }
     case "review": {

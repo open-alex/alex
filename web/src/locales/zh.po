@@ -3682,10 +3682,6 @@ msgstr "做出来的网页、图片、代码和结论会列在这里。"
 msgid "做出来的都在，交付还差一步。"
 msgstr "做出来的都在，交付还差一步。"
 
-#: src/components/items/Next.tsx
-msgid "做到一半的改动都在，可以接着做。"
-msgstr "做到一半的改动都在，可以接着做。"
-
 #: src/components/Products.tsx
 msgid "做好了"
 msgstr "做好了"
@@ -6228,6 +6224,10 @@ msgstr "可以不写。Alex 靠它把相关的对话归进来。"
 #: src/pages/settings/bot.tsx
 msgid "可以不选，由 Alex 自己挑；选了就只用选中的。"
 msgstr "可以不选，由 Alex 自己挑；选了就只用选中的。"
+
+#: src/components/items/Next.tsx
+msgid "可以从断开的地方接着做。"
+msgstr "可以从断开的地方接着做。"
 
 #: src/pages/OverviewPage.tsx
 msgid "可以先写，连上再发"

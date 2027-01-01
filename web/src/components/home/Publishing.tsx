@@ -68,7 +68,7 @@ export function Release({ it, of }: { it: PublishingItem; of: Releases }) {
   const { state, version } = it, word = state === "queued" ? placeOf(it, of.going, true) : state === "checking" ? t`上线检查中` : state === "live" && version ? version : stepName(state);
   return (
     <Stack role="listitem">
-      <Row title={<span title={[it.title, it.commit?.slice(0, 9), it.at && waitTime(it.at)].filter(Boolean).join(" · ")}>{it.title}</span>} note={[of.boards > 1 && it.project, word].filter(Boolean).join(" · ")} time={it.at ? clockTime(it.at) : ""} lead={<Mark {...MARK[state]} />} to={it.thread_id && "/c/" + it.thread_id} hooks={{ "data-release": state }} />
+      <Row title={<span title={[it.title, it.commit?.slice(0, 9), it.at && waitTime(it.at)].filter(Boolean).join(" · ")}>{it.title}</span>} note={[of.boards > 1 && it.project, word].filter(Boolean).join(" · ")} time={it.at ? clockTime(it.at) : ""} lead={<Mark {...MARK[state]} />} to={it.thread_id && "/c/" + it.thread_id} hooks={{ "data-release": state }} bare />
       {it.reason && (state === "failed" || state === "held") && <Stack className="pr-2 pb-2 pl-8"><Reason text={it.reason} /></Stack>}
     </Stack>
   );
