@@ -2,6 +2,7 @@ import { writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { openFixtureDatabase } from "./fixture-db.js";
 import { test, expect, capture } from "./fixture.js";
+import { part } from "./items.js";
 
 // A wait set by a sentence of his, which ends long before the ones that come after it.
 const original = "等依赖升级那条做完，再核对更新说明。";
@@ -57,7 +58,9 @@ test("结束了的等待不再随进度下发，早先的回执、事项和历�
   await page.goto("/");
   await expect(receipt.locator("[data-wait-original]"), "总台上也有").toContainText(original);
   await page.goto("/missions/" + wait.mission_id);
-  await expect(page.locator("[data-wait-context=cancelled]").first()).toContainText(action);
+  const run = await part(page, "进展");
+  await run.getByText("早先等过的").click();
+  await expect(run.locator("[data-wait-context=cancelled]").first()).toContainText(action);
   await capture(page, "mission");
 
   await page.goto("/automations?view=waits");

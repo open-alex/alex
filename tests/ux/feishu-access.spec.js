@@ -3,13 +3,23 @@ import { createServer } from "node:http";
 import { writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { once } from "node:events";
-import { test, expect, capture } from "./fixture.js";
+import { test, expect, capture, pickFrom } from "./fixture.js";
 import { group } from "./groups.js";
 
 const feishu = "/api/v1/channels/feishu/";
+/** A group answers or not by the switch on its row. How it answers there is behind the row. */
+const answers = (row) => row.getByRole("switch", { name: /里回答$|^Answer in/ });
+async function inside(page, row) {
+  await row.getByRole("button", { name: /^设置「|^Settings of/ }).click();
+  return page.getByRole("dialog");
+}
+async function leave(page) {
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+}
 
 for (const width of [390, 1440]) {
-  test(width + "px 没打开的群没有回应，从渠道页打开后才回答，关上又不回答", async ({ page, request }) => {
+  test(width + "px 没打开的群没有回应，从群聊页打开后才回答，关上又不回答", async ({ page, request }) => {
     test.setTimeout(60_000);
     const g = await group(request, { open: ["oc_kept"], judged: false });
     const config = async () => (await request.get(feishu + "config")).json();
@@ -26,9 +36,9 @@ for (const width of [390, 1440]) {
         await subscribe.promise;
         await route.continue();
       }, { times: 1 });
-      await page.goto("/channels");
+      await page.goto("/settings?section=groups");
       const section = page.getByRole("region", { name: "在哪些群里回答" });
-      await expect(section.getByRole("alert")).toContainText("本机的分类器没有开");
+      await expect(page.locator("main").getByRole("alert")).toContainText("本机的分类器没有开");
       const ops = section.locator("[data-group=oc_ops]"), kept = section.locator("[data-group=oc_kept]");
       if (width === 1440) {
         await expect(ops).toContainText("没取到群名");
@@ -47,19 +57,20 @@ for (const width of [390, 1440]) {
 
       await g.judges();
       await page.reload();
-      await expect(section.getByRole("alert")).toHaveCount(0);
+      await expect(page.locator("main").getByRole("alert")).toHaveCount(0);
       await g.asks("在吗");
       await g.asks("发布到哪一步了", "oc_kept");
       await expect.poll(() => heard("发布到哪一步了")).toBe(1);
       expect(heard("在吗")).toBe(0);
       expect((await (await request.get("/api/v1/threads?groups=only")).json()).threads ?? []).toHaveLength(1);
 
-      await ops.getByRole("button", { name: "打开" }).click();
+      await expect(answers(ops)).not.toBeChecked();
+      await answers(ops).click();
       await expect(ops).toContainText("@ 它就回答");
       await page.reload();
       await expect(ops).toContainText("@ 它就回答");
-      await expect(kept).toContainText("今天1 次");
-      await expect(kept).toContainText("近 7 天1 次");
+      await expect(kept).toContainText("今天 1 次");
+      await expect(kept).toContainText("近 7 天 1 次");
       await ops.scrollIntoViewIfNeeded();
       await capture(page, "groups-open");
       expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBe(0);
@@ -68,22 +79,27 @@ for (const width of [390, 1440]) {
       await expect.poll(() => heard("灰度到第几批")).toBe(1);
 
       // 没有 @ 也答：默认关着，打开写明要的权限，刷新还在。
-      const joins = ops.getByRole("switch", { name: "没有 @ 也答" });
+      const joins = page.getByRole("switch", { name: "没有 @ 也答" });
+      const pane = await inside(page, ops);
       await expect(joins).not.toBeChecked();
-      await expect(ops).not.toContainText("im:message.group_msg");
+      await expect(pane).not.toContainText("im:message.group_msg");
       await joins.click();
       await expect(joins).toBeChecked();
-      await expect(ops).toContainText("im:message.group_msg");
+      await expect(pane).toContainText("im:message.group_msg");
       await page.reload();
+      await expect(ops).toContainText("没有 @ 也答");
+      await inside(page, kept);
+      await expect(joins).not.toBeChecked();
+      await leave(page);
+      await inside(page, ops);
       await expect(joins).toBeChecked();
-      await expect(kept.getByRole("switch")).not.toBeChecked();
-      await ops.scrollIntoViewIfNeeded();
       await capture(page, "groups-unasked");
       expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBe(0);
       await joins.click();
       await expect(joins).not.toBeChecked();
+      await leave(page);
 
-      await ops.getByRole("button", { name: "关掉这个群" }).click();
+      await answers(ops).click();
       await expect(ops).toContainText("关着");
       await expect(kept).toContainText("@ 它就回答");
       await g.asks("还在吗");
@@ -101,14 +117,14 @@ for (const width of [390, 1440]) {
     }
   });
 
-  test(width + "px 没填本人账号时渠道页说清谁都不理，私聊一句就能认领", async ({ page, request }) => {
+  test(width + "px 没填本人账号时连接页说清谁都不理，私聊一句就能认领", async ({ page, request }) => {
     // Saved but never started, so nothing here connects to Feishu.
     const saved = await request.put(feishu + "config", {
       data: { mode: "ws", app_id: "cli_sandbox", app_secret: "sandbox", display_name: "回归机器人" },
     });
     expect(saved.ok()).toBeTruthy();
     await page.setViewportSize({ width, height: 900 });
-    await page.goto("/channels");
+    await page.goto("/settings?section=feishu");
     const warning = page.getByText("没填你的飞书账号，机器人现在谁都不理");
     await expect(warning).toBeVisible();
     const mine = page.getByRole("button", { name: "这是我" });
@@ -136,13 +152,14 @@ for (const width of [390, 1440]) {
       const sent = route.request().method() === "PUT" && { ...route.request().postDataJSON(), start_now: false };
       return route.continue(sent ? { postData: JSON.stringify(sent) } : {});
     });
-    await page.getByRole("button", { name: "编辑配置" }).click();
+    await page.getByRole("button", { name: "回归机器人，更多操作" }).click();
+    await page.getByRole("menuitem", { name: "编辑配置" }).click();
     await page.getByLabel("App ID").fill("cli_another");
     await page.getByRole("button", { name: /保存并启动/ }).click();
     await expect(warning).toBeVisible();
   });
 
-  test(width + "px 换过机器人后本人也被拒，渠道页说清并能改成新账号，再换接法会重新问", async ({ page, request }) => {
+  test(width + "px 换过机器人后本人也被拒，连接页说清并能改成新账号，再换接法会重新问", async ({ page, request }) => {
     const mock = createServer((_, res) => {
       res.setHeader("content-type", "application/json");
       res.end(JSON.stringify({ messages: [] }));
@@ -164,7 +181,7 @@ for (const width of [390, 1440]) {
         return (await res.json()).thread_id;
       };
       await page.setViewportSize({ width, height: 900 });
-      await page.goto("/channels");
+      await page.goto("/settings?section=feishu");
       const refused = page.getByRole("alert").filter({ hasText: "有人私聊机器人，它没有回答" });
       await expect(page.getByText("ou_last_••••0001")).toBeVisible();
       await expect(refused).toHaveCount(0);
@@ -183,10 +200,11 @@ for (const width of [390, 1440]) {
         const sent = route.request().method() === "PUT" && { ...route.request().postDataJSON(), start_now: false };
         return route.continue(sent ? { postData: JSON.stringify(sent) } : {});
       });
-      await page.getByRole("button", { name: "编辑配置" }).click();
-      await page.getByText(/高级：接入模式/).click();
+      await page.getByRole("button", { name: "Alex 飞书机器人，更多操作" }).click();
+      await page.getByRole("menuitem", { name: "编辑配置" }).click();
+      // It is not the usual way in, so that part is open already.
       await page.getByRole("combobox", { name: "运行模式" }).click();
-      await page.getByRole("option", { name: /lark_cli/ }).click();
+      await page.getByRole("option", { name: /lark-cli/ }).click();
       await page.getByRole("button", { name: /保存并启动/ }).click();
       await expect(page.getByText("没填你的飞书账号，机器人现在谁都不理")).toBeVisible();
       expect((await (await request.get(feishu + "config")).json()).owner_open_id ?? "").toBe("");
@@ -201,19 +219,23 @@ test("个人档案和群发言身份分开，静默选择刷新后仍生效", as
   try {
     for (const width of [390, 1440]) {
       await page.setViewportSize({ width, height: 880 });
-      await page.goto("/channels");
-      await page.getByText("个人飞书档案", { exact: true }).click();
+      await page.goto("/settings?section=mine");
+      await expect(page.getByText("和机器人的群聊权限分开", { exact: false })).toBeVisible();
+      await page.getByRole("button", { name: "加一个来源" }).click();
       await expect(page.getByLabel("采集设备")).toBeVisible();
       await expect(page.getByRole("button", { name: "核对授权范围" })).toBeDisabled();
-      await expect(page.getByText("个人资料保存在 Hub", { exact: false })).toBeVisible();
-      const voice = page.locator("[data-group=oc_ops] select");
-      await voice.selectOption("silent");
-      await expect(page.locator("[data-group=oc_ops]")).toContainText("全群静默");
+      await page.goto("/settings?section=groups");
+      const row = page.locator("[data-group=oc_ops]"), voice = page.getByRole("combobox", { name: "本群发言身份" });
+      await inside(page, row);
+      await pickFrom(page, "本群发言身份", "所有机器人静默");
+      await expect(row).toContainText("全群静默");
       await page.reload();
-      await expect(voice).toHaveValue("silent");
+      await inside(page, row);
+      await expect(voice).toHaveText("所有机器人静默");
       await g.asks("不要在这里说话");
-      await voice.selectOption("only");
-      await expect(voice).toHaveValue("only");
+      await pickFrom(page, "本群发言身份", "仅此机器人");
+      await expect(voice).toHaveText("仅此机器人");
+      await expect(row).not.toContainText("全群静默");
       await capture(page, "feishu-voice-" + width);
     }
     expect(g.said.join()).not.toContain("不要在这里说话");
@@ -222,23 +244,26 @@ test("个人档案和群发言身份分开，静默选择刷新后仍生效", as
   }
 });
 
-test("英文渠道页开启免提及后仅当前群生效，刷新后可关闭", async ({ page, request }) => {
+test("英文群聊页开启免提及后仅当前群生效，刷新后可关闭", async ({ page, request }) => {
   await useEnglish(request);
   const g = await group(request, { open: ["oc_kept", "oc_ops"] });
   try {
-    await page.goto("/channels");
+    await page.goto("/settings?section=groups");
     const area = page.getByRole("region", { name: "Groups it answers in" });
-    const toggle = (id) => area.locator("[data-group=" + id + "]").getByRole("switch", { name: "Answer without a mention" });
-    await toggle("oc_ops").click();
-    await expect(toggle("oc_ops")).toBeChecked();
+    const row = (id) => area.locator("[data-group=" + id + "]"), toggle = page.getByRole("switch", { name: "Answer without a mention" });
+    await inside(page, row("oc_ops"));
+    await toggle.click();
+    await expect(toggle).toBeChecked();
     await page.reload();
-    await expect(toggle("oc_ops")).toBeChecked();
-    await expect(toggle("oc_kept")).not.toBeChecked();
-    await expect(area).toContainText("im:message.group_msg");
-    await toggle("oc_ops").scrollIntoViewIfNeeded();
+    await inside(page, row("oc_kept"));
+    await expect(toggle).not.toBeChecked();
+    await leave(page);
+    await inside(page, row("oc_ops"));
+    await expect(toggle).toBeChecked();
+    await expect(page.getByRole("dialog")).toContainText("im:message.group_msg");
     await capture(page, "unasked-en");
-    await toggle("oc_ops").click();
-    await expect(toggle("oc_ops")).not.toBeChecked();
+    await toggle.click();
+    await expect(toggle).not.toBeChecked();
   } finally {
     g.close();
   }
@@ -249,11 +274,9 @@ test("OpenLark 来源选择只显示本机登记的名称，未授权不归档",
   page.on("request", req => {
     if (req.url().endsWith(feishu + "personal")) calls.push(req.postDataJSON().Action);
   });
-  await page.goto("/channels");
-  await page.getByText("个人飞书档案", { exact: true }).click();
-  const device = page.getByLabel("采集设备");
-  await expect(device.locator("option").nth(1)).toBeAttached();
-  await device.selectOption({ index: 1 });
+  await page.goto("/settings?section=mine");
+  await page.getByRole("button", { name: "加一个来源" }).click();
+  await pickFrom(page, "采集设备", "local");
   await expect(page.getByText("这台设备还没有只读来源", { exact: false })).toBeVisible();
   await expect(page.getByText(/登记 LarkAgentX 只读插件/)).toBeVisible();
   const dir = join(hubHome, "nodes", "local");
@@ -262,15 +285,15 @@ test("OpenLark 来源选择只显示本机登记的名称，未授权不归档",
     { Name: "OpenLark 试点", Provider: "openlark", TokenFile: "missing-reader.token", URL: "ws://127.0.0.1:1/v0/agent" },
   ]), { mode: 0o600 });
   await page.getByRole("button", { name: "重新查找" }).click();
-  const source = page.getByLabel("来源名称");
+  const source = page.getByRole("combobox", { name: "来源名称" });
   await expect(source).toBeEnabled();
-  await source.selectOption("OpenLark 试点");
+  await pickFrom(page, "来源名称", "OpenLark 试点");
   expect(calls).not.toContain("preview");
   await page.getByRole("button", { name: "核对授权范围" }).click();
   await expect(page.getByText("设备离线、来源未授权或账号已变化", { exact: false })).toBeVisible();
   await expect(page.getByText("确认并开启归档")).toHaveCount(0);
   await expect(page.locator("body")).not.toContainText("missing-reader.token");
-  await source.selectOption("LarkAgentX");
+  await pickFrom(page, "来源名称", "LarkAgentX");
   await expect(page.getByText("设备离线、来源未授权或账号已变化", { exact: false })).toHaveCount(0);
   await page.getByRole("button", { name: "核对授权范围" }).click();
   await expect(page.getByText("设备离线、来源未授权或账号已变化", { exact: false })).toBeVisible();
@@ -292,15 +315,15 @@ test("OpenLark 分开显示实时进度和历史核对，明确缺口后仍暂�
   await page.route("**/api/v1/channels/feishu/personal", route => route.fulfill({ json: { Sources: [fixture], Devices: [] } }));
   for (const width of [390, 1440]) {
     await page.setViewportSize({ width, height: 860 });
-    await page.goto("/channels");
-    await page.getByText("个人飞书档案", { exact: true }).click();
+    await page.goto("/settings?section=mine");
+    await page.getByRole("button", { name: "打开 个人试点" }).click();
     await expect(page.getByText("来源记录有缺口，自动处理已暂停。")).toBeVisible();
-    await page.getByText("同步与缺口核对", { exact: true }).click();
+    await page.getByRole("button", { name: "同步与缺口核对" }).click();
     await expect(page.getByText("9007199254740993 至 9007199254740994", { exact: false })).toBeVisible();
     await expect(page.getByText("正在补历史，已保存 3 页。")).toBeVisible();
     await expect(page.getByText("读取 17 条记录", { exact: false })).toBeVisible();
     await expect(page.getByText("自动处理将保持暂停", { exact: false })).toBeVisible();
-    expect(await page.locator("main").evaluate(el => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
+    expect(await page.getByRole("dialog").evaluate(el => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
     await capture(page, "openlark-recovery-" + width);
   }
 });
@@ -346,12 +369,12 @@ test("在线查询和本地档案分开，私有知识须经本人核对且可�
   for (const width of [390, 1440]) {
     actions.length = 0;
     await page.setViewportSize({ width, height: 870 });
-    await page.goto("/channels");
-    await page.getByText("个人飞书档案", { exact: true }).click();
+    await page.goto("/settings?section=mine");
+    await page.getByRole("button", { name: "打开 OpenLark 试点" }).click();
     await page.getByRole("button", { name: "查档案", exact: true }).click();
     await expect(page.getByText(local.Text, { exact: true })).toBeVisible();
     expect(actions).not.toContain("online");
-    await page.getByText("在线搜索 · OpenLark MCP", { exact: true }).click();
+    await page.getByRole("button", { name: "在线搜索 · OpenLark MCP" }).click();
     await page.getByLabel("会话编号", { exact: true }).fill("123");
     await page.getByLabel("在线关键词").fill("演练");
     await page.getByRole("button", { name: "在线查询", exact: true }).click();
@@ -418,37 +441,42 @@ test("OpenLark 多委托先预演，再启用，接手一条不影响另一条",
   for (const width of [390, 1440]) {
     activation.length = 0;
     await page.setViewportSize({ width, height: 900 });
-    await page.goto("/channels");
-    await page.getByText("个人飞书档案", { exact: true }).click();
-    await page.getByLabel("执行设备", { exact: true }).selectOption("local");
+    await page.goto("/settings?section=mine");
+    await page.getByRole("button", { name: "打开 工作" }).click();
+    await pickFrom(page, "执行设备", "测试设备");
     await page.getByRole("button", { name: "查档案", exact: true }).click();
     await page.getByRole("button", { name: "跟进这个人在本会话的新消息" }).click();
     await page.getByLabel("事项名称").fill("变更窗口");
-    await page.getByLabel("执行档案").selectOption("profile");
+    await pickFrom(page, "执行档案", "值班助理");
     await page.getByLabel("拟稿要求").fill("检查变更风险");
-    await page.getByLabel("执行次数").selectOption("repeat");
+    await pickFrom(page, "跟进范围", "仅当前话题");
+    await page.getByRole("radio", { name: "持续跟进" }).click();
     await page.getByLabel("每小时上限").fill("2");
     const preview = page.getByRole("button", { name: "预演匹配" });
     const enable = page.getByRole("button", { name: "确认委托拟稿" });
     await preview.click();
     await expect(page.getByText("最近 10 条里有 2 条符合范围。", { exact: false })).toBeVisible();
     await page.getByLabel("拟稿要求").fill("检查变更风险和恢复条件");
-    await expect(enable).toHaveCount(0);
+    await expect(enable).toBeDisabled();
+    await expect(page.getByText("条符合范围。", { exact: false })).toHaveCount(0);
     expect(activation).toEqual([]);
     await preview.click();
     await enable.click();
     const list = page.getByRole("region", { name: "场景委托" });
-    await expect(list.getByRole("article")).toHaveCount(2);
+    await expect(list.getByRole("listitem")).toHaveCount(2);
     expect(activation).toEqual(["k2"]);
     await page.reload();
-    await page.getByText("个人飞书档案", { exact: true }).click();
-    await expect(list.getByRole("article")).toHaveCount(2);
-    expect(await page.locator("main").evaluate(el => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
-    await list.getByRole("article").filter({ hasText: "变更窗口" }).getByText("处理记录").click();
-    await expect(list.getByText("仅供本人核对的建议", { exact: false })).toBeVisible();
+    await page.getByRole("button", { name: "打开 工作" }).click();
+    await expect(list.getByRole("listitem")).toHaveCount(2);
+    expect(await page.getByRole("dialog").evaluate(el => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
+    await list.getByRole("listitem").filter({ hasText: "变更窗口" }).getByRole("button", { name: "看「变更窗口」的处理记录" }).click();
+    const done = page.getByRole("dialog", { name: "变更窗口", exact: true });
+    await expect(done.getByText("仅供本人核对的建议", { exact: false })).toBeVisible();
     await capture(page, "openlark-delegation-" + width);
-    await list.getByRole("article").filter({ hasText: "变更窗口" }).getByRole("button", { name: "接手并停止" }).click();
-    await expect(list.getByRole("article")).toHaveCount(1);
+    await page.keyboard.press("Escape");
+    await expect(done).toHaveCount(0);
+    await list.getByRole("listitem").filter({ hasText: "变更窗口" }).getByRole("button", { name: "接手并停止" }).click();
+    await expect(list.getByRole("listitem")).toHaveCount(1);
     await expect(list).toContainText("周报");
   }
 });
@@ -471,15 +499,17 @@ test("LarkAgentX 核对后才归档，重复消息只保留一条，未授权不
       expect.poll(() => stat(join(dir, "lx.sock")).then(s => s.isSocket(), () => false)).toBe(true),
       once(proc, "exit").then(([code]) => { throw new Error(`LarkAgentX fixture exited before startup (${code})`); }),
     ]);
-    await page.goto("/channels");
-    await page.getByText("个人飞书档案", { exact: true }).click();
-    await page.getByLabel("采集设备").selectOption({ index: 1 });
-    await page.getByLabel("来源名称").selectOption("LarkAgentX");
+    await page.goto("/settings?section=mine");
+    await page.getByRole("button", { name: "加一个来源" }).click();
+    await pickFrom(page, "采集设备", "local");
+    await pickFrom(page, "来源名称", "LarkAgentX");
     await page.getByRole("button", { name: "核对授权范围" }).click();
     await expect(page.getByText(/LarkAgentX 只接收开启后的消息/)).toBeVisible();
-    await expect(page.getByText(/tenant \/ me · room/)).toBeVisible();
+    await expect(page.getByRole("dialog")).toContainText("tenant / me");
+    await expect(page.getByRole("dialog")).toContainText("room");
     await expect(page.getByLabel("搜索个人档案")).toHaveCount(0);
     await page.getByRole("button", { name: "确认并开启归档" }).click();
+    await page.getByRole("button", { name: "打开 LarkAgentX" }).click();
     await expect(page.getByText(/LarkAgentX 实时消息/)).toBeVisible();
     await expect(page.getByText(/在线搜索 · OpenLark/)).toHaveCount(0);
     await expect(async () => {
@@ -488,7 +518,7 @@ test("LarkAgentX 核对后才归档，重复消息只保留一条，未授权不
     }).toPass({ timeout: 15000 });
     await expect(page.getByText("fixture-excluded")).toHaveCount(0);
     await expect(page.getByText("提炼这条记录")).toHaveCount(0);
-    await page.getByRole("button", { name: "暂停采集并停止规则" }).click();
+    await page.getByRole("switch", { name: "收新消息" }).click();
     await expect(page.getByText(/采集已暂停/)).toBeVisible();
   } finally {
     if (proc.exitCode === null && proc.kill()) await once(proc, "exit");

@@ -127,7 +127,7 @@ test("模型和飞书从设置进得去，左栏收着也能回到设置", async
   await page.goto("/settings?section=profile");
   await expect(page.getByLabel("我的称呼")).toBeVisible();
   await page.keyboard.press("Control+b");
-  for (const [name, path] of [["模型", "/models"], ["飞书", "/channels"]]) {
+  for (const [name, path] of [["模型", "/settings?section=tiers"], ["飞书", "/settings?section=feishu"]]) {
     await chooseSetting(page, name);
     await expect(page).toHaveURL(path);
     await button(page, "打开左侧栏").click();

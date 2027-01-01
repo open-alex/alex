@@ -263,7 +263,7 @@ export function Composer({ id, onSend, sendLabel = t`发送`, placeholder, permi
         {choice.useDefault && <button type="button" className="hm-note underline" onClick={() => choose(EMPTY_OVERRIDE)}>{t`取消这次切换`}</button>}
         <div className="hm-extra">
           {blocked && <p role="alert" data-unavailable-choice className="hm-note hm-warn">
-            {noChoice ? t`这一档的候选都已移除，请换一档或手选执行器和模型。` : t`当前执行器或模型不可用，请换一个或到模型页恢复。`}
+            {noChoice ? t`这一档的候选都已移除，请换一档或手选执行器和模型。` : t`当前执行器或模型不可用，请换一个或到设置里恢复。`}
           </p>}
           {refused && <HostChoices conflict={refused} disabled={shut || !files.ready || !written} cancel={() => {
             drop(c.lost.box!.number);
@@ -614,7 +614,7 @@ function Model({ frame, models, refused, usual, value, onPick, blocked, noDefaul
     <Menu {...frame} title={t`模型和思考强度`} role="dialog" wide>
       <ModelPicker models={rows} value={chosen} onPick={onPick} search={search} onSearch={setSearch}
         suggested={wrong ? undefined : !typed ? chosen : shown.length === 1 ? shown[0]!.id : typed}
-        notice={wrong ? t`这个模型已移除，请换一个或到模型页恢复。` : undefined}
+        notice={wrong ? t`这个模型已移除，请换一个或到设置里恢复。` : undefined}
         efforts={["", ...efforts].map((id) => ({ id, label: effortShort(id) }))} effort={effort} onEffort={onEffort}
         source={source} typeFirst={!phone}>
         {children}

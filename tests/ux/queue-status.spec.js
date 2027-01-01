@@ -1,4 +1,5 @@
 import { test, expect, capture } from "./fixture.js";
+import { inGroup, nextStep, openedItem, openItem } from "./items.js";
 import { asks } from "./tools.js";
 
 for (const width of [1440, 390]) {
@@ -13,27 +14,28 @@ for (const width of [1440, 390]) {
         await page.locator("textarea:visible").fill(text);
         await page.getByRole("button", { name: "发送消息", exact: true }).click();
       };
-      const row = (lane) => page.locator(`[data-progress-lane=${lane}] article`).filter({ hasText: "核对文档" });
+      const open = (state) => openItem(page, "核对文档", { state });
       await page.goto("/c");
       await send(asks("等依赖升级做完再核对文档", "wait", { until: "conversation", thread_id, then: "核对文档" }));
       await expect(page.locator("[data-wait-context=waiting]:visible").first()).toBeVisible();
-      await page.goto("/progress");
-      await row("waiting").getByRole("button", { name: "取消等待", exact: true }).click();
+      await open("wait");
+      await nextStep(page).getByRole("button", { name: "取消等待", exact: true }).click();
       await page.getByRole("button", { name: "确认取消等待", exact: true }).click();
-      await expect(row("owner")).toContainText("等待已取消");
-      await row("owner").getByRole("link", { name: "打开对话" }).click();
+      await expect(openedItem(page), "就在这里变").toHaveAttribute("data-state", "you");
+      await expect(nextStep(page)).toContainText("等待已取消");
+      await nextStep(page).getByRole("link", { name: "打开对话" }).click();
       await send("日志在哪");
       await expect(page.getByText("ack: 日志在哪").first()).toBeVisible();
-      await page.goto("/progress");
-      await expect(row("owner")).toContainText("没做完");
-      await expect(row("done")).toHaveCount(0);
+      await open("you"); // 停在那里等他拿主意，写着没做完
+      await expect(openedItem(page)).toContainText("没做完");
+      await expect(inGroup(page, "done").filter({ hasText: "核对文档" })).toHaveCount(0);
       await capture(page, "unfinished");
-      await row("owner").getByRole("link", { name: "打开对话" }).click();
+      await nextStep(page).getByRole("link", { name: "打开对话" }).click();
       await send("继续");
       await expect(page.getByText("ack: 继续").first()).toBeVisible();
-      await page.goto("/progress");
-      await expect(row("done")).toContainText("已回复，结果在原对话里");
-      await expect(row("owner")).toHaveCount(0);
+      await open("done");
+      await expect(openedItem(page)).toContainText("已回复，结果在原对话里");
+      for (const state of ["you", "stuck", "review"]) await expect(inGroup(page, state).filter({ hasText: "核对文档" })).toHaveCount(0);
     });
   });
 }

@@ -89,7 +89,6 @@ for (const width of [390,1440]) {
       await dialog.getByRole("button",{name:"关闭",exact:true}).last().click();
       await expect(dialog).toHaveCount(0);
       close.push(await attach(site,device,{...old,active_session_ids:["busy"]},accept));
-      await page.getByRole("link", { name: "设备详情" }).click();
       await expect(page).toHaveURL(/\/nodes\/nod_/);
       await expect(action).toHaveText("升级");
       await action.click();

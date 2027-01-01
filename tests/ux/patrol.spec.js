@@ -1,4 +1,5 @@
 import { test, expect, visit, capture, settledPanel } from "./fixture.js";
+import { openedItem } from "./items.js";
 
 test.use({ entry: "domain" });
 
@@ -169,11 +170,11 @@ test("失败记录定位原回执，两页同时保存只有一个事项，不�
   await baseline(page);
   await row(page).getByRole("link", { name: "看事项" }).click();
   await expect(page).toHaveURL("/missions/" + id);
-  await expect(page.locator("main")).toContainText("模型服务出错");
+  await expect(openedItem(page)).toContainText("模型服务出错");
   await proof(page, "diagnosis-mission", page.locator("main"));
   await site.restart();
   await page.reload();
-  await expect(page.locator("main")).toContainText("模型服务出错");
+  await expect(openedItem(page)).toContainText("模型服务出错");
   await verifyMission(request, id, original);
   await page.goto("/health");
   await baseline(page);

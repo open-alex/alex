@@ -1,6 +1,7 @@
 import { test, expect, capture, settledPanel } from "./fixture.js";
 import { openBar } from "./home.js";
 import { asks } from "./tools.js";
+import { inGroup, nextStep, openItem, part } from "./items.js";
 
 test.use({ entry: "domain", sealed: true });
 
@@ -220,18 +221,37 @@ for (const width of [1440, 390]) {
     // Both progress views must provide the same controls.
     if (width === 1440) expect((await request.put("/api/v1/desk", { data: { on: true } })).ok()).toBeTruthy();
     await page.goto("/progress?show=owner");
-    const group = page.locator("[data-progress-group=owner]");
-    const row = await check(group);
-    await expect(group.locator("h2")).toContainText("1");
-    await expect(page.locator("[data-progress-group=done]")).toHaveCount(0);
+    const listed = inGroup(page, "you");
+    await expect(listed).toHaveCount(1);
+    // 改口的三轮是一件，没订的音响是另一件，在「没做完」里。页签上的数是列着的行数。
+    await expect(inGroup(page, "stuck")).toHaveText(/预订展厅音响/);
+    await expect(page.getByRole("tab", { name: /^要你处理/ })).toHaveText("要你处理2");
+    await openItem(page, "先核实开放日", { view: "all", state: "you" });
+    await expect(inGroup(page, "done").filter({ hasText: "开放日" })).toHaveCount(0);
+    const row = nextStep(page);
+    await expect(row).toContainText(quote);
+    await expect(row.locator("[data-waited]")).toHaveAttribute("datetime", first.since);
+    await expect(row.getByRole("link", { name: "去对话里答复" })).toHaveAttribute("href", "/c/" + tid + "?reply=" + item.reply);
+    for (const name of ["完成", "放下"]) await expect(button(row, name)).toBeVisible();
+    await button(row, "其他处理").click();
+    await expect(page.getByRole("menuitem", { name: "继续" })).toBeVisible();
+    await page.keyboard.press("Escape");
     await capture(page, "progress-" + width);
-    await row.locator("summary").click();
-    await button(row, "拆开").click();
-    await expect(group.locator("[data-remainder]")).toHaveCount(2);
-    await button(group.locator("[data-remainder]").filter({ hasText: "决定展览日期" }), "放下").click();
-    await expect(group.locator("[data-remainder]")).toHaveCount(1);
-    await button(group, "完成").click();
-    await expect(group.locator("[data-remainder]")).toHaveCount(0);
+    const talk = await part(page, "对话与来源");
+    await expect(talk).toContainText("展览筹备");
+    await expect(talk).toContainText("决定展览日期");
+    await button(talk, "拆开").click();
+    await page.goto("/missions");
+    await expect(listed).toHaveCount(2);
+    await openItem(page, "决定展览日期", { view: "mine", state: "you" });
+    await button(nextStep(page), "放下").click();
+    await page.goto("/missions");
+    await expect(listed).toHaveCount(1);
+    await listed.getByRole("button").click();
+    await button(nextStep(page), "完成").click();
+    await page.goto("/missions");
+    await expect(page.getByRole("tab", { name: /^要你处理/ })).toBeVisible();
+    await expect(listed).toHaveCount(0);
     expect((await read()).map(x => x.title).sort()).toEqual(["核实可用日期", "预订展厅音响"].sort());
   });
 }
@@ -268,10 +288,12 @@ for (const width of [1440, 390]) {
     await capture(page, "owner-home-" + width);
     await check(await home());
     await page.goto("/progress?show=owner");
-    const group = page.locator("[data-progress-group=owner]");
-    await check(group);
+    const listed = inGroup(page, "you");
+    await expect(listed).toHaveCount(1);
+    await expect(listed).toContainText("确认展览预算");
     await page.reload();
-    await check(group);
+    await expect(listed).toHaveCount(1);
+    await expect(listed).toContainText("确认展览预算");
     await capture(page, "owner-progress-" + width);
   });
 }

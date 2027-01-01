@@ -1,20 +1,34 @@
 import { t } from "@lingui/core/macro";
+import type { HubStatus, NodeInfo, VersionInfo } from "@/api/client";
+import { Text } from "@/components/kit/layout";
+import type { Tone } from "@/components/kit/parts";
+import { HARNESS_DISPLAY } from "@/components/brand/ProductLogo";
+import { healthBadgeMeta } from "@/components/models/modelUtils";
 import { language, locale } from "@/i18n";
-import type { NodeInfo, VersionInfo } from "@/api/client";
-import { NodeRestart } from "./NodeRestart";
-import { NodeUpgrade } from "./NodeUpgrade";
-import { Badge } from "@/components/affect/badge-clean";
+import { upgrading } from "./NodeUpgrade";
 
 export const cannotConnect = (node: NodeInfo) => Boolean(node.Refused && !node.Refused.Stranger);
+export const busy = (n: NodeInfo) => n.Status === "online" && (n.ActiveSlots ?? 0) > 0;
+export const runnerName = (id: string) => HARNESS_DISPLAY[id]?.label ?? id;
+export const nodeAt = (id: string) => "/nodes/" + encodeURIComponent(id);
 
-export function NodeState({ node, className }: { node: NodeInfo; className?: string }) {
-  const online = node.Status === "online";
-  const barred = cannotConnect(node);
-  return (
-    <Badge size="sm" tone={online ? "success" : barred ? "warning" : "neutral"} dot className={className}>
-      {online ? t`在线` : barred ? t`连不上` : t`离线`}
-    </Badge>
-  );
+/** 这台设备现在怎样：一个记号，一个词。 */
+export function nodeState(n: NodeInfo): { tone: Tone; name: string } {
+  if (upgrading(n)) return { tone: "live", name: n.Upgrade?.restart ? t`正在重启` : t`正在升级` };
+  if (cannotConnect(n)) return { tone: "warn", name: t`连不上` };
+  if (n.Status !== "online") return { tone: "faint", name: t`离线` };
+  if (busy(n)) return { tone: "live", name: t`运行中` };
+  return { tone: "good", name: n.ActiveSlots === 0 ? t`空闲` : t`在线` };
+}
+
+/** 要本人去看一眼的事，一行里说得下的那么一句。没有就是空的。 */
+export function nodeConcern(n: NodeInfo): string {
+  if (n.Upgrade?.state === "failed") return n.Upgrade.restart ? t`上次没有重启成` : t`上次升级没有成`;
+  if (n.Upgrade?.state === "timeout") return t`重启后还没连回来`;
+  if (n.Status !== "online") return "";
+  const ill = n.Harnesses?.map((h) => ({ h, meta: healthBadgeMeta(h.Health, true, h.Status) })).find(({ meta }) => meta.tone === "warning" || meta.tone === "danger");
+  if (ill) return `${runnerName(ill.h.Harness)} · ${ill.meta.label}`;
+  return n.Service === "none" ? t`关掉终端就会断开` : "";
 }
 
 export function buildLabel(version: string, commit?: string): string {
@@ -51,29 +65,23 @@ export function startTime(at: string): string {
 }
 
 /** Since when the program on a device is up. One that is away may have been started again since it said so. */
-function NodeStarted({ node, className }: { node: NodeInfo; className: string }) {
-  if (!node.StartedAt && !node.Version && node.Status !== "online") return null; // it may never have come, see versionHint
+export function startedWords(node: NodeInfo): string {
+  if (!node.StartedAt && !node.Version && node.Status !== "online") return ""; // it may never have come, see versionHint
   const at = node.StartedAt && startTime(node.StartedAt);
+  return !at ? t`没有上报程序启动时间` : node.Status === "online" ? t`程序 ${at} 启动` : t`上次连上时，程序是 ${at} 启动的`;
+}
+
+/** Which build runs there and, when it is not this one, how it differs. */
+export function NodeVersion({ node, alex }: { node: NodeInfo; alex?: VersionInfo }) {
+  const hint = versionHint(node, alex), loud = node.Status === "online" || !!node.Refused;
   return (
-    <div className={`text-[11px] text-[var(--ink-3)] ${className}`} data-node-started={node.Name}>
-      {!at ? t`没有上报程序启动时间` : node.Status === "online" ? t`程序 ${at} 启动` : t`上次连上时，程序是 ${at} 启动的`}
-    </div>
+    <Text size="xs" data-node-version={node.Name}>
+      {node.Version ? buildLabel(node.Version, node.Commit) : t`版本未知`}
+      {hint && <Text size="xs" tone={loud ? "warn" : "soft"}>{language === "en" ? ", " : "，"}{hint}</Text>}
+    </Text>
   );
 }
 
-export function NodeVersion({ node, alex, className = "" }: { node: NodeInfo; alex?: VersionInfo; className?: string }) {
-  const hint = versionHint(node, alex);
-  return (
-    <>
-      <div className={`text-[11px] text-[var(--ink-3)] ${className}`} data-node-version={node.Name}>
-        {node.Version ? buildLabel(node.Version, node.Commit) : t`版本未知`}
-        {hint && (
-          <span className={node.Status === "online" || node.Refused ? "text-[var(--attention-fg)]" : ""}>{language === "en" ? ", " : "，"}{hint}</span>
-        )}
-      </div>
-      <NodeStarted node={node} className={className} />
-      <NodeUpgrade node={node} current={!!alex && node.Version === alex.version && node.Commit === alex.commit && node.Status === "online"} />
-      <NodeRestart node={node} />
-    </>
-  );
-}
+/** Alex 自己从什么时候起是这一版，这次又是什么时候起的。 */
+export const hubStarted = ({ started_at: started, version_since: since }: HubStatus) =>
+  !started ? "—" : since ? t`这一版 ${startTime(since)} 换上，这次 ${startTime(started)} 启动。` : t`这次 ${startTime(started)} 启动。`;

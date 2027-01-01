@@ -1,4 +1,5 @@
 import { test, expect, settledPanel, capture, visit, wear } from "./fixture.js";
+import { inspectRepository, leaveRepository, repositoryMenu } from "./node-list.js";
 import { execFileSync } from "node:child_process";
 import { join } from "node:path";
 import { readFile, rename, writeFile } from "node:fs/promises";
@@ -28,42 +29,35 @@ for (const width of [390, 1440]) {
       await expect(page.getByRole("link", { name: "管理仓库" })).toHaveCount(0);
       await visit(page, "仓库");
       await expect(page.locator("main").getByRole("button", { name: "新建项目" })).toHaveCount(0);
-      await expect(page).toHaveURL("/repositories");
-      await click("扫描设备");
+      await expect(page).toHaveURL("/nodes?view=repo");
+      await click("扫描仓库");
       await click("扫描并更新清单");
       await expect(page.getByText(/3 个仓库 · 4 个工作目录/)).toBeVisible();
-      const a = page
-        .locator("article")
-        .filter({ hasText: "github.com/acme/ui" });
-      await a.locator("summary").click();
-      await expect(a.getByText(/github.com\/acme\/ui/)).toBeVisible();
-      await expect(a.locator("code")).toHaveCount(2);
-      await a.locator("summary").click();
-      await expect(page.getByText("参考原生会话工作目录")).toHaveCount(0);
-      await expect(a.locator("code").first()).toBeHidden();
+      const rows = page.locator("[data-repository-row]"), sheet = page.getByRole("dialog");
+      const a = rows.filter({ hasText: "github.com/acme/ui" }), other = rows.filter({ hasText: "github.com/other/ui" });
+      await expect(rows, "同一远端并成一行，同名的分开").toHaveCount(3);
+      await expect(a).toContainText("2 个目录");
+      await expect(page.getByText("参考各工具会话的工作目录")).toHaveCount(0);
       await expect(page.getByRole("checkbox")).toHaveCount(0);
       await capture(page, "map");
-      await a.getByRole("button").click();
-      const sheet = page.getByRole("dialog");
-      await expect(sheet).toContainText("main");
-      await expect(sheet).toContainText("Go");
-      await expect(sheet.locator("code")).toHaveCount(2);
-      await expect(page).toHaveURL(/repositories[?]repo=/);
+      const detail = await inspectRepository(page, a);
+      const facts = page.locator(".k-facts");
+      await expect(facts).toContainText("github.com/acme/ui");
+      await expect(detail).toContainText("main");
+      await expect(facts).toContainText("Go");
+      await expect(facts, "没有会话就不写").not.toContainText("会话");
+      await expect(detail.locator("[data-copy]")).toHaveCount(2);
+      await expect(page).toHaveURL(/\/nodes[?]view=repo&repo=/);
       await page.reload();
-      await expect(sheet).toContainText("github.com/acme/ui");
-      await settledPanel(sheet);
+      await expect(facts).toContainText("github.com/acme/ui");
       await capture(page, "detail");
-      await click("关闭详情");
+      await leaveRepository(page);
       await click("批量关联");
       await a.getByRole("checkbox").check();
-      await page
-        .locator("article")
-        .filter({ hasText: "github.com/other/ui" })
-        .getByRole("checkbox")
-        .check();
+      await other.getByRole("checkbox").check();
       await expect(page.getByText("已选 2 个仓库")).toBeVisible();
       await click("加入项目");
-      await sheet.getByRole("button", { name: "新建项目" }).click();
+      await sheet.getByRole("button", { name: "新建项目", exact: true }).click();
       await sheet.getByLabel("项目名称").fill("研发工作");
       await expect(sheet.getByRole("list", { name: "已选的地方" }).locator("[data-place]")).toHaveCount(2);
       await click("创建项目");
@@ -79,24 +73,23 @@ for (const width of [390, 1440]) {
       expect(list[0].folders, "同一个仓库在一台设备上只取一份").toHaveLength(2);
       await page.locator("main [data-place]").first().getByRole("button", { name: /更多操作$/ }).click();
       await page.getByRole("menuitem", { name: "打开仓库" }).click();
-      await expect(sheet.getByRole("link", { name: "研发工作" })).toBeVisible();
-      await click("关闭详情");
-      await expect(a.getByRole("link", { name: "研发工作" })).toBeVisible();
-      await a.getByRole("link", { name: "研发工作" }).click();
+      const used = detail.locator('[data-used-by="研发工作"]');
+      await expect(used).toBeVisible();
+      await leaveRepository(page);
+      await expect(a).toContainText("研发工作");
+      await inspectRepository(page, a);
+      await used.getByRole("button", { name: "研发工作", exact: true }).click();
       await expect(page).toHaveURL("/projects/" + list[0].id);
       await visit(page, "仓库");
-      await click("按项目");
-      await page.getByRole("button", { name: /研发工作.*2 个仓库/ }).click();
-      await expect(
-        page.locator("article").filter({ hasText: "主仓" }),
-      ).toHaveCount(1);
+      const by = (name) => page.getByRole("radio", { name, exact: true }).click();
+      await by("按项目");
+      await expect(page.getByRole("button", { name: /^研发工作\s*2$/ })).toHaveAttribute("aria-expanded", "true");
+      await expect(rows.filter({ hasText: "主仓" })).toHaveCount(1);
       await capture(page, "by-project");
-      await click("按设备");
-      await expect(
-        page.getByRole("button", { name: /local.*3 个仓库.*在线/ }),
-      ).toBeVisible();
+      await by("按设备");
+      await expect(page.getByRole("button", { name: /^local\s*3$/ })).toBeVisible();
       await page.getByLabel("搜索仓库").fill("acme");
-      await expect(page.locator("article")).toHaveCount(1);
+      await expect(rows).toHaveCount(1);
       await expect(a).toBeVisible();
       await expect(page.getByText(/3 个仓库 · 4 个工作目录/)).toBeVisible();
       await expect(
@@ -139,21 +132,23 @@ test("会话仓库只读识别需逐次授权，不能直接转为项目执行�
   const click = (name) =>
     page.getByRole("button", { name, exact: true }).click();
   await page.goto("/repositories");
-  await click("扫描设备");
-  await page.getByText("参考原生会话工作目录", { exact: true }).click();
+  await expect(page, "旧地址落到设备页的仓库里").toHaveURL("/nodes?view=repo");
+  await click("扫描仓库");
+  await page.getByRole("switch", { name: "参考各工具会话的工作目录" }).click();
   await click("扫描并更新清单");
-  await click("扫描设备");
-  await expect(page.getByText(/范围外会话 1/)).toBeVisible();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await click("扫描仓库");
+  await expect(page.getByText(/目录外还有 1 个会话/)).toBeVisible();
   await expect(
     page.getByText("personal-checkout", { exact: true }),
   ).toHaveCount(0);
-  await page.getByText("本次只读识别其他会话仓库", { exact: true }).click();
+  await page.getByRole("switch", { name: "这次也找授权目录外的会话仓库" }).click();
   await click("扫描并更新清单");
-  const row = page.locator("article").filter({ hasText: "personal-checkout" });
+  const row = page.locator("[data-repository-row]").filter({ hasText: "personal-checkout" });
   await expect(row).toContainText("仅发现");
-  await click("扫描设备");
+  await click("扫描仓库");
   await expect(
-    page.getByRole("switch", { name: "本次只读识别其他会话仓库" }),
+    page.getByRole("switch", { name: "这次也找授权目录外的会话仓库" }),
   ).not.toBeChecked();
   await click("取消");
   const endpoint = "/api/v1/projects/map",
@@ -179,11 +174,10 @@ test("会话仓库只读识别需逐次授权，不能直接转为项目执行�
   expect(
     await (await request.get("/api/v1/projects", { headers })).json(),
   ).toEqual([]);
-  await row.getByRole("button").click();
-  const editor = page.getByRole("dialog");
-  await expect(editor).toContainText("仅发现，未授权执行");
+  const detail = await inspectRepository(page, row), editor = page.getByRole("dialog");
+  await expect(detail).toContainText("仅发现，未授权执行");
   await click("加入项目");
-  await editor.getByRole("button", { name: "新建项目" }).click();
+  await editor.getByRole("button", { name: "新建项目", exact: true }).click();
   await editor.getByLabel("项目名称").fill("资料归档");
   await expect(editor.getByRole("list", { name: "已选的地方" })).toContainText("personal-checkout");
   await expect(editor.getByRole("list", { name: "已选的地方" })).toContainText("仅资料关联");
@@ -197,17 +191,17 @@ test("会话仓库只读识别需逐次授权，不能直接转为项目执行�
   expect(linked[0].repositories[0].metadata_only).toBe(true);
   expect(JSON.stringify(linked)).not.toContain(repo);
   await page.goto("/repositories");
-  await click("扫描设备");
+  await click("扫描仓库");
   await click("扫描并更新清单");
   await expect(page.getByText(/清单已更新/)).toBeVisible();
   await page.getByLabel("搜索仓库").fill("personal-checkout");
   await expect(row).toContainText("未扫描到");
-  await row.getByRole("button").click();
-  await expect(editor.locator("code")).toHaveCount(0);
-  await expect(editor.getByRole("button", { name: "加入项目" })).toBeDisabled();
-  await click("解除关联");
+  await inspectRepository(page, row);
+  await expect(detail.locator("[data-copy]")).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "加入项目", exact: true })).toBeDisabled();
+  await repositoryMenu(page, "资料归档", "解除关联");
   await click("确认解除");
-  await expect(page).toHaveURL("/repositories");
+  await expect(page).toHaveURL("/nodes?view=repo");
   await expect(row).toHaveCount(0);
   await expect(page.getByText("当前清单中没有此仓库。")).toHaveCount(0);
   const [after] = await (await request.get("/api/v1/projects", { headers })).json();
@@ -231,7 +225,7 @@ test.describe("按设备解除仓库关联", () => {
       await page.goto("/");
       await visit(page, "仓库");
       const click = (name) => page.getByRole("button", { name, exact: true }).click();
-      await click("扫描设备");
+      await click("扫描仓库");
       await click("扫描并更新清单");
       await expect(page.getByText("2 个仓库 · 3 个工作目录")).toBeVisible();
       const api = "/api/v1/projects";
@@ -253,16 +247,13 @@ test.describe("按设备解除仓库关联", () => {
       expect(original.folders.filter((f) => f.repository_id === app.ID)).toHaveLength(2);
       await rename(folders[2], folders[2] + "-moved");
       await page.reload();
-      await click("按设备");
+      await page.getByRole("radio", { name: "按设备", exact: true }).click();
       await page.getByLabel("搜索仓库").fill("team/app");
-      await page.locator("article").getByRole("button").click();
-      const sheet = page.getByRole("dialog");
-      const link = sheet.getByRole("group", { name: "研发" });
-      const unlink = link.getByRole("button", { name: "解除关联" });
-      await expect(unlink).toBeVisible();
-      await settledPanel(sheet);
+      const sheet = await inspectRepository(page, page.locator("[data-repository-row]"));
+      const link = sheet.locator('[data-used-by="研发"]'), rest = sheet.locator('[data-used-by="交付"]');
+      await expect(link).toBeVisible();
       await capture(page, "unlink");
-      await unlink.click();
+      await repositoryMenu(page, "研发", "解除关联");
       const confirm = page.getByRole("alertdialog");
       await expect(confirm).toContainText("从「研发」解除「app」的关联");
       await expect(confirm).toContainText("所有设备");
@@ -271,24 +262,24 @@ test.describe("按设备解除仓库关联", () => {
       await click("取消");
       await expect(link).toBeVisible();
       expect(await projects()).toEqual(before);
-      await unlink.click();
+      await repositoryMenu(page, "研发", "解除关联");
       await click("确认解除");
       await expect(link).toHaveCount(0);
-      await expect(sheet.getByRole("link", { name: "交付" })).toBeVisible();
+      await expect(rest).toBeVisible();
       await page.reload();
-      await expect(sheet.getByRole("link", { name: "交付" })).toBeVisible();
+      await expect(rest).toBeVisible();
       await expect(link).toHaveCount(0);
-      await expect(sheet.locator("code")).toHaveCount(2);
+      await expect(sheet.locator("[data-copy]")).toHaveCount(2);
       const after = await projects();
       const changed = after.find((p) => p.name === "研发");
       expect(changed.folders.map((f) => f.path)).toEqual([folders[2]]);
       expect(changed.repositories).toMatchObject([{ name: "docs", primary: true }]);
       expect(after.find((p) => p.name === "交付")).toEqual(before.find((p) => p.name === "交付"));
       // The existing editor must also be able to save this removal.
-      await click("编辑关联");
+      await repositoryMenu(page, "交付", "管理关联");
       await click("移除 app");
       await click("保存关联");
-      await expect(sheet).toHaveCount(0);
+      await expect(page.getByRole("dialog")).toHaveCount(0);
       const other = (await projects()).find((p) => p.name === "交付");
       expect(other.folders.map((f) => f.path)).toEqual([folders[2]]);
       for (const dir of folders.slice(0, 2))
@@ -367,55 +358,52 @@ for (const width of [390, 1440]) {
       await page.goto("/");
       if (width !== 390) await wear(page, "深色");
       await visit(page, "仓库");
-      await expect(page).toHaveURL("/repositories");
-      const button = (name) => page.locator("main").getByRole("button", { name });
-      const common = page.locator("article").filter({ hasText: "design-system" });
-      await expect(common).toHaveCount(1);
-      await expect(common.getByRole("link")).toHaveCount(2);
-      await common.locator("summary").click();
-      await expect(common.getByText(/多个工作树/)).toBeVisible();
+      await expect(page).toHaveURL("/nodes?view=repo");
+      const button = (name) => page.locator("main").getByRole("button", { name }), by = (name) => page.getByRole("radio", { name, exact: true });
+      const shared = page.locator('[data-repository-row="design-system"]'), dialog = page.locator("[data-repository]");
+      await expect(shared).toHaveCount(1);
+      await expect(shared).toContainText("2 个项目共享");
+      await expect(shared).toContainText("4 个目录");
       await settledPanel(page.locator("main"));
       await capture(page, "repository-list");
-      await button("按项目").click();
-      await button(/商家工作台.*2 个仓库/).click();
-      await button(/数据服务.*3 个仓库/).click();
-      const shared = page
-        .locator("article")
-        .filter({ hasText: "design-system" });
+      await by("按项目").click();
+      for (const name of [/^商家工作台\s*2$/, /^数据服务\s*3$/]) await expect(button(name)).toHaveAttribute("aria-expanded", "true");
+      await button(/^还没有仓库的项目\s*1$/).click();
+      await expect(button("发布工具")).toBeVisible();
       await expect(shared).toHaveCount(2);
       await expect(shared.first()).toContainText("1 个已授权");
       await expect(shared.first()).toContainText("2 个项目共享");
       expect(await page.locator("main").evaluate(el=>el.scrollWidth-el.clientWidth)).toBeLessThanOrEqual(1);
       await expect(page.getByText(/5 个仓库 · 9 个工作目录/)).toBeVisible();
-      await expect(page.locator("main")).not.toContainText("/work/");
+      await expect(page.locator("main [data-repository-row]").filter({ hasText: "/work/" })).toHaveCount(0);
       await capture(page, "shared");
-      await button("按设备").click();
-      await expect(button(/Build.*离线/)).toBeVisible();
+      await by("按设备").click();
+      await expect(button(/^Build\s*离线/)).toBeVisible();
       await page.getByLabel("搜索仓库").fill("design-system");
       await expect(shared).toHaveCount(3);
       await expect(shared.nth(1)).toContainText("2 个目录");
       await expect(shared.nth(1)).toContainText("仅发现");
-      await expect(shared.first()).toContainText("已授权");
+      await expect(shared.first(), "能做事的不用说").not.toContainText("仅发现");
       await capture(page, "devices");
-      await shared.nth(1).getByRole("button").click();
-      const dialog = page.getByRole("dialog");
-      await expect(dialog.locator("code")).toHaveCount(4);
+      await inspectRepository(page, shared.nth(1));
+      await expect(dialog.locator("[data-copy]")).toHaveCount(4);
+      await expect(dialog.locator("[data-copy]").filter({ hasText: "已授权执行" }).filter({ hasNotText: "未授权" })).toHaveCount(1);
       await expect(dialog).toContainText("附加工作树");
-      await expect(dialog.getByRole("link")).toHaveCount(2);
-      await settledPanel(dialog);
+      await expect(dialog.locator("[data-used-by]")).toHaveCount(2);
       await capture(page, "multi-detail");
       await page.goBack();
-      await expect(dialog).toHaveCount(0);
+      await expect(page).toHaveURL("/nodes?view=repo&by=device");
       await expect(page.getByLabel("搜索仓库")).toHaveValue("design-system");
       await page.getByLabel("搜索仓库").fill("Notebook");
       await expect(shared).toHaveCount(1);
       await expect(shared).toContainText("2 个目录");
       await page.getByLabel("搜索仓库").fill("absent");
       await expect(page.getByText("没有匹配的仓库")).toBeVisible();
-      await page.locator("main").getByRole("button", { name: "清除搜索", exact: true }).click();
+      await page.locator("main").getByRole("button", { name: "清空", exact: true }).click();
       await expect(page.getByLabel("搜索仓库")).toHaveValue("");
-      await expect(page.getByRole("group", { name: "仓库分组" }).getByRole("button", { name: "按设备" })).toHaveAttribute("aria-pressed", "true");
-      await expect(button(/Build.*离线/)).toHaveAttribute("aria-expanded", "false");
+      await expect(by("按设备")).toBeChecked();
+      await button(/^Build\s*离线/).click();
+      await expect(button(/^Build\s*离线/)).toHaveAttribute("aria-expanded", "false");
     },
   );
 }

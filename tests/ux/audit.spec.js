@@ -2,6 +2,7 @@ import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { test, expect, capture, visit } from "./fixture.js";
 import { asks, looks } from "./tools.js";
+import { inGroup, part, spill, view } from "./items.js";
 
 const headers = { "X-Alex-Web": "1" };
 async function post(request, baseURL, path, data) {
@@ -83,22 +84,18 @@ for (const width of [1440, 390]) {
         "assistant",
       ]);
       await capture(page, "readback");
-      await visit(page, "全部进度");
-      await expect(page.getByRole("link",{name:"进度概览"})).toBeVisible();
-      const done = page
-        .locator("[data-progress-lane=done] article")
-        .filter({ hasText: "核对附件" });
-      await expect(done).toContainText("已标记完成，未核实独立交付");
-      await done.getByRole("button", { name: "详情", exact: true }).click();
-      await done.getByRole("link", { name: "事项详情" }).click();
-      await expect(page).toHaveURL("/missions/" + b);
+      await visit(page, "事项");
+      await view(page, "完成");
+      const done = inGroup(page, "done").filter({ hasText: "核对附件" });
+      await expect(done).toHaveAttribute("data-state", "done");
+      await done.getByRole("button").click();
+      await expect(page).toHaveURL("/missions/" + b + "?view=done");
+      await part(page, "验收");
       const delivery = page.getByRole("region", { name: "交付核验" });
       await expect(delivery).toContainText("已标记完成，未核实独立交付");
       await expect(delivery).toContainText("没有独立检查记录");
       await expect(delivery).not.toContainText("已核验完结");
-      expect(
-        await delivery.evaluate((el) => el.scrollWidth - el.clientWidth),
-      ).toBeLessThanOrEqual(1);
+      expect(await spill(delivery)).toBeLessThanOrEqual(1);
       await capture(page, "manual-completion");
     },
   );

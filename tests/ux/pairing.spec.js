@@ -1,4 +1,4 @@
-import { inspectDevice } from "./node-list.js";
+import { deviceMenu, inspectDevice } from "./node-list.js";
 import { spawn } from "node:child_process";
 import { once } from "node:events";
 import { mkdir, mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
@@ -133,8 +133,9 @@ test("从页面配对第二个设备，指定设备执行，断开后显示离�
   await expect(page.getByRole("alert")).toContainText("设备离线");
   await page.getByRole("button", { name: "取消" }).click();
   await page.goto("/nodes");
-  await page.getByRole("radio", { name: /离线 1/ }).click();
-  const panel = await inspectDevice(page, "Quality Runner");
-  await panel.getByRole("button", { name: "更多操作" }).click();
-  await expect(panel.getByRole("button", { name: "删除设备" })).toBeVisible();
+  await page.getByRole("radio", { name: "离线", exact: true }).click();
+  await expect(page.locator("[data-node-row]")).toHaveCount(1);
+  await inspectDevice(page, "Quality Runner");
+  await deviceMenu(page, "Quality Runner", "移除设备");
+  await expect(page.getByRole("alertdialog")).toContainText("移除「Quality Runner」？");
 });

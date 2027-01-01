@@ -14,9 +14,9 @@ import { Item, ItemContent, ItemDescription, ItemGroup, ItemMedia, ItemTitle } f
 
 /* One way to write each thing: a row is an Item, a group is a Collapsible, a fact is a term and its value. */
 
-export type Tone = "warn" | "bad" | "live" | "calm" | "good" | "faint";
-const INK: Record<Tone, string> = { warn: "text-dot-warn", bad: "text-dot-bad", live: "text-dot-live", calm: "text-muted-foreground", good: "text-dot-ok", faint: "text-muted-foreground opacity-60" };
-/** A state in three shapes: a full dot is for the owner to look at, a ring is moving (filled as far as the standards are met),
+export type Tone = "warn" | "bad" | "info" | "live" | "calm" | "good" | "faint";
+const INK: Record<Tone, string> = { warn: "text-dot-warn", bad: "text-dot-bad", info: "text-dot-live", live: "text-dot-live", calm: "text-muted-foreground", good: "text-dot-ok", faint: "text-muted-foreground opacity-60" };
+/** A state in three shapes: a full dot is for the owner to look at (info: when he has the time), a ring is moving (filled as far as the standards are met),
  *  a dashed ring has not begun. Done is a check; online and ready are a green dot. */
 export function Mark({ tone, value, dashed }: { tone: Tone; value?: number; dashed?: boolean }) {
   const round = 2 * Math.PI * 4, part = !!value && value < 1, ring = (tone === "live" || (tone === "good" && part)) && !dashed;
@@ -191,7 +191,7 @@ export const Code = ({ children, label }: { children: string; label?: string }) 
 );
 /** Terms and their values: in a line, in two columns (wide), or in a narrow pane (col). */
 export function Facts({ of, wide, col }: { of: ([string, ReactNode] | false | undefined)[]; wide?: boolean; col?: boolean }) {
-  const shown = of.filter((it) => !!it && it[1] !== undefined && it[1] !== null && it[1] !== "") as [string, ReactNode][];
+  const shown = of.filter((it) => !!it && it[1] !== undefined && it[1] !== null && it[1] !== false && it[1] !== "") as [string, ReactNode][];
   if (!shown.length) return null;
   return wide || col
     ? <dl className={cn("grid", col ? "grid-cols-[72px_1fr] gap-x-3 gap-y-1.5 text-xs leading-5" : "grid-cols-[104px_1fr] gap-x-4 gap-y-2 text-sm")}>{shown.map(([k, v]) => <Fragment key={k}><dt className={col ? "text-faint" : "text-muted-foreground"}>{k}</dt><dd className="min-w-0 break-words">{v}</dd></Fragment>)}</dl>

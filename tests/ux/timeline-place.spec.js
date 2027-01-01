@@ -1,6 +1,7 @@
 import { laptop } from "./device.js";
 import { test, expect, capture, visit } from "./fixture.js";
 import { anew, answers, bar, count, mine, openBar, place, settled, talked, tally, tools, within } from "./home.js";
+import { inGroup } from "./items.js";
 
 // 首页那条线上，他正看着的东西不动、不没、不闪；到底就到底；断了的、离开时发生的，回来看得到。
 const headers = { "X-Alex-Web": "1" };
@@ -355,7 +356,7 @@ for (const [entry, width] of [["domain", 1440], ["local", 390]])
       device.leave();
     });
 
-    test("断了七件，清单里列五件，其余从「查看全部」进到已中断那一栏", async ({ page, request, site }) => {
+    test("断了七件，清单里列五件，其余从「查看全部」进到没做完那一组", async ({ page, request, site }) => {
       const device = await laptop(request, site);
       for (let i = 1; i <= 7; i++) {
         await send(request, `第 ${i} 份报表`);
@@ -367,8 +368,8 @@ for (const [entry, width] of [["domain", 1440], ["local", 390]])
       await openBar(page);
       await expect(page.locator("[data-owner-card] article")).toHaveCount(5);
       await page.locator("[data-owner-card]").getByRole("link", { name: "查看全部 · 7" }).click();
-      await expect(page).toHaveURL(/\/progress\?show=outcome_unknown/);
-      await expect(page.locator("[data-progress-state=outcome_unknown] article")).toHaveCount(7);
+      await expect(page).toHaveURL(/\/missions\?at=outcome_unknown/);
+      await expect(inGroup(page, "stuck")).toHaveCount(7);
       device.leave();
     });
 

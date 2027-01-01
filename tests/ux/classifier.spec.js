@@ -1,4 +1,4 @@
-import { test, expect, capture, visit, settledPanel } from "./fixture.js";
+import { test, expect, capture, visit, settledPanel, settingsSection } from "./fixture.js";
 import { decider, useDecider } from "./decider.js";
 import { connect, pair } from "./device.js";
 import { anew, answers, count, enter, goesTo, mine } from "./home.js";
@@ -26,17 +26,18 @@ let service;
 test.afterEach(() => { service?.close(); service = undefined; });
 
 for (const width of [390, 1440]) {
-  test(width + "px 从模型页加一个本地模型，试过、开启，刷新后还在，首页也看得到", async ({ page }) => {
+  test(width + "px 从设置里加一个本地模型，试过、开启，刷新后还在，首页也看得到", async ({ page }) => {
     await page.setViewportSize({ width, height: 860 });
     service = await decider();
-    const row = page.locator('[data-tier-row="classifier"]');
-    const sheet = page.getByRole("complementary", { name: "分类器" });
+    const on = page.getByRole("switch", { name: "开启分类器" });
+    const row = page.locator('[data-classifier-candidate="0"]');
+    const sheet = page.getByRole("dialog", { name: "主选" });
     await page.goto("/");
     await visit(page, "模型");
-    await expect(row).toContainText("未开启");
-    await row.click();
-    await expect(sheet.getByText("还没有候选。")).toBeVisible();
-    await sheet.getByRole("button", { name: "加一个" }).click();
+    await settingsSection(page, "judge", "分类器");
+    await expect(on).not.toBeChecked();
+    await expect(page.getByText("还没有候选。")).toBeVisible();
+    await button(page, "加一个").click();
     // 填外部地址时，先说清楚什么会发出去。
     await sheet.getByLabel("候选 #1 地址").fill("https://api.typesafe.ai/v1/systemone");
     await expect(sheet.getByText(/最后一问一答.*会发到外部服务 api\.typesafe\.ai.*在对话里说的话也会发去/)).toBeVisible();
@@ -52,14 +53,15 @@ for (const width of [390, 1440]) {
     // 有几件事在做时说停一下，先问一遍是不是停，再单独问一遍停的是哪件，所以多一次。
     expect(service.halts.map((one) => one.said)).toEqual(["停一下"]);
     expect(service.asked[0].key).toBe("Bearer k-only-once");
-    await sheet.getByRole("switch", { name: /开启分类器/ }).click();
     await capture(page, "tried");
     await sheet.getByRole("button", { name: "保存", exact: true }).click();
     await expect(sheet).toHaveCount(0);
-    await expect(row).toContainText("已开启");
+    await on.click();
+    await expect(on).toBeChecked();
     await page.reload();
+    await expect(on).toBeChecked();
     await expect(row).toContainText("my-local-model");
-    await row.click();
+    await button(row, "编辑 my-local-model").click();
     await expect(sheet.getByLabel("候选 #1 Key")).toHaveValue("");
     await expect(sheet.getByLabel("候选 #1 Key")).toHaveAttribute("placeholder", /已存/);
     await expect(sheet.getByText(/20 句对/)).toBeVisible();
@@ -72,10 +74,9 @@ for (const width of [390, 1440]) {
 }
 
 test("执行器候选写明会占用订阅额度，填错的地址存不下来并说明原因", async ({ page }) => {
-  await page.goto("/models");
-  await page.locator('[data-tier-row="classifier"]').click();
-  const sheet = page.getByRole("complementary", { name: "分类器" });
-  await sheet.getByRole("button", { name: "加一个" }).click();
+  await page.goto("/settings?section=judge");
+  await button(page, "加一个").click();
+  const sheet = page.getByRole("dialog", { name: "主选" });
   await sheet.getByRole("radio", { name: "Claude 或 Codex" }).click();
   await expect(sheet.getByText(/会发给 Claude Code 的模型服务，占用你的订阅额度/)).toBeVisible();
   await capture(page, "executor");
@@ -307,9 +308,8 @@ for (const entry of ["local", "domain"]) {
 test("什么都听不懂的模型，页面写明停任务前先问", async ({ page, request }) => {
   service = await decider({}, () => "say_new");
   await useDecider(request, service);
-  await page.goto("/models");
-  await page.locator('[data-tier-row="classifier"]').click();
-  await expect(page.getByRole("complementary", { name: "分类器" }).getByText(/20 句对 \d 句 · 误停 0 .*，停任务前先问你/)).toBeVisible();
+  await page.goto("/settings?section=judge");
+  await expect(page.locator('[data-classifier-candidate="0"]').getByText(/20 句对 \d 句 · 误停 0 .*，停任务前先问你/)).toBeVisible();
   await capture(page, "no-stops");
 });
 
@@ -332,8 +332,7 @@ test("分类器连不上时，首页照常新开一条，设置里看得到原�
   service.close();
   await hand(page, "整理值班手册");
   await expect(reply(page, "整理值班手册")).toBeVisible();
-  await page.goto("/models");
-  await page.locator('[data-tier-row="classifier"]').click();
+  await page.goto("/settings?section=judge");
   const recent = page.getByRole("region", { name: "最近的判断" });
   await expect(recent).toContainText("新开一条");
   await expect(recent).toContainText("按固定规则");
@@ -345,7 +344,7 @@ test("自动化页不再有路由器卡片，定时任务说得清是新开还�
   await page.goto("/automations");
   await expect(page.getByRole("tab", { name: "定时任务" })).toBeVisible();
   await expect(page.getByText(/路由/)).toHaveCount(0);
-  await expect(page.getByRole("link", { name: "飞书设置" })).toHaveAttribute("href", "/channels");
+  await expect(page.getByRole("link", { name: "飞书设置" })).toHaveAttribute("href", "/settings?section=feishu");
   await capture(page, "automations");
   await button(page, "新建定时任务").first().click();
   await page.getByRole("combobox", { name: "每次运行" }).click();

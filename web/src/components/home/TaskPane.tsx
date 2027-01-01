@@ -114,7 +114,7 @@ function List({ data, now, pick, topic, view, other, onOther }: { data: Progress
     {only && none && <p className="hm-sub" role="status">
       {topic.loading ? t`加载中…` : topic.members ? t`当前话题暂无任务` : t`无法读取话题，请切换到全部任务`}
     </p>}
-    <Link className="hm-to" href="/progress">{t`打开事项页`}</Link>
+    <Link className="hm-to" href="/missions">{t`打开事项页`}</Link>
   </>;
 }
 
@@ -139,7 +139,7 @@ function TaskLine({ row: { item: it, lane, same, project }, now, conditions, onP
     <div className="ax-task-row">
       {it.mission_id && !it.approval_id && !it.choice && !it.group_ask
         ? <button type="button" className="ax-task-link" aria-label={t`查看任务：${it.title}`} onClick={() => onPick(it)}>{inner}</button>
-        : <Link className="ax-task-link" href={it.path || (it.thread_id ? "/c/" + it.thread_id : "/progress?show=" + lane)}>{inner}</Link>}
+        : <Link className="ax-task-link" href={it.path || (it.thread_id ? "/c/" + it.thread_id : "/missions?at=" + lane)}>{inner}</Link>}
       {n > 1 && <button type="button" className="hm-to ax-task-same" aria-expanded={open} onClick={() => setOpen(!open)}>{t`同名 ${n} 条`}</button>}
       {open && same.map((row, i) => <TaskLine key={i} row={row} now={now} conditions={conditions} onPick={onPick} />)}
     </div>

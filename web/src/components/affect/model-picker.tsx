@@ -32,7 +32,7 @@ export type ModelPickerProps = {
   suggested?: string;
   /** Said when what was typed cannot be used. */
   notice?: string;
-  /** What this model accepts. "" is its default. */
+  /** What this model accepts. "" is its default. None: it is not chosen here. */
   efforts: { id: string; label: string }[];
   effort: string;
   onEffort: (id: string) => void;
@@ -223,8 +223,8 @@ export function ModelPicker({ models, value, onPick, search, onSearch, suggested
         ))}
       </div>
 
-      <div className="ui-mdp__settings">
-        <div className="ui-mdp__effort">
+      {(efforts.length > 0 || !!children) && <div className="ui-mdp__settings">
+        {efforts.length > 0 && <div className="ui-mdp__effort">
           <span className="ui-mdp__effort-label" id={`${uid}-effort`}>{t`思考强度`}</span>
           <div ref={effortRef} className="ui-mdp__segmented" role="radiogroup" aria-labelledby={`${uid}-effort`} onKeyDown={onEffortKey}>
             {efforts.map((x, i) => {
@@ -236,9 +236,9 @@ export function ModelPicker({ models, value, onPick, search, onSearch, suggested
               );
             })}
           </div>
-        </div>
+        </div>}
         {children}
-      </div>
+      </div>}
 
       {/* The tray: all that is known about the row you are on */}
       <div className="ui-mdp__foot" aria-hidden="true">

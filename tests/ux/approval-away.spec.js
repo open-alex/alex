@@ -6,6 +6,7 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { test, expect, capture, settledPanel } from "./fixture.js";
 import { copies, count, openBar } from "./home.js";
+import { openItem } from "./items.js";
 
 test.use({ trace: "off" }); // the pairing credential must not end up in a report
 
@@ -111,10 +112,10 @@ for (const width of [390, 1440])
         const res = await request.post("/api/v1/chat/send", { data: { prompt: prompt + " [FAKE:APPROVAL]", harness: "fake" } });
         expect(res.ok()).toBeTruthy();
       };
-      for (const [path, verdict] of [["/", "批准"], ["/progress", "拒绝"]]) {
+      for (const [path, verdict] of [["/", "批准"], ["/missions", "拒绝"]]) {
         await ask("推送发布分支");
-        await page.goto(path);
-        if (path === "/") await openBar(page);
+        if (path === "/") { await page.goto(path); await openBar(page); }
+        else await openItem(page, "推送发布分支", { view: "mine", state: "you" });
         const row = page.locator("[data-approval-row]");
         await expect(row).toContainText("git push origin main");
         // 抽屉进入视口时可能还在上移，清单刚变动的按钮也暂时不能按。
@@ -134,11 +135,11 @@ for (const width of [390, 1440])
         if (width === 390) expect(Math.abs(no.width - yes.width)).toBeLessThanOrEqual(1);
         await expect(page.locator("main")).not.toContainText("⌘");
         expect(await page.locator("main").evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
-        await capture(page, path === "/" ? "home" : "progress");
+        await capture(page, path === "/" ? "home" : "item");
         await row.getByRole("button", { name: verdict, exact: true }).click();
         await expect(row).toHaveCount(0);
         await expect(page.getByRole("status").filter({ hasText: "已" + verdict + "「" })).toBeVisible();
-        await capture(page, path === "/" ? "home-done" : "progress-done");
+        await capture(page, path === "/" ? "home-done" : "item-done");
       }
     });
   });

@@ -45,7 +45,7 @@ export function DeskList({ work, items, actions = [], live, releases }: { releas
   function row(it: DeskMatter) {
     if (it.remainder || it.classified) return <DeskNote rail key={it.id} item={it} actions={settle} />;
     const buttons = controls.get(it.id);
-    const path = it.result_id ? "/results/" + it.result_id : it.thread_id ? "/c/" + it.thread_id : "/progress";
+    const path = it.result_id ? "/missions/" + it.result_id : it.thread_id ? "/c/" + it.thread_id : "/missions";
     const label = <DeskSummary item={it} />;
     return (
       <div key={it.id} data-desk-matter={it.id} data-remainder={it.remainder} data-progress-card={it.state === "idle" || undefined} data-state={it.state} className="ax-task-row">
@@ -105,7 +105,7 @@ export function DeskList({ work, items, actions = [], live, releases }: { releas
     <div className="ax-tasks" data-task-view="list">
       <div className="ax-tasks-top">{work.data?.home ?
         <button className="hm-to ax-task-rest" onClick={() => work.pick("list")}>{t`任务清单`}</button> :
-        <span>{t`任务清单`}</span>}{settle.batch}<Link href="/progress" className="hm-to">{t`打开事项页`}</Link></div>
+        <span>{t`任务清单`}</span>}{settle.batch}<Link href="/missions" className="hm-to">{t`打开事项页`}</Link></div>
       {settle.errors.length > 0 && <div role="alert" ref={alert}>{settle.errors.map((error, i) => <p key={i}>{error}</p>)}</div>}
       {work.topic && <div className="ax-task-scope">
         <div role="group" aria-label={t`任务范围`}>
