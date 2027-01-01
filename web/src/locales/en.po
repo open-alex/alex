@@ -3642,6 +3642,10 @@ msgstr "Candidate #{n} model name"
 msgid "候选 #{n} 用什么"
 msgstr "Candidate #{n} uses"
 
+#: src/components/nodes/NodeForms.tsx
+msgid "值，如 corp"
+msgstr "Value, e.g. corp"
+
 #: src/components/shell/pages.ts
 msgid "偏好"
 msgstr "Preferences"
@@ -4656,6 +4660,14 @@ msgstr "Max"
 msgid "最高 (max)"
 msgstr "Max (max)"
 
+#: src/components/nodes/NodeForms.tsx
+msgid "写上值"
+msgstr "Enter a value"
+
+#: src/components/nodes/NodeForms.tsx
+msgid "写上名称"
+msgstr "Enter a name"
+
 #: src/pages/NewDirectory.tsx
 msgid "写上项目名称，目录就跟着它叫"
 msgstr "Name the project and the directory takes that name"
@@ -4997,6 +5009,15 @@ msgstr "Delete candidate"
 #: src/pages/settings/market.tsx
 msgid "删除市场"
 msgstr "Delete marketplace"
+
+#. placeholder {0}: r.name.trim()
+#: src/components/nodes/NodeForms.tsx
+msgid "删除标签 {0}"
+msgstr "Remove label {0}"
+
+#: src/components/nodes/NodeForms.tsx
+msgid "删除这一行"
+msgstr "Remove this row"
 
 #: src/pages/settings/bot.tsx
 msgid "删除这份机器人档案"
@@ -6609,6 +6630,10 @@ msgstr "Name and identity"
 msgid "名称"
 msgstr "Name"
 
+#: src/components/nodes/NodeForms.tsx
+msgid "名称，如 net"
+msgstr "Name, e.g. net"
+
 #: src/components/MergeProject.tsx
 msgid "名称、说明和颜色不保留"
 msgstr "The name, description and color are not kept"
@@ -6625,6 +6650,10 @@ msgstr "Name and other names"
 #: src/pages/projects/Setup.tsx
 msgid "名称和说明"
 msgstr "Name and description"
+
+#: src/components/nodes/NodeForms.tsx
+msgid "名称里不能有等号和逗号"
+msgstr "A name cannot contain an equals sign or a comma"
 
 #: src/components/home/Steps.tsx
 msgid "后台运行"
@@ -13294,10 +13323,17 @@ msgid "标注选段"
 msgstr "Annotate selection"
 
 #: src/components/nodes/DeviceDetail.tsx
-#: src/components/nodes/NodeForms.tsx
 #: src/components/shell/TabStrip.tsx
 msgid "标签"
 msgstr "Labels"
+
+#: src/components/nodes/NodeForms.tsx
+msgid "标签名称"
+msgstr "Label name"
+
+#: src/components/nodes/NodeForms.tsx
+msgid "标签的值"
+msgstr "Label value"
 
 #: src/pages/knowledge/dialogs.tsx
 msgid "标题"
@@ -14826,8 +14862,8 @@ msgid "派发档位"
 msgstr "Tiers"
 
 #: src/components/nodes/NodeForms.tsx
-msgid "派活时按标签挑设备。写成 名字=值，用逗号隔开。"
-msgstr "Devices are picked by label when work is handed out. Write name=value, separated by commas."
+msgid "派活时会按标签挑设备，例如 net=corp。"
+msgstr "Labels such as net=corp help pick the device for a job."
 
 #: src/components/models/ExecSheet.tsx
 msgid "派给它时"
@@ -14967,6 +15003,10 @@ msgstr "Add fallback"
 #: src/pages/SettingsPage.tsx
 msgid "添加市场"
 msgstr "Add marketplace"
+
+#: src/components/nodes/NodeForms.tsx
+msgid "添加标签"
+msgstr "Add label"
 
 #: src/review/main.tsx
 msgid "添加评论"
@@ -17033,6 +17073,11 @@ msgstr "Edit {0}"
 msgid "编辑{name}"
 msgstr "Edit {name}"
 
+#. placeholder {0}: node.Name
+#: src/components/nodes/NodeForms.tsx
+msgid "编辑「{0}」的标签"
+msgstr "Edit labels of “{0}”"
+
 #: src/pages/ProjectsPage.tsx
 msgid "编辑名称和说明"
 msgstr "Edit name and description"
@@ -17040,6 +17085,14 @@ msgstr "Edit name and description"
 #: src/components/TriggerDrawer.tsx
 msgid "编辑定时任务"
 msgstr "Edit scheduled task"
+
+#: src/components/nodes/DeviceDetail.tsx
+msgid "编辑标签"
+msgstr "Edit labels"
+
+#: src/components/nodes/DeviceDetail.tsx
+msgid "编辑标签…"
+msgstr "Edit labels…"
 
 #. placeholder {0}: tier.name
 #: src/components/models/TierSheet.tsx
@@ -17223,11 +17276,6 @@ msgstr "Background"
 #: src/pages/knowledge/Wishes.tsx
 msgid "能不能改"
 msgstr "Changing it"
-
-#: src/components/nodes/DeviceDetail.tsx
-#: src/components/nodes/NodeForms.tsx
-msgid "能力标签"
-msgstr "Capability labels"
 
 #: src/pages/projects/Place.tsx
 msgid "能接"
@@ -17524,10 +17572,6 @@ msgstr "Needs changes"
 #: src/pages/knowledge/Sources.tsx
 msgid "要先在设置的「分类器」里加一个本机地址。"
 msgstr "Add a local address under Classifier in the settings first."
-
-#: src/components/nodes/NodeForms.tsx
-msgid "要写成 名字=值，用逗号隔开，名字不能重复"
-msgstr "Write name=value, separated by commas, with no repeated names"
 
 #: src/pages/knowledge/Wishes.tsx
 msgid "要当成这个项目的要求吗？"
@@ -17850,6 +17894,10 @@ msgstr "The device is offline. Look again once it is back"
 #: src/pages/settings/market.tsx
 msgid "设备离线、版本不兼容或连接超时"
 msgstr "Device offline, incompatible or connection timed out"
+
+#: src/components/nodes/NodeForms.tsx
+msgid "设备自己上报，不能改："
+msgstr "Reported by the device, cannot be changed: "
 
 #: src/components/nodes/DeviceDetail.tsx
 msgid "设备资料"
@@ -19206,9 +19254,17 @@ msgstr "Files you changed yourself while this turn ran are included, so please c
 msgid "这一问不回了"
 msgstr "This question stays unanswered"
 
+#: src/components/nodes/NodeForms.tsx
+msgid "这一项由设备上报，不能改"
+msgstr "The device reports this one. It cannot be changed"
+
 #: src/pages/settings/personal.tsx
 msgid "这个人在本会话的新消息"
 msgstr "New messages from this person in this chat"
+
+#: src/components/nodes/NodeForms.tsx
+msgid "这个名称已经有了"
+msgstr "This name is already used"
 
 #: src/components/nodes/PairNodeDialog.tsx
 msgid "这个安装包{hint}。在运行 Alex 的那台设备上执行 make build-releases 重新生成，再点「刷新令牌」就会换成新的。"

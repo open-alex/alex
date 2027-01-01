@@ -36,6 +36,11 @@ export function TextField({ name, note, error, tall, onChange, id, className, ..
   const own = useId(), at = id ?? own;
   return <Field {...{ name, note, error, tall }} id={at}><Line id={at} aria-invalid={!!error || undefined} className={cn("h-8", className)} autoComplete="off" onChange={(e) => onChange(e.target.value)} {...rest} /></Field>;
 }
+/** One box among several in a row that is added and taken away as a whole. There is no room for a name above it, so it is read out. */
+export function TextCell({ label, error, onChange, className, ...rest }: Omit<ComponentProps<"input">, "onChange" | "value" | "size"> & { label: string; value: string; error?: ReactNode; onChange: (value: string) => void }) {
+  const under = useId();
+  return <Base data-invalid={!!error || undefined} className="gap-1!"><Line aria-label={label} aria-invalid={!!error || undefined} aria-describedby={error ? under : undefined} className={cn("h-8", className)} autoComplete="off" autoCapitalize="none" spellCheck={false} onChange={(e) => onChange(e.target.value)} {...rest} />{error && <FieldError id={under} className="text-xs">{error}</FieldError>}</Base>;
+}
 export function AreaField({ name, note, error, tall = true, onChange, id, rows = 3, className, ...rest }: Typed<"textarea">) {
   const own = useId(), at = id ?? own;
   return <Field {...{ name, note, error, tall }} id={at}><Textarea id={at} rows={rows} aria-invalid={!!error || undefined} className={cn("max-h-[50vh]", className)} onChange={(e) => onChange(e.target.value)} {...rest} /></Field>;

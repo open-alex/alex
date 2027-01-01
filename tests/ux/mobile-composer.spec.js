@@ -1,5 +1,5 @@
 import { writeFile } from "node:fs/promises";
-import { test, expect, capture } from "./fixture.js";
+import { test, expect, capture, wearSkin } from "./fixture.js";
 
 // 完全放开但没回报实际权限的 Claude 会在输入框上方留下两行说明。
 const claude = `#!${process.execPath}
@@ -148,7 +148,7 @@ for (const width of [390, 320]) {
       if (width === 320 && calm) {
         const talk = page.url();
         await page.goto("/settings?section=appearance");
-        await page.locator('[data-skin-editor="light"] select').selectOption("catppuccin");
+        await wearSkin(page, "light", "catppuccin");
         await page.goto(talk);
         await expect(page.locator("html")).toHaveAttribute("data-skin", "catppuccin");
         await expect(rest).toBeVisible();
