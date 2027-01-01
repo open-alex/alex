@@ -27,7 +27,8 @@ export function itemLine(it: Item, data?: ProgressSnapshot): string {
     if (wait?.state === "waiting") return waitLine(wait);
     return result?.detail && result.state !== "done" ? result.detail : result?.summary || op?.item.outcome || (op && stateLine(op.item)) || "";
   };
-  const goal = it.mission && [it.mission.Ledger?.active_task, it.mission.Ledger?.next_action, originalInstruction(it.mission.Ledger?.objective ?? "")].find((x) => x && x !== it.title);
+  // What it was at last says nothing once it is over.
+  const over = it.state === "done" || it.state === "off", goal = it.mission && [!over && it.mission.Ledger?.active_task, !over && it.mission.Ledger?.next_action, originalInstruction(it.mission.Ledger?.objective ?? "")].find((x) => x && x !== it.title);
   return (words() || result?.products[0]?.note || goal || result?.said || "").replace(/\s+/g, " ").trim();
 }
 /** Everything of it that can be searched for without asking the Hub. */

@@ -8,11 +8,12 @@ import { BatchBar } from "@/components/items/Batch";
 import { Gallery } from "@/components/items/Gallery";
 import { ItemGroups, Older, panes, type Picking } from "@/components/items/ItemList";
 import { One, TABS, type Tab } from "@/components/items/One";
-import { Button, Go, Retry } from "@/components/kit/button";
+import { Button, Go, IconButton, Retry } from "@/components/kit/button";
 import { Chips, Find, Pick } from "@/components/kit/form";
 import { Flex, Grow, Stack, Text } from "@/components/kit/layout";
 import { Column, Filter, Labeled, Notice, Page, Split, Tools } from "@/components/kit/page";
 import { Empty } from "@/components/kit/parts";
+import { usePhone } from "@/components/look/Look";
 import { NewMission } from "@/components/MissionActions";
 import { OwnerAsk } from "@/components/OwnerAsk";
 import { useToApprove } from "@/components/OwnerList";
@@ -65,7 +66,7 @@ function useWaiting(items: Item[], data: ProgressSnapshot | undefined, readAt: n
 
 /** What he asked for, one row each: what waits for him first, then what runs, then what is done. */
 export function ItemsPage() {
-  const { id } = useParams<{ id?: string }>(), [, navigate] = useLocation(), params = new URLSearchParams(useSearch());
+  const { id } = useParams<{ id?: string }>(), [, navigate] = useLocation(), params = new URLSearchParams(useSearch()), phone = usePhone();
   const [words, setWords] = useState(params.get("q") ?? ""), [making, setMaking] = useState(false);
   const state = named(params.get("state") ?? params.get("status")), kind = params.get("kind") ?? "", project = params.get("project") ?? "", at = oldState(params.get("at")), gallery = params.get("as") === "out";
   const all = useItems(words, id), { items, data } = all, projects = useProjects();
@@ -125,7 +126,7 @@ export function ItemsPage() {
         <Labeled name={t`成果类型`}><Pick label={t`按成果类型筛选`} value={kind} onChange={(v) => set({ kind: v })} of={kinds()} /></Labeled>
         <Labeled name={t`显示方式`}><Chips label={t`显示方式`} value={gallery ? "out" : "list"} onChange={(v) => set({ as: v === "out" ? "out" : undefined })} of={[{ value: "list", label: t`清单`, icon: <Rows3 /> }, { value: "out", label: t`成果`, icon: <SquareStack /> }]} /></Labeled>
       </Filter>
-      {gallery && <><Grow /><Button variant="ghost" icon={<Rows3 />} onClick={() => set({ as: undefined })}>{t`回到清单`}</Button></>}
+      {gallery && <><Grow />{phone ? <IconButton label={t`回到清单`} icon={<Rows3 />} onClick={() => set({ as: undefined })} /> : <Button variant="ghost" icon={<Rows3 />} onClick={() => set({ as: undefined })}>{t`回到清单`}</Button>}</>}
       {batch && pane && <BatchBar items={order.filter(may)} picked={picked} data={data} pick={pick} onLeave={() => tick(null)} onLeft={(left) => tick(left.length ? left.map(itemKey) : null)} />}
     </Tools>
   );

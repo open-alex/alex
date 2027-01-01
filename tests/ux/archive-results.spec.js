@@ -1,10 +1,7 @@
 import { test, expect, capture, visit } from "./fixture.js";
 import { connect, pair } from "./device.js";
-<<<<<<< HEAD
 import { openedItem } from "./items.js";
-=======
 import { body, forget, inList, list, record } from "./knowledge.js";
->>>>>>> feat/ui-v6
 
 test.use({ entry: "domain", here: false });
 const button = (root, name) => root.getByRole("button", { name, exact: true });
