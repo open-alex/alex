@@ -67,6 +67,8 @@ export const AnswerRow = memo(function AnswerRow({ row, separated, follows, watc
   const hasTrace = !!row.steps || !!row.has_summary;
   const traceLabel = !row.steps ? t`思考摘要` : row.took_ms && !row.has_summary ? t`过程 ${lasted(row.took_ms)}` : t`过程 ${row.steps} 步`;
   const at = hourOf(row.at), quoted = quotable(row);
+  // 插话前写的那几段已经在插话上面了，收着的时候也不再写一遍。
+  const brief = separated !== undefined && (separated.length <= 200 || !separated.includes(row.text)) ? separated : row.text;
   const trace = useDeskTrace(thread.id);
   const toTrace = () => {
     if (trace) return trace(row.wrote ?? row.id);
@@ -119,7 +121,7 @@ export const AnswerRow = memo(function AnswerRow({ row, separated, follows, watc
       <WrittenAt value={row.at}>
         {full ? <Words whole={{ ...full, ...(separated !== undefined && { before: [], tool_runs: [], text: separated }), session_id: full.session_id ?? row.session_id }} /> : (
           <TurnOf value={row.session_id ?? ""}>
-            <div className="md hm-c" data-turn-answer><MarkdownMessage evidence={kind === "receipt"} content={separated !== undefined && !row.more ? separated : row.text} answer={!row.more} tableSource={row.half || row.incomplete ? "incomplete" : row.more ? "preview" : undefined} /></div>
+            <div className="md hm-c" data-turn-answer><MarkdownMessage evidence={kind === "receipt"} content={brief} answer={!row.more} tableSource={row.half || row.incomplete ? "incomplete" : row.more ? "preview" : undefined} /></div>
           </TurnOf>
         )}
       </WrittenAt>

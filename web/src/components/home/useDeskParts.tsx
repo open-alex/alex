@@ -60,7 +60,7 @@ export function useDeskParts(rows: TimelineRow[], settled: Set<string>) {
         source={i ? rows[start]?.text : undefined} onOpenDiff={() => show && rows[start]?.thread.desk ? show("") : navigate(`/c/${rows[start]!.thread.id}`)} />);
       before.set(marker.id, nodes);
     }
-    return { tail, draft, last: markers.at(-1) };
+    return { tail, draft, last: markers.at(-1), left: new Map(words?.map((w) => [w.id, w.text])) };
   }
 
   crossed.forEach((row, index) => {
@@ -74,8 +74,8 @@ export function useDeskParts(rows: TimelineRow[], settled: Set<string>) {
   const turn = running.turn;
   const all = [...live.wrote.flatMap((w) => w.steps), ...live.tail];
   const wrote = live.wrote.map(({ message }) => ({ id: message.ID, text: message.Content, at: message.CreatedAt }));
-  const { tail, last } = put(turn, rows.length, all, wrote, live.detail?.session?.ID ?? "", live.detail?.cuts, draft.id, draft.before, draft.above);
+  const { tail, last, left: after } = put(turn, rows.length, all, wrote, live.detail?.session?.ID ?? "", live.detail?.cuts, draft.id, draft.before, draft.above);
   const remaining = live.wrote.filter(({ message }) => !last || compareTime(message.CreatedAt, last.at) >= 0)
-    .map(({ message, steps }) => ({ message, steps: tail.filter((s) => steps.some((w) => w.id === s.id)) }));
+    .map(({ message, steps }) => ({ message: { ...message, Content: after.get(message.ID) ?? message.Content }, steps: tail.filter((s) => steps.some((w) => w.id === s.id)) }));
   return { before, split, running, live, rest: { wrote: remaining, tail: tail.filter((s) => live.tail.some((w) => w.id === s.id)), from: draft.from } };
 }
