@@ -5,6 +5,7 @@ import { extractDeltaBlock } from "@/components/chat/chatUtils";
 import { Files } from "@/components/home/Bubble";
 import { Spin } from "@/components/look/Fold";
 import { newNumber, sendOnEnter } from "@/lib/composer";
+import { Button } from "@/components/kit/button";
 import "./edit-said.css";
 
 /** 说过的一句就在原处改了重发。没送到时字还在这里，再按一次还是同一句，不会做两遍。 */
@@ -57,8 +58,8 @@ export function EditSaid({ said, busy, onSend, onClose }: {
         <p role={state.why ? "alert" : undefined} className={state.why ? "hm-bad" : undefined}>
           {state.why ?? (busy ? t`发送会先停下正在做的。这句之后的对话作废，改过的文件不还原。` : t`这句之后的对话作废，改过的文件不还原。`)}
         </p>
-        <button type="button" className="btn sm" disabled={state.sending} onClick={onClose}>{t`取消`}</button>
-        <button type="submit" className="btn sm primary" disabled={state.sending || !text.trim()}>{state.sending && <Spin />}{t`发送`}</button>
+        <Button disabled={state.sending} onClick={onClose}>{t`取消`}</Button>
+        <Button type="submit" variant="primary" disabled={state.sending || !text.trim()}>{state.sending && <Spin />}{t`发送`}</Button>
       </div>
     </form>
   );

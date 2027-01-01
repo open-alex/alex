@@ -75,8 +75,8 @@ const both = {
   "[data-stopped]": { "border-radius": "10px", "border-top-width": "0px" },
 };
 const size = {
-  1440: { ".companion-msg-bubble": { padding: "2px 0px" }, ".topbar": { height: "44px" }, ".tab": { height: "44px" }, ".composer": { "border-radius": "16px", height: "108px" }, ".composer .send": { width: "30px", height: "30px" },
-    ".composer-editor": { "font-size": "15px" }, "[data-owner-card]": { "border-radius": "0px" }, "[data-owner-card] .ui-ai__title": { "font-size": "13.5px" } },
+  1440: { ".companion-msg-bubble": { padding: "2px 0px" }, ".topbar": { height: "48px" }, ".composer": { "border-radius": "12px", height: "108px" }, ".composer .send": { width: "30px", height: "30px" },
+    ".composer-editor": { "font-size": "15px" } },
   390: { ".companion-msg-bubble": { padding: "2px 0px" }, ".mob-scope-pill": { height: "40px" }, ".hm-strip": { height: "32px", "border-radius": "999px", "font-size": "12px" }, ".composer": { height: "52px" }, ".composer .send": { width: "44px", height: "44px" } },
 };
 // 气泡的底是中性的，不是原型的浅蓝。
@@ -100,14 +100,15 @@ for (const width of [1440, 390]) for (const theme of ["light", "dark"])
       await measures(page, both);
       await measures(page, size[width]);
       if (width === 1440) {
-        const card = page.locator("[data-owner-card]");
-        const widths = await card.evaluate((el) => {
-          const scroller = el.closest(".companion-activity"), outer = el.closest(".rbody");
-          return { card: el.getBoundingClientRect().width, scrollbar: scroller.offsetWidth - scroller.clientWidth,
-            extraGutter: outer.offsetWidth - outer.clientWidth };
+        const pane = page.locator("[data-work-panel]");
+        const edges = await pane.evaluate((el) => {
+          const box = el.getBoundingClientRect(), x = (at) => Math.round(at.getBoundingClientRect().x);
+          const row = el.querySelector("[data-item]").getBoundingClientRect(), words = (at) => { const range = document.createRange(); range.selectNodeContents(at); return Math.round(range.getBoundingClientRect().x); };
+          return { left: row.x - box.x, right: box.x + el.clientWidth - row.right,
+            marks: [...el.querySelectorAll("[data-item-group] .k-mark")].filter((m) => !m.closest("[data-next]")).map(x), head: words(document.querySelector("[data-needs]").previousElementSibling) };
         });
-        expect(widths.extraGutter, "外层不重复留滚动条位置").toBe(0);
-        expect(widths.card, "待办卡占满可用内容区").toBeCloseTo(284 - widths.scrollbar, 0);
+        expect(edges.left, "左右一样宽").toBe(edges.right);
+        expect(new Set([...edges.marks, edges.head]).size, "标题、分组和每一行从同一条线开始").toBe(1);
       }
       await measures(page, { ...colour[theme], ".companion-msg-bubble": { "background-color": "rgba(0, 0, 0, 0)" } });
       expect(await page.locator("main").evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
@@ -222,7 +223,7 @@ for (const [width, entry] of [[1440, "domain"], [1066, "local"]]) for (const the
       await still(page);
       await measures(page, column);
       const left = (where) => page.locator(where).first().evaluate((el) => Math.round(el.getBoundingClientRect().x * 10) / 10);
-      expect(await Promise.all([".app-name", ".hm-nav .act .i", ".sb-proj-head .t", "#hm-threads .row.ws > *:first-child", ".hm-now > *:first-child"].map(left)), "名字、图标、小标题在一条左边线上").toEqual([16, 16, 16, 16, 16]);
+      expect(await Promise.all([".app-name", ".hm-nav .act .i", ".sb-proj-head .t", "#hm-threads .row.ws .row-chev .i", ".hm-now > *:first-child"].map(left)), "名字、图标、小标题在一条左边线上").toEqual([16, 16, 16, 16, 16]);
       // 左栏贴着窗口，卡片四周留 8，标签在卡片最上面。
       const at = async (where) => page.locator(where).first().boundingBox();
       const side = await at(".sb"), main = await at("main"), tabs = await at(".tabs"), top = await at(".topbar");

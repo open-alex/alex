@@ -6,7 +6,7 @@ import { showAll, openTree, sample, thread, threads, counts } from "./sidebar.js
 // 三个分支以上用紧凑的列表，图放进详情；输入框固定在底部，只换作用。
 test.use({ entry: "domain" });
 
-const toggle = (page) => page.getByRole("button", { name: "等你和正在做", exact: true });
+const toggle = (page) => page.getByRole("button", { name: "要你处理", exact: true });
 const about = (page) => page.locator("[data-act=toggle-right]").and(page.getByRole("button", { name: "资料", exact: true }));
 const tree = (page) => page.getByRole("tree", { name: "对话", exact: true });
 const node = (page, key) => page.locator(`#hm-threads [data-node="${key}"]`);
@@ -63,7 +63,7 @@ test.describe("左栏状态可扫读，只有要本人处理的才醒目", () =>
     await expect(node(page, "thr_mail3")).toHaveAccessibleName(/进行中/);
     await expect(node(page, "thr_list")).toHaveAccessibleName(/有新结果/);
     // 菜单上也只有一个数：等本人处理的。没看过的不再另写一个。
-    const owner = width < 768 ? page.locator(".mob-bnav [data-owner-count]").first() : page.locator('.hm-nav a[href="/"] [data-owner-count]');
+    const owner = width < 768 ? page.locator(".mob-bnav [data-owner-count]").first() : page.locator('.hm-nav a[href="/missions"] [data-owner-count]');
     await expect(owner).toHaveText("2");
     await expect(page.locator("[data-unread][role=img]")).toHaveCount(0);
     await counts(page, "进行中", 4, "在做的、排队的、等条件的都在这一类里，数和点开看到的一样");
@@ -73,7 +73,7 @@ test.describe("左栏状态可扫读，只有要本人处理的才醒目", () =>
 });
 
 test.describe("总台和对话各有各的右栏", () => {
-  test("窗口够宽就开着，总台列等你的，对话列它的资料；各自收着还是开着，记在这个浏览器里", async ({ page }) => {
+  test("窗口够宽就开着，总台列要你处理的，对话列它的资料；各自收着还是开着，记在这个浏览器里", async ({ page }) => {
     await page.setViewportSize({ width: 1440, height: 900 });
     await page.goto("/");
     await expect(toggle(page)).toHaveAttribute("aria-pressed", "true");

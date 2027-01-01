@@ -22,6 +22,7 @@ import { EMPTY_OVERRIDE, goOn, type Offer, type Quoted } from "@/lib/choice";
 import { HostChoices } from "./HostChoices";
 import { drop, sendOnEnter } from "@/lib/composer";
 import { matchHarnessMatrix, nameInEffect, permissionTiers, tierName, tierNote } from "@/lib/permission";
+import { Button } from "@/components/kit/button";
 
 /** 能接着说的一条，能引用的一句。 */
 export type Recent = { id: string; title: string };
@@ -356,14 +357,14 @@ export function Composer({ id, onSend, sendLabel = t`发送`, placeholder, permi
                     {permChip}
                     {chip("proj", <Icon name="folder" />, t`项目`, project, { title: filed ? [t`新对话归到「${filed.name}」`, cwd].filter(Boolean).join(" · ") : inCopy ? t`工作区是 ${cwd} 的副本` : cwd || (talk?.workDir ? t`当前工作目录: ${talk.workDir}` : t`选它在哪个目录里做`), "data-workdir-trigger": "" })}
                     {home && chip("dest", <Icon name="branch" />, t`归到哪件`, dest, { "data-auto-route-toggle": "" })}
-                    {urgent && <button type="button" className="chip" data-cut-in aria-pressed={!!choice.urgent} title={urgentTitle} onClick={() => choose({ urgent: !choice.urgent })}><Icon name="bolt" /><span className="lbl-opt">{t`插话`}</span></button>}
+                    {urgent && <button type="button" className="chip icon" data-cut-in aria-label={t`插话`} aria-pressed={!!choice.urgent} title={urgentTitle} onClick={() => choose({ urgent: !choice.urgent })}><Icon name="bolt" /></button>}
                   </>
                 )}
             </div>
             <div className="r">
               {phone ? permChip : (
                 <>
-                  {chip("exec", <span className="amark">{override.harness || now ? <Logo of={effectiveHarness} /> : <Icon name="sparkles" />}</span>, t`执行器`, doer, { cls: "prof", "data-model-node-trigger": "", title: t`设备：${effectiveNode} · 执行器：${harnessDisplayName(effectiveHarness)}` })}
+                  {chip("exec", <span className="amark">{override.harness || now ? <Logo of={effectiveHarness} /> : <Icon name="sparkles" />}</span>, t`执行器`, doer, { cls: "prof", "data-model-node-trigger": "", "data-plain": doer === t`自动` || undefined, title: t`设备：${effectiveNode} · 执行器：${harnessDisplayName(effectiveHarness)}` })}
                   <button type="button" className="chip model" aria-haspopup="dialog" aria-expanded={menu.open && (menu.kind === "tier" || menu.kind === "model")} data-tier-trigger onClick={press("model")}
                     aria-label={now ? t`模型 ${effectiveModel || defaultModel}，思考 ${effortShort(effectiveEffort)}` : t`档位：${activeTier?.name ?? ""}，模型 ${effectiveModel || defaultModel}，思考 ${effortShort(effectiveEffort)}`} title={t`档位、模型和思考强度`}>
                     <span className="mn">{model}</span>
@@ -629,7 +630,7 @@ function Offered({ offer, onTake, onDrop }: { offer: Offer; onTake: () => void; 
   return (
     <div data-offered-executor className="companion-quote-bar">
       <span className="companion-quote-bar-copy"><span>{t`刚才那句没有换执行器。是想让 ${name} 来做吗？`}</span></span>
-      <button type="button" className="btn xs" onClick={onTake}>{t`改用 ${name}`}</button>
+      <Button size="xs" onClick={onTake}>{t`改用 ${name}`}</Button>
       <button type="button" className="ibtn sm" aria-label={t`不用换`} title={t`不用换`} onClick={onDrop}><Icon name="x" className="xs" /></button>
     </div>
   );

@@ -3,6 +3,7 @@ import { useQuery } from "@tanstack/react-query";
 import { api, type CopyInfo } from "@/api/client";
 import { Icon } from "@/components/look/Icon";
 import { awaitsReturn, copyStatus, onlyCommits } from "./chatUtils";
+import { Button } from "@/components/kit/button";
 
 /** 运行中由目录入口标明副本。需要处理的改动和之前目录的副本保留操作入口。 */
 export function CopyNotice({ copy, now, busy, onLook }: {
@@ -55,10 +56,10 @@ export function CopyNotice({ copy, now, busy, onLook }: {
       </div>
       {diff && (
         <span className="hm-acts">
-          <button type="button" className="btn sm primary" onClick={() => onLook(null)}>{t`查看差异`}</button>
+          <Button variant="primary" onClick={() => onLook(null)}>{t`查看差异`}</Button>
           {!diff.read_only && !waiting && !unseen && (pending && !commits
-            ? <button type="button" className="btn sm" disabled={busy || isFetching} onClick={() => onLook("merge")}>{t`应用到原目录`}</button>
-            : <button type="button" className="btn sm" disabled={busy || isFetching} onClick={() => onLook("clean")}>{t`丢掉副本`}</button>)}
+            ? <Button disabled={busy || isFetching} onClick={() => onLook("merge")}>{t`应用到原目录`}</Button>
+            : <Button disabled={busy || isFetching} onClick={() => onLook("clean")}>{t`丢掉副本`}</Button>)}
         </span>
       )}
     </div>

@@ -1,4 +1,5 @@
 import { Button } from "@/components/affect/button-clean";
+import { Button as Act } from "@/components/kit/button";
 import { Switch } from "@/components/affect/switch-clean";
 import { t } from "@lingui/core/macro";
 import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type RefObject } from "react";
@@ -187,11 +188,11 @@ export function NavSheet({ list, put, ...sheet }: Setting) {
 function Usual({ list, put, onDone }: Pick<Setting, "list" | "put"> & { onDone?: () => void }) {
   const base = list.includes(TALKS) ? usual : listed(usual);
   return (
-    <Button variant="ghost" size="sm" className="btn xs ghost" disabled={same(list, base)} onClick={() => {
+    <Act variant="ghost" size="xs" disabled={same(list, base)} onClick={() => {
       put(base);
       toast(t`菜单恢复成默认的样子`, { act: { name: t`撤销`, run: () => put(list) } });
       onDone?.();
-    }}>{t`恢复默认`}</Button>
+    }}>{t`恢复默认`}</Act>
   );
 }
 

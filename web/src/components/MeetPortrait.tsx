@@ -6,6 +6,7 @@ import { locale } from "@/i18n";
 import { meetApi, type DraftLine, type MeetDevice, type MeetHistory } from "@/api/meet";
 import { FACETS } from "@/lib/facets";
 import { AlertDialog } from "@/components/affect/dialog-clean";
+import { Button, Go } from "@/components/kit/button";
 import "./meet-portrait.css";
 
 /** 画像按方面分组。称呼排在最前，要去掉的旧内容排在最后。 */
@@ -84,7 +85,7 @@ export function PortraitReview({ item }: { item: MeetHistory }) {
       <div className="meet-review-top">
         <strong>{saved ? t`个人画像 · 已保存` : t`个人画像 · 未采用`}</strong>
         <time className="hm-sub" dateTime={item.at}>{stamp(item.at)}</time>
-        <button type="button" aria-expanded={open} className="btn sm ghost" onClick={() => show(!open)}>{open ? t`收起记录` : t`回看这次记录`}</button>
+        <Button aria-expanded={open} variant="ghost" onClick={() => show(!open)}>{open ? t`收起记录` : t`回看这次记录`}</Button>
       </div>
       {!saved && <p className="hm-sub">{t`这次没有改动个人档案。仅本人可回看，不会带入后续对话。`}</p>}
       {open && (result.isPending ? <p className="hm-sub">{t`正在读取…`}</p> : result.error ? <p className="hm-sub hm-bad" role="alert">{result.error.message}</p> : record && <>
@@ -108,8 +109,8 @@ export function PortraitReview({ item }: { item: MeetHistory }) {
           ))}
         </details>}
         <div className="hm-acts">
-          <Link className="btn sm ghost" href="/settings">{t`当前档案`}</Link>
-          <button className="btn sm ghost" type="button" onClick={() => confirm(true)}>{t`清除这次记录`}</button>
+          <Go variant="ghost" to="/settings">{t`当前档案`}</Go>
+          <Button variant="ghost" onClick={() => confirm(true)}>{t`清除这次记录`}</Button>
         </div>
         <AlertDialog open={ask} onOpenChange={confirm} danger title={t`清除这次认识记录？`}
           description={t`移除这次回看的草稿、修改和依据。个人档案、已保存版本和原对话不变。清除后不能恢复。`}

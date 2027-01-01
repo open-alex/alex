@@ -85,6 +85,7 @@ export async function openTree(page) {
 /** 看哪些、怎么分组、在哪儿找，都在「筛选和分组」这一张里。开着就不再点。 */
 export async function tools(page) {
   const pane = page.getByRole("dialog", { name: "筛选和分组", exact: true });
+  await expect(page.locator("[data-slot=popover-content][data-state=closed]"), "上一次的收完了").toHaveCount(0);
   if (!(await pane.isVisible())) await page.getByRole("button", { name: "筛选和分组", exact: true }).click();
   await expect(pane).toBeVisible();
   return pane;

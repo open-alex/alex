@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useSyncExternalStore, type CSSProperties } from "react";
 import { Icon } from "@/components/look/Icon";
 import { play } from "./motion";
+import { Button } from "@/components/kit/button";
 
 interface Said {
   text: string;
@@ -51,10 +52,10 @@ function One({ said }: { said: Said }) {
       <div className="toast-inner">
         <span className="toast-ic"><Icon name={said.bad ? "x" : "check"} className="" /></span>
         <span className="toast-msg">{said.text}</span>
-        {said.act && <button type="button" className="btn xs hm-toast-act" onClick={() => {
+        {said.act && <Button size="xs" className="hm-toast-act" onClick={() => {
           say();
           said.act!.run();
-        }}>{said.act.name}</button>}
+        }}>{said.act.name}</Button>}
       </div>
     </div>
   );

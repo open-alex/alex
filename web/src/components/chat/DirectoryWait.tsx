@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { Link } from "wouter";
 import { api, type DirectoryWaitInfo } from "@/api/client";
 import { elapsed } from "@/lib/workStatus";
+import { Button } from "@/components/kit/button";
 
 export function DirectoryWait({ thread, wait }: { thread: string; wait: DirectoryWaitInfo }) {
   const query = useQueryClient();
@@ -29,9 +30,9 @@ export function DirectoryWait({ thread, wait }: { thread: string; wait: Director
           {wait.fresh && t`将新开执行器会话，带上任务要求和近期对话，无法保留完整上下文。`}</span>}
         {move.error && <span role="alert" className="hm-warn">{move.error.message}</span>}
       </div>
-      {command && <button type="button" className="btn sm" disabled={move.isPending} onClick={() => move.mutate(command)}>
+      {command && <Button disabled={move.isPending} onClick={() => move.mutate(command)}>
         {move.isPending ? t`正在转到副本…` : t`不等了，去副本做`}
-      </button>}
+      </Button>}
     </div>
   );
 }

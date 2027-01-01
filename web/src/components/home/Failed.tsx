@@ -1,7 +1,7 @@
 import { t } from "@lingui/core/macro";
-import { useState, type ReactNode } from "react";
+import { Children, useState, type ReactNode } from "react";
 import { Button } from "@/components/kit/button";
-import { Stack, Text } from "@/components/kit/layout";
+import { Flex, Stack, Text } from "@/components/kit/layout";
 import { Code, Panel } from "@/components/kit/parts";
 
 /** 没做完：为什么、接下来怎么办、能按哪几样。原话收着，点开才看。他说过怎么办了，标题前的红点就没有了。 */
@@ -16,11 +16,20 @@ export function Failed({ title, next, raw, muted, acts, children, ...hooks }: {
   [data: `data-${string}`]: string | undefined;
 }) {
   const [open, setOpen] = useState(false);
+  const more = Children.toArray(children).length > 0;
+  const why = raw && <Button variant="ghost" aria-expanded={open} onClick={() => setOpen(!open)}>{open ? t`收起` : t`看原因`}</Button>, told = raw && open && <Code label={t`执行器报的原话`}>{raw}</Code>;
+  // Nothing is left to do about it: one line, out of the way of what came after.
+  if (muted && !acts && !next && !more)
+    return (
+      <Stack as="section" aria-label={title} className="kit w-full gap-1" data-tone="muted" {...hooks}>
+        <Flex><Text size="xs" tone="soft" className="min-w-0">{title}</Text>{why}</Flex>{told}
+      </Stack>
+    );
   return (
     <Stack className="kit w-full">
       <Panel title={title} note={next} label={title} tone={muted ? undefined : "bad"} hooks={{ "data-tone": muted ? "muted" : undefined, ...hooks }}
-        foot={(acts || raw) && <>{acts}{raw && <Button variant="ghost" aria-expanded={open} onClick={() => setOpen(!open)}>{open ? t`收起` : t`看原因`}</Button>}</>}>
-        {(children || (raw && open)) && <Stack className="gap-2">{children}{raw && open && <Code label={t`执行器报的原话`}>{raw}</Code>}</Stack>}
+        foot={(acts || raw) && <>{acts}{why}</>}>
+        {(more || (raw && open)) && <Stack className="gap-2">{children}{told}</Stack>}
       </Panel>
     </Stack>
   );

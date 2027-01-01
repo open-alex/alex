@@ -21,6 +21,7 @@ import type { Quoted } from "@/lib/choice";
 import { left } from "./left";
 import { hourOf } from "./SaidRow";
 import { useWhole } from "./useTimeline";
+import { Button } from "@/components/kit/button";
 import "./report-row.css";
 
 const icons = { done: "check", failed: "x", owner: "shield", asked: "branch" } as const;
@@ -89,7 +90,7 @@ export const ReportRow = memo(function ReportRow({ row, latest = false, onAsked,
             {row.topic_advice && <TopicAdvice thread={thread.id} advice={row.topic_advice} />}
             {failed && <Failure row={row} onGoOn={onGoOn} />}
             {row.choice && <Ways of={row.choice} />}
-            {whole.isError && !whole.data && open && <p role="alert" className="hm-note">{t`没读到`} <button type="button" className="btn xs" onClick={() => void whole.refetch()}>{t`重试`}</button></p>}
+            {whole.isError && !whole.data && open && <p role="alert" className="hm-note">{t`没读到`} <Button size="xs" onClick={() => void whole.refetch()}>{t`重试`}</Button></p>}
           </>
         }
         foot={

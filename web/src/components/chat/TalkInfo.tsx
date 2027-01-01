@@ -2,7 +2,7 @@ import { t } from "@lingui/core/macro";
 import { useQuery } from "@tanstack/react-query";
 import { useMemo, useState } from "react";
 import { CornerUpLeft } from "lucide-react";
-import { api, type MessageInfo, type Product, type SessionInfo, type SessionUsageSummary, type ThreadInfo, type TierInEffect, type ToolRunSummary, type Topic, type WorkFlow } from "@/api/client";
+import { api, type MessageAttachment, type MessageInfo, type Product, type SessionInfo, type SessionUsageSummary, type ThreadInfo, type TierInEffect, type ToolRunSummary, type Topic, type WorkFlow } from "@/api/client";
 import { HARNESS_DISPLAY } from "@/components/brand/ProductLogo";
 import { Steps } from "@/components/home/Steps";
 import { Button, Go, Spinner } from "@/components/kit/button";
@@ -55,7 +55,7 @@ interface Props {
 /** Beside a conversation: which item it is for, where it runs, what it changed and made, what it used. */
 export function TalkInfo({ title, thread, topic, session, nodeName, permissionActual, workDir, stopping, busy = false, usage, messages, toolRuns, products = [], flows = [], onChanges, onFlow, onGo, shown }: Props) {
   const mission = useThreadMission(thread);
-  const attachments = useMemo(() => messages.flatMap((m) => m.Attachments ?? []), [messages]);
+  const [given, attachments] = useMemo(() => [true, false].map((his) => messages.filter((m) => (m.SenderType === "user") === his && !m.Recalled).flatMap((m) => m.Attachments ?? [])), [messages]) as [MessageAttachment[], MessageAttachment[]];
   const asks = useMemo(() => messages.filter((m) => m.SenderType === "user" && !m.Recalled).map((m) => ({ id: m.ID, text: extractDeltaBlock(m.Content).clean.replace(/\s+/g, " ").trim() })).filter((m) => m.text).slice(-ASKS).reverse(), [messages]);
   const commands = toolRuns.filter((r) => humanizeToolRun(r).isCommand), broken = commands.filter((r) => /^(fail|failed|error)$/i.test(r.status ?? "")).length;
   const found = toolRuns.filter((r) => FOUND.includes(humanizeToolRun(r).category ?? "")).length;
@@ -96,6 +96,8 @@ export function TalkInfo({ title, thread, topic, session, nodeName, permissionAc
           {commands.length > 0 && <Text block size="xs" tone="soft">{broken ? t`跑了 ${commands.length} 条命令，${broken} 条没通过` : t`跑了 ${commands.length} 条命令，都通过了`}</Text>}
         </Part>
       )}
+
+      {given.length > 0 && <Shut name={t`你给的文件`} sum={t`${given.length} 个`}><MessageAttachments attachments={given} align="start" /></Shut>}
 
       {!!usage && (pct !== undefined || usage.turns > 0) && (
         <Shut name={t`上下文`} sum={pct === undefined ? formatTokens(usage.total_tokens) : t`用了 ${pct}%`}>

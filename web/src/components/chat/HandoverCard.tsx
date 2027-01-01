@@ -3,6 +3,7 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Link } from "wouter";
 import { api, type Handover, type HandoverRow } from "@/api/client";
 import { Icon } from "@/components/look/Icon";
+import { Button } from "@/components/kit/button";
 
 // Keep a date together even when it falls at the end of a line.
 function withDates(text: string) {
@@ -53,7 +54,7 @@ export function HandoverCard({ id, list, repeated, stopping, onStop, onError }: 
           {list.moved_to ? <Link href={"/c/" + list.moved_to.id} className="hm-to">{list.moved_to.title}</Link>
             : list.note && !over && <p role="status" className="hm-sub num">{list.note}</p>}
         </div>
-        {going && <button type="button" className="btn xs ghost hm-stop" disabled={stopping} onClick={onStop}><Icon name="stop" className="xs" /><span>{t`停止`}</span></button>}
+        {going && <Button variant="ghost" size="xs" className="hm-stop" disabled={stopping} onClick={onStop}><Icon name="stop" className="xs" /><span>{t`停止`}</span></Button>}
       </div>
       {groups.length > 0 && (
         <details className="hm-hand" open={over || !repeated}>
@@ -74,8 +75,8 @@ export function HandoverCard({ id, list, repeated, stopping, onStop, onError }: 
                       {row.note && <span className="hm-sub">{withDates(row.note)}</span>}
                     </span>
                     {going && ["doing", "queued"].includes(row.state) && (
-                      <button type="button" className="btn xs ghost" disabled={change.isPending} aria-label={t`不做「${row.title}」`} title={row.state === "doing" ? t`停下这一件，其余照旧` : t`这一件不做了，其余照旧`}
-                        onClick={() => change.mutate({ action: "drop", mission_id: row.mission_id, thread_id: row.thread_id })}>{t`不做`}</button>
+                      <Button variant="ghost" size="xs" disabled={change.isPending} aria-label={t`不做「${row.title}」`} title={row.state === "doing" ? t`停下这一件，其余照旧` : t`这一件不做了，其余照旧`}
+                        onClick={() => change.mutate({ action: "drop", mission_id: row.mission_id, thread_id: row.thread_id })}>{t`不做`}</Button>
                     )}
                   </li>
                 ))}
@@ -84,7 +85,7 @@ export function HandoverCard({ id, list, repeated, stopping, onStop, onError }: 
                 <p className="hm-acts">
                   <span className="hm-sub">{t`多久以内的还算？`}</span>
                   {([[31, t`一个月内`], [92, t`三个月内`], [3650, t`全都算`]] as const).map(([days, label]) => (
-                    <button key={days} type="button" className="btn xs" disabled={change.isPending} onClick={() => change.mutate({ action: "take", days })}>{label}</button>
+                    <Button key={days} size="xs" disabled={change.isPending} onClick={() => change.mutate({ action: "take", days })}>{label}</Button>
                   ))}
                 </p>
               )}

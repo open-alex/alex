@@ -173,9 +173,10 @@ msgstr "{0} / {1} 条标准有证据"
 msgid "{0} token"
 msgstr "{0} token"
 
+#. placeholder {0}: given.length
 #. placeholder {0}: list.length
 #. placeholder {0}: mission.tasks.length
-#. placeholder {0}: networks.length
+#: src/components/chat/TalkInfo.tsx
 #: src/components/items/Tabs.tsx
 #: src/components/models/TierSheet.tsx
 #: src/pages/settings/botPicks.tsx
@@ -3278,6 +3279,10 @@ msgstr "你确认过的，和没再提起的"
 #: src/components/home/AwayLine.tsx
 msgid "你离开的 {0}：{counts}"
 msgstr "你离开的 {0}：{counts}"
+
+#: src/components/chat/TalkInfo.tsx
+msgid "你给的文件"
+msgstr "你给的文件"
 
 #: src/pages/settings/bots.tsx
 msgid "你自己的 Alex 不在这里：称呼和沟通偏好在<0>个人档案</0>里写，它的飞书机器人在<1>连接</1>里连。"
@@ -10966,7 +10971,7 @@ msgstr "推理"
 msgid "推理强度"
 msgstr "推理强度"
 
-#: src/components/home/Need.tsx
+#: src/components/home/Ways.tsx
 #: src/components/items/Asks.tsx
 msgid "推荐"
 msgstr "推荐"
@@ -19778,6 +19783,7 @@ msgstr "选好对话和目录就能开始。"
 msgid "选它在哪个目录里做"
 msgstr "选它在哪个目录里做"
 
+#: src/components/home/Ways.tsx
 #: src/components/items/Asks.tsx
 msgid "选完就开始"
 msgstr "选完就开始"

@@ -9,11 +9,13 @@ import { useOwnerPage } from "@/api/webAccess";
 import { Basis, Facets, PortraitReview, readingNote, swapped } from "./MeetPortrait";
 import { FACETS, linesIn } from "@/lib/facets";
 import { meetApi, useAlex, useMeeting, useMeetingHistory, type DraftLine, type Meeting, type MeetDevice } from "@/api/meet";
+import { Flex, Stack, Text } from "@/components/kit/layout";
 import { AlexFace } from "@/components/AlexFace";
 import { Spin } from "@/components/look/Fold";
 import { Icon } from "@/components/look/Icon";
 import { Seg } from "@/components/look/Seg";
 import { useTextDraft } from "@/lib/composer";
+import { Button, Go } from "@/components/kit/button";
 
 function useDecide(done?: (m: Meeting) => void) {
   const qc = useQueryClient();
@@ -59,27 +61,27 @@ export function MeetGreeting({ working }: { working: boolean }) {
   if ((m.state === "offered" ? working : !now) || m.tucked === m.state) return null;
   const problem = begin.error ?? skip.error;
   return (
-    <section aria-label={t`互相认识`} data-meet={m.state} className="companion-panel-card hm-meet">
+    <Flex as="section" wrap aria-label={t`互相认识`} data-meet={m.state} className="kit k-next w-full gap-3 p-3.5">
       <AlexFace {...alex} size={36} round tile />
-      <div className="companion-orow-copy">
-        <b>{now ? t`互相认识` : t`你好，我是 ${alex.name}。`}</b>
-        <span className="hm-sub">{now ?? t`先花几分钟认识一下：怎么称呼你，你喜欢怎么合作。聊的时候想先办别的事，直接说。`}</span>
-        {problem && <span role="alert" className="hm-sub hm-bad">{problem.message}</span>}
-      </div>
-      <div className="hm-acts">
+      <Stack className="flex-1 basis-60 gap-0.5">
+        <Text strong>{now ? t`互相认识` : t`你好，我是 ${alex.name}。`}</Text>
+        <Text size="xs" tone="soft">{now ?? t`先花几分钟认识一下：怎么称呼你，你喜欢怎么合作。聊的时候想先办别的事，直接说。`}</Text>
+        {problem && <Text size="xs" tone="bad" role="alert">{problem.message}</Text>}
+      </Stack>
+      <Flex>
         {now ? (
           <>
-            <Link href={`/c/${m.thread_id}`} className="btn sm primary">{t`去看看`}</Link>
-            <button type="button" className="btn sm ghost" disabled={skip.isPending} onClick={() => skip.mutate({ action: "tuck" })}>{t`收起`}</button>
+            <Button variant="ghost" disabled={skip.isPending} onClick={() => skip.mutate({ action: "tuck" })}>{t`收起`}</Button>
+            <Go variant="primary" to={`/c/${m.thread_id}`}>{t`去看看`}</Go>
           </>
         ) : (
           <>
-            <button type="button" className="btn sm primary" disabled={begin.isPending} onClick={() => begin.mutate({ action: "begin" })}>{begin.isPending && <Spin />}{t`开始`}</button>
-            <button type="button" className="btn sm ghost" disabled={begin.isPending} onClick={() => skip.mutate({ action: "skip" })}>{t`先不用`}</button>
+            <Button variant="ghost" disabled={begin.isPending} onClick={() => skip.mutate({ action: "skip" })}>{t`先不用`}</Button>
+            <Button variant="primary" loading={begin.isPending} onClick={() => begin.mutate({ action: "begin" })}>{t`开始`}</Button>
           </>
         )}
-      </div>
-    </section>
+      </Flex>
+    </Flex>
   );
 }
 
@@ -94,7 +96,7 @@ function Panel({ state, title, children }: { state: string; title?: ReactNode; c
 
 /** 一排按钮里的一个。正在办的转着，别的先不能按。 */
 function Act({ primary, ghost, spins, off, onClick, children }: { primary?: boolean; ghost?: boolean; spins?: boolean; off?: boolean; onClick: () => void; children: ReactNode }) {
-  return <button type="button" className={"btn sm" + (primary ? " primary" : ghost ? " ghost" : "")} disabled={off || spins} onClick={onClick}>{spins && <Spin />}{children}</button>;
+  return <Button variant={primary ? "primary" : ghost ? "ghost" : "secondary"} loading={spins} disabled={off} onClick={onClick}>{children}</Button>;
 }
 
 /** 那条对话里的下一步。同意、保存、不要，只认这里的按钮。 */
@@ -285,7 +287,7 @@ function Line({ line: l, change, locked }: { locked: boolean; line: DraftLine & 
             : <textarea disabled={locked} ref={field} aria-label={t`改这一条：${l.text}`} rows={1} maxLength={l.section === "name" || l.section === "alex" ? 24 : 160} value={l.text} onChange={(e) => change({ text: e.target.value.replace(/\n/g, "") })} />}
           {!!old.length && !gone && <p className="hm-sub">{l.out ? t`原来的「${old.join("」「")}」照旧保留` : t`换掉「${old.join("」「")}」`}</p>}
         </div>
-        {l.section !== "name" && l.section !== "alex" && !gone && <button type="button" aria-expanded={shown} className="btn xs ghost" onClick={() => setShown(!shown)}>{t`依据`}</button>}
+        {l.section !== "name" && l.section !== "alex" && !gone && <Button aria-expanded={shown} variant="ghost" size="xs" onClick={() => setShown(!shown)}>{t`依据`}</Button>}
         <button type="button" disabled={locked} className="ibtn sm" aria-label={l.out ? t`放回来` : t`去掉这一条`} title={l.out ? t`放回来` : t`去掉这一条`} onClick={() => change({ out: !l.out })}><Icon name={l.out ? "undo" : "x"} className="xs" /></button>
       </div>
       {shown && <Basis line={l} />}

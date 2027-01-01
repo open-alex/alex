@@ -42,7 +42,7 @@
     border-color: var(--sc-border);
     outline-color: color-mix(in srgb, var(--sc-ring) 50%, transparent);
   }
-  :where(.kit, .kit *) { border-color: var(--sc-border); }
+  :where(.kit, .kit *, [data-slot]) { border-color: var(--sc-border); }
 }
 .kit { font-feature-settings: "cv11", "ss03"; }
 .kit .lucide, [data-slot] .lucide { stroke-width: 1.65; }
@@ -135,8 +135,8 @@
 :is(.recharts-cartesian-axis-tick text, .recharts-cartesian-axis-tick-value, .recharts-cartesian-axis-tick-label text) { fill: var(--skin-quiet); font-size: 12px; }
 
 @media (max-width: 767.98px) {
-  .kit :is([data-slot="button"], [data-slot="select-trigger"], [data-slot="toggle-group-item"], [data-slot="input-group"]):not([data-size^="icon-x"], [data-size="xs"]) { min-height: 36px; }
-  .kit [data-slot="button"][data-size^="icon"]:not([data-size="icon-xs"]) { min-width: 36px; }
+  :is(.kit, .look) :is([data-slot="button"], [data-slot="select-trigger"], [data-slot="toggle-group-item"], [data-slot="input-group"]):not([data-size^="icon-x"], [data-size="xs"]) { min-height: 36px; }
+  :is(.kit, .look) [data-slot="button"][data-size^="icon"]:not([data-size="icon-xs"]) { min-width: 36px; }
   .kit [data-slot="tabs-list"] { height: 40px; }
   .k-list .k-row { min-height: 44px; }
   .k-rows:not(:has(.k-rowmenu, .k-go)) { grid-template-columns: auto minmax(0, 1fr) auto !important; }

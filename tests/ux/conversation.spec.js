@@ -82,12 +82,12 @@ test("图片与文档移除、上传、无正文发送、预览和原文件下�
   await expect(page.locator("[data-message-attachments]").first()).toBeVisible();
   await expect(page).toHaveURL(/\/c\/.+/); // 到了它自己那条里再刷新
   await page.reload();
-  await page.locator("[data-user-message]").getByAltText("photo.png").click();
+  await page.locator("[data-message-attachments]").getByAltText("photo.png").click();
   const dialog = page.getByRole("dialog");
   await expect(dialog.getByRole("img")).toHaveJSProperty("naturalWidth", 1);
   await button(dialog, "关闭").click();
   const dl = page.waitForEvent("download");
-  await page.locator("[data-user-message]").getByLabel("下载 notes.txt").click();
+  await page.locator("[data-message-attachments]").getByLabel("下载 notes.txt").click();
   expect(await readFile(await (await dl).path(), "utf8")).toBe("release 42");
 });
 
@@ -471,7 +471,7 @@ for (const action of ["应用到原目录", "丢掉"]) {
       await expect(page.locator("[data-tab-diff]")).toHaveCount(0);
       await more(page, "代码改动");
       if (action === "应用到原目录") {
-        await button(page, "应用到原目录").click();
+        await button(page.locator("[data-diff-tab-panel]"), "应用到原目录").click();
         await button(page, "确认应用").click();
         await expect(page.getByText("还有别的对话在你的目录里没做完").last()).toBeVisible();
         expect(await readFile(join(repo, "task.txt"), "utf8")).toBe("original\n");

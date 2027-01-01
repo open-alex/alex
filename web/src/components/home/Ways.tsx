@@ -4,9 +4,12 @@ import { useLayoutEffect, useRef } from "react";
 import { api, type OwnerChoice } from "@/api/client";
 import { plain } from "@/components/chat/Asks";
 import { MarkdownMessage } from "@/components/chat/MarkdownMessage";
-import { Way } from "@/components/home/Need";
-import { Spin } from "@/components/look/Fold";
+import { Button, Spinner } from "@/components/kit/button";
+import { Flex, Stack, Text } from "@/components/kit/layout";
+import { Panel } from "@/components/kit/parts";
 import { Icon } from "@/components/look/Icon";
+import { Badge } from "@/components/ui/badge";
+import { Button as Base } from "@/components/ui/button";
 import { useStill } from "@/lib/useOwnerRows";
 
 /** 拿不准时问他的一个问题，排在问它的那一轮下面。选项已经作为本人的话发出，收起后只留问题和状态。 */
@@ -48,19 +51,24 @@ function Asking({ c, busy, which, wrong, press }: { c: OwnerChoice; busy: boolea
   const box = useRef<HTMLDivElement>(null);
   const { still, early, guard } = useStill(box), off = busy || !still(c.id);
   return (
-    <div ref={box} onClickCapture={guard} className="hm-ask-at">
-      <section data-row={c.id} data-choice={c.id} className="companion-panel-card is-attention hm-card hm-ask" aria-label={t`等你选：${c.question}`}>
-        <div className="md hm-c hm-way-q"><MarkdownMessage content={c.question} /></div>
-        <div data-choices className="hm-acts hm-ways">
-          {c.options.map((o, i) => <Way key={o.name} label={o.name} result={o.result} recommended={o.recommended} busy={busy && which === i} off={off} run={() => press(i)} />)}
+    <Stack ref={box} onClickCapture={guard} className="kit w-full outline-none" as="section" data-row={c.id} data-choice={c.id} aria-label={t`等你选：${c.question}`}>
+      <Panel title={<MarkdownMessage content={c.question} />} note={t`选完就开始`} tone="warn">
+        <Stack data-choices className="gap-1.5">
+          {c.options.map((o, i) => (
+            <Base key={o.name} variant="ghost" aria-disabled={off || undefined} aria-busy={busy && which === i} onClick={() => !off && press(i)}
+              className="hm-way h-auto min-h-10 w-full flex-col items-start gap-0.5 rounded-md bg-fill px-3 py-2 text-left whitespace-normal hover:bg-fill-2 aria-disabled:cursor-default">
+              <Flex wrap className="gap-x-2 gap-y-0.5 font-medium">{busy && which === i && <Spinner />}<span className="min-w-0 [overflow-wrap:anywhere]">{o.name}</span>{o.recommended && <Badge variant="secondary" className="rounded-[4px] px-1.5 font-normal">{t`推荐`}</Badge>}</Flex>
+              {o.result && <Text size="xs" tone="soft" className="font-normal [overflow-wrap:anywhere]">{o.result}</Text>}
+            </Base>
+          ))}
           {/* 提示写在「先放着」旁边，不占地方：卡要是跟着变高，又算挪了一次。 */}
-          <div className="hm-ways-end">
-            <button type="button" className="btn sm ghost" aria-disabled={off || undefined} onClick={() => !off && press(-1)}>{busy && which === -1 && <Spin />}{t`先放着`}</button>
-            {early === c.id && !busy && <span role="status" data-early className="hm-early">{t`清单刚变过，这一下没算，请再按一次`}</span>}
-          </div>
-        </div>
-        {wrong && !busy && <p role="alert" className="hm-note hm-bad">{wrong}</p>}
-      </section>
-    </div>
+          <Flex className="mt-1">
+            <Button variant="ghost" className="-ml-2 aria-disabled:cursor-default" aria-disabled={off || undefined} loading={busy && which === -1} onClick={() => !off && press(-1)}>{t`先放着`}</Button>
+            {early === c.id && !busy && <Text size="xs" tone="warn" role="status" data-early>{t`清单刚变过，这一下没算，请再按一次`}</Text>}
+          </Flex>
+        </Stack>
+        {wrong && !busy && <Text size="xs" tone="bad" role="alert" block className="mt-2">{wrong}</Text>}
+      </Panel>
+    </Stack>
   );
 }

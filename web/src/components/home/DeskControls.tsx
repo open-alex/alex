@@ -42,12 +42,12 @@ export function DeskControls({ id, selected, select }: { id: string; selected: b
       <div className="flex min-w-0 items-center gap-2">
         {confirm ? <>
           <span className="hm-note">{t`归档当前主会话？收件箱会保留。`}</span>
-          <button type="button" className="btn xs" disabled={fresh.isPending} onClick={() => fresh.mutate()}>{t`归档并新开`}</button>
-          <button type="button" className="btn xs ghost" disabled={fresh.isPending} onClick={() => { setConfirm(false); fresh.reset(); }}>{t`取消`}</button>
+          <Button size="xs" disabled={fresh.isPending} onClick={() => fresh.mutate()}>{t`归档并新开`}</Button>
+          <Button variant="ghost" size="xs" disabled={fresh.isPending} onClick={() => { setConfirm(false); fresh.reset(); }}>{t`取消`}</Button>
         </> : <>
-          <button type="button" className="btn xs ghost" aria-pressed={selected} title={t`指定主会话，再为它选执行器、模型和权限`} onClick={() => select(!selected)}>{selected ? t`恢复自动分配` : t`主会话`}</button>
+          <Button variant="ghost" size="xs" className="-ml-2" aria-pressed={selected} title={t`指定主会话，再为它选执行器、模型和权限`} onClick={() => select(!selected)}>{selected ? t`恢复自动分配` : t`主会话`}</Button>
           <span className="hm-note ell min-w-0 flex-1" title={summary || undefined}>{selected ? t`下一句只发给主会话，可在下方换执行器、模型和权限` : summary}</span>
-          <button type="button" className="btn xs ghost shrink-0" onClick={() => setConfirm(true)}>{t`新开主会话`}</button>
+          <Button variant="ghost" size="xs" className="-mr-2 shrink-0" onClick={() => setConfirm(true)}>{t`新开主会话`}</Button>
         </>}
       </div>
       {fresh.isError && <p role="alert" className="hm-note hm-bad">{fresh.error.message}</p>}

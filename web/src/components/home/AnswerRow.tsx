@@ -95,7 +95,7 @@ export const AnswerRow = memo(function AnswerRow({ row, separated, follows, watc
           {row.topic_advice && <TopicAdvice thread={thread.id} advice={row.topic_advice} />}
           {failed && <Failure row={row} onGoOn={onGoOn} />}
           {row.choice && <Ways of={row.choice} />}
-          {whole.isError && !whole.data && open && <p role="alert" className="hm-note">{t`没读到`} <button type="button" className="btn xs" onClick={() => void whole.refetch()}>{t`重试`}</button></p>}
+          {whole.isError && !whole.data && open && <p role="alert" className="hm-note">{t`没读到`} <Button size="xs" onClick={() => void whole.refetch()}>{t`重试`}</Button></p>}
         </>
       }
       foot={

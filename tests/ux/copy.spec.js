@@ -4,7 +4,7 @@ import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { asks } from "./tools.js";
 import { gitToolPath } from "./git-tool.js";
-import { folders, mode, openBar, worksIn, changes } from "./home.js";
+import { folders, mode, openBar, worksIn, changes, count, info } from "./home.js";
 
 // Edits files where it was started, the way Claude does, and writes down what it was told.
 const claude = `#!/bin/sh
@@ -303,15 +303,15 @@ for (const width of [390, 1440])
     await page.goto("/");
     await openBar(page);
     const list = page.locator("[data-workspaces]");
-    await expect(list.locator("summary")).toContainText("工作区改动");
-    await expect(page.locator("[data-owner-card] [data-progress-card]")).toHaveCount(0);
-    await expect(page.locator('[data-bar="owner"]')).toHaveCount(0);
-    await list.locator("summary").click();
+    await expect(list.getByRole("button", { name: /^工作区改动/ })).toContainText("工作区改动");
+    await expect(page.locator("[data-work-panel] [data-item]")).toHaveCount(0);
+    await expect(count(page, "needs")).toHaveCount(0);
+    await list.getByRole("button", { name: /^工作区改动/ }).click();
     const row = list.locator(`a[href="/c/${thread_id}"]`);
     await expect(row).toBeVisible();
     await expect(row).toContainText("说明.md");
     await expect(row).toContainText("package.json");
-    await expect(list.locator("button")).toHaveCount(0);
+    await expect(list.getByRole("button"), "只有展开那一个，没有替他决定的按钮").toHaveCount(1);
     await noScroll(page);
     await capture(page, "workspace-index-" + width);
     await row.click();
@@ -347,7 +347,7 @@ test("首页只链接原对话，打开后核对最新冲突，不能覆盖原�
   await page.goto("/");
   await openBar(page);
   const list = page.locator("[data-workspaces]");
-  await list.locator("summary").click();
+  await list.getByRole("button", { name: /^工作区改动/ }).click();
   await list.locator(`a[href="/c/${thread_id}"]`).click();
   await expect(inCopy(page)).toContainText("package.json 无法应用");
   await button(inCopy(page), "应用到原目录").click();
@@ -443,7 +443,8 @@ for (const width of [390, 1440])
     await expect.poll(async () => (await api("threads/" + thread_id)).session.Status).toBe("completed");
     await open(page, thread_id);
     await worksIn(page, "todo-cli 的副本");
-    await expect(page.getByText("代码改动", { exact: true })).toBeVisible();
+    await expect((await info(page)).getByRole("group", { name: "改动" })).toBeVisible();
+    if (width < 768) await page.keyboard.press("Escape");
     await page.waitForTimeout(1000);
     expect(await page.evaluate(() => window.noticed), "一帧都没出现过").toBe(0);
     await noScroll(page);
@@ -469,7 +470,7 @@ for (const width of [390, 1440])
     await repo.write("package.json", text("0.4.0"));
     await page.reload();
     await worksIn(page, "todo-cli 的副本"); // 还在副本里做，页脚写着
-    await page.getByText("代码改动", { exact: true }).click();
+    await changes(page);
     await expect(panelOf(page)).toContainText("没有可应用的文件改动");
     await expect(inCopy(page)).toHaveCount(0);
     await noScroll(page);

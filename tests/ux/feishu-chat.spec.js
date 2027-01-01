@@ -113,7 +113,7 @@ test("飞书转网页再回飞书，明确追问不被另一条同名旧对话�
     const follow = "接着说，刚才网页给的最新回执是什么？只答回执，不调工具，也不要保存长期记忆。";
     const last = await inbound("om_last", follow);
     expect(last).toMatchObject({ route_action: "append_warm", thread_id: first.thread_id, session_id: first.session_id });
-    await expect(page.getByText(follow, { exact: true })).toBeVisible();
+    await expect(page.locator("[data-user-message]").getByText(follow, { exact: true })).toBeVisible();
     await expect.poll(async () => (await detail()).session.Status).toBe("completed");
     expect((await detail()).session.CLISessionRef).toBe(ref);
     expect((await older()).messages.map((m) => m.ID)).toEqual(before);

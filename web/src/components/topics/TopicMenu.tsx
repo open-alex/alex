@@ -18,6 +18,7 @@ import { useWorkStatus } from "@/lib/workStatus";
 import { TopicNotes } from "./TopicNotes";
 import { onlyPath, useOnly } from "./only";
 import { lastOf, takeBack, useRegroup } from "./useRegroup";
+import { Button } from "@/components/kit/button";
 
 /** 不搜的时候先列这么多件。 */
 const FIRST = 8;
@@ -181,7 +182,7 @@ function Rename({ title, label, id, was, ...frame }: Frame & { title: string; la
       }}>
         <div className="input-wrap hm-seek">
           <input data-first aria-label={label} value={name} maxLength={200} onFocus={(e) => e.target.select()} onChange={(e) => setName(e.target.value)} />
-          <button type="submit" className="btn xs primary" disabled={!can}>{t`改名`}</button>
+          <Button type="submit" variant="primary" size="xs" disabled={!can}>{t`改名`}</Button>
         </div>
       </form>
       {rename.isError && <p role="alert" className="hm-note hm-bad">{rename.error.message}</p>}

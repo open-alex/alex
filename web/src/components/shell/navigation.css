@@ -145,6 +145,7 @@ main.sh-main[data-place=page] { top: 8px; border-radius: 10px; }
 .look .hm-tree .hm-pins > .sh { height: 28px; padding: 0 8px; color: var(--ink-2); font-size: 12px; font-weight: 500; line-height: 28px; }
 .look .hm-tree .hm-pins { margin-bottom: 8px; padding: 0; border: 0; }
 .look .hm-tree :is(.hm-earlier, .hm-show-all) { display: block; padding: 5px 8px 5px 30px; color: var(--ink-2); font-size: 12px; text-align: left; }
+.look .hm-tree .companion-host-empty .hm-show-all { padding-left: 0; }
 .look .hm-tree :is(.hm-earlier, .hm-show-all):hover { color: var(--ink); }
 .look .hm-tree [data-empty-run] { padding: 14px 8px; color: var(--ink-2); font-size: 12px; }
 .look .hm-tree .hm-runs { display: inline-flex; align-items: center; gap: 5px; flex: none; min-height: 20px; padding: 0 4px; border: 0; border-radius: 5px; background: none; color: var(--skin-quiet); font-size: 12px; cursor: pointer; }
