@@ -2,6 +2,7 @@ package hub
 
 import (
 	"cmp"
+	"context"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -822,6 +823,61 @@ func TestClassifierThatHangsIsLeftAloneForAWhile(t *testing.T) {
 	d.down, d.hang = true, nil
 	d.mu.Unlock()
 	tell(2)
+}
+
+// The second candidate is there for when the first one hangs. The time that they have
+// together is gone by then, so it is the next sentence that gets to it.
+func TestACandidateThatTookAllTheTimeMakesWay(t *testing.T) {
+	q := decide.Halt("停一下", decide.Talk{ID: "T1", Title: "整理值班手册", Running: true})
+	anyone := func(ClassifierCandidate) bool { return true }
+	for name, one := range map[string]struct {
+		patience time.Duration // zero: the owner closes the page instead
+		broken   bool          // the first one answers that it cannot, which leaves the second the rest
+		rests    []bool
+	}{
+		"out of time":     {patience: 1200 * time.Millisecond, rests: []bool{true, false, false}},
+		"page closed":     {rests: []bool{false, false, false}},
+		"what was left":   {patience: 600 * time.Millisecond, broken: true, rests: []bool{false, false, false}},
+		"not a long time": {patience: 600 * time.Millisecond, rests: []bool{false, false, false}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			h, _ := ownerDesk(t)
+			stuck := make(chan struct{})
+			t.Cleanup(func() { close(stuck) })
+			all := []*decider{newDecider(t), newDecider(t), newDecider(t)}
+			if all[0].hang = stuck; one.broken {
+				broken := httptest.NewServer(http.NotFoundHandler())
+				t.Cleanup(broken.Close)
+				all[0].url, all[1].hang = broken.URL+"/v1/systemone", stuck
+			}
+			all[1].says(decide.Stop, "", 0.99)
+			setClassifier(t, h, true, nil, all[0].candidate(), all[1].candidate(), all[2].candidate())
+			ctx, patience := t.Context(), one.patience
+			if patience == 0 {
+				var leave context.CancelFunc
+				ctx, leave = context.WithCancel(ctx)
+				time.AfterFunc(1200*time.Millisecond, leave)
+				patience = time.Minute
+			}
+			if v, ok := inPassing(ctx, h, q, anyone, patience); ok {
+				t.Fatalf("the first one answered: %+v", v)
+			}
+			for i, c := range readClassifier(t.Context(), h).Candidates {
+				if got := h.classifier.rests(c.id(), h.now()); got != one.rests[i] {
+					t.Errorf("candidate %d is left alone: %v", i+1, got)
+				}
+			}
+			if !one.rests[0] {
+				return
+			}
+			began := time.Now()
+			v, ok := inPassing(t.Context(), h, q, anyone, placePatience)
+			if !ok || v.by.Endpoint != all[1].url || time.Since(began) > time.Second {
+				t.Fatalf("the next sentence, after %v: %v %+v", time.Since(began), ok, v)
+			}
+		})
+	}
 }
 
 func waitingOnPage(t *testing.T, h *Hub, via func(*http.Request)) []RouteQuestion {

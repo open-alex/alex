@@ -39,6 +39,7 @@ const (
 // At startup the local node can register before the machine holding the CLI
 // session. Give the original node a bounded chance to reconnect before fallback.
 func (h *Hub) waitForWarmNode(ctx context.Context, id domain.NodeID) error {
+	defer during(ctx, tookDevice)()
 	remaining := time.Until(h.startedAt.Add(10 * time.Second))
 	if id == "" || remaining <= 0 || h.nodes.IsOnline(id) {
 		return nil
@@ -338,6 +339,7 @@ func byDefault(places []place) (choice, why string) {
 // conversation. What the owner pointed at counts first. Then the classifier
 // says what the words mean, or a fixed rule applies. Unsure, Alex asks.
 func (h *Hub) IntakeSend(ctx context.Context, req SendRequest) (SendResult, error) {
+	ctx = timed(ctx)
 	places, err := reachable(ctx, h, &req, 20)
 	if err != nil {
 		return SendResult{}, err
@@ -395,7 +397,9 @@ func (h *Hub) IntakeSend(ctx context.Context, req SendRequest) (SendResult, erro
 				return verb == decide.Say && k >= 0 && near[k].aside
 			})
 			started := time.Now()
+			answered := during(ctx, tookJudge)
 			v, err := choose(ctx, h, c, q)
+			answered()
 			if ctx.Err() != nil {
 				return SendResult{}, ctx.Err()
 			}

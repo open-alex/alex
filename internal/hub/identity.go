@@ -199,6 +199,7 @@ func (h *Hub) ownerTurnData(ctx context.Context, binding string, agent domain.Ag
 		return told
 	}
 	if idx := h.gateway.sag2(); idx != nil {
+		defer during(ctx, tookMemory)()
 		// Usually a few milliseconds. Giving up means that Alex seems to have forgotten.
 		searchCtx, cancel := context.WithTimeout(ctx, time.Second)
 		defer cancel()

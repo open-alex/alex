@@ -55,6 +55,7 @@ func firstFit(ctx context.Context, h *Hub, req *SendRequest, try func() error) e
 
 // start begins a turn on the first device that fits.
 func start(ctx context.Context, h *Hub, req SendRequest) (res SendResult, err error) {
+	ctx = timed(ctx)
 	if req, err = asHis(ctx, h, req); err != nil {
 		return res, err
 	}

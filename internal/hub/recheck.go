@@ -32,6 +32,7 @@ func resolveNow(ctx context.Context, h *Hub, tier, device string, runs domain.Ha
 
 // lookAgain has every device in question look at the executors that are in the way.
 func lookAgain(ctx context.Context, h *Hub, device domain.NodeID, runs domain.HarnessKind, among spots) {
+	defer during(ctx, tookDevice)()
 	nodes, err := h.store.ListNodes(ctx)
 	if err != nil {
 		return

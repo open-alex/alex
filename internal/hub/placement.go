@@ -324,6 +324,7 @@ func sameRepository(ctx context.Context, h *Hub, from domain.NodeID, dir string,
 
 // look asks devices at once what they find in a directory.
 func look(ctx context.Context, h *Hub, at spots) (found spots, failed error) {
+	defer during(ctx, tookDirectory)() // once for all of them
 	ctx, cancel := context.WithTimeout(ctx, 3*time.Second)
 	defer cancel()
 	found = spots{}

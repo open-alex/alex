@@ -174,6 +174,7 @@ type sessionAccess struct {
 	checkpoint bool
 	free       bool // see unrestricted
 	change     *observation
+	marks      turnMarks
 }
 
 func (a sessionAccess) end() {
@@ -1219,6 +1220,7 @@ func (d *Daemon) execDispatch(ctx, fetching context.Context, p protocol.Dispatch
 			return
 		}
 	}
+	d.partOver(p.SessionID, protocol.TurnSetup)
 	err = ad.StartOrResume(ctx, protocol.AdapterStartRequest{Grant: grant, OnlyTool: p.OnlyTool, Desk: p.Desk, Copy: inCopy,
 		ChatNetwork:    d.chatNetwork(p),
 		SessionID:      p.SessionID,
@@ -1444,7 +1446,7 @@ func (d *Daemon) record(ctx context.Context, sessionID domain.SessionID, eventTy
 	d.mu.Lock()
 	id := d.activeCommands[sessionID]
 	canResume, free := d.access[sessionID].checkpoint, d.access[sessionID].free
-	stopped := false
+	stopped, marks := false, d.access[sessionID].marks
 	over := eventType == protocol.EventSessionCompleted || eventType == protocol.EventSessionError
 	if over && (d.closed || ctx.Err() != nil) {
 		// This program is ending, and its executors with it. That is no end of the
@@ -1478,6 +1480,10 @@ func (d *Daemon) record(ctx context.Context, sessionID domain.SessionID, eventTy
 			}
 			if stopped {
 				data["stopped"] = true
+			}
+			if over && marks.over != nil {
+				marks.mark(protocol.TurnGitAfter)
+				data["took"] = marks.took()
 			}
 		}
 	}
