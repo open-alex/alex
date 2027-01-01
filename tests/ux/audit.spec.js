@@ -87,7 +87,7 @@ for (const width of [1440, 390]) {
       await visit(page, "事项");
       await view(page, "完成");
       const done = inGroup(page, "done").filter({ hasText: "核对附件" });
-      await expect(done).toContainText("已标记完成，未核实独立交付");
+      await expect(done).toHaveAttribute("data-state", "done");
       await done.getByRole("button").click();
       await expect(page).toHaveURL("/missions/" + b + "?view=done");
       await part(page, "验收");

@@ -45,7 +45,7 @@ test("接入摘要、在线筛选、刷新目录、进入执行器与技术细�
   await expect(page.getByRole("dialog").getByText("共 1 个模型")).toBeVisible();
   await page.keyboard.press("Escape");
   await expect(page.getByLabel("搜索完整模型目录")).toBeHidden();
-  await button(page, "关闭抽屉").click();
+  await button(page.getByRole("dialog"), "关闭").last().click();
   await deviceMenu(page, "local", "诊断快照");
   await expect(page.getByRole("dialog", { name: "诊断快照" })).toContainText('"alex_version"');
   await capture(page, "node-details");
