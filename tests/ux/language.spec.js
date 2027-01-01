@@ -8,7 +8,7 @@ import { asks } from "./tools.js";
 import { bar, openBar } from "./home.js";
 
 const pages = ["/", "/progress", "/c", "/repositories", "/projects", "/missions", "/automations", "/channels", "/profiles", "/profiles/new", "/nodes", "/nodes/local",
-  "/models", "/knowledge", "/health", "/telemetry", ...["profile", "scope", "permission", "instructions", "skills", "mcp", "hooks", "migration", "appearance", "language", "more"].map((s) => "/settings?section=" + s)];
+  "/models", "/knowledge", "/knowledge?view=ask", "/knowledge?view=bin", ...["talk", "done", "feishu", "daily"].map((s) => "/knowledge?view=from&sec=" + s), "/health", "/health?view=use", "/health?view=day", ...["profile", "scope", "permission", "instructions", "skills", "mcp", "hooks", "migration", "appearance", "language", "menu", "identity", "desk", "login", "backup"].map((s) => "/settings?section=" + s)];
 
 // Every word on screen, and the ones only a screen reader or a hover says.
 const chinese = (page) => page.evaluate(() => {

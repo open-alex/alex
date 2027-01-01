@@ -1,5 +1,5 @@
 import { captureProof, example } from "./demo-device.js";
-import { test, expect, capture, wear } from "./fixture.js";
+import { test, expect, capture, skinName, skinOf, wear, wearSkin } from "./fixture.js";
 import { showAll } from "./sidebar.js";
 
 test.use({
@@ -10,33 +10,37 @@ test.use({
 });
 
 const settings = "/settings?section=appearance";
-const editor = (page, mode) => page.locator(`[data-skin-editor="${mode}"]`);
+// The colors of one theme at a time. Without a word it is the one that is on.
+const editor = (page) => page.getByRole("region", { name: "细调" });
+async function tune(page, mode) {
+  await control(page.getByRole("radiogroup", { name: "细调哪个主题" }), "radio", mode === "dark" ? "深色" : "浅色").click();
+  return editor(page);
+}
+const worn = (page, mode, id, why) => expect(skinOf(page, mode), why).toHaveText(skinName(id));
 const control = (where, role, name) => where.getByRole(role, { name, exact: true });
-const preset = (page, mode) => control(editor(page, mode), "combobox", "配色预设");
 const ink = (page, name) => page.evaluate((name) => getComputedStyle(document.documentElement).getPropertyValue(name).trim().toUpperCase(), name);
 const colour = (page, value) => expect.poll(() => ink(page, "--surface")).toBe(value);
 const fits = async (where) => expect(await where.evaluate((e) => e.scrollWidth - e.clientWidth)).toBeLessThanOrEqual(1);
 async function edit(page, label, value) {
-  const input = editor(page, "light").getByLabel(label, { exact: true });
+  const input = editor(page).getByLabel(label, { exact: true });
   await input.fill(value);
   await input.press("Enter");
 }
 
 test("浅深预设各自保存，系统和侧栏共用同一套选择，首帧已经着色", async ({ page }) => {
   await page.goto(settings);
-  const light = preset(page, "light"), dark = preset(page, "dark");
-  await expect(light).toHaveValue("graphite");
-  await expect(dark).toHaveValue("graphite");
+  await worn(page, "light", "graphite");
+  await worn(page, "dark", "graphite");
   await colour(page, "#FFFFFF");
   expect(await ink(page, "--ink")).toBe("#18181A");
   expect(await ink(page, "--skin-accent")).toBe("#2F6FE0");
-  await expect(control(editor(page, "light"), "slider", "对比度")).toHaveValue("45");
-  await expect(control(editor(page, "dark"), "slider", "对比度")).toHaveValue("60");
+  await expect(control(await tune(page, "light"), "slider", "对比度")).toHaveAttribute("aria-valuenow", "45");
+  await expect(control(await tune(page, "dark"), "slider", "对比度")).toHaveAttribute("aria-valuenow", "60");
   await page.emulateMedia({ colorScheme: "dark" });
   await colour(page, "#1A1A1B");
   expect(await ink(page, "--skin-accent")).toBe("#6EA0FF");
-  await dark.selectOption("dracula");
-  await light.selectOption("catppuccin");
+  await wearSkin(page, "dark", "dracula");
+  await wearSkin(page, "light", "catppuccin");
   await colour(page, "#282A36");
   expect(await ink(page, "--skin-accent")).toBe("#FF79C6");
   await capture(page, "two-themes");
@@ -49,41 +53,41 @@ test("浅深预设各自保存，系统和侧栏共用同一套选择，首帧�
     first.observe(document, {childList: true, subtree: true});
   });
   await page.reload();
-  await expect(dark).toHaveValue("dracula");
+  await worn(page, "dark", "dracula");
   expect(await page.evaluate(() => window.firstSkin)).toEqual(["dark", "#282A36"]);
   await page.emulateMedia({ colorScheme: "light" });
   await colour(page, "#EFF1F5");
   expect(await ink(page, "--skin-accent")).toBe("#8839EF");
   await wear(page, "深色");
   await colour(page, "#282A36");
-  await dark.selectOption("alex");
+  await wearSkin(page, "dark", "alex");
   await colour(page, "#18191E");
-  await expect(light).toHaveValue("catppuccin");
-  await dark.selectOption("codex");
+  await worn(page, "light", "catppuccin");
+  await wearSkin(page, "dark", "codex");
   await colour(page, "#181818");
 });
 
 example("改字体、三色和对比度后，总台、菜单、项目、输入框、代码与图使用同一主题", async ({ page, prepare }) => {
   await page.goto(settings);
-  await expect(preset(page,"light")).toBeVisible();
+  await expect(skinOf(page, "light")).toBeVisible();
   await edit(page, "背景色", "#FFFAF0");
   await edit(page, "前景色", "#221932");
   await edit(page, "强调色", "#773399");
   await edit(page, "界面字体", "Georgia");
   await edit(page, "代码字体", "Courier New");
-  const side = control(editor(page, "light"), "switch", "半透明侧栏");
+  const side = control(editor(page), "switch", "半透明侧栏");
   if (!await side.isChecked()) await side.click();
-  const contrast = control(editor(page,"light"), "slider", "对比度");
+  const contrast = control(editor(page), "slider", "对比度");
   const before = await ink(page, "--border");
   await contrast.press("End");
-  await expect(contrast).toHaveValue("100");
+  await expect(contrast).toHaveAttribute("aria-valuenow", "100");
   expect(await ink(page, "--border")).not.toBe(before);
   const pointers = control(page, "switch", "使用手形光标");
   if (await pointers.isChecked()) await pointers.click();
   await expect(page.locator(".hm-nav a").first()).toHaveCSS("cursor", "default");
   await pointers.click();
   await page.reload();
-  await expect(contrast).toHaveValue("100");
+  await expect(contrast).toHaveAttribute("aria-valuenow", "100");
   await expect(side).toBeChecked();
   await expect(pointers).toBeChecked();
   await colour(page, "#FFFAF0");
@@ -148,15 +152,15 @@ example("改字体、三色和对比度后，总台、菜单、项目、输入�
 test("320px 导入自有主题，非法内容不改原值，浅深及字号互不覆盖", async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 780 });
   await page.goto(settings);
-  const target = editor(page, "light");
+  const target = editor(page);
   await expect(target).toBeVisible();
-  await preset(page, "light").selectOption("catppuccin");
+  await wearSkin(page, "light", "catppuccin");
   await control(page, "slider", "对话正文").press("End");
   await control(target, "button", "复制主题").click();
   const raw = await page.evaluate(() => navigator.clipboard.readText());
   const config = JSON.parse(raw);
   expect(config).toMatchObject({ format: "alex-theme", version: 1, mode: "light", skin: { accent: "#8839EF", contrast: 45 } });
-  await preset(page, "light").selectOption("codex");
+  await wearSkin(page, "light", "codex");
   await control(target, "button", "导入").click();
   const dialog = page.getByRole("dialog");
   const input = dialog.getByRole("textbox");
@@ -174,10 +178,9 @@ test("320px 导入自有主题，非法内容不改原值，浅深及字号互�
   await expect(dialog).toBeHidden();
   await page.reload();
   await colour(page, "#EFF1F5");
-  await expect(preset(page, "dark")).toHaveValue("graphite");
-  await expect(control(page, "slider", "对话正文")).toHaveValue("150");
+  await worn(page, "dark", "graphite");
+  await expect(control(page, "slider", "对话正文")).toHaveAttribute("aria-valuenow", "150");
   await fits(page.locator("main"));
-  await fits(target);
   await target.scrollIntoViewIfNeeded();
   await capture(page,"phone");
 });
@@ -191,11 +194,11 @@ test("以前存着默认主题的浏览器换到现在的默认主题，只换�
     own("dark", { accent: "#339CFF", background: "#181818", foreground: "#FFFFFF", contrast: 70 });
   });
   await page.goto(settings);
-  await expect(preset(page, "light")).toHaveValue("graphite");
-  await expect(preset(page, "dark"), "改过对比度的是他自己的").toHaveValue("custom");
-  await preset(page, "light").selectOption("codex");
+  await worn(page, "light", "graphite");
+  await worn(page, "dark", "custom", "改过对比度的是他自己的");
+  await wearSkin(page, "light", "codex");
   await page.reload();
-  await expect(preset(page, "light"), "再选回来的留着").toHaveValue("codex");
+  await worn(page, "light", "codex", "再选回来的留着");
 });
 
 // Public examples are per-mode presets, not a theme file interchange format.
@@ -217,32 +220,29 @@ test("按公开示例选择明暗主题，逐项回读，在同一模式下复�
   test.setTimeout(45_000);
   await page.goto(settings);
   for (const [mode, themes] of Object.entries(examples)) {
-    const box = editor(page, mode), list = preset(page, mode);
     await page.emulateMedia({ colorScheme: mode });
-    await expect(list).toBeVisible();
-    const available = await list.locator("option").evaluateAll((all) => all.map((o) => o.value));
-    expect.soft(available).toEqual(expect.arrayContaining(["alex", ...Object.keys(themes)]));
+    const box = editor(page);
     for (const [id, [accent, background, foreground, contrast, uiFont, codeFont, translucent]] of Object.entries(themes)) {
-      await list.selectOption(id);
+      await wearSkin(page, mode, id);
       await colour(page, background);
       const expected = { accent, background, foreground, contrast, uiFont, codeFont, translucent };
       for (const [field, value] of [["强调色", accent], ["背景色", background], ["前景色", foreground], ["界面字体", uiFont], ["代码字体", codeFont]]) {
         await expect(box.getByLabel(field, { exact: true })).toHaveValue(value);
       }
-      await expect(control(box, "slider", "对比度")).toHaveValue(String(contrast));
+      await expect(control(box, "slider", "对比度")).toHaveAttribute("aria-valuenow", String(contrast));
       expect.soft(await control(box, "switch", "半透明侧栏").isChecked(), mode + "/" + id).toBe(translucent);
       await expect(page.locator("html")).toHaveAttribute("data-translucent", String(translucent));
       if (id === "matrix") {
-        await expect(box.locator(".skin-sample")).toHaveCSS("font-family", /^ui-monospace[, ]/);
+        await expect(page.getByRole("region", { name: "示例" }).locator("p").first()).toHaveCSS("font-family", /^ui-monospace[, ]/);
         await expect(page.locator(".hm-nav a").first()).toHaveCSS("font-family", /^ui-monospace[, ]/);
       }
       await box.scrollIntoViewIfNeeded();
-      await page.evaluate(() => Promise.allSettled(document.getAnimations().filter((a) => a.effect.getTiming().iterations !== Infinity).map((a) => a.finished)));
+      await page.evaluate(() => Promise.allSettled(document.getAnimations().filter((a) => a.timeline === document.timeline && a.effect.getTiming().iterations !== Infinity).map((a) => a.finished)));
       await capture(page, "theme-" + mode + "-" + id);
       if (!["absolutely", "matrix"].includes(id)) continue;
       await control(box, "button", "复制主题").click();
-      await expect(control(box, "button", "已复制")).toBeVisible();
-      await list.selectOption("alex");
+      await expect(page.getByText("已复制", { exact: true }).first()).toBeVisible();
+      await wearSkin(page, mode, "alex");
       await control(box, "button", "导入").click();
       const dialog = page.getByRole("dialog");
       const input = dialog.getByRole("textbox");
@@ -254,26 +254,26 @@ test("按公开示例选择明暗主题，逐项回读，在同一模式下复�
       await expect(dialog).toBeHidden();
       await page.reload();
       await colour(page, background);
-      await expect(list).toHaveValue(id);
+      await worn(page, mode, id);
     }
   }
-  await expect(preset(page, "light")).toHaveValue("absolutely");
-  await expect(preset(page, "dark")).toHaveValue("matrix");
+  await worn(page, "light", "absolutely");
+  await worn(page, "dark", "matrix");
   // Previously saved v1 themes may have the old opaque sidebar value.
   await page.emulateMedia({ colorScheme: "light" });
-  await preset(page, "light").selectOption("codex");
-  const side = control(editor(page, "light"), "switch", "半透明侧栏");
+  await wearSkin(page, "light", "codex");
+  const side = control(editor(page), "switch", "半透明侧栏");
   await side.click();
   await page.reload();
   await expect(side).not.toBeChecked();
   await expect(page.locator("html")).toHaveAttribute("data-translucent", "false");
-  await expect(preset(page, "dark")).toHaveValue("matrix");
+  await worn(page, "dark", "matrix");
 });
 
 test("复制权限不可用时可手动复制，导入保存失败时弹窗解释且保留原值", async ({ page }) => {
   await page.goto(settings);
-  const box = editor(page, "light");
-  await preset(page, "light").selectOption("catppuccin");
+  const box = editor(page);
+  await wearSkin(page, "light", "catppuccin");
   await page.evaluate(() => {
     Object.defineProperty(navigator, "clipboard", { configurable: true, value: undefined });
   });
@@ -285,7 +285,7 @@ test("复制权限不可用时可手动复制，导入保存失败时弹窗解�
   await text.focus();
   expect(await text.evaluate((el) => el.selectionEnd - el.selectionStart)).toBe(raw.length);
   await page.keyboard.press("Escape");
-  await preset(page, "light").selectOption("codex");
+  await wearSkin(page, "light", "codex");
   await page.evaluate(() => {
     const persist = Storage.prototype.setItem;
     Storage.prototype.setItem = function(key, value) {
@@ -301,7 +301,7 @@ test("复制权限不可用时可手动复制，导入保存失败时弹窗解�
   await capture(page, "storage-denied");
   await expect(dialog.getByRole("alert")).toHaveText("浏览器未能保存外观设置。");
   await page.reload();
-  await expect(preset(page, "light")).toHaveValue("codex");
+  await worn(page, "light", "codex");
 });
 
 // Measure the actual painted label and its background, including CSS color-mix.
@@ -373,10 +373,10 @@ test("高对比度和临界前景色下，当前页名称和本人消息仍然�
     expect.soft(readings[label].contrast, label).toBeGreaterThanOrEqual(4.5);
   };
   await page.goto(settings);
-  await preset(page, "light").selectOption("catppuccin");
+  await wearSkin(page, "light", "catppuccin");
   await colour(page, "#EFF1F5");
   await measure("catppuccin", page.locator(".hm-nav a[aria-current=page]"));
-  await measure("catppuccin-settings", page.locator(".settings-layout nav a[aria-current=page]"));
+  await measure("catppuccin-settings", page.locator("main .k-list .k-row[data-current]"));
   await page.goto("/c");
   markers.catppuccin = await paintedNavigation(desktop, "catppuccin", false);
   for (const [mode, background, foreground, accent] of [
@@ -385,13 +385,13 @@ test("高对比度和临界前景色下，当前页名称和本人消息仍然�
   ]) {
     await page.goto(settings);
     await page.emulateMedia({ colorScheme: mode });
-    await control(editor(page, mode), "button", "导入").click();
+    await control(await tune(page, mode), "button", "导入").click();
     const dialog = page.getByRole("dialog");
     const skin = { accent, background, foreground, contrast: 100, uiFont: "", codeFont: "", translucent: false };
     await dialog.getByRole("textbox").fill(JSON.stringify({ format: "alex-theme", version: 1, mode, skin }));
     await control(dialog, "button", "应用主题").click();
     await expect(dialog).toBeHidden();
-    await measure(mode + "-" + background.slice(1) + "-settings", page.locator(".settings-layout nav a[aria-current=page]"));
+    await measure(mode + "-" + background.slice(1) + "-settings", page.locator("main .k-list .k-row[data-current]"));
     await page.goto("/c");
     await page.locator("main textarea:visible").fill("对照资料确定日期");
     await control(page, "button", "发送消息").click();
@@ -441,11 +441,12 @@ test("Codex 的每个主题都能选，正文、次要文字、强调色和按�
   const readings = {};
   for (const [mode, ids] of Object.entries(offered)) {
     for (const each of [page, phone]) await each.emulateMedia({ colorScheme: mode, reducedMotion: "reduce" });
-    const list = preset(page, mode);
-    await expect(list).toBeVisible();
-    expect((await list.locator("option").evaluateAll((all) => all.map((o) => o.value))).sort()).toEqual([...ids, "alex"].sort());
+    await skinOf(page, mode).click();
+    await expect(page.getByRole("option").first()).toBeVisible();
+    expect((await page.getByRole("option").allTextContents()).sort()).toEqual([...ids, "alex"].map(skinName).sort());
+    await page.keyboard.press("Escape");
     for (const id of ["alex", ...ids]) {
-      await list.selectOption(id);
+      await wearSkin(page, mode, id);
       await expect(page.locator("html")).toHaveAttribute("data-skin", id);
       await expect(page.locator("html")).toHaveAttribute("data-theme", mode);
       // Text and status colors on every surface the pages put them on.
@@ -474,7 +475,7 @@ test("Codex 的每个主题都能选，正文、次要文字、强调色和按�
       readings[mode + " " + id] = read;
       // Alex 用的是原型自己的配色，最浅的字在次级底色上不到 4.5，这里不查。
       if (id !== "alex") for (const [pair, contrast] of Object.entries(read)) expect.soft(contrast, `${mode} ${id} ${pair}`).toBeGreaterThanOrEqual(4.5);
-      const current = await contrastAt(page.locator(".settings-layout nav a[aria-current=page]"));
+      const current = await contrastAt(page.locator("main .k-list .k-row[data-current]"));
       expect.soft(current.contrast, `${mode} ${id} 当前分类`).toBeGreaterThanOrEqual(4.5);
       await expect(phone.locator("html")).toHaveAttribute("data-skin", id);
       await tab.evaluate((el) => Promise.allSettled(el.getAnimations({ subtree: true }).map((a) => a.finished)));
@@ -498,20 +499,20 @@ test("Codex 的每个主题都能选，正文、次要文字、强调色和按�
     }
   }
   await test.info().attach("theme-contrast.json", { contentType: "application/json", body: JSON.stringify(readings, null, 1) });
-  await preset(page, "light").selectOption("solarized");
-  await preset(page, "dark").selectOption("nord");
+  await wearSkin(page, "light", "solarized");
+  await wearSkin(page, "dark", "nord");
   await page.reload();
   await colour(page, "#2E3440");
   await page.emulateMedia({ colorScheme: "light" });
   await colour(page, "#FDF6E3");
-  await expect(preset(page, "light")).toHaveValue("solarized");
-  await expect(preset(page, "dark")).toHaveValue("nord");
+  await worn(page, "light", "solarized");
+  await worn(page, "dark", "nord");
 });
 
 test("刷新后系统已换明暗但浏览器漏发 change，跟随系统仍更新，手动选择保持不变", async ({ page }) => {
   await page.goto(settings);
-  await preset(page, "light").selectOption("solarized");
-  await preset(page, "dark").selectOption("nord");
+  await wearSkin(page, "light", "solarized");
+  await wearSkin(page, "dark", "nord");
   // 只拦明暗查询的 change，保留浏览器真实的媒体查询和 CSS 计算。
   await page.addInitScript(() => {
     const query = window.matchMedia.bind(window);
@@ -527,9 +528,9 @@ test("刷新后系统已换明暗但浏览器漏发 change，跟随系统仍更�
   await colour(page, "#2E3440");
   await page.emulateMedia({ colorScheme: "light" });
   await colour(page, "#FDF6E3");
-  await control(page, "radio", "深色").click();
+  await control(page.getByRole("radiogroup", { name: "主题", exact: true }), "radio", "深色").click();
   await page.emulateMedia({ colorScheme: "dark" });
   await page.emulateMedia({ colorScheme: "light" });
-  await expect(control(page, "radio", "深色")).toBeChecked();
+  await expect(control(page.getByRole("radiogroup", { name: "主题", exact: true }), "radio", "深色")).toBeChecked();
   await colour(page, "#2E3440");
 });

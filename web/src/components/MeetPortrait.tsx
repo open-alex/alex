@@ -42,23 +42,6 @@ export function Basis({ line }: { line: DraftLine }) {
 /** 换掉了哪几行。只是挪了位置的不提。 */
 export const swapped = (l: DraftLine) => (l.replaces ?? []).filter((old) => old !== l.text);
 
-export function PortraitHistory({ items }: { items: MeetHistory[] }) {
-  if (!items.length) return null;
-  return (
-    <section aria-label={t`认识记录`} className="border-t border-[var(--hairline)] py-4">
-      <h3 className="m-0 text-[15px] font-semibold">{t`认识记录`}</h3>
-      <p className="my-1 text-[12px] leading-relaxed text-[var(--ink-3)]">{t`在原对话回看当时的草稿、修改和依据。未采用的草稿不会用于后续对话。`}</p>
-      {items.map((m) => (
-        <Link className="meet-history-link" key={m.thread_id} href={`/c/${m.thread_id}`}>
-          <time dateTime={m.at}>{stamp(m.at)}</time>
-          <span>{m.again ? t`重新认识一下` : t`互相认识`}</span>
-          <strong>{m.state === "done" ? t`已保存` : t`未采用`}</strong>
-        </Link>
-      ))}
-    </section>
-  );
-}
-
 /** 看了多少由设备数，不由模型说。 */
 export function readingNote(d: MeetDevice) {
   const parts = [{ waiting: t`等着开始`, reading: t`正在看`, done: t`看完了` }[d.state as string] ?? d.why ?? t`没看成`];

@@ -5,13 +5,12 @@ test.use({ entry:"domain", here:false });
 for(const width of [390,1440]) {
  test("助理身份单独预览和发布，重启后传到执行器，个人指令仍独立 " + width, async ({ page, request, site })=>{
   await page.setViewportSize({width,height:900});
-  const label="Alex 的身份", marker="你是审阅伙伴，发现错误请指出证据。";
-  const current=()=>page.locator("[data-identity]");
+  const marker="你是审阅伙伴，发现错误请指出证据。";
+  const current=()=>page.locator("main");
   const button=(el,name)=>el.getByRole("button",{name,exact:true});
   await page.goto("/");
   await visit(page,"设置");
-  await settingsSection(page,"instructions","全局指令");
-  await page.getByText(label,{exact:true}).first().click();
+  await settingsSection(page,"identity","名字和身份");
   const identity=current();
   await expect(identity.getByLabel("助理身份说明")).toBeVisible({timeout:4000});
   await identity.getByLabel("助理身份说明").fill(marker);
@@ -26,7 +25,6 @@ for(const width of [390,1440]) {
   expect(await get()).toHaveLength(0);
   await site.restart();
   await page.reload();
-  await page.getByText(label,{exact:true}).first().click();
   await expect(identity.getByLabel("助理身份说明")).toHaveValue(marker);
   await capture(page,"identity");
   const d=await connect(site.hub,"laptop",await pair(request,"laptop"));

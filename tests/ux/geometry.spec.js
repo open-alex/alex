@@ -1,30 +1,65 @@
 import { test, expect, capture } from "./fixture.js";
 import { measure } from "./geometry.js";
+import { publish } from "./publishing.js";
+import { execFileSync } from "node:child_process";
+import { mkdir } from "node:fs/promises";
+import { join } from "node:path";
 
 // Every page made from components/kit, with what its addresses open. A page joins the list with the change that moves it to the kit.
-const PAGES = ["/automations", "/automations?view=waits", "/automations?view=waits&state=ended"];
+const PAGES = ["/automations", "/automations?view=waits", "/automations?view=waits&state=ended",
+  "/health", "/health?view=use", "/health?view=day",
+  ...["profile", "scope", "appearance", "language", "menu", "identity", "instructions", "desk", "permission", "skills", "market", "mcp", "hooks", "login", "backup", "migration"].map((part) => "/settings?section=" + part),
+  "/knowledge?view=ask", "/knowledge?view=all", "/knowledge?view=bin", ...["talk", "done", "feishu", "daily"].map((s) => "/knowledge?view=from&sec=" + s), "/projects"];
 
 test.use({ entry: "domain", volume: true });
-test("每一页正文居中，标题、行、按钮落在左右两条线上，窄到手机宽到 2560 都一样", async ({ page, request }) => {
-  test.setTimeout(120_000);
+test("每一页正文居中，标题、行、按钮落在左右两条线上，窄到手机宽到 2560 都一样", async ({ page, request, hubHome }) => {
+  test.setTimeout(180_000);
   for (const data of [
     { name: "晨报", kind: "cron", schedule_expr: "0 9 * * 1-5", prompt: "看一遍昨晚的告警，写成三句话", tier: "workhorse", enabled: true },
     { name: "交周报", kind: "once", schedule_expr: "2037-01-02 20:00", prompt: "提醒我交周报", enabled: false },
   ]) expect((await request.post("/api/v1/triggers", { data })).ok()).toBeTruthy();
+  // One of each kind of thing to decide, one in use and one forgotten, and what each of them opens.
+  const web = { "X-Alex-Web": "1" }, all = async () => (await request.get("/api/v1/settings/knowledge", { headers: web })).json();
+  const keep = async (title, content) => {
+    expect((await request.post("/api/v1/settings/memories", { data: { title, content } })).ok()).toBeTruthy();
+    return (await all()).find((d) => d.content === content).id;
+  };
+  const entry = await keep("发布前要核对的几件事", "## 发布前\n\n- 核对版本号\n- 看一眼线上\n\n两处都对得上才算发布完。"), gone = await keep("旧的发布步骤", "先打包再复制");
+  await keep("默认分支", "main"); const newer = await keep("默认分支", "release");
+  expect((await request.post("/api/v1/settings/knowledge", { headers: web, data: { action: "forget", id: gone, revision: (await all()).find((d) => d.id === gone).revision, content: "" } })).ok()).toBeTruthy();
+  const opened = [`/knowledge/${entry}`, `/knowledge/${gone}?view=bin`, `/knowledge?view=ask&ask=same:${newer}`];
+  // A project with a repository, a plain folder, a matter, a conversation and two releases.
+  const [node] = (await (await request.get("/api/v1/nodes")).json()).nodes, shop = join(hubHome, "shop"), notes = join(hubHome, "notes");
+  execFileSync("git", ["init", "-q", shop]);
+  execFileSync("git", ["-C", shop, "remote", "add", "origin", "https://example.org/me/shop.git"]);
+  await mkdir(notes, { recursive: true });
+  const post = async (path, data) => { const r = await request.post("/api/v1" + path, { headers: web, data }); expect(r.ok(), await r.text()).toBeTruthy(); return r.json(); };
+  await post("/projects/map", { Action: "scan", Nodes: [node.ID] });
+  const { id } = await post("/projects", { name: "小店", description: "结算页和首页", folders: [{ node_id: node.ID, path: shop }, { node_id: node.ID, path: notes }] });
+  await post("/missions", { title: "修好结算页", goal: "修好结算页", project_id: id });
+  await post("/chat/send", { prompt: "看一眼首页图", harness: "fake", filed_in: id });
+  await publish(hubHome, [
+    { commit: "a".repeat(40), title: "修结算页", state: "queued", at: new Date().toISOString() },
+    { commit: "b".repeat(40), title: "换首页图", state: "failed", reason: "用例红了", at: new Date().toISOString() },
+  ], "shop-tool", "example.org/me/shop");
+  opened.push(...["work", "place", "know", "ship", "set"].map((tab) => `/projects/${id}?tab=${tab}`));
   const off = [];
-  for (const path of PAGES) {
+  for (const path of [...PAGES, ...opened]) {
     await page.goto(path);
     await expect(page.locator(".k-page"), path).toBeVisible();
     await expect(page.getByText(/加载中|Loading/), path).toHaveCount(0);
     for (const width of [1280, 1440, 1920, 2560, 390]) {
       await page.setViewportSize({ width, height: 900 });
-      await page.evaluate(() => Promise.all(document.getAnimations().map((a) => a.finished.catch(() => {}))));
+      await page.evaluate(() => Promise.all(document.getAnimations().filter((a) => a.timeline === document.timeline).map((a) => a.finished.catch(() => {}))));
       for (const what of await page.evaluate(measure)) off.push(`${path} ${width}px ${what}`);
     }
     await capture(page, path.replace(/\W+/g, "-"));
   }
   expect(off).toEqual([]);
   // And it does see one: pushed 6px aside, the page is off.
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto("/automations");
+  await expect(page.locator(".k-column").first()).toBeVisible();
   await page.addStyleTag({ content: ".k-column { translate: 6px 0 }" });
   expect(await page.evaluate(measure)).not.toEqual([]);
 });

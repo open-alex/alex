@@ -1,5 +1,5 @@
 import { laptop } from "./device.js";
-import { test, expect, capture } from "./fixture.js";
+import { test, expect, capture, wearSkin } from "./fixture.js";
 import { showAll, NOW, sample } from "./sidebar.js";
 
 // 首页的样子以定稿的原型为准。这里守着几处量得出来的：换了样式文件、升了 Tailwind、哪个组件又写回自己的字号，这里先红。
@@ -7,7 +7,7 @@ import { showAll, NOW, sample } from "./sidebar.js";
 // These are the Alex prototype colors, still available as a named preset.
 async function useAlexPalette(page, mode) {
   await page.goto("/settings?section=appearance");
-  await page.locator(`[data-skin-editor="${mode}"] select`).selectOption("alex");
+  await wearSkin(page, mode, "alex");
   await expect(page.locator("html")).toHaveAttribute("data-skin", "alex");
 }
 const at = (minutes) => new Date(Date.now() - minutes * 60_000).toISOString();

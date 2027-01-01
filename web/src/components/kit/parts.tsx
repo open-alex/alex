@@ -1,6 +1,7 @@
 import { t } from "@lingui/core/macro";
 import { ArrowUpRight, ChevronDown, ChevronRight, CircleCheck, CircleDashed, CircleDot, Ellipsis } from "lucide-react";
 import { createContext, Fragment, useContext, type ReactNode } from "react";
+import { Link } from "wouter";
 import { cn } from "cn";
 import { Badge } from "@/components/ui/badge";
 import { Button as Base } from "@/components/ui/button";
@@ -122,6 +123,8 @@ export interface RowProps {
   menu?: (MenuEntry | false | undefined)[];
   /** The whole row opens something. */
   onOpen?: () => void;
+  /** The whole row is a link to this address, so it can be opened in a new tab. */
+  to?: string;
   /** What the row opens, when its title does not say it */
   opens?: string;
   /** It leads to another page. */
@@ -131,20 +134,21 @@ export interface RowProps {
   hooks?: { id?: string; [data: `data-${string}`]: string | boolean | number | undefined };
 }
 /** One row. When it opens something the whole of it can be pressed, and its buttons stand above that. */
-export function Row({ title, note, lead, time, end, value, control = [], menu, onOpen, opens, leaves, current, hooks }: RowProps) {
+export function Row({ title, note, lead, time, end, value, control = [], menu, onOpen, to, opens, leaves, current, hooks }: RowProps) {
   const inRows = useContext(InRows), list = time !== undefined, Go = leaves ? ArrowUpRight : ChevronRight;
-  const acts = control.filter(Boolean), more = menu?.some(Boolean), last = more || (!!onOpen && inRows && !list), plain = typeof note === "string";
-  const glyph = !!lead && typeof lead === "object" && "type" in lead && lead.type === Glyph;
+  const acts = control.filter(Boolean), more = menu?.some(Boolean), open = !!onOpen || !!to, last = more || (open && inRows && !list), plain = typeof note === "string";
+  const hit = cn("k-row-hit min-w-0 cursor-pointer text-left outline-none after:absolute after:inset-0 after:rounded-[inherit] focus-visible:after:ring-2 focus-visible:after:ring-ring focus-visible:after:ring-inset", list && "truncate");
+  const glyph = (plain || !note) && !!lead && typeof lead === "object" && "type" in lead && lead.type === Glyph;
   return (
     <Item {...hooks} role="listitem" size="xs" data-current={current || undefined} className={cn("k-row relative",
       inRows ? "grid! grid-cols-subgrid items-center gap-0 rounded-md border-0 px-3 py-2.5" : "mb-px flex-nowrap rounded-md border-0 px-2 py-2",
-      onOpen && "hover:bg-fill", current && "bg-fill-2 hover:bg-fill-2", current && !inRows && "max-md:bg-transparent")}>
+      open && "hover:bg-fill", current && "bg-fill-2 hover:bg-fill-2", current && !inRows && "max-md:bg-transparent")}>
       {/* An icon stands in the middle of two lines; a small mark beside the first. */}
-      {lead && <ItemMedia className={cn("translate-y-0!", note && !glyph ? "mt-0.5 self-start!" : "self-center!", inRows && "col-start-1 mr-3")}>{lead}</ItemMedia>}
+      {lead && <ItemMedia className={cn("translate-y-0!", (note || end) && !glyph ? "mt-0.5 self-start!" : "self-center!", inRows && "col-start-1 mr-3")}>{lead}</ItemMedia>}
       <ItemContent className={cn("min-w-0 gap-0.5!", inRows && (lead ? "col-start-2" : "col-start-1"), inRows && (!value && !acts.length && !last ? "col-end-[-1]" : "col-end-3"))}>
         <ItemTitle className={cn("line-clamp-none flex w-full max-w-full", inRows ? "font-normal" : "font-medium")}>
-          {onOpen
-            ? <button type="button" aria-label={opens} aria-current={current || undefined} onClick={onOpen} className={cn("k-row-hit min-w-0 cursor-pointer text-left outline-none after:absolute after:inset-0 after:rounded-[inherit] focus-visible:after:ring-2 focus-visible:after:ring-ring focus-visible:after:ring-inset", list && "truncate")}>{title}</button>
+          {to ? <Link href={to} aria-label={opens} aria-current={current || undefined} className={cn(hit, "text-inherit no-underline")}>{title}</Link>
+            : onOpen ? <button type="button" aria-label={opens} aria-current={current || undefined} onClick={onOpen} className={hit}>{title}</button>
             : <span className={cn("min-w-0", list && "truncate")}>{title}</span>}
           {time && <span className="ml-auto shrink-0 text-xs font-normal text-faint tabular-nums">{time}</span>}
         </ItemTitle>
@@ -194,8 +198,8 @@ export function Facts({ of, wide, col }: { of: ([string, ReactNode] | false | un
     : <dl className="flex flex-wrap gap-x-4 gap-y-1 text-xs">{shown.map(([k, v]) => <div key={k} className="flex gap-1.5"><dt className="text-faint">{k}</dt><dd className="text-foreground/80 tabular-nums">{v}</dd></div>)}</dl>;
 }
 /** Numbers side by side, without boxes. */
-export const Stats = ({ of }: { of: { name: string; value: ReactNode; note?: ReactNode; quiet?: boolean }[] }) => (
-  <dl className="grid grid-cols-[repeat(auto-fit,minmax(150px,1fr))] gap-x-12 gap-y-5 border-b pb-6 max-md:grid-cols-2">
+export const Stats = ({ of, side }: { /** The last of four stands over a side column of 336px */ side?: boolean; of: { name: string; value: ReactNode; note?: ReactNode; quiet?: boolean }[] }) => (
+  <dl className={cn("grid grid-cols-[repeat(auto-fit,minmax(150px,1fr))] gap-x-12 gap-y-5 border-b pb-6 max-md:grid-cols-2", side && "xl:grid-cols-[repeat(3,minmax(0,1fr))_336px]")}>
     {of.map(({ name, value, note, quiet }) => (
       <div key={name} className="flex flex-col gap-1">
         <dt className="text-xs text-muted-foreground">{name}</dt>

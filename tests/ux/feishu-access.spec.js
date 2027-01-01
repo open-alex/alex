@@ -359,15 +359,15 @@ test("在线查询和本地档案分开，私有知识须经本人核对且可�
     expect(actions).not.toContain("keep-note");
     await page.getByRole("button", { name: "已核对，收录为飞书私有知识" }).click();
     await expect(page.getByRole("button", { name: "取消收录，保留原文" })).toBeVisible();
-    await page.goto("/knowledge");
-    await page.getByText("飞书私有知识", { exact: true }).click();
+    await page.goto("/knowledge?view=from&sec=feishu");
     await expect(page.getByText(local.Draft, { exact: true })).toBeVisible();
     await page.getByText("核对原文片段", { exact: true }).click();
     await expect(page.getByText(local.Text, { exact: true })).toBeVisible();
     await expect(page.getByText("本次在线核实结果")).toHaveCount(0);
     expect(await page.locator("main").evaluate(el => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
     await capture(page, "feishu-note-" + width);
-    await page.getByRole("button", { name: "取消收录，保留原文" }).click();
+    await page.locator("[data-feishu-note]").getByRole("button", { name: /更多操作/ }).click();
+    await page.getByRole("menuitem", { name: "取消收录，保留原文" }).click();
     await expect(page.getByText(local.Draft, { exact: true })).toHaveCount(0);
   }
 });

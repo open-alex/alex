@@ -241,7 +241,7 @@ for (const width of [390, 1440]) {
       await expect(page.getByText(/可在模型页移除不信任的执行器或模型/)).toBeVisible();
       await captureProof(page, "initial-permission-" + width);
       for (const tier of ["auto", "default", "bypass"]) {
-        await page.locator('[data-tier="' + tier + '"]').click();
+        await page.getByRole("radiogroup", { name: "权限", exact: true }).getByRole("radio", { name: { auto: "自动", default: "询问", bypass: "完全放开" }[tier], exact: true }).click();
         if (tier === "bypass") await button(page.getByRole("alertdialog"), "换到「完全放开」").click();
         const selected = page.locator('[data-permission="' + tier + '"]');
         await expect(selected).toBeVisible();

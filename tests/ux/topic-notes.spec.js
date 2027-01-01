@@ -99,7 +99,7 @@ test("新原话让旧前提存疑，保留两条决定，只向本人提示", as
     const enabled = await request.put("/api/v1/settings/daily", { data: { enabled: true } });
     expect(enabled.ok()).toBe(true);
     const daily = await page.context().newPage();
-    await daily.goto("/telemetry?section=daily");
+    await daily.goto("/health?view=day");
     const compare = daily.locator("[data-daily-premise]");
     await expect(compare).toContainText("前提可能变了");
     await expect(compare.getByRole("link")).toHaveCount(2);

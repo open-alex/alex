@@ -57,8 +57,8 @@ async function sizes(page, settings, id, compact, full) {
   for (const scale of [100, 150]) {
     const slider = settings.getByRole("slider", { name: "对话正文", exact: true });
     if (scale === 150) await slider.press("End");
-    else if (await slider.inputValue() !== "100") await settings.getByRole("button", { name: "恢复默认字号", exact: true }).click();
-    await expect(slider).toHaveValue(String(scale));
+    else if (await slider.getAttribute("aria-valuenow") !== "100") await settings.getByRole("button", { name: "恢复默认字号", exact: true }).click();
+    await expect(slider).toHaveAttribute("aria-valuenow", String(scale));
     for (const width of [390, 320]) {
       await page.setViewportSize({ width, height: 844 });
       await expect(hint).toHaveCSS("font-size", scale === 150 ? "24px" : "16px");

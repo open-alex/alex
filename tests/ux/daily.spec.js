@@ -1,7 +1,7 @@
-import { test, expect, visit, chooseSetting, capture, openSearch } from "./fixture.js";
+import { test, expect, visit, capture, openSearch } from "./fixture.js";
 import { within } from "./home.js";
 
-const pageURL = "/telemetry?section=daily";
+const pageURL = "/health?view=day", oldURL = "/telemetry?section=daily";
 const endpoint = "/api/v1/settings/daily";
 const entry = "每日反馈";
 const switcher = (page) => page.getByRole("switch", { name: entry });
@@ -16,7 +16,7 @@ async function requestRecord(request, prompt, thread_id) {
 
 for (const width of [390, 1440]) test.describe("域名 " + width, () => {
   test.use({ entry: "domain", viewport: {width, height: 880} });
-  test("从设置开启每日反馈，核对话题和搁置事项，回到原话，重启后关闭", async ({ page, request, site, hubHome }) => {
+  test("从运行页开启每日反馈，核对话题和搁置事项，回到原话，重启后关闭", async ({ page, request, site, hubHome }) => {
     test.setTimeout(45000);
     const root = await requestRecord(request, "核对四月流水");
     await requestRecord(request, "再核对退款", root);
@@ -29,8 +29,8 @@ for (const width of [390, 1440]) test.describe("域名 " + width, () => {
       db.prepare("UPDATE missions SET updated_at=?,created_at=? WHERE id=?").run(old,old,mission.ID);
     });
     await page.goto("/c");
-    await visit(page, "设置");
-    await chooseSetting(page, entry);
+    await visit(page, "运行");
+    await page.getByRole("tab", { name: entry, exact: true }).click();
     await expect(page).toHaveURL(pageURL);
     await expect(switcher(page)).toBeEnabled();
     await expect(switcher(page)).not.toBeChecked();
@@ -45,7 +45,7 @@ for (const width of [390, 1440]) test.describe("域名 " + width, () => {
     await expect(report.locator("[data-daily-repeat]")).toContainText("核对四月流水");
     expect(await page.locator("main").evaluate(el=>el.scrollWidth-el.clientWidth)).toBeLessThanOrEqual(1);
     await capture(page, "daily-on-" + width);
-    await report.locator("[data-daily-repeat] summary").click();
+    await report.locator("[data-daily-repeat]").getByRole("button", { name: /^展开 / }).click();
     const links=report.locator("[data-daily-repeat] a[href*='?reply=']");
     await expect(links).toHaveCount(3);
     await capture(page, "daily-records-" + width);
@@ -53,8 +53,9 @@ for (const width of [390, 1440]) test.describe("域名 " + width, () => {
     await expect(page).toHaveURL(/\/c\/[^?]+\?reply=.+/);
     await expect(page.locator("[data-user-message]").first()).toBeVisible();
     await site.restart();
-    await page.goto("/telemetry");
-    await page.getByRole("link",{name:entry,exact:true}).click();
+    await page.goto("/health");
+    await page.getByRole("tab",{name:entry,exact:true}).click();
+    await expect(page).toHaveURL(pageURL);
     await expect(switcher(page)).toBeChecked();
     await expect(report).toContainText("整理归档目录");
     await page.goto("/c");
@@ -79,10 +80,11 @@ test.describe("只读访客",()=>{
     let reads=0;
     await page.route("**/api/v1/web/access",route=>route.fulfill({json:{remote:true,can_write:false}}));
     page.on("request",req=>{if(new URL(req.url()).pathname===endpoint) reads++});
-    for(const path of ["/settings","/telemetry",pageURL]){
+    for(const path of ["/settings","/health","/telemetry",pageURL,oldURL]){
       await page.goto(path);
       await expect(page.locator("[data-remote-access]")).toContainText("远端只读");
       await expect(page.getByRole("link",{name:entry})).toHaveCount(0);
+      await expect(page.getByRole("tab",{name:entry})).toHaveCount(0);
       await expect(switcher(page)).toHaveCount(0);
     }
     await (await openSearch(page)).fill(entry);
@@ -95,7 +97,8 @@ test.describe("本人登录状态", () => {
   test.use({ entry: "domain" });
   test("关闭时一起清掉另一标签页的反馈，登录失效后也不再显示", async ({ page, request }) => {
     await requestRecord(request, "核对本月值班记录");
-    await page.goto(pageURL);
+    await page.goto(oldURL); // 收藏过的旧地址还打得开
+    await expect(page).toHaveURL(pageURL);
     await switcher(page).click();
     await expect(page.locator("[data-daily-report]")).toContainText("核对本月值班记录");
     const other = await page.context().newPage();
@@ -112,6 +115,7 @@ test.describe("本人登录状态", () => {
       await expect(other.locator("[data-remote-access]")).toContainText("登录已过期");
       await expect(other.locator("[data-daily-report]")).toHaveCount(0);
       await expect(other.getByRole("link", { name: entry,exact:true })).toHaveCount(0);
+      await expect(other.getByRole("tab", { name: entry,exact:true })).toHaveCount(0);
       await expect(switcher(other)).toHaveCount(0);
     } finally {
       await other.close();

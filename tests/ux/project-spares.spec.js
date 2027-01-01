@@ -34,14 +34,15 @@ test("代码只在一台设备上：勾选另一台，它备好代码接活，�
       const res = await fetch("/api/v1/projects", { method: "POST", headers: { "Content-Type": "application/json", "X-Alex-Web": "1" }, body: JSON.stringify({ name: "记账", description: "", folders: [folder] }) });
       return res.ok ? res.json() : Promise.reject(new Error(await res.text()));
     }, { node_id: local.ID, path: repo });
-    await page.goto("/projects/" + made.id);
+    await page.goto("/projects/" + made.id + "?tab=place");
     await expect(page.getByText("哪些设备能接")).toBeVisible();
-    await expect(page.getByText(/私有仓库且有写权限/)).toBeVisible();
+    await page.getByRole("button", { name: "调整", exact: true }).click();
+    await expect(page.getByText(/私有仓库又有写权限/)).toBeVisible();
     await page.getByRole("checkbox", { name: "studio" }).check();
     await page.getByRole("button", { name: "保存", exact: true }).click();
     await expect(page.getByText("代码备好了")).toBeVisible({ timeout: 30_000 });
     await page.reload();
-    await expect(page.getByRole("checkbox", { name: /studio/ })).toBeChecked();
+    await expect(page.locator('main [data-spare="studio"]')).toContainText("能接");
     await expect(page.getByText("代码备好了")).toBeVisible();
     await capture(page, "project-spares");
     await page.setViewportSize({ width: 390, height: 844 });

@@ -25,8 +25,8 @@ export function Dialog({ open, onOpenChange, title, note, children, foot, size =
     <Base open={open} onOpenChange={onOpenChange}>
       <DialogContent {...(note ? {} : { "aria-describedby": undefined })} onInteractOutside={(e) => { if (hold) e.preventDefault(); }}
         onOpenAutoFocus={(e) => { if (!focus?.current) return; e.preventDefault(); focus.current.focus(); }}
-        className={cn("kit max-h-[calc(100dvh-48px)] grid-rows-[auto_minmax(0,1fr)_auto]", WIDTH[size], className)}>
-        <DialogHeader className="pr-8"><DialogTitle>{title}</DialogTitle>{note && <DialogDescription>{note}</DialogDescription>}</DialogHeader>
+        className={cn("kit max-h-[calc(100dvh-48px)] grid-cols-[minmax(0,1fr)] grid-rows-[auto_minmax(0,1fr)_auto]", WIDTH[size], className)}>
+        <DialogHeader className="pr-8 [overflow-wrap:anywhere]"><DialogTitle>{title}</DialogTitle>{note && <DialogDescription>{note}</DialogDescription>}</DialogHeader>
         <InDialog value={true}><div className="-mx-4 flex min-h-0 flex-col gap-4 overflow-y-auto px-4 py-0.5 empty:hidden">{children}</div></InDialog>
         {foot && <DialogFooter>{foot}</DialogFooter>}
       </DialogContent>
@@ -44,8 +44,8 @@ export function Confirm({ open, onOpenChange, title, note, children, yes, no, da
   };
   return (
     <AlertDialog open={open} onOpenChange={turn}>
-      <AlertDialogContent {...(note ? {} : { "aria-describedby": undefined })} className="kit max-h-[calc(100dvh-48px)] grid-rows-[auto_minmax(0,1fr)_auto] sm:max-w-[440px]!" onOpenAutoFocus={(e) => { e.preventDefault(); cancel.current?.focus(); }}>
-        <AlertDialogHeader><AlertDialogTitle>{title}</AlertDialogTitle>{note && <AlertDialogDescription>{note}</AlertDialogDescription>}</AlertDialogHeader>
+      <AlertDialogContent {...(note ? {} : { "aria-describedby": undefined })} className="kit max-h-[calc(100dvh-48px)] grid-cols-[minmax(0,1fr)] grid-rows-[auto_minmax(0,1fr)_auto] sm:max-w-[440px]!" onOpenAutoFocus={(e) => { e.preventDefault(); cancel.current?.focus(); }}>
+        <AlertDialogHeader className="[overflow-wrap:anywhere]"><AlertDialogTitle>{title}</AlertDialogTitle>{note && <AlertDialogDescription>{note}</AlertDialogDescription>}</AlertDialogHeader>
         <InDialog value={true}><div className="-mx-4 flex min-h-0 flex-col gap-3 overflow-y-auto px-4 text-sm empty:hidden">{children}{failed && <p role="alert" className="text-xs text-bad">{failed}</p>}</div></InDialog>
         <AlertDialogFooter>
           <AlertDialogCancel ref={cancel} size="sm" disabled={busy}>{no ?? t`取消`}</AlertDialogCancel>
@@ -61,7 +61,7 @@ export function Drawer({ open, onOpenChange, title, note, children, foot, wide }
   return (
     <Sheet open={open} onOpenChange={onOpenChange}>
       <SheetContent {...(note ? {} : { "aria-describedby": undefined })} className={cn("kit gap-0 w-full!", wide ? "sm:max-w-[820px]!" : "sm:max-w-[520px]!")}>
-        <SheetHeader className="pr-12"><SheetTitle>{title}</SheetTitle>{note && <SheetDescription>{note}</SheetDescription>}</SheetHeader>
+        <SheetHeader className="pr-12 [overflow-wrap:anywhere]"><SheetTitle>{title}</SheetTitle>{note && <SheetDescription>{note}</SheetDescription>}</SheetHeader>
         <InDialog value={true}><div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-4 pb-6">{children}</div></InDialog>
         {foot && <div className="flex justify-end gap-2 border-t p-4">{foot}</div>}
       </SheetContent>

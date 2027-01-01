@@ -4,7 +4,7 @@ import { mkdir, mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { openFixtureDatabase } from "./fixture-db.js";
-import { test, expect, capture, handedOver } from "./fixture.js";
+import { test, expect, capture, handedOver, settingsSection } from "./fixture.js";
 import { pair } from "./device.js";
 import { enter } from "./home.js";
 
@@ -171,21 +171,23 @@ for (const [entry, width] of [["local", 1440], ["domain", 390]])
       await expect(panel(page)).toHaveCount(0);
       expect(await page.evaluate(() => Object.keys(sessionStorage).filter((k) => k.includes("meet."))), "存好就不再留着").toEqual([]);
 
-      await page.goto("/settings");
+      await page.goto("/settings?section=profile");
       const check = async () => {
         await expect(page.getByLabel("我的称呼")).toHaveValue("小林");
-        await expect(page.getByLabel("你怎么叫它")).toHaveValue("阿福");
         await expect(page.getByLabel("协作与节奏", { exact: true })).toHaveValue(/^(?=[^]*回答先给结论)(?=[^]*改数据库和发消息之前先问我)/);
         await expect(page.getByLabel("近期关注", { exact: true })).toHaveValue("最近在画骑行地图");
         await expect(page.getByText(/^20\d\d-\d\d-\d\d 记下，只说明最近在忙什么，满 30 天不再带进对话。$/)).toBeVisible();
         await expect(page.getByLabel("各项目的约定", { exact: true })).toHaveValue("");
+        await settingsSection(page, "identity", "名字和身份");
+        await expect(page.getByLabel("你怎么叫它")).toHaveValue("阿福");
+        await settingsSection(page, "profile", "个人档案");
       };
       await check();
       await page.reload();
       await check();
       await capture(page, "5-profile");
       await site.restart();
-      await page.goto("/settings");
+      await page.goto("/settings?section=profile");
       await check();
       await page.goto("/");
       await expect(page.getByText("你好，我是")).toHaveCount(0);
@@ -200,8 +202,8 @@ for (const [entry, width] of [["local", 1440], ["domain", 390]])
       expect(got).not.toMatch(/报告一律用中文写|QpLmXz81Vt|13900001234/);
 
       // 去掉过的，再认识一次也不会又拿出来。
-      await page.goto("/settings");
-      await page.getByRole("region", { name: "重新认识一下" }).getByRole("button", { name: "开始" }).click();
+      await page.goto("/settings?section=profile");
+      await button(page, "重新认识一下").click();
       await expect(page.getByText(/^我们重新认识一下/)).toBeVisible();
       await button(page, "看看以前的对话").click();
       await button(page, "可以看").click();
@@ -226,8 +228,8 @@ test("先不用：换个浏览器、重启以后都不再招呼，设置里还�
     await expect(again.getByText("你好，我是 Alex。")).toHaveCount(0);
   } finally { await other.close(); }
   expect((await own(page, "/meet")).state).toBe("skipped");
-  await page.goto("/settings");
-  await page.getByRole("region", { name: "互相认识" }).getByRole("button", { name: "开始" }).click();
+  await page.goto("/settings?section=profile");
+  await button(page, "开始").click();
   await expect(page.getByText(/我怎么称呼你？/)).toBeVisible();
 });
 
@@ -237,13 +239,13 @@ test("已经在用的人不弹招呼；重新认识把每一行放对地方，�
   await page.goto("/");
   await expect(page.getByRole("textbox").first()).toBeVisible();
   await expect(page.getByText("你好，我是 Alex。")).toHaveCount(0);
-  await page.goto("/settings");
+  await page.goto("/settings?section=profile");
   await page.getByLabel("我的称呼").fill("小林");
   await page.getByLabel("协作与节奏", { exact: true }).fill("回答先给结论\n周报写短一点");
   await page.getByLabel("近期关注", { exact: true }).fill("界面要简洁");
   await button(page, "保存设置").click();
   await expect(page.getByRole("status")).toContainText("已保存");
-  await page.getByRole("region", { name: "重新认识一下" }).getByRole("button", { name: "开始" }).click();
+  await button(page, "重新认识一下").click();
   await expect(page.getByText(/^我们重新认识一下/)).toBeVisible();
   const change = { action: "draft", lines: [
     { section: "name", text: "小林" },
@@ -261,17 +263,19 @@ test("已经在用的人不弹招呼；重新认识把每一行放对地方，�
   await page.reload();
   await panel(page).getByRole("button", { name: "保存画像" }).click();
   await expect(page.getByText(/^已存进个人档案，共 4 条/)).toBeVisible();
-  await page.goto("/settings");
+  await page.goto("/settings?section=profile");
   const prefs = page.getByLabel("协作与节奏", { exact: true });
   await expect(prefs).toHaveValue("回答先给结论\n周报写详细一点");
   await expect(page.getByLabel("审美", { exact: true })).toHaveValue("界面要简洁");
   await expect(page.getByLabel("近期关注", { exact: true }), "偏好不再混在近期关注里").toHaveValue("");
-  await page.getByText("以前的版本", { exact: true }).click();
+  await button(page, "以前的版本").click();
   const before = page.locator("[data-profile-version]").first();
   await expect(before).toContainText("会回来：周报写短一点");
   await expect(before).toContainText("会没了：周报写详细一点");
   await capture(page, "versions");
   await before.getByRole("button", { name: "退回这一版" }).click();
+  await expect(before).toContainText("会回来：周报写详细一点");
+  await page.keyboard.press("Escape");
   await expect(prefs).toHaveValue("回答先给结论\n周报写短一点");
   await expect(page.getByLabel("我的称呼")).toHaveValue("小林");
   expect((await own(page, "")).preferences).toBe("回答先给结论\n周报写短一点");
@@ -293,8 +297,8 @@ test.describe("首页的招呼让得开", () => {
     await expect(page.getByText("你好，我是 Alex。")).toHaveCount(0);
     expect((await own(page, "/meet")).state).toBe("skipped");
 
-    await page.goto("/settings");
-    await page.getByRole("region", { name: "互相认识" }).getByRole("button", { name: "开始" }).click();
+    await page.goto("/settings?section=profile");
+    await button(page, "开始").click();
     await expect(page).toHaveURL(/\/c\/thr_/);
     await say(page, "叫我小周");
     const talk = new URL(page.url()).pathname;
@@ -455,7 +459,7 @@ test("写草稿时点停止就停在那里，由本人再试；这时说的别�
 test.describe("从域名进来", () => {
   test.use({ entry: "domain" });
   test("给 Alex 换名字和头像，侧栏、首页和刷新后都一样", async ({ page }) => {
-    await page.goto("/settings");
+    await page.goto("/settings?section=identity");
     const look = page.getByRole("region", { name: "Alex 的名字和头像" });
     await look.getByLabel("你怎么叫它").fill("阿福");
     await button(page, "保存设置").click();
@@ -466,7 +470,7 @@ test.describe("从域名进来", () => {
     await expect(page.locator("[data-alex-face=orbit]").first()).toBeVisible();
     await expect(page.getByRole("button", { name: "回到总台" }).getByText("阿福", { exact: true })).toBeVisible();
     await capture(page, "face-drawn");
-    await page.goto("/settings");
+    await page.goto("/settings?section=identity");
     const picture = await page.evaluate(() => {
       const c = document.createElement("canvas");
       c.width = 400; c.height = 300;
@@ -494,7 +498,7 @@ test.describe("画像正文与个人回顾", () => {
   test("重新认识时逐条改，不保存也能在原对话回看；新画像和历史分开，草稿可清除", async ({ page, site }) => {
     test.setTimeout(60_000);
     await page.setViewportSize({ width: 390, height: 844 });
-    await page.goto("/settings");
+    await page.goto("/settings?section=profile");
     const old = "和我合作时，回答请先给结论。";
     await page.getByLabel("我的称呼").fill("小林");
     await page.getByLabel("协作与节奏", { exact: true }).fill(old);
@@ -508,7 +512,7 @@ test.describe("画像正文与个人回顾", () => {
       { section: "doing", text: "整理值班流程", basis: [{ quote: "最近在整理值班流程" }] },
     ] };
     const meet = async () => {
-      await page.getByRole("region", { name: "重新认识一下" }).getByRole("button", { name: "开始" }).click();
+      await button(page, "重新认识一下").click();
       await expect(page.getByText(/^我们重新认识一下/)).toBeVisible();
       await send(page, `我负责产品交付，最近在整理值班流程。先告诉我结论和风险 [FAKE:TOOL:alex_meet:${JSON.stringify(draft)}]`);
       await expect(facet(page, "身份").getByRole("textbox")).toHaveValue("负责产品交付");
@@ -535,7 +539,7 @@ test.describe("画像正文与个人回顾", () => {
     await send(page, "说说我的偏好 [FAKE:NOTE]");
     await expect(handedOver(page)).toContainText(old);
     expect(await handedOver(page).innerText()).not.toContain("夜班交接");
-    await page.goto("/settings");
+    await page.goto("/settings?section=profile");
     await expect(page.getByRole("region", { name: "认识记录" })).toContainText("未采用");
     const accepted = "风险单独说明";
     await (await meet()).fill(accepted);
@@ -543,11 +547,11 @@ test.describe("画像正文与个人回顾", () => {
     await expect(review).toContainText("已保存");
     const saved = await own(page, "");
     expect([saved.who, saved.preferences, saved.focus]).toEqual(["负责产品交付", accepted, "整理值班流程"]);
-    await page.goto("/settings");
+    await page.goto("/settings?section=profile");
     await expect(page.getByLabel("协作与节奏", { exact: true })).toHaveValue(accepted);
     const history = page.getByRole("region", { name: "认识记录" });
     await expect(history.getByRole("link")).toHaveCount(2);
-    await history.getByRole("link").filter({ hasText: "未采用" }).click();
+    await history.locator("[data-met]").filter({ hasText: "未采用" }).getByRole("link").click();
     await expect(page).toHaveURL(path);
     await button(review, "回看这次记录").click();
     await expect(review.getByRole("region", { name: "协作与节奏" })).toContainText(untouched);

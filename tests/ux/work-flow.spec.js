@@ -619,11 +619,11 @@ test("重新认识只在同意后读取历史，流程图能返回访谈主对�
   await page.locator("main textarea:visible").fill("整理资料");
   await button(page, "发送消息").click();
   await expect(page.getByText("ack: 整理资料")).toBeVisible();
-  await page.goto("/settings");
+  await page.goto("/settings?section=profile");
   await page.getByLabel("我的称呼").fill("小林");
   await button(page, "保存设置").click();
   await expect(page.getByRole("status")).toContainText("已保存");
-  await button(page.getByRole("region", { name: "重新认识一下" }), "开始").click();
+  await button(page, "重新认识一下").click();
   await expect(page.getByText(/^我们重新认识一下/)).toBeVisible();
   const root = new URL(page.url()).pathname.split("/").at(-1);
   await button(page, "看看以前的对话").click();
