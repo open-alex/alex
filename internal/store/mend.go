@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"time"
 
 	"github.com/open-alex/alex/internal/domain"
 )
@@ -34,7 +35,9 @@ func (s *Store) MendHalf(ctx context.Context, key string, id domain.MessageID, s
 	if content == "" && !holds {
 		_, err = tx.ExecContext(ctx, `DELETE FROM messages WHERE id=?`, id)
 	} else if _, err = tx.ExecContext(ctx, `UPDATE messages SET content=?,unfinished=0,token_estimate=? WHERE id=?`, content, domain.EstimateTokens(content), id); err == nil {
-		_, err = tx.ExecContext(ctx, `UPDATE messages_fts SET content=? WHERE message_id=?`, content, id)
+		if _, err = tx.ExecContext(ctx, `UPDATE messages_fts SET content=? WHERE message_id=?`, content, id); err == nil {
+			err = placeHalf(ctx, tx, id, content)
+		}
 	}
 	if err != nil {
 		return false, err
@@ -43,4 +46,18 @@ func (s *Store) MendHalf(ctx context.Context, key string, id domain.MessageID, s
 		return false, err
 	}
 	return true, tx.Commit()
+}
+
+// placeHalf puts what stays back above the words that cut it, if nothing that came after them is left.
+func placeHalf(ctx context.Context, tx *sql.Tx, id domain.MessageID, content string) error {
+	first, last, err := cutAround(ctx, tx, string(id), content)
+	if err != nil || first.IsZero() {
+		return err
+	}
+	at := first.Add(-time.Microsecond)
+	if !last.IsZero() {
+		at = last.Add(time.Microsecond)
+	}
+	_, err = tx.ExecContext(ctx, `UPDATE messages SET created_at=? WHERE id=?`, at.UTC().Format(time.RFC3339Nano), id)
+	return err
 }

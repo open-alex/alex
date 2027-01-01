@@ -26,10 +26,12 @@ export function useItems(words: string, id?: string) {
   const data = progress.data, total = results.data?.groups.reduce((n, g) => n + g.count, 0) ?? 0;
 
   const sources = useMemo(() => {
-    const seen = new Map([...now.data?.results ?? [], ...found.results.data?.results ?? [], ...results.data?.results ?? []].map((r) => [r.id, r]));
-    const goals = new Map([...found.missions.rows, ...missions.rows].map((m) => [m.ID, m]));
     // What ended before the oldest result that was read may have made one that is still to come, and would stand here under another name until then.
     const since = !sought && total > (results.data?.results.length ?? 0) ? Math.min(...results.data!.results.map((r) => Date.parse(r.changed_at || r.at))) : 0;
+    const live = new Set([...data?.owner ?? [], ...data?.doing ?? [], ...data?.waiting ?? []].map((it) => it.thread_id));
+    const recent = (now.data?.results ?? []).filter((r) => data?.desk || !since || r.state !== "done" || r.mission_id || live.has(r.thread_id) || Date.parse(r.changed_at || r.at) >= since);
+    const seen = new Map([...recent, ...found.results.data?.results ?? [], ...results.data?.results ?? []].map((r) => [r.id, r]));
+    const goals = new Map([...found.missions.rows, ...missions.rows].map((m) => [m.ID, m]));
     const noted = new Set(data?.home?.map((m) => (m.remainder || m.classified) && m.id));
     const read = data && !data.desk && since ? { ...data, done: data.done.filter((it) => it.mission_id || noted.has(it.matter) || Date.parse(it.since) >= since) } : data;
     return { progress: read, results: [...seen.values()], missions: [...goals.values()], missionTitle: (m: Parameters<typeof missionDisplay>[0]) => missionDisplay(m, data).title };
@@ -66,7 +68,8 @@ export function useItems(words: string, id?: string) {
     one: { loading: !!id && !known && (!ready || alone.isLoading), gone: alone.isError, again: () => void alone.refetch() },
     older: {
       more: moreResults || from.missions.more,
-      turning: from.results.isFetching && from.results.isPlaceholderData || from.missions.turning,
+      // A word that is still being typed hides most of the list. That is no reason to read on in all of it.
+      turning: sought !== said || from.results.isFetching && from.results.isPlaceholderData || from.missions.turning,
       stuck: from.missions.stuck || from.results.isError,
       seen: had + from.missions.rows.length,
       turn: () => {

@@ -252,6 +252,7 @@ test("说过的话，用里面的词能搜回来", async ({ page }) => {
   await hand(page, "请先回滚再部署 v0.2 的 foo-bar");
   await expect(reply(page, "请先回滚再部署 v0.2 的 foo-bar")).toBeVisible();
   await page.goto("/");
+  await expect(page.getByRole("textbox", { name: "说一件事，或者问问进度" }), "页面出来了才按得到").toBeVisible();
   await page.keyboard.press("Control+k");
   const hit = page.getByRole("option", { name: /请先回滚再部署/ }).first();
   const miss = page.getByText(/没有找到。换个词试试。|消息搜索失败/);
@@ -322,10 +323,10 @@ test("别人在本人的事项里说话，不算进成败，也不能让停着�
   const made = await request.post("/api/v1/missions", { data: { title: "登录页上线", goal: "登录页上线" } });
   expect(made.ok()).toBeTruthy();
   const { mission: { ID: id } } = await made.json();
-  const instruct = (who, data) => who.post((who === outsider ? site.hub : "") + "/api/v1/missions/" + id + "/instruct", { data });
+  const send = (who, data) => who.post((who === outsider ? site.hub : "") + "/api/v1/missions/" + id + "/instruct", { data });
   const failThrice = async (who, before) => {
     for (const n of [1, 2, 3]) {
-      expect((await instruct(who, { instruction: "同步账单 [FAKE:503]" })).ok()).toBeTruthy();
+      expect((await send(who, { instruction: "同步账单 [FAKE:503]" })).ok()).toBeTruthy();
       await expect.poll(async () => (await at(id)).mailbox.filter((it) => it.status === "failed").length).toBe(before + n);
     }
   };
@@ -339,7 +340,7 @@ test("别人在本人的事项里说话，不算进成败，也不能让停着�
   await page.goto("/missions/" + id);
   await expect(openedItem(page)).toContainText("连续 3 次没做完，已自动暂停");
   for (const [resume, status] of [[true, 403], [undefined, 409]]) {
-    const no = await instruct(outsider, { instruction: "看看进度", resume });
+    const no = await send(outsider, { instruction: "看看进度", resume });
     expect(no.status()).toBe(status);
     expect(await no.text()).toContain("这件事停着，只有本人能让它重新开始，请在网页的事项页上点「恢复并执行」");
   }

@@ -870,3 +870,60 @@ func TestTimelineSplitsStreamingTextAtQueueArrival(t *testing.T) {
 		})
 	}
 }
+
+// What broke off after the owner had cut in twice ends below what he said last, and the
+// turn that comes next does not take it for its own.
+func TestBrokenReplyStaysInOrderWithWhatCutIt(t *testing.T) {
+	for _, how := range []string{"failed", "lost"} {
+		t.Run(how, func(t *testing.T) {
+			h, mac := ownerDesk(t)
+			a := sayOnWeb(viaDomain)(t, h, "", "核对进展")
+			first := mac.dispatched(1)
+			mac.works(first, "cli-1")
+			mac.says(first, "one", "甲🧪\n\n")
+			sayOnWeb(viaDomain)(t, h, a.ThreadID, "第二件")
+			mac.says(first, "one", "乙")
+			sayOnWeb(viaDomain)(t, h, a.ThreadID, "第三件")
+			mac.says(first, "one", "丙")
+			if how == "failed" {
+				mac.fails(first, domain.ErrProtocol, "断开了")
+			} else {
+				sess, err := h.store.GetSession(t.Context(), first.SessionID)
+				if err != nil || !h.reconcileSingleOrphan(t.Context(), sess, orphanLost) {
+					t.Fatalf("not given up: %v", err)
+				}
+			}
+			var half domain.Message
+			waitForCondition(t, 3*time.Second, func() bool {
+				w, err := h.store.ThreadWindow(t.Context(), a.ThreadID, 100, "")
+				i := slices.IndexFunc(w.Messages, func(m domain.Message) bool { return m.Unfinished })
+				if err != nil || i < 0 {
+					return false
+				}
+				half = w.Messages[i]
+				if w.ReplyInputs[half.ID] != w.Messages[0].ID {
+					t.Fatalf("it answers %q", w.ReplyInputs[half.ID])
+				}
+				return true
+			}, "what was written")
+			cuts, err := h.store.DraftCuts(t.Context(), a.ThreadID)
+			if err != nil || half.Content != "甲🧪\n\n乙丙" || len(cuts) != 2 {
+				t.Fatalf("%q %+v %v", half.Content, cuts, err)
+			}
+			for _, cut := range cuts {
+				if cut.Part != string(half.ID) {
+					t.Errorf("the cut is not in the reply: %+v", cut)
+				}
+			}
+			waiting, err := h.store.Followups(t.Context(), a.ThreadID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, f := range waiting {
+				if !half.CreatedAt.After(f.At) {
+					t.Errorf("%q came at %s, and the reply is put at %s", f.Text, f.At, half.CreatedAt)
+				}
+			}
+		})
+	}
+}
