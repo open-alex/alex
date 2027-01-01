@@ -1323,6 +1323,9 @@ export interface ProgressSnapshot {
   home?: DeskMatter[];
   desk?: DeskMatter[];
   conditions?: WaitInfo[];
+  /** 记着多少条已经结束的等待。conditions 里只有最近的，再早的还有没有看 older_waits，见 waits.ts。 */
+  ended_waits?: number;
+  older_waits?: boolean;
   replied?: ProgressItem[];
   idle?: ProgressItem[];
   interrupted?: ProgressItem[];

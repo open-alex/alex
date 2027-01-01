@@ -10,7 +10,7 @@ import { DeliveryChecklist } from "@/components/DeliveryChecklist";
 import { Icon } from "@/components/look/Icon";
 import { MissionReview } from "@/components/MissionReview";
 import { WaitContext } from "@/components/WaitContext";
-import { clockTime, elapsed, forOwner, liveWord, missionDisplay, stateLine, useWorkTitle, waitForMission, waitTime, workGroups, type WorkRow } from "@/lib/workStatus";
+import { clockTime, elapsed, forOwner, liveWord, missionDisplay, stateLine, useWorkStatusOf, useWorkTitle, waitForMission, waitTime, workGroups, type WorkRow } from "@/lib/workStatus";
 import { useStage } from "@/lib/stage";
 import "./task-pane.css";
 
@@ -146,9 +146,10 @@ function TaskLine({ row: { item: it, lane, same, project }, now, conditions, onP
   );
 }
 
-function Task({ selected: { id, thread }, data, onFollow }: {
+function Task({ selected: { id, thread }, data: now, onFollow }: {
   selected: Exclude<TaskView, string>; data: ProgressSnapshot; onFollow?: () => void;
 }) {
+  const data = useWorkStatusOf({ mission: id }) ?? now;
   const [receipt, received] = useState("");
   const query = useQuery({ queryKey: ["mission", id], queryFn: () => api.missionDetail(id) });
   if (query.isError) return <div role="alert">{query.error.message} <button type="button" className="btn xs" onClick={() => void query.refetch()}>{t`重试`}</button></div>;

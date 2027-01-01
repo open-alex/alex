@@ -162,7 +162,7 @@ func TestReleaseHistoryWatch(t *testing.T) {
 		historyFor(t, h, repo, map[string]any{"commit": strings.Repeat("d", 40), "state": "live", "version": "2.0", "includes": ids})
 	}
 	history(first)
-	go watchPublishing(ctx, h)
+	go watchPublishing(ctx, h, nil)
 	seen := func(id string) {
 		t.Helper()
 		waitForCondition(t, 3*publishingLook, func() bool {

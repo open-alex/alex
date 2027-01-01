@@ -213,7 +213,8 @@ func (h *Hub) StartBackground(ctx context.Context) {
 	go (&ownerNotices{hub: h}).run(ctx)
 	go settleAway(ctx, h)
 	go watchHandover(ctx, h)
-	go watchPublishing(ctx, h)
+	maintenance := make(chan struct{}, 1)
+	go watchPublishing(ctx, h, maintenance)
 	goOnFiling(ctx, h)
 	go watchUnfiled(ctx, h)
 	go func() { // a device that does not answer holds this up, so it runs apart
@@ -252,7 +253,6 @@ func (h *Hub) StartBackground(ctx context.Context) {
 	}
 	// A device can take seconds to report a checkout. Keep those RPCs
 	// off the clock that expires approvals and fires scheduled work.
-	maintenance := make(chan struct{}, 1)
 	go h.runProjectControls(ctx, maintenance)
 	go func() {
 		failuresSince(ctx, h)

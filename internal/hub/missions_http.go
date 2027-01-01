@@ -139,6 +139,9 @@ func missionHandlers(h *Hub, mux *http.ServeMux) {
 				limit = 50
 			}
 			page, err := h.store.ListMissionPage(r.Context(), strings.TrimSpace(q.Get("q")), q.Get("before"), min(limit, 200))
+			if err == nil {
+				err = nameMissions(r.Context(), h, page.Missions)
+			}
 			if errors.Is(err, store.ErrNoSuchPlace) {
 				http.Error(w, err.Error(), http.StatusBadRequest)
 				return
@@ -292,8 +295,13 @@ func missionHandlers(h *Hub, mux *http.ServeMux) {
 			if f, e := h.deliveryFacts(r.Context(), m); e == nil {
 				delivery = f.public(h.ownerWorkspace(r))
 			}
+			named := []domain.Mission{m}
+			if err := nameMissions(r.Context(), h, named); err != nil {
+				http.Error(w, err.Error(), http.StatusInternalServerError)
+				return
+			}
 			out := map[string]any{
-				"mission": m, "workspace": workspace, "latest_result": latest,
+				"mission": named[0], "workspace": workspace, "latest_result": latest,
 				"delivery":             delivery,
 				"revisions":            revs,
 				"threads":              threads,

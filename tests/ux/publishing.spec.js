@@ -3,6 +3,7 @@ import { execFileSync } from "node:child_process";
 import { mkdir, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { test, expect, capture } from "./fixture.js";
+import { openFixtureDatabase } from "./fixture-db.js";
 import { publish } from "./publishing.js";
 import { asks } from "./tools.js";
 
@@ -103,8 +104,35 @@ for (const width of [1440, 390]) test.describe(width + "px", () => {
     await expect(block).toHaveCount(0);
   });
 
+  test("事项页：发布一有结果，等上线的几秒内就接着做；发布里一时没有它不算结果", async ({ page, request, hubHome }) => {
+    const { commit, thread_id } = await waitsFor(request, hubHome, "右栏加一块，上线后核对");
+    const other = { commit: "b".repeat(40), title: "正在检查的", state: "checking", at: at(5) };
+    const mine = (more) => publish(hubHome, [{ commit, title: "右栏加一块", at: at(3), ...more }, other]);
+    const card = page.locator("[data-progress-lane=waiting] [data-progress-card]").first();
+    const now = card.locator("> .ws-item-now p");
+
+    await publish(hubHome, [other]);
+    await page.goto("/progress");
+    await expect(now, "发布里没有它就不说它在排队").toHaveText("改好了，等着上线，发布里没有它的记录");
+    await expect(card.getByRole("link", { name: "看发布", exact: true })).toHaveCount(0);
+    await page.waitForTimeout(5000); // 比看一次发布的间隔长
+    await expect(now, "也不为这个来问他").toHaveText("改好了，等着上线，发布里没有它的记录");
+    await mine({ state: "queued" });
+    await expect(now).toHaveText("排队上线，排第 1，等前面 1 项检查完");
+    await mine({ state: "failed", reason });
+    const went = async () => (await (await request.get("/api/v1/waits?thread=" + thread_id)).json()).waits.map((w) => w.state);
+    await expect.poll(went, { message: "不等到下一分钟", timeout: 15_000 }).toEqual(["met"]);
+    await expect(card).toHaveCount(0);
+    await page.goto("/c/" + thread_id);
+    await capture(page, "went-on");
+  });
+
   test("事项页：等上线的写明排第几、在检查、没过为什么、已上线，点得到总台的发布", async ({ page, request, hubHome }) => {
     const { commit } = await waitsFor(request, hubHome, "右栏加一块，上线后核对");
+    // 有结果就提前查的那一下先压住，好把每一步写着什么看清；提前查见上一条。
+    const db = openFixtureDatabase(join(hubHome, "alex.db"));
+    db.exec("CREATE TRIGGER later BEFORE UPDATE OF next_run_at ON triggers BEGIN SELECT RAISE(IGNORE); END");
+    db.close();
     const others = [
       { commit: "b".repeat(40), title: "正在检查的", state: "checking", at: at(5) },
       ...Array.from({ length: 3 }, (_, i) => ({ commit: String(i + 1).repeat(40), title: "上线过的 " + i, state: "live", at: at(60 + i), version: "v1." + i })),

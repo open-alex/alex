@@ -1,7 +1,9 @@
 import { locale } from "@/i18n";
 import { t } from "@lingui/core/macro";
+import { useMemo } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { api, type MissionDetail, type MissionInfo, type ProgressItem, type ProgressSnapshot, type WaitInfo } from "@/api/client";
+import { endedWaits, joinWaits, readProgress } from "@/api/waits";
 
 export const stateName = (status: string) =>
   (
@@ -32,8 +34,20 @@ export const useWorkStatus = (enabled = true) =>
   useQuery({
     queryKey: ["progress"],
     enabled,
-    queryFn: api.progress,
+    queryFn: readProgress,
   });
+
+/** 同一份进度，再加上一件事或一条对话早先等过的。只有最近那一页里没有时才去读。 */
+export function useWorkStatusOf(of: { mission?: string } | { thread?: string }, need = true) {
+  const { data } = useWorkStatus();
+  const older = useQuery({
+    queryKey: ["waits", of],
+    queryFn: () => endedWaits({ ...of, limit: "200" }),
+    enabled: need && !!data?.older_waits && Object.values(of).some(Boolean),
+    staleTime: 60_000,
+  }).data;
+  return useMemo(() => data && older ? { ...data, conditions: joinWaits(data.conditions, older.waits) } : data, [data, older]);
+}
 
 /** Only the Hub knows how long this execution has gone without progress. */
 export function useTurnDelay(thread: string, active: boolean) {

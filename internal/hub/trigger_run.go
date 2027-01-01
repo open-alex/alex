@@ -46,7 +46,7 @@ func inLine(h *Hub, what any) *sync.Mutex {
 
 // TickTriggers does what is due to each scheduled task and says how many began.
 func (h *Hub) TickTriggers(ctx context.Context) int {
-	list, err := h.store.ListTriggers(ctx)
+	list, err := h.store.ListSchedules(ctx)
 	if err != nil {
 		return 0
 	}
@@ -637,7 +637,7 @@ func keepToClock(ctx context.Context, h *Hub, tr domain.Trigger, now time.Time) 
 
 // rescheduleCron does that for all tasks when the Hub starts.
 func rescheduleCron(ctx context.Context, h *Hub) error {
-	list, err := h.store.ListTriggers(ctx)
+	list, err := h.store.ListSchedules(ctx)
 	if err != nil {
 		return err
 	}

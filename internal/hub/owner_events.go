@@ -21,7 +21,7 @@ func ownerEvents(ctx context.Context, h *Hub, since time.Time, cfg domain.Feishu
 	var out []notice
 	again := cfg.NoticePreferences != nil && cfg.NoticePreferences.RemindAgain
 	if again {
-		list, err := h.store.ListTriggers(ctx)
+		list, err := h.store.ListSchedules(ctx)
 		if err != nil {
 			return nil, err
 		}

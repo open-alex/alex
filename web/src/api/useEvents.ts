@@ -2,6 +2,7 @@ import { useEffect, useRef } from "react";
 import { useQueryClient, type InfiniteData } from "@tanstack/react-query";
 import type { ThreadPage } from "./client";
 import { monitorPage } from "./pageTiming";
+import { forgetWaits } from "./waits";
 import { checkLogin, loginExpired, onLoggedIn, useOwnerPage } from "./webAccess";
 
 const EVENT_QUERY_KEYS: Record<string, string[]> = {
@@ -26,7 +27,7 @@ const EVENT_QUERY_KEYS: Record<string, string[]> = {
   "assistant.message": ["timeline", "threads", "thread", "status"],
   "intake.routed": ["desk", "timeline", "threads", "thread", "status", "classifier", "routeQuestions"],
   "intake.asked": ["timeline", "classifier", "routeQuestions"],
-  "message.recalled": ["mission", "topic-notes", "timeline", "threads", "thread", "status"],
+  "message.recalled": ["waits", "mission", "topic-notes", "timeline", "threads", "thread", "status"],
   "approval.requested": ["timeline", "approvals", "thread", "threads", "status"],
   "approval.resolved": ["timeline", "approvals", "thread", "threads", "status"],
   "usage.reported": ["telemetry", "telemetryUsage", "budget", "status"],
@@ -165,7 +166,10 @@ export function useHubEvents(): void {
       if (name !== "ready" && name !== "ping") timing.current?.receive((event as MessageEvent).lastEventId);
       heard();
       if (name === "ready") {
-        if (missed) void readAgain();
+        if (missed) {
+          forgetWaits();
+          void readAgain();
+        }
         // 首次读取和订阅之间，另一入口可能已经把一件事从下发做到结束。
         // 这时第一份进度里甚至没有它。与接上后同时来的事件合并补读一次。
         else {
@@ -185,6 +189,7 @@ export function useHubEvents(): void {
       }
       // 刚接上就断的不算恢复，撑到第一次 ping 才把间隔调回最短，不然会一直每秒重读一遍。
       if (name === "ping") delay = RETRY_MIN_MS;
+      if (name === "message.recalled") forgetWaits();
       const keys = EVENT_QUERY_KEYS[name];
       let payload: Record<string, unknown> | undefined;
       if (STREAM_EVENTS.has(name) || name === "session.detached" || document.visibilityState === "hidden") {

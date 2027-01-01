@@ -7915,7 +7915,7 @@ msgstr "This directory exists and has something in it. Using it changes nothing 
 msgid "已经有这台设备。要替换就勾上，不替换就换个名字"
 msgstr "This device is known already. Tick the box to replace it, or choose another name"
 
-#. placeholder {0}: ended.length
+#. placeholder {0}: ended.length + rest
 #: src/components/WaitContext.tsx
 msgid "已结束的等待 · {0}"
 msgstr "Ended waits · {0}"
@@ -11210,6 +11210,7 @@ msgid "更新预览"
 msgstr "Update preview"
 
 #: src/components/shell/Tree.tsx
+#: src/components/WaitContext.tsx
 msgid "更早的 {rest} 条"
 msgstr "{rest} earlier"
 
