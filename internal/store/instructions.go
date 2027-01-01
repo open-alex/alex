@@ -39,6 +39,8 @@ func (s *Store) migrateInstructions(ctx context.Context) error {
  CREATE INDEX IF NOT EXISTS idx_instruction_mission ON instructions(mission_id,source,status);
  CREATE INDEX IF NOT EXISTS idx_instruction_session ON instructions(session_id,delivery);
  CREATE INDEX IF NOT EXISTS idx_instruction_node ON instructions(node_id,delivery);
+ CREATE INDEX IF NOT EXISTS idx_instruction_live ON instructions(status) WHERE status='in_flight';
+ CREATE INDEX IF NOT EXISTS idx_followup_live ON instructions(status) WHERE source='followup';
  CREATE UNIQUE INDEX IF NOT EXISTS idx_instruction_resume ON instructions(prior_id) WHERE prior_id<>'';
  CREATE TABLE IF NOT EXISTS trigger_runs(
    key TEXT PRIMARY KEY, trigger_id TEXT NOT NULL, session_id TEXT NOT NULL DEFAULT '',
