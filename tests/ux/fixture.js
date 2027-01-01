@@ -275,7 +275,7 @@ export async function capture(page, name) {
 /** 桌面左栏菜单里的一项，写名字或者地址。收在「更多」里的先打开。 */
 export async function inMenu(page, to) {
   // 设置是左下角的齿轮，菜单里不再列一遍。
-  if (["设置", "/settings"].includes(to)) return page.locator('.sb-dock a[href="/settings"]');
+  if (["设置", "Settings", "/settings"].includes(to)) return page.locator('.sb-dock a[href="/settings"]');
   const nav = page.locator(".hm-nav"), link = to.startsWith("/") ? nav.locator(`a[href="${to}"]`) : nav.locator("a").filter({ hasText: new RegExp(`^${to}\\d*$`) });
   if (await link.evaluate((el) => !!el.closest("[inert]"))) {
     await nav.locator(".hm-nav-more").click();

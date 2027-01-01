@@ -119,7 +119,7 @@ test("先变窄再横着滚，四个字的名字不截断", async ({ page }) => 
   await capture(page, "eight");
 });
 
-test("选中的标签填了底色，左栏收起后卡片到窗口左边", async ({ page }) => {
+test("选中的标签填了底色，左栏收起后内容到窗口左边", async ({ page }) => {
   await sample(page);
   await page.goto("/");
   await showAll(page);
@@ -134,7 +134,7 @@ test("选中的标签填了底色，左栏收起后卡片到窗口左边", async
   expect(left).toBe(256);
   expect(paper).not.toBe("rgba(0, 0, 0, 0)");
   const slid = await frames(page, "main", "x", () => page.keyboard.press("ControlOrMeta+b"));
-  expect(slid.at(-1), "收起来以后卡片到窗口边留 8").toBe(8);
+  expect(slid.at(-1), "收起来以后内容贴着窗口").toBe(0);
   await expect(page.getByRole("tree", { name: "对话" })).not.toBeInViewport();
   await capture(page, "left-off");
   await page.reload();
@@ -433,7 +433,9 @@ test.describe("旧地址", () => {
         if (path === "/c") await expect(chosen(page), path).toHaveAttribute("title", name);
         else await expect(strip(page), path).toHaveCount(0);
         const on = page.getByRole("navigation", { name: "页面", exact: true }).locator("[aria-current=page]");
-        if (lit) await expect(on, path).toHaveText(new RegExp("^" + lit));
+        // 设置不在菜单里，亮的是左下角的齿轮。
+        if (lit === "设置") await expect(page.locator(".sb-dock").getByRole("link", { name: lit, exact: true }), path).toHaveAttribute("aria-current", "page");
+        else if (lit) await expect(on, path).toHaveText(new RegExp("^" + lit));
         else await expect(on, path + "：对话不在菜单里，亮的是标签").toHaveCount(0);
         await expect(page.locator("main h1"), path).toHaveText(title);
         await expect(page).toHaveURL(new RegExp(lands));
