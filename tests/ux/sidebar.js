@@ -45,7 +45,7 @@ export async function sample(page, { layout = {}, rows = threads, total, owner =
 }
 
 /** 动画走完再量，不然量到的是半路上。等你的那个小圆自己要闪好几秒，不等它。 */
-export const still = (page) => page.waitForFunction(() => !document.querySelector(".look").getAnimations({ subtree: true }).some((a) => a.playState === "running" && a.effect.getComputedTiming().endTime < 2000));
+export const still = (page) => page.waitForFunction(() => document.querySelector(".look") && !document.querySelector(".look").getAnimations({ subtree: true }).some((a) => a.playState === "running" && a.effect.getComputedTiming().endTime < 2000));
 /** 做这个动作的时候，这个元素每一帧在哪儿（或者多高），到它停下来为止。连着一样的只记一次。只把动画放慢，页面自己的计时不动，机器忙的时候也看得到中间那几帧。 */
 export async function frames(page, selector, what, act, rate = 0.2) {
   const clock = await page.context().newCDPSession(page);

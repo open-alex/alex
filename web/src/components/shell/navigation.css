@@ -171,8 +171,6 @@ main.sh-main[data-place=page] { top: 8px; border-radius: 10px; }
 /* Arranging the menu */
 .look .hm-navset .ibtn { min-width: 0; padding: 0; width: 26px; height: 26px; color: var(--ink-2); }
 .look .hm-navset .hm-ns-row .ibtn { transition: opacity 150ms ease, background-color 150ms ease; }
-.look .hm-navset .ui-swc { margin-inline-start: 4px; flex: none; }
-.look .hm-navset .ui-swc__input:checked + .ui-swc__track .ui-swc__thumb { background: var(--on-primary); }
 .look .pop.hm-navset { display: flex; flex-direction: column; max-height: calc(100dvh - 24px); }
 .look .pop.hm-navset .hm-ns-list { overflow-y: auto; overscroll-behavior: contain; }
 .look .hm-ns-list > * { flex: none; }

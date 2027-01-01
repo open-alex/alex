@@ -13439,6 +13439,7 @@ msgstr "Upgrading. Progress is at the top of this device’s page."
 
 #: src/components/chat/DeviceFile.tsx
 #: src/components/chat/StepPictures.tsx
+#: src/components/chat/TakeOver.tsx
 #: src/components/preview/FilePreview.tsx
 msgid "正在取…"
 msgstr "Fetching…"

@@ -142,7 +142,7 @@ function Summary({ flow, thread, close, inline }: { flow: WorkFlow; thread: stri
     <span className="wf-result-title">
       <AlexFace {...alex} tile size={24} />
       <span className="wf-result-name">{alex.name} · {meet ? t`个人画像` : t`汇总`}</span>
-      <Tag tone={tone}>{statusText(state)}</Tag>
+      <Tag tone={tone} value={state === "done" ? 1 : undefined}>{statusText(state)}</Tag>
     </span>
     {content && <span className="wf-conclusion" dir="auto">{content}</span>}
     {action && <span className="wf-result-open">{action} <ArrowUpRight size={14} /></span>}

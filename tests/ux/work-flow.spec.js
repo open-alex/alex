@@ -1,6 +1,6 @@
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { test, expect, capture, settledPanel } from "./fixture.js";
+import { test, expect, capture, pickFrom, settledPanel } from "./fixture.js";
 import { more } from "./home.js";
 
 const question = "分别核对交付时间和费用，再给我一个建议。";
@@ -467,12 +467,12 @@ for (const width of [390, 1440]) test.describe(width + "px", () => {
     await openFlow(page);
     await expect(dialog.locator("[data-work-flow]")).toHaveAttribute("data-work-flow", id);
     await expect(button(dialog, "停止分工")).toHaveCount(0);
-    const records = dialog.getByRole("combobox", { name: "分工记录" });
-    await records.selectOption("later");
+    await dialog.getByRole("combobox", { name: "分工记录" }).click();
+    await page.getByRole("option").first().click(); // 新的在前
     await expect(button(dialog, "停止分工")).toBeVisible();
     await button(dialog, "关闭").click();
     await openFlow(page);
-    await expect(records).toHaveValue(id);
+    await expect(dialog.locator("[data-work-flow]")).toHaveAttribute("data-work-flow", id);
     // Simulate a subsequent executor session. The identity on the source
     // receipt, not the newest session, describes the historical work.
     await page.route("**/api/v1/threads/" + ids[0] + "?reply=*", async route => {
@@ -685,14 +685,13 @@ test("回看多次分工，四个分支和不完整的回复在窄屏也能区�
   });
   await page.reload();
   const dialog = await openFlow(page);
-  const records = dialog.getByRole("combobox", { name: "分工记录" });
   for (const width of [1440, 390, 320]) {
     const theme = width === 390 ? "light" : "dark";
     await page.emulateMedia({ reducedMotion: "reduce", colorScheme: theme });
     await expect(page.locator("html")).toHaveAttribute("data-theme", theme);
     await page.setViewportSize({ width, height: width === 1440 ? 900 : width === 390 ? 780 : 700 });
     for (const count of [4, 3]) {
-      await records.selectOption("flow-" + count);
+      await pickFrom(page, "分工记录", "交付核查 " + count, dialog);
       await expect(dialog.locator("[data-work-flow]")).toHaveAttribute("data-work-flow", "flow-" + count);
       await checkLayout(dialog, count);
       if (width === 1440) await expect(dialog.locator(".ui-agt")).toHaveAttribute("data-wide", "");

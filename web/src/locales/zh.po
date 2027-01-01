@@ -13439,6 +13439,7 @@ msgstr "正在升级，进度写在这台设备的最上面。"
 
 #: src/components/chat/DeviceFile.tsx
 #: src/components/chat/StepPictures.tsx
+#: src/components/chat/TakeOver.tsx
 #: src/components/preview/FilePreview.tsx
 msgid "正在取…"
 msgstr "正在取…"
