@@ -1,5 +1,6 @@
 import { test, expect, capture, visit } from "./fixture.js";
 import { connect, pair } from "./device.js";
+import { body, forget, inList, list, record } from "./knowledge.js";
 
 test.use({ entry: "domain", here: false });
 const button = (root, name) => root.getByRole("button", { name, exact: true });
@@ -23,7 +24,8 @@ for (const width of [390, 1440]) {
     const patrol = "/api/v1/settings/knowledge/patrol";
     await page.goto("/");
     await visit(page, "知识库");
-    await page.getByText("维护记录", { exact: true }).click();
+    await page.getByRole("tab", { name: "来源与维护" }).click();
+    await page.getByRole("button", { name: "做完的事", exact: true }).click();
     await page.getByText("归档新完成事项", { exact: true }).click();
     await expect(page.getByRole("switch", { name: "归档新完成事项" })).toBeChecked();
     // A more recent archive cannot displace current guidance for the same query.
@@ -52,49 +54,47 @@ for (const width of [390, 1440]) {
       expect(drafts[0]).toContain(proof);
       expect(drafts[1]).toContain("按上面说的");
       await page.goto("/knowledge");
+      const search = page.getByRole("searchbox", { name: "搜知识、项目或原话" }), rows = page.locator("main .k-list [data-knowledge]");
       const findArchive = async () => {
-        if (width === 390) await button(page, "目录").click();
-        const rows = page.locator(".tree-entry");
-        await page.getByLabel("搜索知识").fill("Maple 付款"); // 词不用连着，别名也行
+        await list(page);
+        await search.fill("Maple 付款"); // 词不用连着，别名也行
         await expect(rows).toHaveCount(1);
-        await page.getByLabel("搜索知识").fill("枫林合同");
+        await search.fill("枫林合同");
         await expect(rows.first()).toContainText("当前合同指引");
-        const found = rows.filter({ hasText: entry.title });
-        await expect(found).toContainText("已完结", { timeout: 4000 });
-        await found.click();
+        const found = inList(page, entry.title);
+        await expect(found).toContainText("归档", { timeout: 4000 });
+        await found.getByRole("button").click();
       };
       await page.reload();
       await findArchive();
-      const article = page.locator("[data-wiki-article]");
-      await expect(article).toContainText(entry.text);
+      const article = record(page);
+      await expect(body(page)).toHaveText(entry.text);
       await expect(article).toContainText("maple");
       await expect(article).not.toContainText("检查两版合同");
-      await expect(article).toContainText("已完结");
-      await expect(article.getByRole("link", { name: "查看原事项" })).toHaveAttribute("href", "/missions/" + mid);
-      const link = article.getByRole("link", { name: "查看原回复" });
-      await expect(link).toHaveAttribute("href", "/c/" + turn.thread_id + "?reply=" + reply);
+      await article.getByRole("button", { name: "原来的事项" }).click();
+      await expect(page).toHaveURL("/missions/" + mid);
+      await page.goBack();
+      const link = article.getByRole("button", { name: "原回复" });
       await link.scrollIntoViewIfNeeded();
       await capture(page, "archive");
       expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(1);
       await link.click();
+      await expect(page).toHaveURL("/c/" + turn.thread_id + "?reply=" + reply);
       await expect(page.locator("#reply-" + reply)).toContainText(proof);
       await site.restart();
       await page.goto("/knowledge");
       await findArchive();
       await expect(article).toContainText(entry.text);
-      await button(page, "忘记").click();
-      await button(page, "确认忘记").click();
-      await expect(button(page, "撤销忘记")).toBeVisible();
+      await forget(page);
     } finally { device.leave(); }
     await site.restart();
     const checked = await request.post(patrol, { data: {} });
     expect((await checked.json()).reports[0].archived).toBe(0);
     await page.reload();
-    if (width === 390) await button(page, "目录").click();
-    await expect(page.getByLabel("搜索知识")).toBeVisible();
-    await page.getByLabel("搜索知识").fill("枫林合同");
-    await expect(page.locator(".tree-entry")).toHaveCount(1);
-    await expect(page.locator(".tree-entry")).toContainText("当前合同指引");
+    await list(page);
+    await page.getByRole("searchbox", { name: "搜知识、项目或原话" }).fill("枫林合同");
+    await expect(page.locator("main .k-list [data-knowledge]")).toHaveCount(1);
+    await expect(inList(page, "当前合同指引")).toHaveCount(1);
     await expect(page.locator("main")).not.toContainText(entry.title);
   });
 }

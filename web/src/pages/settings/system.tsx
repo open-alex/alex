@@ -46,7 +46,7 @@ export function Migration() {
     <>
       <Text size="xs" tone="soft" className="leading-5">{t`核对已授权内容。此预览不会修改个人 CLI、登录、项目或自动化。`}</Text>
       <Sec name={t`会带上什么`}>
-        <Row title={t`技能`} note={on.map((s) => s.name).join("、") || undefined} value={String(on.length)} control={[<Go key="go" to="/settings?section=skills">{t`管理`}</Go>]} />
+        <Row title={t`技能`} note={on.map((s) => s.name).join(t`、`) || undefined} value={String(on.length)} control={[<Go key="go" to="/settings?section=skills">{t`管理`}</Go>]} />
         <Row title={t`已授权的 MCP 工具`} value={String(tools)} control={[<Go key="go" to="/settings?section=mcp">{t`管理`}</Go>]} />
         <Row title={t`已启用的扩展`} value={String(added)} control={[<Go key="go" to="/settings?section=hooks">{t`管理`}</Go>]} />
       </Sec>

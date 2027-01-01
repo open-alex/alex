@@ -124,10 +124,10 @@ export function Market() {
 const Summary = ({ of: it }: { of: Installation }) => (
   <Facts col of={[
     [t`版本`, it.Package.Version], [t`插件提交`, <Text key="sha" mono>{it.Package.SHA}</Text>], [t`市场提交`, <Text key="msha" mono>{it.Package.MarketSHA}</Text>],
-    [t`技能`, it.Skills?.length ? <Flex key="skills" wrap className="gap-x-3"><Text size="xs">{it.Skills.join("、")}</Text><Go size="xs" to="/settings?section=skills">{t`去启用`}</Go></Flex> : undefined],
-    [t`仅限安装设备`, it.LocalSkills?.length ? it.LocalSkills.join("、") + " · " + t`引用插件目录，只能在安装设备上使用` : undefined],
+    [t`技能`, it.Skills?.length ? <Flex key="skills" wrap className="gap-x-3"><Text size="xs">{it.Skills.join(t`、`)}</Text><Go size="xs" to="/settings?section=skills">{t`去启用`}</Go></Flex> : undefined],
+    [t`仅限安装设备`, it.LocalSkills?.length ? it.LocalSkills.join(t`、`) + " · " + t`引用插件目录，只能在安装设备上使用` : undefined],
     [t`已跳过技能`, Object.keys(it.SkillIssues ?? {}).length ? <Stack key="issues">{Object.entries(it.SkillIssues!).map(([name, why]) => <Text key={name} size="xs">{name} · {skipped(why)}</Text>)}</Stack> : undefined],
-    [t`未加载`, it.Package.Skipped?.join("、")],
+    [t`未加载`, it.Package.Skipped?.join(t`、`)],
   ]} />
 );
 

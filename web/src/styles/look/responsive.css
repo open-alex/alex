@@ -445,9 +445,6 @@
 :where(.look) .sb-filter input:focus{outline:none}
 :where(.look) .sb-filter .i{width:var(--icon-sm, 15px);height:var(--icon-sm, 15px);color:var(--secondary)}
 :where(.look) .sb-filter.lead{height:var(--filter-h, 32px);margin:calc((var(--workspace-header-height) - var(--filter-h, 32px)) / 2 - 2px) 0 calc((var(--workspace-header-height) - var(--filter-h, 32px)) / 2)}
-:where(.look) .sb :is(.sb-top,.sb-group-mode)>.seg.lite{flex-wrap:wrap;padding:0;margin-top:6px;background:none;box-shadow:none;border-radius:0}
-:where(.look) .sb :is(.sb-top,.sb-group-mode)>.seg.lite button{flex:0 1 auto;height:auto;min-height:24px;min-width:0;padding:0 8px;font-size:var(--text-nav);border-radius:999px;overflow:hidden;text-overflow:ellipsis}
-:where(.look) .sb :is(.sb-top,.sb-group-mode)>.seg.lite button[aria-pressed=true]{background:color-mix(in oklab,var(--text) 8%,transparent);box-shadow:inset 0 1px 0 var(--glass-pill-rim)}
 :where(.look) .sh{display:flex;align-items:center;gap:4px;padding:var(--space-3, 12px) 8px 5px;font-size:var(--text-caption);font-weight:500;color:var(--secondary)}
 :where(.look) .sh .t{flex:1}
 :where(.look) .sh .ibtn{width:22px;height:22px}
@@ -673,7 +670,6 @@
 @media (max-width: 767.98px) {
 .look[data-pointer=coarse] :is(.topbar) .ibtn{min-width:34px;height:34px}
 .look[data-pointer=coarse] .sb-top .act{height:36px}
-.look[data-pointer=coarse] .sb :is(.sb-top,.sb-group-mode)>.seg.lite button{min-height:30px}
 .look[data-pointer=coarse] .sbb .row{min-height:36px}
 .look[data-pointer=coarse] .sbb .row .hov .ibtn{width:30px;height:30px}
 .look[data-pointer=coarse] .sb-filter{min-height:34px}
@@ -710,16 +706,6 @@
 :where(.look) .sb .act .kbd .kbd-k[data-wide]{padding:0;font-size:var(--text-micro)}
 @media(hover:hover)and (pointer:fine){:where(.look) .sb .act:hover:not(:disabled) .kbd{color:var(--secondary)}}
 :where(.look) .sb .act:focus-visible .kbd{color:var(--secondary)}
-:where(.look) .sb :is(.sb-top,.sb-group-mode)>.seg.lite.sb-seg{position:relative;display:flex;align-items:center;flex-wrap:nowrap;gap:1px;padding:2px;margin-top:2px;border-radius:var(--radius-pill);background:var(--chrome-track);box-shadow:inset 0 1px 2px color-mix(in oklab,var(--text) 4%,transparent)}
-:where(.look) .sb-seg-thumb{position:absolute;left:0;top:0;width:var(--tw, 0px);height:var(--th, 0px);transform:translate3d(var(--tx, 0px),var(--ty, 0px),0);border-radius:var(--radius-pill);background:var(--chrome-pill);box-shadow:var(--chrome-pill-shadow);pointer-events:none;opacity:0;z-index:0}
-:where(.look) .sb-seg-thumb[data-ready=true]{opacity:1}
-:where(.look) .sb-seg[data-animated=true] .sb-seg-thumb{transition:transform .22s var(--ease-expo),width .22s var(--ease-expo)}
-:where(.look) .sb :is(.sb-top,.sb-group-mode)>.seg.lite.sb-seg button{position:relative;z-index:1;flex:1 1 auto;min-width:0;height:var(--seg-h, 28px);min-height:var(--seg-h, 28px);padding:0 6px;border-radius:var(--radius-pill);display:inline-flex;align-items:center;justify-content:center;gap:5px;font-size:var(--text-caption, 12px);font-weight:500;color:var(--secondary);background:transparent;box-shadow:none;transition:color var(--motion-feedback) var(--ease-standard)}
-@media(hover:hover)and (pointer:fine){:where(.look) .sb :is(.sb-top,.sb-group-mode)>.seg.lite.sb-seg button:hover{color:var(--text)}}
-:where(.look) .sb :is(.sb-top,.sb-group-mode)>.seg.lite.sb-seg button[aria-pressed=true]{background:transparent;box-shadow:none;color:var(--text);font-weight:500}
-:where(.look) .sb :is(.sb-top,.sb-group-mode)>.seg.lite.sb-seg:not([data-thumb-ready=true]) button[aria-pressed=true]{background:var(--chrome-pill);box-shadow:var(--chrome-pill-shadow)}
-:where(.look) .sb-seg-lbl{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-:where(.look) .sb :is(.sb-top,.sb-group-mode)>.seg.lite.sb-seg button .num{margin-left:0;font-size:var(--text-micro);opacity:.72}
 :where(.look) .sb .sbb[data-tree]{padding:2px 10px 20px}
 :where(.look) .sb .sbb[data-tree] .sh{padding:10px 6px 5px;gap:4px;font-size:var(--text-caption, 12px);font-weight:600;letter-spacing:.025em;color:color-mix(in oklab,var(--secondary) 86%,transparent)}
 :where(.look) .sb .sbb[data-tree]>.sh:first-child{padding-top:6px}
@@ -844,13 +830,10 @@
 :where(.look) .sbb[data-tree=folder] .row>.row-pill>.id{width:18px;height:18px}
 :where(.look) .sbb[data-tree=folder] .guide[data-g="1"]{display:none}
 :where(.look) .sbb[data-tree=folder] .guide{left:calc((min(var(--g, 2),5) - 2) * var(--folder-indent) + 15px);width:1px;background:color-mix(in oklab,var(--border) 82%,transparent)}
-@media(pointer:coarse){:where(.look) .sb .act{height:38px}:where(.look) .sb .sb-filter{height:36px}:where(.look) .sb :is(.sb-top,.sb-group-mode)>.seg.lite.sb-seg button{height:28px;min-height:28px}:where(.look) .sb :is(.sb-top,.sb-group-mode)>.seg.lite.sb-seg button:after{inset:-8px 0}:where(.look) .sb .sbb[data-tree] .sh .ibtn{width:26px;height:26px;min-width:26px;min-height:26px}:where(.look) .sb .sbb[data-tree] .sh .ibtn:after{content:"";position:absolute;inset:-9px -3px}:where(.look) .sbb[data-tree] .row>.row-pill,:where(.look) .sbb[data-tree] .row.ws>.row-pill{min-height:38px}:where(.look) .sbb[data-tree] .row.agent>.row-pill{min-height:40px}:where(.look) .sbb[data-tree] .row .hov :is(.ibtn){position:relative;width:26px;height:26px;min-width:26px;min-height:26px}:where(.look) .sbb[data-tree] .row .hov :is(.ibtn):after{content:"";position:absolute;inset:-9px -3px}:where(.look) .sbb[data-tree] .row-chev{width:26px;height:26px;min-width:26px;min-height:26px}:where(.look) .sbb[data-tree] .row-chev:after{inset:-9px -5px -9px -2px}}
 }
 @media (max-width: 767.98px) {
 .look[data-pointer=coarse] .sb .act{height:38px}
 .look[data-pointer=coarse] .sb .sb-filter{height:36px}
-.look[data-pointer=coarse] .sb :is(.sb-top,.sb-group-mode)>.seg.lite.sb-seg button{height:28px;min-height:28px}
-.look[data-pointer=coarse] .sb :is(.sb-top,.sb-group-mode)>.seg.lite.sb-seg button:after{inset:-8px 0}
 .look[data-pointer=coarse] .sb .sbb[data-tree] .sh .ibtn{width:26px;height:26px;min-width:26px;min-height:26px}
 .look[data-pointer=coarse] .sb .sbb[data-tree] .sh .ibtn:after{content:"";position:absolute;inset:-9px -3px}
 .look[data-pointer=coarse] .sbb[data-tree] .row>.row-pill,.look[data-pointer=coarse] .sbb[data-tree] .row.ws>.row-pill{min-height:38px}
@@ -861,7 +844,6 @@
 @media (min-width: 768px), (max-width: 767.98px) {
 @media(hover:none),(pointer:coarse){:where(.look) .sbb[data-tree] .row>.row-pill>.hov{position:static;grid-template-columns:1fr;transform:none;visibility:visible;opacity:1;pointer-events:auto;margin-inline-start:-2px;padding:0;border:0;background:none;box-shadow:none;backdrop-filter:none;-webkit-backdrop-filter:none}:where(.look) .sbb[data-tree] .row>.row-pill>.hov>.hov-in>*{opacity:1;transform:none}:where(.look) .sbb[data-tree] .row>.row-pill>.hov>.hov-in>:not(:last-child){display:none}:where(.look) .sbb[data-tree] .row>.row-pill:has(>.hov:focus-within)>.row-meta-slot{grid-template-columns:1fr;margin-inline-start:0;opacity:1;transform:none;pointer-events:auto}}
 :where(.look) .sbb[data-tree=rails] .row.ws>.row-pill:has(>.ws-wt-owner-dot){container:worktree / inline-size}
-@media(prefers-reduced-motion:reduce){:where(.look) .sb-collapse,:where(.look) .sb-collapse-inner,:where(.look) .sb-seg-thumb,:where(.look) .sbb[data-tree] .row>.row-pill>.hov,:where(.look) .sbb[data-tree] .row>.row-pill>.hov>.hov-in>*,:where(.look) .sbb[data-tree] .row>.row-pill>.row-meta-slot,:where(.look) .sbb[data-tree] .row-chev,:where(.look) .sbb[data-tree] .row-chev .i,:where(.look) .sbb[data-tree] .row>.row-pill>.idtw>.amark[data-state=running]{animation:none;transition:none}}
 :where(.look) .companion-stream-wrap[data-scroll-bottom=true]>.companion-stream-scroll{--thread-dock-fade: #000 calc(100% - 72px) , rgb(0 0 0 / .8) calc(100% - 54px) , rgb(0 0 0 / .3) calc(100% - 32px) , rgb(0 0 0 / .05) calc(100% - 12px) , transparent 100%}
 :where(.look) .scroll{flex:1;min-width:0;overflow-x:hidden;overflow-y:auto;overflow-anchor:none;min-height:0;position:relative;scroll-behavior:auto;overscroll-behavior:contain;scrollbar-width:thin;scrollbar-color:color-mix(in oklab,var(--text) 18%,transparent) transparent}
 :where(.look) .scroll::-webkit-scrollbar{width:8px;height:0}
@@ -1327,8 +1309,6 @@
 :where(.look) .st[data-s=done] .ink.chk{stroke-dasharray:9;stroke-dashoffset:0;animation:look-st-chk-draw .26s var(--ic-ease-out) both}
 @keyframes look-st-chk-draw{0%{stroke-dashoffset:9}to{stroke-dashoffset:0}}
 @media(prefers-reduced-motion:reduce){:where(.look) .i,:where(.look) .i .ic-wash,:where(.look) .i *,:where(.look) .btn,:where(.look) .ibtn,:where(.look) .ibtn:before,:where(.look) .mob-btab,:where(.look) .mob-btab-ic>.i,:where(.look) .send,:where(.look) .chip,:where(.look) .jump,:where(.look) .switch,:where(.look) .switch:after,:where(.look) .seg button,:where(.look) .tab .x,:where(.look) .st,:where(.look) .st svg,:where(.look) .st .arc,:where(.look) .st .hand,:where(.look) .st .ink.chk,:where(.look) .st:after{animation:none;transition:none}:where(.look) .st[data-s=running] .arc{stroke-dasharray:8.5 15}:where(.look) .st>.arc-tail{display:none}:where(.look) .st[data-s=waiting]:after{display:none}}
-:where(.look) .sb-group-mode{padding:0 0 6px;--seg-h: 24px}
-:where(.look) .sb-group-mode>.seg.lite.sb-seg{margin-top:0}
 :where(.look) .app[data-right-seat=dock] .hd-right{display:flex;padding:var(--sat) 0 0;overflow:hidden;min-width:0;contain:layout style}
 :where(.look) .app[data-right-seat=dock][data-right=off] .hd-right{display:flex;pointer-events:none}
 :where(.look) .hd-right-in{display:flex;align-items:center;gap:6px;width:var(--rbw-drag, var(--rbw-target, 316px));flex:none;height:100%;padding:0 calc(10px + var(--sar)) 0 10px;min-width:0;container-type:inline-size;container-name:rbhead;contain:layout style}
@@ -2128,10 +2108,6 @@
 :where(.look) .hm-ns-foot{display:flex;justify-content:flex-end;padding:10px 8px 4px}
 :where(.look) .hm-toast-act{margin-left:10px;pointer-events:auto}
 :where(.look) .sbb>.sb-proj-head{padding-top:8px}
-:where(.look) .sbb>.sb-group-mode{padding:0 0 6px}
-:where(.look) .sb .sb-seg button .num:empty{display:none}
-:where(.look) .hm-sb-sheet .sb-seg button[data-v=run] .num:not([data-none]),:where(.look) .sb .sb-seg button[data-v=run] .num:not([data-none]){opacity:1;color:var(--text);font-weight:600}
-:where(.look) .sb .sb-seg button[data-v=wait] .num:not([data-none]){opacity:1;color:var(--status-attention);font-weight:650}
 :where(.look) #hm-threads .row{cursor:pointer}
 :where(.look) #hm-threads .lbl .s{flex:0 1 auto;min-width:0;margin-left:6px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:var(--text-micro);color:var(--secondary)}
 :where(.look) #hm-threads .row.agent .row-chev{width:20px;margin:0 -4px 0 -6px}
@@ -2142,8 +2118,6 @@
 :where(.look) .hm-stdot[data-s=等你]{background:var(--status-attention)}
 :where(.look) .hm-stdot[data-s=进行中]{background:var(--link)}
 :where(.look) .hm-stdot[data-s=有新结果]{background:var(--status-accepted)}
-:where(.look) .hm-sb-sheet .sb-seg{position:relative;width:100%}
-:where(.look) .hm-sb-sheet .sb-seg button{height:34px;display:inline-flex;align-items:center;justify-content:center;gap:5px;font-size:13px}
 :where(.look) .hm-sb-sheet .num:empty{display:none}
 :where(.look) .hm-sb-sheet [data-v=wait] .num:not([data-none]){color:var(--status-attention);font-weight:650}
 :where(.look) .hm-sb-sheet .row{--row-sidebar:44px}
@@ -2266,12 +2240,6 @@
 :where(.look) .hm-pd[data-c=none]{background:transparent;border-color:color-mix(in oklab,var(--text) 46%,transparent);box-shadow:none}
 :where(.look) .hm-pd.is-xs{display:inline-block;width:7px;height:7px;border-width:1px;margin-right:5px;vertical-align:.5px}
 :where(.look) .chip .hm-pd,:where(.look) .mi-icon-slot .hm-pd{margin:auto}
-:where(.look) button.hm-pd-b{position:relative;appearance:none;border:0;padding:0;font:inherit;cursor:pointer;overflow:visible}
-:where(.look) button.hm-pd-b:before{content:"";position:absolute;inset:-5px;border-radius:50%;transition:background-color var(--motion-feedback,.12s)}
-:where(.look) button.hm-pd-b .hm-pd{position:relative}
-@media(hover:hover){:where(.look) button.hm-pd-b:hover:before{background:color-mix(in oklab,var(--text) 12%,transparent)}}
-:where(.look) button.hm-pd-b:is([aria-expanded=true],:focus-visible):before{background:color-mix(in oklab,var(--text) 16%,transparent)}
-:where(.look) .hm-sb-sheet button.hm-pd-b:before{inset:-14px -10px}
 :where(.look) .sbb[data-tree=rails] .row.ws>.guide.stem{top:calc(50% + 9px)}
 :where(.look) .hm-gw{flex:none;margin-right:2px;font-size:var(--text-micro,11px);font-weight:600;font-variant-numeric:tabular-nums;color:var(--status-attention)}
 }

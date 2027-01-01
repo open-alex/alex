@@ -3,7 +3,7 @@ import { ListFilter, Search } from "lucide-react";
 import type { ReactNode } from "react";
 import { Button, IconButton } from "@/components/kit/button";
 import { Chips, Pick, type Option } from "@/components/kit/form";
-import { Flex, Stack } from "@/components/kit/layout";
+import { Flex, Text } from "@/components/kit/layout";
 import { Labeled } from "@/components/kit/page";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 
@@ -26,7 +26,7 @@ export function TreeTools({ open, onOpenChange, on, show, only, ways, onFind, fo
     <Popover open={open} onOpenChange={onOpenChange}>
       <PopoverTrigger asChild><IconButton label={t`筛选和分组`} icon={<ListFilter />} hooks={{ "data-on": on ? "" : undefined }} /></PopoverTrigger>
       <PopoverContent align="start" aria-label={t`筛选和分组`} className="kit flex w-72 max-w-[calc(100vw-24px)] flex-col gap-3 p-3">
-        <Chips wide label={t`按状态筛选`} value={show.value} onChange={show.onPick} of={show.of.map(({ value, name, n }) => ({ value, label: n === undefined ? name : <>{name}<span className="num text-xs text-faint tabular-nums" data-filter-count={value}>{n}</span></> }))} />
+        <Chips wide label={t`按状态筛选`} value={show.value} onChange={show.onPick} of={show.of.map(({ value, name, n }) => ({ value, label: n === undefined ? name : <>{name}<Text size="xs" tone="faint" className="tabular-nums" data-filter-count={value}>{n}</Text></> }))} />
         {choice(only)}
         {ways.map(choice)}
         <Flex className="justify-between border-t pt-2.5">

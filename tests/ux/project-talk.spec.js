@@ -2,6 +2,7 @@ import { execFileSync } from "node:child_process";
 import { mkdir } from "node:fs/promises";
 import { join } from "node:path";
 import { test, expect, capture, settledPanel, visit } from "./fixture.js";
+import { part, place, placeAct, talkHere, talkRow } from "./project.js";
 import { openTree, tree, showAll } from "./sidebar.js";
 
 // 从一个项目里新开对话：没有代码目录的项目也行，和别的项目共用目录的也归得对。从域名进。
@@ -32,7 +33,7 @@ for (const width of [1440, 390])
 
     // 还没有对话的项目左栏里没有，从项目页开。
     await page.goto("/projects/" + redis);
-    await page.locator("main").getByRole("button", { name: "在项目中对话", exact: true }).click();
+    await talkHere(page);
     await expect(page).toHaveURL(/\/c$/);
     await expect(composer).toBeFocused();
     await expect(page.locator("main .dock")).toContainText("缓存管控");
@@ -57,7 +58,7 @@ for (const width of [1440, 390])
 
     // 不归了。
     await page.goto("/projects/" + redis);
-    await page.locator("main").getByRole("button", { name: "在项目中对话", exact: true }).click();
+    await talkHere(page);
     await expect(page.locator("main .dock")).toContainText("缓存管控");
     if (width > 768) {
       await page.locator("main [data-workdir-trigger]").click();
@@ -75,7 +76,7 @@ test("新对话有草稿时，无目录项目从总台发出，重启后仍归�
   await input.fill("留在新对话的草稿");
   await input.blur();
   await visit(page, "项目");
-  await main.getByRole("button", { name: "在项目中对话" }).click();
+  await talkHere(page);
   await expect(page).toHaveURL("/");
   await expect(main.locator(".dock")).toContainText("项目周报");
   await input.fill("整理本周进展");
@@ -85,7 +86,7 @@ test("新对话有草稿时，无目录项目从总台发出，重启后仍归�
   expect(response.ok(), await response.text()).toBeTruthy();
   expect(response.request().postDataJSON()).toMatchObject({ filed_in: id, force_new_session: true });
   const { thread_id } = await response.json();
-  const link = main.locator('a[href="/c/' + thread_id + '"]');
+  const link = talkRow(page, thread_id);
   await page.goto("/projects/" + id);
   await expect(link).toContainText("整理本周进展");
   await site.restart();
@@ -115,11 +116,11 @@ async function checkSharedRepository(page, request, hubHome) {
   await expect(main.getByText("1 个仓库 · 1 个工作目录")).toBeVisible();
   const first = await make(request, "日常项目", []), second = await make(request, "值班项目", []);
   for (const id of [first, second]) {
-    await page.goto("/projects/" + id);
-    await button("选一个").click();
-    await page.locator('[data-repository="shared"]').click();
-    await button("保存关联").click();
-    await expect(main.getByRole("link", { name: "看仓库" })).toBeVisible();
+    await page.goto("/projects/" + id + "?tab=place");
+    await button("选已有的").click();
+    await page.locator('[data-repository="shared"]').getByRole("button").click();
+    await button("添加").click();
+    await expect(place(page, path)).toBeVisible();
   }
   const send = async (text, id) => {
     await main.locator("textarea:visible").first().fill(text);
@@ -130,9 +131,9 @@ async function checkSharedRepository(page, request, hubHome) {
     expect(response.request().postDataJSON().filed_in).toBe(id);
     await expect(page).toHaveURL(/\/c\/thr_/);
     const thread = page.url().split("/").at(-1);
-    return { link: main.locator('a[href="/c/' + thread + '"]'), session: (await (await request.get("/api/v1/threads/" + thread)).json()).session };
+    return { link: talkRow(page, thread), session: (await (await request.get("/api/v1/threads/" + thread)).json()).session };
   };
-  await button("在项目中对话").click();
+  await talkHere(page);
   await expect(main.locator(".dock")).toContainText("值班项目 · shared");
   const chat = await send("核对共享模块", second);
   expect(chat.session.CWD).toBe(path);
@@ -140,7 +141,8 @@ async function checkSharedRepository(page, request, hubHome) {
   await expect(chat.link).toBeVisible();
   await settledPanel(main);
   await capture(page, "shared-project");
-  await main.getByRole("link", { name: "看仓库" }).click();
+  await part(page, "仓库与目录");
+  await placeAct(page, place(page, path), "打开仓库");
   await expect(page).toHaveURL(/\/repositories\?repo=.+/);
   await page.reload();
   const detail = page.getByRole("dialog");
@@ -152,17 +154,18 @@ async function checkSharedRepository(page, request, hubHome) {
   await back.click();
   await expect(page).toHaveURL("/projects/" + second);
   await expect(chat.link).toBeVisible();
-  await button("调整").click();
-  await button("移除 shared").click();
-  await button("保存关联").click();
-  await expect(button("选一个")).toBeVisible();
-  await page.reload();
+  await part(page, "仓库与目录");
+  await placeAct(page, place(page, path), "移除");
+  await page.getByRole("alertdialog").getByRole("button", { name: "移除", exact: true }).click();
+  await expect(button("选已有的")).toBeVisible();
+  await page.goto("/projects/" + second);
   await expect(chat.link).toBeVisible();
-  await page.goto("/projects/" + first);
-  await expect(main.getByRole("link", { name: "看仓库" })).toBeVisible();
+  await page.goto("/projects/" + first + "?tab=place");
+  await expect(place(page, path)).toBeVisible();
+  await part(page, "事项和对话");
   await expect(main.getByText(/还没有对话/)).toBeVisible();
   await expect(chat.link).toHaveCount(0);
-  await button("在项目中对话").click();
+  await talkHere(page);
   if (page.viewportSize().width < 768) {
     await main.locator("[data-composer-add]").click();
     await page.getByRole("menuitem", { name: /^项目/ }).click();
