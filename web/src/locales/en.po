@@ -1248,6 +1248,10 @@ msgstr "Moved “{0}” to “{1}”, with all {many} about the same thing"
 msgid "《{0}》整件并过去，以后用选中那件的名字。"
 msgstr "All of “{0}” goes there and takes that name."
 
+#: src/components/items/ItemList.tsx
+msgid "《{title}》同名 {n} 条"
+msgstr "“{title}”, {n} with this name"
+
 #: src/components/chat/TalkInfo.tsx
 msgid "《{title}》里你问过的"
 msgstr "What you asked in “{title}”"
@@ -1886,6 +1890,10 @@ msgstr "Written before it went live, {0}"
 msgid "上线前的回复 · {0}"
 msgstr "Reply before release · {0}"
 
+#: src/pages/ItemsPage.tsx
+msgid "上线情况"
+msgstr "Release"
+
 #: src/components/home/Publishing.tsx
 msgid "上线检查中"
 msgstr "Checking release"
@@ -2221,6 +2229,7 @@ msgid "不足 1 毫秒"
 msgstr "Under 1 ms"
 
 #: src/components/shell/Tree.tsx
+#: src/pages/ItemsPage.tsx
 msgid "不限"
 msgstr "Any"
 
@@ -6530,6 +6539,10 @@ msgstr "One topic, at least 3 times"
 msgid "同事拉进去的"
 msgstr "added by a colleague"
 
+#: src/components/items/ItemList.tsx
+msgid "同名 {n} 条"
+msgstr "{n} with this name"
+
 #: src/pages/knowledge/Sources.tsx
 msgid "同名但内容不同"
 msgstr "Same name, different content"
@@ -8165,6 +8178,7 @@ msgstr "Swipe sideways to see more"
 #: src/components/home/Publishing.tsx
 #: src/components/items/One.tsx
 #: src/components/Products.tsx
+#: src/lib/items.ts
 #: src/lib/workStatus.ts
 #: src/pages/projects/Ship.tsx
 msgid "已上线"
@@ -8189,6 +8203,10 @@ msgstr "Live, still waiting for it to get into {branch}"
 #: src/shell/CommandPalette.tsx
 msgid "已中断"
 msgstr "Interrupted"
+
+#: src/lib/items.ts
+msgid "已交付"
+msgstr "Delivered"
 
 #: src/components/OwnerAsk.tsx
 msgid "已交给原事项"
@@ -10696,6 +10714,10 @@ msgstr "Select the main conversation to change its executor, model and permissio
 msgid "按「继续」就接着做。"
 msgstr "Continue picks it up from there."
 
+#: src/pages/ItemsPage.tsx
+msgid "按上线情况筛选"
+msgstr "Filter by release"
+
 #: src/pages/health/Use.tsx
 msgid "按什么分"
 msgstr "Split by"
@@ -10920,6 +10942,7 @@ msgid "排队 {0}，等批准 {1}"
 msgstr "{0} queued, {1} waiting for approval"
 
 #: src/components/Products.tsx
+#: src/lib/items.ts
 #: src/lib/workStatus.ts
 msgid "排队上线"
 msgstr "Going live soon"
@@ -12604,6 +12627,10 @@ msgstr "The service says it may write"
 msgid "未上报"
 msgstr "Not reported"
 
+#: src/lib/items.ts
+msgid "未交付"
+msgstr "Not delivered"
+
 #: src/components/nodes/repositories.ts
 msgid "未关联项目"
 msgstr "Not linked to a project"
@@ -12701,6 +12728,7 @@ msgid "未校验"
 msgstr "Not checked"
 
 #: src/components/home/DeskSummary.tsx
+#: src/lib/items.ts
 msgid "未核实上线"
 msgstr "Release unverified"
 

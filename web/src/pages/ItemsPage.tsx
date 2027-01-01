@@ -17,7 +17,7 @@ import { OwnerAsk } from "@/components/OwnerAsk";
 import { OwnerReceipt } from "@/components/OwnerList";
 import { toast } from "@/components/shell/Toast";
 import { Reading, Unread } from "@/components/Unread";
-import { find, OLD_WORDS, oldState, stateName, STATES, VIEWS, viewOf, type Item, type ItemState, type ItemView } from "@/lib/items";
+import { find, OLD_WORDS, oldState, shipName, shipOf, SHIPS, stateName, STATES, VIEWS, viewOf, type Item, type ItemState, type ItemView } from "@/lib/items";
 import { itemLine, itemText } from "@/lib/itemWords";
 import { can, itemKey } from "@/components/items/useItemActs";
 import { useProjects, useWaiting } from "@/components/items/useWaiting";
@@ -44,7 +44,7 @@ export function OldResults() {
 export function ItemsPage() {
   const { id } = useParams<{ id?: string }>(), [, navigate] = useLocation(), params = new URLSearchParams(useSearch()), phone = usePhone();
   const [words, setWords] = useState(params.get("q") ?? ""), [making, setMaking] = useState(false);
-  const state = named(params.get("state") ?? params.get("status")), kind = params.get("kind") ?? "", project = params.get("project") ?? "", at = oldState(params.get("at")), gallery = params.get("as") === "out";
+  const state = named(params.get("state") ?? params.get("status")), kind = params.get("kind") ?? "", ship = SHIPS.find((x) => x === params.get("ship")), project = params.get("project") ?? "", at = oldState(params.get("at")), gallery = params.get("as") === "out";
   const all = useItems(words, id), { items, data } = all, projects = useProjects();
   const open = find(items, id);
   // A link that only names an item shows it among its like. It stays there when its state changes under his hands.
@@ -61,12 +61,12 @@ export function ItemsPage() {
   const go = (it: Item) => navigate(url(it.id, { view: asked ?? (view === "mine" ? undefined : view), at: undefined, tab: undefined, as: undefined }), { replace: !!id });
 
   const q = words.trim().toLowerCase().replace(/^#/, "");
-  const shown = items.filter((it) => !it.apart && (VIEWS[view] as readonly ItemState[]).includes(it.state) && (!state || it.state === state) && (!project || projects.id(it) === project)
+  const shown = items.filter((it) => !it.apart && (VIEWS[view] as readonly ItemState[]).includes(it.state) && (!state || it.state === state) && (!ship || shipOf(it) === ship) && (!project || projects.id(it) === project)
     && (!kind || it.results.some((r) => r.products.some((p) => p.kind === kind))) && (!q || itemText(it, itemLine(it, data)).includes(q) || all.hit(it)));
-  const groups = panes(shown), order = groups.flatMap((g) => g.items), on = [state, kind, project].filter(Boolean).length;
+  const groups = panes(shown), order = groups.flatMap((g) => g.items), on = [state, ship, kind, project].filter(Boolean).length;
   // What was open first stays open when the list moves. Another view or another search starts with its own first one.
   const waiting = useWaiting(items, data, all.readAt), { owner } = waiting, stay = useRef<Item>(undefined);
-  const look = [view, state, kind, project, q, at].join("\n"), first = useRef<{ look: string; id: string; n: number }>(null);
+  const look = [view, state, ship, kind, project, q, at].join("\n"), first = useRef<{ look: string; id: string; n: number }>(null);
   const top = at ? order.find((it) => it.state === at) ?? order[0] : order[0];
   // Once he has dealt with it here, and it says so no more, the next one takes its place. What only moved by itself stays under his eyes.
   const was = first.current, after = !!was && !!top && waiting.acts.dealt.current.has(was.id) && !order.some((it) => it.id === was.id), next = useRef<string>(undefined);
@@ -96,7 +96,7 @@ export function ItemsPage() {
   const pick: Picking = { on: batch, may, has: (it) => !!ticked?.includes(itemKey(it)), turn: (of, yes) => tick((was) => { const keys = of.map(itemKey), rest = (was ?? []).filter((k) => !keys.includes(k)); return yes ? [...rest, ...keys] : rest; }) };
   useEffect(() => { if (gallery) tick(null); }, [gallery]);
 
-  const clear = () => { setWords(""); navigate(url(id, { q: undefined, state: undefined, status: undefined, kind: undefined, project: undefined }), { replace: true }); };
+  const clear = () => { setWords(""); navigate(url(id, { q: undefined, state: undefined, status: undefined, ship: undefined, kind: undefined, project: undefined }), { replace: true }); };
   const names = viewNames(), deep = view === "done" || view === "all", pane = !gallery && (!!order.length || !!id || !!show);
   const tools = (
     <Tools pane={pane}>
@@ -104,6 +104,7 @@ export function ItemsPage() {
       <Filter n={on} onClear={clear}>
         <Labeled name={t`项目`}><Pick label={t`按项目筛选`} value={project} onChange={(v) => set({ project: v })} of={[{ value: "", label: t`全部项目` }, ...projects.all.map((p) => ({ value: p.id, label: p.name }))]} /></Labeled>
         <Labeled name={t`状态`}><Pick label={t`按状态筛选`} value={state ?? ""} onChange={(v) => set({ state: v, view: !v || (VIEWS[view] as readonly string[]).includes(v) ? asked ?? undefined : viewOf(v as ItemState) })} of={[{ value: "", label: t`全部状态` }, ...STATES.map((s) => ({ value: s, label: stateName(s) }))]} /></Labeled>
+        <Labeled name={t`上线情况`}><Pick label={t`按上线情况筛选`} value={ship ?? ""} onChange={(v) => set({ ship: v, view: v ? "all" : asked ?? undefined })} of={[{ value: "", label: t`不限` }, ...SHIPS.map((s) => ({ value: s, label: shipName(s) }))]} /></Labeled>
         <Labeled name={t`成果类型`}><Pick label={t`按成果类型筛选`} value={kind} onChange={(v) => set({ kind: v })} of={kinds()} /></Labeled>
         <Labeled name={t`显示方式`}><Chips label={t`显示方式`} value={gallery ? "out" : "list"} onChange={(v) => set({ as: v === "out" ? "out" : undefined })} of={[{ value: "list", label: t`清单`, icon: <Rows3 /> }, { value: "out", label: t`成果`, icon: <SquareStack /> }]} /></Labeled>
       </Filter>
