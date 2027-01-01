@@ -14,6 +14,7 @@ const (
 	OwnerRequestTool   = "alex_owner_request"
 	GoToRepositoryTool = "alex_go_to_repository"
 	DeviceSessionsTool = "alex_device_sessions"
+	FileThreadsTool    = "alex_file_threads"
 )
 
 // BuiltinCall is implemented by one already authorized call in the Hub. A
@@ -30,6 +31,7 @@ type BuiltinCall interface {
 	DeskTask(context.Context) (any, error)
 	DeviceList(context.Context) (any, error)
 	DeviceSessions(context.Context) (any, error)
+	FileThreads(context.Context) (any, error)
 	Extension(context.Context) (any, error)
 	GoToRepository(context.Context) (any, error)
 	History(context.Context) (any, error)

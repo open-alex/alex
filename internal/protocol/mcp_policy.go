@@ -149,6 +149,23 @@ func declarations() []declaration {
 		},
 		{
 			Builtin: Builtin{
+				Name: FileThreadsTool, Tier: TierWrite, DefaultAction: ActionAllow,
+				Offer: ordinary, Load: onDemand, Who: ToolOwner,
+				Label: ToolLabel{DisplayName: say.Later("把对话归到项目"), Category: "history", IsInternal: true},
+				Run:   BuiltinCall.FileThreads,
+			},
+			Description: "Put conversations with Alex in the owner's projects, only when he asks for it himself (把没归项目的对话归一下). Without file it lists those in no project. What he chose himself is never changed, and he can take the rest back on the page. Projects come from alex_list_projects. For those of the coding tools of a device use alex_device_sessions.",
+			InputSchema: map[string]any{"type": "object", "additionalProperties": false, "properties": map[string]any{
+				"archived": map[string]any{"type": "boolean", "description": "List the archived ones instead."},
+				"before":   map[string]any{"type": "string", "description": "The next of the page before."},
+				"file": map[string]any{"type": "array", "maxItems": 200, "description": "Leave out what you are not sure of.", "items": map[string]any{
+					"type": "object", "additionalProperties": false, "required": []string{"thread_id", "project_id"},
+					"properties": map[string]any{"thread_id": map[string]any{"type": "string"}, "project_id": map[string]any{"type": "string"}},
+				}},
+			}},
+		},
+		{
+			Builtin: Builtin{
 				Name: "alex_kb_forget", Tier: TierWrite, DefaultAction: ActionAsk,
 				Offer: ordinary, Load: onDemand, Who: ToolAnyone,
 				Why: "asks for approval every time", Outside: outsideDisabled,
