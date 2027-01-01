@@ -417,9 +417,9 @@ test("高对比度和临界前景色下，当前页名称和本人消息仍然�
 
 // Every theme the Codex app offers, in the modes it offers it for.
 const offered = {
-  light: ["absolutely", "catppuccin", "codex", "everforest", "github", "gruvbox", "linear", "notion", "one", "proof", "raycast",
+  light: ["absolutely", "catppuccin", "codex", "everforest", "github", "graphite", "gruvbox", "linear", "notion", "one", "proof", "raycast",
     "rose-pine", "solarized", "vercel", "vscode-plus", "xcode"],
-  dark: ["absolutely", "ayu", "catppuccin", "codex", "dracula", "everforest", "github", "gruvbox", "linear", "lobster", "material",
+  dark: ["absolutely", "ayu", "catppuccin", "codex", "dracula", "everforest", "github", "graphite", "gruvbox", "linear", "lobster", "material",
     "matrix", "monokai", "night-owl", "nord", "notion", "og", "one", "oscurange", "raycast", "rose-pine", "sentry", "solarized",
     "temple", "tokyo-night", "vercel", "vscode-plus", "xcode"],
 };

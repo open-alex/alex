@@ -48,9 +48,10 @@ const NONE = "\u0000", given = (value: string) => value || NONE;
 export function Pick({ label, of, value, onChange, id, wide, disabled, placeholder, hooks }: {
   label: string; of: Options; value?: string; onChange: (value: string) => void; id?: string; wide?: boolean; disabled?: boolean; placeholder?: string; hooks?: { [data: `data-${string}`]: string | undefined };
 }) {
+  const now = value === undefined ? undefined : of.map(option).find((it) => it.value === value);
   return (
     <Select value={value === undefined ? "" : given(value)} onValueChange={(v) => onChange(v === NONE ? "" : v)} disabled={disabled}>
-      <SelectTrigger id={id} size="sm" aria-label={label} className={cn("min-w-0", wide ? "h-8! w-full" : "w-auto max-w-60")} {...hooks}><SelectValue placeholder={placeholder} /></SelectTrigger>
+      <SelectTrigger id={id} size="sm" aria-label={label} className={cn("min-w-0", wide ? "h-8! w-full" : "w-auto max-w-60")} {...hooks}><SelectValue placeholder={placeholder}>{now && <>{now.icon}{now.label}</>}</SelectValue></SelectTrigger>
       <SelectContent position="popper">
         {of.map(option).map((it) => <SelectItem key={it.value} value={given(it.value)} disabled={it.disabled} textValue={it.label}>{it.icon}{it.label}{it.note && <span className="text-xs text-faint">{it.note}</span>}</SelectItem>)}
       </SelectContent>
