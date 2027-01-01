@@ -34,6 +34,8 @@ func TestTopicAdviceAfterOwnerAnswer(t *testing.T) {
 	first := chat(t, h, "整理入职手册", withCC(nil)).ThreadID
 	mac.answers(mac.dispatched(1), "设备签领还缺一节。")
 	second := chat(t, h, "给入职手册加上领电脑的说明", withCC(nil)).ThreadID
+	news, leave := h.bus.Subscribe()
+	defer leave()
 	mac.answers(mac.dispatched(2), "已经补上领用流程。")
 	select {
 	case state := <-heard:
@@ -50,6 +52,11 @@ func TestTopicAdviceAfterOwnerAnswer(t *testing.T) {
 		if strings.Contains(reply.Body.String(), `"topic_advice":`) {
 			if got := topicsInList(t, h, ""); strings.Contains(got, "·2") {
 				t.Fatal("未确认就归类了", got)
+			}
+			for len(news) > 0 { // nothing was put together, so nobody else has to read again
+				if ev := <-news; ev.Type == "thread.updated" && ev.Payload.(map[string]any)["thread_id"] == nil {
+					t.Error("只是建议，却叫所有开着的对话都重读")
+				}
 			}
 			puts(t, h, "PUT", "threads/"+string(second)+"/topic", map[string]any{"with": first})
 			return

@@ -423,7 +423,9 @@ func moveRoute(ctx context.Context, h *Hub, id string, to domain.ThreadID, with 
 	}
 	note += said
 	_, err = h.store.AppendMessage(ctx, domain.Message{ChatID: msg.ChatID, ThreadID: msg.ThreadID, SenderType: "system", SenderID: "hub", Direction: "internal", Content: note})
-	h.bus.Publish("thread.updated", map[string]any{"thread_id": msg.ThreadID})
+	for _, id := range []domain.ThreadID{msg.ThreadID, res.ThreadID} {
+		h.bus.Publish("thread.updated", map[string]any{"thread_id": id})
+	}
 	res.RouteAction = "moved"
 	return res, err
 }

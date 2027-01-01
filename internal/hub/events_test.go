@@ -210,10 +210,12 @@ func TestAnAnswerSaysHowRecentItIs(t *testing.T) {
 	b := NewEventBus()
 	read := func(during func()) uint64 {
 		w := httptest.NewRecorder()
+		r := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "http://127.0.0.1:9740/api/v1/threads", nil)
+		r.RemoteAddr = "127.0.0.1:12345"
 		b.stamped(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 			during()
 			w.WriteHeader(http.StatusOK)
-		})).ServeHTTP(w, httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/api/v1/threads", nil))
+		})).ServeHTTP(w, r)
 		rev, err := strconv.ParseUint(w.Result().Header.Get("X-Alex-Revision"), 10, 64)
 		if err != nil {
 			t.Fatal(err)
@@ -225,5 +227,21 @@ func TestAnAnswerSaysHowRecentItIs(t *testing.T) {
 	}
 	if got := read(func() { b.Publish("thread.updated", nil) }); got >= b.revision.Load() {
 		t.Errorf("a change during the read: the answer bears %d, the Hub is at %d", got, b.revision.Load())
+	}
+}
+
+// How recent an answer is also tells when Alex was last at work, which is nobody else's business.
+func TestOnlyTheOwnerLearnsHowRecentAnAnswerIs(t *testing.T) {
+	h, _ := ownerDesk(t)
+	stranger := func(r *http.Request) { viaDomain(r); r.Header.Del("Cookie") }
+	for _, path := range []string{"/", "/healthz", "/api/v1/threads", "/api/v1/nodes/pair/install.sh"} {
+		if got := webCall(t, h, "GET", path, nil, stranger).Header().Get("X-Alex-Revision"); got != "" {
+			t.Errorf("%s tells a stranger %s", path, got)
+		}
+	}
+	for name, via := range map[string]func(*http.Request){"local": nil, "domain": viaDomain} {
+		if webCall(t, h, "GET", "/api/v1/threads", nil, via).Header().Get("X-Alex-Revision") == "" {
+			t.Errorf("%s: the owner's page is told nothing", name)
+		}
 	}
 }

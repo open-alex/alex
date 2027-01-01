@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/open-alex/alex/internal/decide"
 	"github.com/open-alex/alex/internal/domain"
 	"github.com/open-alex/alex/internal/protocol"
 	"github.com/open-alex/alex/internal/store"
@@ -132,6 +133,33 @@ func TestNewsReachesEveryConversationItChanges(t *testing.T) {
 			t.Fatal(w.Code, w.Body)
 		}
 		return []domain.ThreadID{a, b, c, other}
+	})
+}
+
+// 从一条对话往另一条里加话，那一条也多了一句。开着它的页面要知道，哪怕两条没有别的关系。
+func TestNewsReachesTheConversationThatIsGivenWords(t *testing.T) {
+	h, mac := ownerDesk(t)
+	d := sorted(t, h)
+	idle := chat(t, h, "给邻居写封信", withCC(nil)).ThreadID
+	mac.answers(mac.dispatched(1), "写好了。")
+	a := chat(t, h, "整理手册", withCC(nil)).ThreadID
+	mac.answers(mac.dispatched(2), "手册整理好了。")
+	d.says(decide.Say, "整理手册", 0.95)
+	sayOnWeb(viaLocal)(t, h, "", "门牌号先不写")
+	wrong := mac.dispatched(3)
+	mac.answers(wrong, "记下了。")
+	reachesEveryPage(t, h, "把一句改到另一条", func() []domain.ThreadID {
+		if code, _, body := move(t, h, routeOf(t, h, a, "门牌号先不写"), idle); code != 200 {
+			t.Fatal(code, body)
+		}
+		return []domain.ThreadID{idle}
+	})
+	mac.answers(mac.dispatched(4), "门牌号没有写。")
+	reachesEveryPage(t, h, "助手把话带到另一条", func() []domain.ThreadID {
+		if _, why := calls(t, h, wrong, "alex_session_send", map[string]any{"thread_id": idle, "message": "手册里的地址改了"}); why != "" {
+			t.Fatal(why)
+		}
+		return []domain.ThreadID{idle}
 	})
 }
 
