@@ -106,7 +106,7 @@ test("飞书转网页再回飞书，明确追问不被另一条同名旧对话�
     const ref = (await detail()).session.CLISessionRef;
     expect(ref).toBeTruthy();
     await page.goto("/c/" + first.thread_id);
-    await page.getByPlaceholder(/接着说/).fill("网页新回执：白鹭96");
+    await page.locator("main .composer-editor [role=textbox]:visible").fill("网页新回执：白鹭96");
     await page.getByRole("button", { name: "发送消息" }).click();
     await expect(page.getByText(/ack: 网页新回执/)).toBeVisible();
     await expect.poll(async () => (await detail()).session.Status).toBe("completed");

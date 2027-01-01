@@ -33,7 +33,7 @@ test("已有对话转为项目事项，执行、验收、刷新与回到原对�
   await page.goto("/");
   await createProject(page);
   await link(page, "对话").click();
-  await page.getByPlaceholder(/描述任务/).fill("讨论上线时间");
+  await page.locator("main .composer-editor [role=textbox]:visible").fill("讨论上线时间");
   await button(page, "发送消息").click();
   await expect(page.getByText("ack: 讨论上线时间")).toBeVisible();
   const chat = page.url();
@@ -132,7 +132,7 @@ test("项目关联旧事项，事项绑定旧对话只归类不派发", async ({
   request,
 }) => {
   await page.goto("/c");
-  await page.getByPlaceholder(/描述任务/).fill("原有讨论");
+  await page.locator("main .composer-editor [role=textbox]:visible").fill("原有讨论");
   await button(page, "发送消息").click();
   await expect(page.getByText("ack: 原有讨论")).toBeVisible();
   const chatURL = page.url();

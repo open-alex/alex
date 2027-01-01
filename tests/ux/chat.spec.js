@@ -11,7 +11,7 @@ async function send(page, prompt) {
 
 test.beforeEach(async ({ page }) => {
   await page.goto("/c");
-  await expect(page.getByPlaceholder(/描述任务/)).toBeEnabled();
+  await expect(page.locator("main .composer-editor [role=textbox]:visible")).toBeEnabled();
 });
 
 test("发送、追问、刷新后同一对话两轮回复各保留一次", async ({ page }) => {

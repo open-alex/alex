@@ -4,7 +4,7 @@ import { Decoration, ViewPlugin, WidgetType, type DecorationSet, type EditorView
 import type { Range } from "@codemirror/state";
 
 /** 比这还长就照原样放着：每改一个字都要整篇认一遍。 */
-const MOST = 60_000;
+const MOST = 20_000;
 
 const strong: DelimiterType = { resolve: "StrongEmphasis", mark: "EmphasisMark" };
 const emphasis: DelimiterType = { resolve: "Emphasis", mark: "EmphasisMark" };

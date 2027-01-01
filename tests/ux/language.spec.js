@@ -17,8 +17,8 @@ const chinese = (page) => page.evaluate(() => {
   const walk = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
   for (let n; (n = walk.nextNode()); )
     if (!["SCRIPT", "STYLE"].includes(n.parentElement?.tagName) && seen(n.parentElement)) said.add(n.data.trim());
-  for (const el of document.querySelectorAll("[aria-label],[title],[placeholder],[alt]"))
-    if (seen(el)) for (const a of ["aria-label", "title", "placeholder", "alt"]) said.add(el.getAttribute(a) ?? "");
+  for (const el of document.querySelectorAll("[aria-label],[title],[placeholder],[aria-placeholder],[alt]"))
+    if (seen(el)) for (const a of ["aria-label", "title", "placeholder", "aria-placeholder", "alt"]) said.add(el.getAttribute(a) ?? "");
   // 语言卡上「中文」是故意留的，看不懂英文的人要能找回来。
   return [...said].filter((s) => /[\u3000-\u303f\u4e00-\u9fff\uff00-\uffef]/.test(s) && !["中文", "语言 / Language"].includes(s));
 });
