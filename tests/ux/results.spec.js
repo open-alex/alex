@@ -5,6 +5,8 @@ import { join } from "node:path";
 import { test as base, expect, capture, settledPanel } from "./fixture.js";
 import { here, inPanel, openBar, panel, unfoldHere } from "./home.js";
 import { batch, group, inGroup, itemRow, more, nextStep, noteOf, openedItem, part, view } from "./items.js";
+import { publish } from "./publishing.js";
+import { asks } from "./tools.js";
 
 const test = base.extend({
   // 不放在 Alex 自己的数据目录里，那里的文件设备不交出来。
@@ -162,6 +164,37 @@ for (const width of [390, 1440]) {
     await expect(nextStep(page).getByRole("button", { name: "恢复" })).toBeVisible();
     await expect.poll(async () => (await results()).length).toBe(1);
     expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(0);
+  });
+}
+
+for (const width of [1440, 390]) {
+  test(width + "px 目标的第一批没上成，接着在做：总台和事项页都只在一组里有一行", async ({ page, request, hubHome, repo }) => {
+    await page.setViewportSize({ width, height: 900 });
+    const git = (...args) => execFileSync("git", ["-C", repo, "-c", "user.name=a", "-c", "user.email=a@example.org", ...args]).toString().trim();
+    git("init", "-q");
+    git("commit", "-qm", "first", "--allow-empty");
+    const commit = git("rev-parse", "HEAD");
+    expect((await request.put("/api/v1/desk", { data: { on: true } })).ok()).toBeTruthy();
+    await publish(hubHome, [{ commit, title: "第一批", state: "failed", reason: "首次检查没有通过" }]);
+    const say = async (prompt, thread_id) => {
+      const sent = await request.post("/api/v1/chat/send", { data: { harness: "fake", cwd: repo, prompt, thread_id } });
+      expect(sent.ok(), await sent.text()).toBeTruthy();
+      return (await sent.json()).thread_id;
+    };
+    const material = { result: { title: "第一批", summary: "提交了" }, products: [{ kind: "code", title: "第一批", note: "提交了", commit }] };
+    const thread = await say(asks("分三批做", "goal", { goal: "三批都上线" }) + " [FAKE:TOOL:alex_product:" + JSON.stringify(material) + "]");
+    await expect.poll(async () => (await (await request.get("/api/v1/threads/" + thread)).json()).thread.Status).toBe("completed");
+    const product = async () => (await (await request.get("/api/v1/results")).json()).results[0].products[0].state;
+    await expect.poll(product, { timeout: 10000 }).toBe("failed");
+    await say("改好再上一次 [FAKE:SLOW]", thread);
+    await page.goto("/");
+    await openBar(page);
+    await expect(inPanel(page, "doing").locator("[data-item]")).toHaveCount(1);
+    await expect(panel(page).locator("[data-item]"), "同一件事不在两组里").toHaveCount(1);
+    await capture(page, "goal-one-row-" + width);
+    await page.goto("/missions?view=all");
+    await expect(inGroup(page, "doing")).toHaveCount(1);
+    await expect(itemRow(page), "同一件事不在两组里").toHaveCount(1);
   });
 }
 

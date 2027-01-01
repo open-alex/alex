@@ -2,12 +2,14 @@ package hub
 
 import (
 	"encoding/json"
+	"os"
 	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/open-alex/alex/internal/protocol"
+	"github.com/open-alex/alex/internal/store"
 )
 
 func TestDeskReleaseBatch(t *testing.T) {
@@ -207,5 +209,63 @@ func TestDeskRecoveredRelease(t *testing.T) {
 				t.Fatalf("desk: %d %+v %v", w.Code, p.Desk, err)
 			}
 		})
+	}
+}
+
+// He took a commit out of the queue, and did it again in another one. The first went on
+// waiting for its release for good, and held up what the second had delivered.
+func TestDeskCommitThatLeftTheQueue(t *testing.T) {
+	first, again, other := strings.Repeat("a", 40), strings.Repeat("b", 40), strings.Repeat("c", 40)
+	h, mac := newerDesk(t)
+	h.cfg.HomeDir = t.TempDir()
+	board := func(items ...map[string]any) {
+		t.Helper()
+		writeBoard(t, h, "site", "", append(items, map[string]any{"commit": other, "title": "别的", "state": releaseLive, "version": "1.0"})...)
+		followReleases(t.Context(), h)
+	}
+	tid := chat(t, h, "换执行器接着做", map[string]string{"harness": "cc", "cwd": "/work/site"}).ThreadID
+	waits := func(cmd protocol.DispatchCommandParams, commit string) {
+		t.Helper()
+		board(map[string]any{"commit": commit, "title": "换执行器", "state": "queued"})
+		asks(t, h, cmd, map[string]any{"action": "wait", "until": "release", "commit": commit, "then": "核对"})
+		mac.answers(cmd, "在排队。")
+	}
+	states := func() map[string]string {
+		t.Helper()
+		out := map[string]string{}
+		for _, p := range must(h.store.ProductsIn(t.Context(), tid)) {
+			out[p.Commit] = p.State
+		}
+		return out
+	}
+	waits(mac.dispatched(1), first)
+	if got := states(); got[first] != "queued" {
+		t.Fatalf("%v", got)
+	}
+	// A board that cannot be read says nothing about what is on it.
+	writeBoard(t, h, "site", "")
+	if err := os.WriteFile(boardAt(t, h, "site"), []byte("{"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	writeBoard(t, h, "another", "", map[string]any{"commit": other, "title": "别的", "state": releaseLive, "version": "1.0"})
+	followReleases(t.Context(), h)
+	if got := states(); got[first] != "queued" {
+		t.Fatalf("a broken board: %v", got)
+	}
+	board() // it was taken out, and nothing has taken its place yet
+	if got := states(); got[first] != store.ProductCommitted {
+		t.Fatalf("out of the queue: %v", got)
+	}
+	board(map[string]any{"commit": first, "title": "换执行器", "state": "queued"})
+	if got := states(); got[first] != "queued" {
+		t.Fatalf("back in the queue: %v", got)
+	}
+	tell(t, h, tid, "撤回，改完再排", nil)
+	cmd := mac.dispatched(2)
+	asks(t, h, cmd, map[string]any{"action": "cancel_wait"})
+	waits(cmd, again)
+	board(map[string]any{"commit": again, "title": "换执行器", "state": releaseLive, "version": "1.1"})
+	if got := states(); got[first] != store.ProductReplaced || got[again] != releaseLive {
+		t.Fatalf("done again: %v", got)
 	}
 }
