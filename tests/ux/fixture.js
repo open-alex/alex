@@ -175,9 +175,11 @@ export const test = base.extend({
       // Local registration usually follows the listening notice by a few
       // milliseconds. Only shorten the first retry, keeping the normal backoff.
       const pollOnline = () => expect.poll(() => online(url), { intervals: [35, 250, 500, 1000] });
-      // The same data at the same address, as after an update.
-      const restart = async () => {
+      // The same data at the same address, as after an update. What is put into the data by hand
+      // goes in between: a Hub that still runs writes over it.
+      const restart = async (between) => {
         await stop(child);
+        await between?.();
         await start(new URL(url).host);
         await pollOnline().toBeGreaterThanOrEqual(Number(here));
       };

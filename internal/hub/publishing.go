@@ -57,7 +57,12 @@ type publishingBoard struct {
 	name       string
 	repository string
 	items      []publishingItem
+	written    time.Time
 }
+
+// releaseQuiet is how long a release tool may say nothing before what it holds counts as
+// stuck. A round of checks can take an hour and writes only when it begins and ends.
+const releaseQuiet = 3 * time.Hour
 
 // boardFiles are the files that can be a board, by name.
 func boardFiles(home string) (names []string) {
@@ -117,9 +122,11 @@ func fullCommitID(id string) bool {
 }
 
 func readPublishingFile(path, name string, limit int) (b publishingBoard, ok bool) {
-	if about, err := os.Lstat(path); err != nil || !about.Mode().IsRegular() || about.Size() > publishingBytes {
+	about, err := os.Lstat(path)
+	if err != nil || !about.Mode().IsRegular() || about.Size() > publishingBytes {
 		return b, false
 	}
+	b.written = about.ModTime()
 	file, err := os.Open(path)
 	if err != nil {
 		return b, false
@@ -256,8 +263,8 @@ func checkRelease(ctx context.Context, h *Hub, c store.MissionControl, q waitReq
 		note = say.T("「%s」没过检查，没有上线", it.Title)
 	case releaseHeld:
 		note = say.T("「%s」被扣住，没有上线", it.Title)
-	default:
-		return conditionStatus{}
+	default: // it has its turn to come, and nothing about that is his to decide
+		return conditionStatus{goesOn: h.now().Sub(board.written) < releaseQuiet}
 	}
 	if it.Reason != "" {
 		note += say.T("。原因：%s", it.Reason)

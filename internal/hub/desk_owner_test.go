@@ -3,6 +3,7 @@ package hub
 import (
 	"encoding/json"
 	"net/http"
+	"os"
 	"strings"
 	"testing"
 	"time"
@@ -141,8 +142,29 @@ func TestDeskOwnerRelease(t *testing.T) {
 	cmd := mac.dispatched(1)
 	asks(t, h, cmd, map[string]any{"action": "wait", "until": "release", "commit": commit[:9], "then": "核对图标"})
 	mac.answers(cmd, "已登记")
-	now = now.Add(stallInterval + time.Minute)
+	// Its turn comes by itself, however long the line is.
+	for range 2 {
+		now = now.Add(stallInterval + time.Minute)
+		if err := os.Chtimes(boardAt(t, h, "site"), now, now); err != nil {
+			t.Fatal(err)
+		}
+		h.tickControls(t.Context())
+		checkOwnerRows(t, h, res.ThreadID, 0, 0)
+	}
+	// Nothing heard from the tool any more: that is for him to know.
+	now = now.Add(releaseQuiet)
 	h.tickControls(t.Context())
+	checkOwnerRows(t, h, res.ThreadID, 1, 1)
+	// It is back, and the question goes away again.
+	if err := os.Chtimes(boardAt(t, h, "site"), now, now); err != nil {
+		t.Fatal(err)
+	}
+	now = now.Add(2 * conditionInterval)
+	h.tickControls(t.Context())
+	checkOwnerRows(t, h, res.ThreadID, 0, 0)
+	now = now.Add(releaseQuiet + stallInterval)
+	h.tickControls(t.Context())
+	checkOwnerRows(t, h, res.ThreadID, 1, 1)
 	board("another", "live")
 	checkOwnerRows(t, h, res.ThreadID, 1, 1)
 	writeBoard(t, h, "site", "", map[string]any{"commit": commit[:9] + strings.Repeat("c", 31), "state": "live"}, map[string]any{"commit": commit, "state": "queued"})

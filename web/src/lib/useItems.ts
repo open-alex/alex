@@ -53,7 +53,8 @@ export function useItems(words: string, id?: string) {
     return thread ? [...listed, { id: thread.ID, ids: [thread.ID], title: thread.Title, state: broke ? "off" : "done", unsaid: !broke || undefined, apart: broke || undefined, broke: broke ? { thread_id: thread.ID, title: thread.Title, detail: thread.Status === "interrupted" ? t`你停止了上一轮，还没有安排下一步。` : t`上一轮没做完，还没有安排下一步。`, phase: "failed", since: thread.UpdatedAt } : undefined, at: thread.UpdatedAt, thread: thread.ID, results: [], ops: [] }] : listed;
   }, [alone.data, known, listed, sources]);
 
-  const hit = useMemo(() => new Set([...sought === said && !found.results.isPlaceholderData ? found.results.data?.results.map((r) => r.id) ?? [] : [], ...found.missions.rows.map((m) => m.ID)]), [said, sought, found.results.data, found.results.isPlaceholderData, found.missions.rows]);
+  // Until the words are asked for, what was read for other words, or for none, says nothing about them.
+  const hit = useMemo(() => new Set(!sought || sought !== said ? [] : [...!found.results.isPlaceholderData ? found.results.data?.results.map((r) => r.id) ?? [] : [], ...found.missions.rows.map((m) => m.ID)]), [said, sought, found.results.data, found.results.isPlaceholderData, found.missions.rows]);
   const from = sought ? found : { results, missions }, whole = from.results.data?.groups.reduce((n, g) => n + g.count, 0) ?? 0, had = from.results.data?.results.length ?? 0;
   const moreResults = whole > had, asked = sought !== said || (!!sought && (found.results.isFetching && found.results.isPlaceholderData || found.results.isLoading || found.missions.isLoading));
   return {
