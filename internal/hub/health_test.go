@@ -19,7 +19,7 @@ func TestHealthOwnerAndTiming(t *testing.T) {
 	ctx := t.Context()
 	now := time.Now()
 	h.health.past = map[int64]healthPoint{}
-	body := map[string]any{"push": []int{1, 2, 3, 10}, "click": []int{100, 110, 120, 150}}
+	body := map[string]any{"push": []int{1, 2, 3, 10}, "click": []int{100, 110, 120, 150}, "idle": 1000}
 	for _, via := range []func(*http.Request){viaLocal, viaDomain} {
 		if w := webCall(t, h, "POST", "/api/v1/health/timing", body, via); w.Code != 200 {
 			t.Fatalf("timing %d: %s", w.Code, w.Body)

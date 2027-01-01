@@ -31,17 +31,19 @@ type healthPoint struct {
 	Load           map[domain.NodeID]float64 `json:",omitempty"`
 	Drops          map[domain.NodeID]int     `json:",omitempty"`
 	Latency        [metrics]*float64
+	Slow           string `json:",omitempty"` // the device whose page got its news latest
 }
 type healthBucket struct {
 	values [metrics][]float64
 	drops  map[domain.NodeID]int
+	pages  map[string][]float64 // the pushes again, by where the page is open
 }
 type healthMonitor struct {
 	changed chan struct{}
 	mu      sync.Mutex
 	buckets map[int64]*healthBucket
 	latest  *healthReport
-	excused []excusedDrop // see cameBack
+	excused []excusedDrop // see excuseRestart
 	// Owned by watchHealth, never mutated after publication.
 	past       map[int64]healthPoint
 	gap        bool
@@ -58,7 +60,7 @@ func (m *healthMonitor) bucket(minute int64) *healthBucket {
 				delete(m.buckets, old)
 			}
 		}
-		m.buckets[minute] = &healthBucket{drops: map[domain.NodeID]int{}}
+		m.buckets[minute] = &healthBucket{drops: map[domain.NodeID]int{}, pages: map[string][]float64{}}
 	}
 	return m.buckets[minute]
 }
@@ -91,24 +93,27 @@ func (m *healthMonitor) timings(p *healthPoint) {
 	for k, n := range b.drops {
 		p.Drops[k] = n
 	}
+	p.Slow = b.slowest()
 	m.mu.Unlock()
 	for i, list := range v {
 		if len(list) == 0 {
 			continue
 		}
-		slices.Sort(list)
 		pct := 95
 		if i == clickTime {
 			pct = 75
 		}
-		x := list[(len(list)*pct-1)/100]
+		x := percentile(list, pct)
 		p.Latency[i] = &x
 	}
 }
 
 func healthRoutes(h *Hub, mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/v1/health/timing", func(w http.ResponseWriter, r *http.Request) {
-		var b struct{ Push, Click []float64 }
+		var b struct {
+			Push, Click []float64
+			Idle        *int64
+		}
 		if !h.ownerWorkspace(r) || r.Header.Get("X-Alex-Web") != "1" {
 			w.WriteHeader(403)
 			return
@@ -117,12 +122,19 @@ func healthRoutes(h *Hub, mux *http.ServeMux) {
 			w.WriteHeader(400)
 			return
 		}
-		for kind, samples := range map[int][]float64{pushTime: b.Push, clickTime: b.Click} {
-			for _, ms := range samples {
+		took := func(list []float64) (out []time.Duration) {
+			for _, ms := range list {
 				if ms >= 0 && ms <= 60000 {
-					h.health.observe(kind, time.Duration(ms*1e6))
+					out = append(out, time.Duration(ms*1e6))
 				}
 			}
+			return out
+		}
+		for _, d := range took(b.Click) {
+			h.health.observe(clickTime, d)
+		}
+		if late := took(b.Push); len(late) > 0 {
+			h.health.pushed(pageFrom(h, r), b.Idle, late)
 		}
 		w.Header().Set("Cache-Control", "no-store")
 		writeJSON(w, 200, time.Now().UnixMilli())
@@ -143,6 +155,15 @@ func healthRoutes(h *Hub, mux *http.ServeMux) {
 		}
 		writeJSON(w, 200, report)
 	})
+}
+
+// wake has a sample taken now. Do not let the snapshot taken before local registration
+// stand for the first ten seconds. Never block reconciliation on sampling.
+func (m *healthMonitor) wake() {
+	select {
+	case m.changed <- struct{}{}:
+	default:
+	}
 }
 
 func watchHealth(ctx context.Context, h *Hub) {
@@ -218,6 +239,9 @@ func collectHealth(parent context.Context, h *Hub, now time.Time) {
 		for i, v := range old.Latency {
 			if p.Latency[i] == nil {
 				p.Latency[i] = v
+				if i == pushTime {
+					p.Slow = old.Slow
+				}
 			}
 		}
 		for id, n := range old.Drops {
