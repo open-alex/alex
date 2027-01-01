@@ -125,6 +125,7 @@ type stopping struct {
 	Open         bool   `json:"open,omitempty"`
 	ChangeInput  bool   `json:"change_input,omitempty"`  // repeating the same input cannot help
 	FreshSession bool   `json:"fresh_session,omitempty"` // only the summary, without the rejected pictures
+	SignIn       bool   `json:"sign_in,omitempty"`       // going on fails again until someone has signed in on the device
 	Wait         string `json:"wait,omitempty"`          // the turn that goes on by itself when its quota is back, unless he calls that off
 }
 
@@ -192,7 +193,7 @@ func whyStopped(status, message string, now time.Time) stopping {
 	case domain.ErrNoCredit:
 		s.Why, s.Next = say.T("账户余额不足"), say.T("先充值，再%s说「继续」，或者换个模型")
 	case domain.ErrAuthInvalid:
-		s.Why, s.Next = say.T("模型账号的登录失效了"), say.T("到执行它的设备上重新登录，再%s说「继续」")
+		s.Why, s.Next, s.SignIn = say.T("模型账号的登录失效了"), say.T("到执行它的设备上重新登录，再%s说「继续」"), true
 	case domain.ErrModel:
 		s.Why, s.Next = say.T("这个模型现在用不了"), say.T("%s换个模型，再说「继续」")
 	case domain.ErrTooLarge:
@@ -237,6 +238,25 @@ func whyStopped(status, message string, now time.Time) stopping {
 
 func copyRecovery() string {
 	return say.T("%s核对原目录。尚未切换到副本，这一轮已暂停。请选择仓库并勾选「在副本里改」，再重发原要求")
+}
+
+// signInAt says which program has to be signed in to, and where.
+func (s stopping) signInAt(ctx context.Context, h *Hub, id domain.SessionID) stopping {
+	if !s.SignIn || id == "" {
+		return s
+	}
+	sess, err := h.store.GetSession(ctx, id)
+	if err != nil {
+		return s
+	}
+	node, err := h.store.GetNode(ctx, sess.NodeID)
+	if err != nil {
+		return s
+	}
+	if s.Why = say.T("%s 在「%s」上的登录失效了", feishu.FriendlyHarnessName(string(sess.Harness)), node.Name); s.Next != "" {
+		s.Next = say.T("先在「%s」上登录好，再接着做", node.Name)
+	}
+	return s
 }
 
 // stopWords leaves a blank in next for how to open the conversation.

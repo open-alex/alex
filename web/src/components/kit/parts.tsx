@@ -183,9 +183,9 @@ export function Row({ title, note, lead, time, end, value, control = [], menu, o
 export function Panel({ title, note, act, children, foot, tone, label, hooks }: { title?: ReactNode; note?: ReactNode; /** One small button across from the title */ act?: ReactNode; children?: ReactNode; foot?: ReactNode; tone?: Tone; /** What it is called when it is read out */ label?: string; hooks?: { [data: `data-${string}`]: string | undefined } }) {
   return (
     <Card size="sm" className="k-next" {...(label && { role: "region", "aria-label": label })} {...hooks}>
-      {title && <CardHeader><CardTitle className="flex items-start gap-2">{tone && <span className="flex h-[1lh] items-center"><Mark tone={tone} /></span>}<span className="min-w-0 wrap-anywhere">{title}</span></CardTitle>{note && <CardDescription className="leading-5 wrap-anywhere">{note}</CardDescription>}{act && <CardAction className="-mt-1 -mr-2 flex">{act}</CardAction>}</CardHeader>}
-      {children && <CardContent>{children}</CardContent>}
-      {foot && <CardFooter className="flex-wrap gap-2 [&>[data-variant=ghost]:first-child]:-ml-2">{foot}</CardFooter>}
+      {title && <CardHeader><CardTitle className="flex items-start gap-2">{tone && <span className="flex h-[1lh] items-center"><Mark tone={tone} /></span>}<span className="min-w-0 wrap-anywhere">{title}</span></CardTitle>{note && <CardDescription className={cn("leading-5 wrap-anywhere", tone && "ml-5.5")}>{note}</CardDescription>}{act && <CardAction className="-mt-1 -mr-2 flex">{act}</CardAction>}</CardHeader>}
+      {children && <CardContent className={tone && "ml-5.5"}>{children}</CardContent>}
+      {foot && <CardFooter className={cn("flex-wrap gap-2 [&>[data-variant=ghost]:first-child]:-ml-2", tone && "ml-5.5")}>{foot}</CardFooter>}
     </Card>
   );
 }

@@ -953,6 +953,8 @@ export interface Stopping {
   /** Retrying the same request would fail again. */
   change_input?: boolean;
   fresh_session?: boolean;
+  /** Going on fails again until someone has signed in on the device. */
+  sign_in?: boolean;
   /** Only the report tells what happened, so it is not folded. */
   open?: boolean;
   /** The turn that goes on by itself when its quota is back, to call that off. */
@@ -1204,6 +1206,8 @@ export interface DeskMatter extends ReviewNote {
 
 export interface ProgressItem extends ReviewNote {
   recorded?: boolean;
+  /** It fails again until someone has signed in on its device. */
+  sign_in?: boolean;
   delay?: { kind: "silent" | "repeating" | "queued" | "offline"; text: string };
   /** Unsent messages for this thread, even if the desk names the whole topic. */
   unsent?: { title: string; words: WaitingWords[] };

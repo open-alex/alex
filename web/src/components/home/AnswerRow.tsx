@@ -9,7 +9,7 @@ import { useSeen } from "@/components/chat/useSeen";
 import { TurnOf, WrittenAt } from "@/components/chat/DeviceFile";
 import { MarkdownMessage } from "@/components/chat/MarkdownMessage";
 import { Files } from "@/components/home/Bubble";
-import { Failed, Small } from "@/components/home/Failed";
+import { Failed, SignInThere, Small } from "@/components/home/Failed";
 import { Button, Go } from "@/components/kit/button";
 import { NoNeed } from "@/components/home/NoNeed";
 import { Changed, lasted } from "@/components/home/Ran";
@@ -31,6 +31,8 @@ interface Props {
   separated?: string;
   /** 上面紧挨着的就是它答的那一句，不用再说一遍答的是哪句。 */
   follows: boolean;
+  /** 这条对话连着第几次停在同一个原因上。 */
+  times?: number;
   /** 刚才一直看着它写出来，写完不收起。 */
   watched: boolean;
   onAsked: (id: string) => boolean;
@@ -51,7 +53,7 @@ function useOpened(turn: string, watched = false) {
 const quotable = (row: TimelineRow) => (row.kind === "failed" ? row.wrote : row.id.endsWith(":end") ? undefined : row.id);
 
 /** 一轮的结果、回执，和 Alex 自己来说的。 */
-export const AnswerRow = memo(function AnswerRow({ row, separated, follows, watched, onAsked, onGoOn, onQuote }: Props) {
+export const AnswerRow = memo(function AnswerRow({ row, separated, follows, times, watched, onAsked, onGoOn, onQuote }: Props) {
   const [, navigate] = useLocation();
   const { kind, thread } = row;
   useSeen(thread.id, false, 0, row.unread_reply ? row.id : undefined);
@@ -95,7 +97,7 @@ export const AnswerRow = memo(function AnswerRow({ row, separated, follows, watc
         <>
           <Files files={row.attachments} />
           {row.topic_advice && <TopicAdvice thread={thread.id} advice={row.topic_advice} />}
-          {failed && <Failure row={row} onGoOn={onGoOn} />}
+          {failed && <Failure row={row} times={times} onGoOn={onGoOn} />}
           {row.choice && <Ways of={row.choice} />}
           {whole.isError && !whole.data && open && <p role="alert" className="hm-note">{t`没读到`} <Button size="xs" onClick={() => void whole.refetch()}>{t`重试`}</Button></p>}
         </>
@@ -133,7 +135,7 @@ export const AnswerRow = memo(function AnswerRow({ row, separated, follows, watc
 });
 
 /** 没做完：为什么、接下来怎么办。他还没说怎么办的才是红的，说过了就是一张灰的。 */
-export function Failure({ row, onGoOn }: { row: TimelineRow; onGoOn: (thread: string) => void }) {
+export function Failure({ row, times = 1, onGoOn }: { row: TimelineRow; times?: number; onGoOn: (thread: string) => void }) {
   const qc = useQueryClient();
   const { why, next, detail, open, wait } = row.stop ?? { why: t`没有写明原因`, next: "", detail: "" };
   const away = useMutation({
@@ -144,10 +146,11 @@ export function Failure({ row, onGoOn }: { row: TimelineRow; onGoOn: (thread: st
   });
   if (wait) return <Failed data-stopped="" title={why} raw={detail} muted acts={<NoNeed thread={row.thread.id} turn={wait} />} />;
   return (
-    <Failed data-stopped="" title={t`没做完：${why}`} next={next} raw={open ? undefined : detail} muted={!row.open}
+    <Failed data-stopped="" title={t`没做完：${why}`} next={next && times > 1 ? t`连着 ${times} 次停在这里。${next}` : next} raw={open ? undefined : detail} muted={!row.open}
       acts={(row.open || row.thread.mission_id) && (
         <>
-          {row.open && !row.stop?.change_input && <Button variant="primary" onClick={() => onGoOn(row.thread.id)}>{t`接着做`}</Button>}
+          {row.open && row.stop?.sign_in && <SignInThere thread={row.thread.id} />}
+          {row.open && !row.stop?.change_input && <Button variant={row.stop?.sign_in ? "secondary" : "primary"} onClick={() => onGoOn(row.thread.id)}>{row.stop?.sign_in ? t`登录好了，接着做` : t`接着做`}</Button>}
           {row.open && <Button loading={away.isPending} onClick={() => away.mutate()}>{t`先放着`}</Button>}
           {!row.open && <Go to={`/missions/${row.thread.mission_id}`} variant="secondary">{t`事项详情`}</Go>}
         </>

@@ -5590,6 +5590,10 @@ msgstr "去掉这一条"
 msgid "去模型与执行器"
 msgstr "去模型与执行器"
 
+#: src/components/home/Failed.tsx
+msgid "去登录"
+msgstr "去登录"
+
 #: src/components/Meet.tsx
 msgid "去看看"
 msgstr "去看看"
@@ -10151,6 +10155,10 @@ msgstr "打开设置"
 #: src/pages/settings/assistant.tsx
 msgid "打开这条对话"
 msgstr "打开这条对话"
+
+#: src/components/home/Failed.tsx
+msgid "打开那台设备的命令行"
+msgstr "打开那台设备的命令行"
 
 #. placeholder {0}: p.Project
 #: src/pages/knowledge/Library.tsx
@@ -15477,6 +15485,11 @@ msgstr "登录"
 msgid "登录与访问"
 msgstr "登录与访问"
 
+#: src/components/home/AnswerRow.tsx
+#: src/components/OwnerList.tsx
+msgid "登录好了，接着做"
+msgstr "登录好了，接着做"
+
 #: src/api/webAccess.ts
 msgid "登录已失效，操作未执行。请重新登录。"
 msgstr "登录已失效，操作未执行。请重新登录。"
@@ -19629,6 +19642,14 @@ msgstr "连接断了，正在接回。终端里的程序还在跑"
 #: src/pages/health/model.ts
 msgid "连接方式"
 msgstr "连接方式"
+
+#: src/components/chat/Talk.tsx
+msgid "连着 {times} 次停在这里。"
+msgstr "连着 {times} 次停在这里。"
+
+#: src/components/home/AnswerRow.tsx
+msgid "连着 {times} 次停在这里。{next}"
+msgstr "连着 {times} 次停在这里。{next}"
 
 #. placeholder {0}: b.consecutive_usage_unknown
 #. placeholder {1}: b.max_consecutive_usage_unknown

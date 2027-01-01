@@ -1,8 +1,10 @@
 import { t } from "@lingui/core/macro";
 import { Children, useState, type ReactNode } from "react";
+import { useLocation } from "wouter";
 import { Button } from "@/components/kit/button";
 import { Flex, Stack, Text } from "@/components/kit/layout";
 import { Code, Panel } from "@/components/kit/parts";
+import { openHere } from "@/lib/openHere";
 
 /** 没做完：为什么、接下来怎么办、能按哪几样。原话收着，点开才看。他说过怎么办了，标题前的红点就没有了。 */
 export function Failed({ title, next, raw, muted, acts, children, ...hooks }: {
@@ -28,11 +30,19 @@ export function Failed({ title, next, raw, muted, acts, children, ...hooks }: {
   return (
     <Stack className="kit w-full">
       <Panel title={title} note={next} label={title} tone={muted ? undefined : "bad"} hooks={{ "data-tone": muted ? "muted" : undefined, ...hooks }}
-        foot={(acts || raw) && <>{acts}{why}</>}>
+        act={why} foot={acts}>
         {(more || (raw && open)) && <Stack className="gap-2">{children}{told}</Stack>}
       </Panel>
     </Stack>
   );
+}
+/** 登录失效了：到那台设备的命令行里登录，不用走过去。 */
+export function SignInThere({ thread }: { thread: string }) {
+  const [pathname, navigate] = useLocation();
+  return <Button variant="primary" title={t`打开那台设备的命令行`} onClick={() => {
+    if (pathname !== "/c/" + thread) navigate("/c/" + thread);
+    openHere(thread, "shell");
+  }}>{t`去登录`}</Button>;
 }
 /** 卡片里的一句小字。 */
 export const Small = ({ bad, children }: { bad?: boolean; children: ReactNode }) => <Text block size="xs" tone={bad ? "bad" : "soft"} role={bad ? "alert" : undefined} className="leading-5 break-words">{children}</Text>;

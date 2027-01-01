@@ -694,6 +694,7 @@ func (b *timeline) fill(ctx context.Context, rows []*timelineRow) error {
 			if stop.Next = here(stop.Next); r.Open == "" {
 				stop.Next = ""
 			}
+			stop = stop.signInAt(ctx, b.h, text.SessionID)
 			r.Stop, r.Text = &stop, conclusion(texts[r.Wrote].Content)
 			r.More = r.Wrote != "" && r.Text != strings.TrimSpace(texts[r.Wrote].Content)
 		default:
