@@ -1,4 +1,5 @@
 import { test, expect, capture } from "./fixture.js";
+import { more } from "./home.js";
 import { showAll, sample, still, talk } from "./sidebar.js";
 
 // 对话页分屏：拖标签、拖左栏的一行、右键，都能把另一条放到旁边。地址是有焦点的那一格。
@@ -117,15 +118,14 @@ test("标签拖到正文的下边，左栏的一行拖到右边，Esc 反悔；�
   expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(0);
 });
 
-test("左栏右键、对话顶上右键都能分；没焦点的那格里说完第一句，那一格换成新对话", async ({ page }) => {
+test("左栏右键、对话顶上的「更多」都能分；没焦点的那格里说完第一句，那一格换成新对话", async ({ page }) => {
   await begin(page);
   await talk(page, /^菜谱整理/).click({ button: "right" });
   await page.getByRole("menuitem", { name: "分到下边" }).click();
   await expect(panes(page)).toHaveCount(2);
   await pane(page, "cook").getByRole("button", { name: "关掉这一格" }).click();
   await expect(panes(page)).toHaveCount(1);
-  await pane(page, "move").locator(".hm-name").click({ button: "right" });
-  await page.getByRole("menuitem", { name: "右边开一条新对话" }).click();
+  await more(page, "右边开一条新对话");
   await expect(panes(page)).toHaveCount(2);
   const blank = page.locator('[data-pane-key="new"]');
   let answer;

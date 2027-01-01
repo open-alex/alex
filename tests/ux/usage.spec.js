@@ -21,6 +21,11 @@ const usedBy = async (page) => {
   return part.locator("..");
 };
 
+const foot = async (page, total, cached, cost) => {
+  const part = await usedBy(page);
+  for (const words of [total, cached, cost]) await expect(part).toContainText(words);
+};
+
 let office, answers;
 test.beforeEach(async ({ site, request }) => {
   answers = {};
@@ -211,16 +216,16 @@ test.describe("本机的 Claude", () => {
     await runBy(page, { on: "local", by: "Claude Code" });
     await say("看一下 README");
     await expect(page.getByText("第 1 轮答完")).toBeVisible();
-    await expect(foot(page)).toHaveText("26.7K tok · 缓存 55% · 估 $0.06");
+    await foot(page, "26.7K", "55%", "$0.06");
     await say("再看一遍");
     // 右栏也写着执行器最近说的那句，这里只看对话里的。
     await expect(page.getByRole("region", { name: "对话记录" }).getByText("看到一半")).toBeVisible();
     await button(page, "停止执行").click();
     await expect(page.locator("[data-system-notice]")).toHaveText("已停止。");
-    await expect(foot(page)).toHaveText("53.7K tok · 缓存 77% · 估 $0.07");
+    await foot(page, "53.7K", "77%", "$0.07");
     await say("只看第一段");
     await expect(page.getByText("第 3 轮答完")).toBeVisible();
-    await expect(foot(page)).toHaveText("81.0K tok · 缓存 84% · 估 $0.08");
+    await foot(page, "81.0K", "84%", "$0.08");
     await widths(page, "stopped");
   });
 });

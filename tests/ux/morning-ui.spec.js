@@ -36,19 +36,18 @@ test.describe("左栏状态可扫读，只有要本人处理的才醒目", () =>
     // 样例里：阅读小站等本人批准，照片备份停在半路，写三封回信草稿在做，每周书单有新结果。
     await expect(node(page, "thr_read").locator("[data-s=waiting]")).toBeVisible();
     await expect(node(page, "thr_photo").locator("[data-s=failed]")).toBeVisible();
-    await expect(node(page, "thr_read")).toContainText("等你");
-    await expect(node(page, "thr_photo")).toContainText("没做完");
-    await expect(page.locator("#hm-threads .amark[data-badge=true]"), "整棵树上带标记的只有这两条").toHaveCount(2);
+    await expect(node(page, "thr_read")).toHaveAccessibleName(/等你/);
+    await expect(node(page, "thr_photo")).toHaveAccessibleName(/没做完/);
+    await expect(page.locator("#hm-threads .idtw:is([data-s=waiting], [data-s=failed])"), "整棵树上带标记的只有这两条").toHaveCount(2);
     const state = (key) => node(page, key).locator("[data-thread-state]");
-    await expect(state("thr_read")).toHaveText("等你批准");
-    await expect(state("thr_mail3")).toHaveText("进行中");
+    await expect(state("thr_read")).toHaveAttribute("title", /等你批准/);
+    await expect(state("thr_mail3")).toHaveAttribute("title", /进行中/);
     await expect(node(page, "thr_move")).toHaveAccessibleName(/已回复/);
-    await expect(state("thr_move").locator(".hm-replied")).toBeVisible();
-    await expect(state("thr_list")).toHaveText("有新结果");
-    await expect(state("thr_queued")).toHaveText("排队中");
-    await expect(state("thr_wait"), "行尾只写一两个词，在等什么悬停看").toHaveText("等条件");
+    await expect(node(page, "thr_list").locator("[data-s=fresh]"), "有新结果的是绿点").toBeVisible();
+    await expect(state("thr_queued")).toHaveAttribute("title", /排队中/);
+    await expect(state("thr_wait"), "行尾只写多久了，在等什么悬停看").toHaveAttribute("title", /等条件/);
     await expect(node(page, "thr_wait")).toHaveAttribute("title", /在等「核对发布清单」完成/);
-    await expect(state("thr_ship")).toHaveText("排队上线");
+    await expect(state("thr_ship")).toHaveAttribute("title", /排队上线/);
     await expect(node(page, "thr_ship")).toHaveAttribute("title", /改好了，排队上线/);
     await expect(node(page, "thr_ship")).not.toContainText(/origin|目标代码变更/);
     const wide = async (row, part) => (await row.locator(part).boundingBox()).width;
@@ -58,7 +57,7 @@ test.describe("左栏状态可扫读，只有要本人处理的才醒目", () =>
     await node(page, "thr_mail3").hover();
     await expect(state("thr_mail3").locator("../..")).toHaveCSS("opacity", "1");
     await expect(state("thr_mail3")).toBeInViewport();
-    await expect(node(page, "thr_mail3").locator("[data-s=running]")).toHaveCount(0);
+    await expect(node(page, "thr_mail3").locator("[data-s=running]")).toBeVisible();
     await expect(node(page, "thr_list").locator(".hm-newdot, .hm-new")).toHaveCount(0);
     // 读屏的名字里仍然写着各自的状态，没有因为不画出来就不说。
     await expect(node(page, "thr_mail3")).toHaveAccessibleName(/进行中/);

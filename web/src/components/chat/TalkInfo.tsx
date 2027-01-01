@@ -160,7 +160,7 @@ function Changed({ session, busy, onChanges }: { session: SessionInfo; busy: boo
   const diff = allQ.isError ? undefined : allQ.data, q = scope === "turn" ? turnQ : allQ, files = q.isError ? [] : q.data?.files ?? [];
   const inCopy = !!diff?.isolated, pending = awaitsReturn(diff), mine = inCopy && !diff.read_only;
   const sum = files.reduce((n, f) => ({ added: n.added + f.added, removed: n.removed + f.removed }), { added: 0, removed: 0 });
-  const where = !diff ? "" : !inCopy ? t`直接改在你的目录里` : pending ? copyStatus(diff) : t`没有可应用的文件改动`;
+  const where = !diff ? "" : !inCopy ? t`直接改在你的目录里` : pending ? copyStatus(diff) : t`在副本里改，没有可应用的文件改动`;
   return (
     <Part name={t`改动`} act={files.length > 0 && <Button onClick={() => onChanges()}>{t`看全部`}</Button>}>
       {q.isLoading ? <Flex><Spinner /><Text size="xs" tone="soft">{t`正在加载改动…`}</Text></Flex> : q.isError ? (

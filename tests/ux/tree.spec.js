@@ -41,8 +41,8 @@ for (const theme of ["light", "dark"])
       await expect(node(page, "thr_photo").locator("[data-s=failed]"), "停在半路的标在小图标上").toBeVisible();
       // 文字说明普通状态，醒目的图标仍只给本人待处理的事。
       await expect(node(page, "thr_mail3")).toHaveClass(/is-running/);
-      await expect(node(page, "thr_mail3").locator("[data-s=running]")).toHaveCount(0);
-      await expect(node(page, "thr_mail3").locator("[data-thread-state]")).toHaveText("进行中");
+      await expect(node(page, "thr_mail3").locator("[data-s=running]")).toBeVisible();
+      await expect(node(page, "thr_mail3").locator("[data-thread-state]")).toHaveAttribute("title", /进行中/);
       await expect(node(page, "thr_list").locator(".hm-newdot")).toHaveCount(0);
       await expect(node(page, "thr_list").locator(".hm-new")).toHaveCount(0);
       await expect(node(page, "thr_list")).toHaveAccessibleName(/有新结果/);
@@ -85,8 +85,8 @@ test("收起来的项目写着有几件等你，收放换一次打开还记得",
   await node(page, "t:thr_mail").click();
   await expect.poll(() => seen(page), "一件事也能收起来").not.toContain("写三封回信草稿");
   await expect(page, "收放不会打开对话").toHaveURL(/\/$/);
-  await expect(node(page, "t:thr_mail").locator("[data-thread-state]"), "收起来也看得到里面有人在做").toHaveText("进行中");
-  await expect(node(page, "t:thr_mail").locator("[data-s=running]")).toHaveCount(0);
+  await expect(node(page, "t:thr_mail").locator("[data-thread-state]"), "收起来也看得到里面有人在做").toHaveAttribute("title", /进行中/);
+  await expect(node(page, "t:thr_mail").locator("[data-s=running]")).toBeVisible();
   await capture(page, "fold");
   await page.reload();
   await showAll(page);
@@ -530,7 +530,7 @@ test.describe("对话状态与项目顺序", () => {
     if (width < 768) await expect(page.locator("#hm-threads")).toHaveCount(0);
     await openTree(page);
     await only(page, "最近");
-    await expect(node(page, "thr_auto").locator("[data-thread-state]")).toHaveText("09:11");
+    await expect(node(page, "thr_auto").locator("[data-thread-state]")).toHaveAttribute("title", /09:11/);
     await expect.poll(async () => (await ids(page)).at(-1)).toBe("thr_auto");
   });
 

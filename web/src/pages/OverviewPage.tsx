@@ -6,6 +6,8 @@ import { api, type RouteQuestion, type TimelineRow } from "@/api/client";
 import { useAlex } from "@/api/meet";
 import { initialPermission } from "@/lib/permission";
 import { AlexFace } from "@/components/AlexFace";
+import { CalendarClock, FileText, Search } from "lucide-react";
+import { Blank } from "@/components/chat/Blank";
 import { useDrop } from "@/components/chat/DropFiles";
 import { Composer, type Citable, type Recent } from "@/components/chat/Composer";
 import { useHomeNotices } from "@/components/home/HomeNotices";
@@ -237,7 +239,7 @@ export function OverviewPage() {
               onGoOn={goOn}
               onOwner={toOwner}
               onQuote={quote}
-              blank={matter ? !here.length && <NoLines of={matter} /> : empty && <Blank alex={alex} onStart={(words) => setText(words)} />}
+              blank={matter ? !here.length && <NoLines of={matter} /> : empty && <NoWords onStart={(words) => setText(words)} />}
             >
               {here.map(({ it }) => <Landed key={it.number} it={it} />)}
               <Sending lost={lost.others.filter((it) => !isGoing(it) || !there.has(it.number))} doing={choice.direct ? t`正在交出去` : t`正在看放到哪`} again={send} />
@@ -312,23 +314,11 @@ function PhoneTop({ alex, devices, tasks }: { tasks: () => void; alex: Face; /**
 }
 
 /** 一句都没有说过。点一样就先替他起个头，写什么还是他来。 */
-function Blank({ alex, onStart }: { alex: Face; onStart: (words: string) => void }) {
-  const starts: [IconName, string][] = [["read", t`整理一份文档`], ["search", t`查一件事`], ["calendarClock", t`每天定时提醒我`]];
-  return (
-    <div className="hm-blank" data-blank>
-      <div className="companion-empty-chat">
-        <div className="companion-empty-stage"><AlexFace {...alex} size={64} tile /></div>
-        <div className="companion-empty-copy">
-          <h2 className="companion-empty-name">{t`还没有说过话`}</h2>
-          <p className="companion-empty-greeting">{t`说一件要做的事，或者问一句。飞书里说的也会出现在这里。`}</p>
-        </div>
-        <div className="companion-choice-row hm-starters">
-          {starts.map(([icon, name]) => <button key={name} type="button" className="companion-choice-pill" onClick={() => {
-            onStart(t`${name}：`);
-            document.querySelector<HTMLTextAreaElement>(".composer-editor")?.focus();
-          }}><Icon name={icon} /><span className="ell">{name}</span></button>)}
-        </div>
-      </div>
-    </div>
-  );
+function NoWords({ onStart }: { onStart: (words: string) => void }) {
+  const starts = [[<FileText />, t`整理一份文档`], [<Search />, t`查一件事`], [<CalendarClock />, t`每天定时提醒我`]] as const;
+  return <Blank title={t`还没有说过话`} note={t`说一件要做的事，或者问一句。飞书里说的也会出现在这里。`}
+    starts={starts.map(([icon, title]) => ({ icon, title, onOpen: () => {
+      onStart(t`${title}：`);
+      document.querySelector<HTMLTextAreaElement>(".composer-editor")?.focus();
+    } }))} />;
 }

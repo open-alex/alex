@@ -82,12 +82,12 @@ test("图片与文档移除、上传、无正文发送、预览和原文件下�
   await expect(page.locator("[data-message-attachments]").first()).toBeVisible();
   await expect(page).toHaveURL(/\/c\/.+/); // 到了它自己那条里再刷新
   await page.reload();
-  await page.locator("[data-message-attachments]").getByAltText("photo.png").click();
+  await page.locator("[data-user-message]").getByAltText("photo.png").click();
   const dialog = page.getByRole("dialog");
   await expect(dialog.getByRole("img")).toHaveJSProperty("naturalWidth", 1);
   await button(dialog, "关闭").click();
   const dl = page.waitForEvent("download");
-  await page.getByLabel("下载 notes.txt").click();
+  await page.locator("[data-user-message]").getByLabel("下载 notes.txt").click();
   expect(await readFile(await (await dl).path(), "utf8")).toBe("release 42");
 });
 
@@ -449,7 +449,7 @@ for (const action of ["应用到原目录", "丢掉"]) {
       await expect(page).toHaveURL("/c/" + parallel.thread_id);
       await expect(page.getByText("ack: 并行任务")).toBeVisible();
       await expect(page.locator("[data-turn-answer]")).toHaveCount(1);
-      await expect((await info(page)).getByRole("group", { name: "改动" })).toContainText("文件改动还在副本");
+      await expect((await info(page)).getByRole("group", { name: "改动" })).toContainText("在副本里改");
       const worktree = git("worktree", "list", "--porcelain")
         .split("\n")
         .filter((line) => line.startsWith("worktree "))[1]

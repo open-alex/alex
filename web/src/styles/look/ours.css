@@ -227,7 +227,7 @@
   /* Why something cannot be done, and what went wrong. */
   .look .hm-bad { color: var(--status-error); }
   .look .hm-warn { color: var(--status-attention); }
-  .look :is(.hm-note, .companion-outbox-recovery-copy, .companion-failure-copy, .companion-reconnect-banner) { overflow-wrap: anywhere; }
+  .look :is(.hm-note, .companion-outbox-recovery-copy, .companion-reconnect-banner) { overflow-wrap: anywhere; }
   .look .hm-early { color: var(--status-attention); font-size: var(--text-micro); }
 
   /* What takes effect at one press stands apart, so that the other one is not pressed by mistake. Decided for the old rows, kept. */

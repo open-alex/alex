@@ -160,7 +160,7 @@ for (const width of [1440, 390])
       await expect(await about()).toContainText("《整理值班手册》，3 条");
 
       await top().click();
-      await pick(page, /^改名/);
+      await page.getByRole("menu").last().getByRole("menuitem", { name: /^改名/ }).click();
       await page.getByRole("textbox", { name: "对话名字" }).fill("核对大家的电话");
       await page.getByRole("button", { name: "改名", exact: true }).click();
       await expect(page.getByRole("dialog")).toHaveCount(0);

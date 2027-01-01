@@ -1,34 +1,29 @@
 import { t } from "@lingui/core/macro";
 import { useState, type ReactNode } from "react";
-import { Fold } from "@/components/look/Fold";
-import { Icon, type IconName } from "@/components/look/Icon";
+import { Button } from "@/components/kit/button";
+import { Stack, Text } from "@/components/kit/layout";
+import { Code, Panel } from "@/components/kit/parts";
 
-/** 没做完：为什么、接下来怎么办、能按哪几样。原话收着，点开才看。他说过怎么办了，就是灰的。 */
-export function Failed({ title, next, raw, muted, icon = "x", acts, children, ...rest }: {
+/** 没做完：为什么、接下来怎么办、能按哪几样。原话收着，点开才看。他说过怎么办了，标题前的红点就没有了。 */
+export function Failed({ title, next, raw, muted, acts, children, ...hooks }: {
   title: string;
   next?: ReactNode;
   /** 执行器报的原话。 */
   raw?: string;
   muted?: boolean;
-  icon?: IconName;
   acts?: ReactNode;
   children?: ReactNode;
   [data: `data-${string}`]: string | undefined;
 }) {
   const [open, setOpen] = useState(false);
   return (
-    <section className="companion-failure-card" data-tone={muted ? "muted" : undefined} aria-label={title} {...rest}>
-      <div className="companion-failure-head">
-        <span className="companion-failure-ic"><Icon name={icon} /></span>
-        <div className="companion-failure-copy"><b>{title}</b>{next && <p>{next}</p>}{children}</div>
-      </div>
-      {raw && <Fold open={open} part="raw"><pre className="companion-failure-raw">{raw}</pre></Fold>}
-      {(acts || raw) && (
-        <div className="companion-failure-acts">
-          {acts}
-          {raw && <button type="button" className="btn sm ghost hm-more" aria-expanded={open} onClick={() => setOpen(!open)}><span>{open ? t`收起` : t`看原因`}</span></button>}
-        </div>
-      )}
-    </section>
+    <Stack className="kit w-full">
+      <Panel title={title} note={next} label={title} tone={muted ? undefined : "bad"} hooks={{ "data-tone": muted ? "muted" : undefined, ...hooks }}
+        foot={(acts || raw) && <>{acts}{raw && <Button variant="ghost" aria-expanded={open} onClick={() => setOpen(!open)}>{open ? t`收起` : t`看原因`}</Button>}</>}>
+        {(children || (raw && open)) && <Stack className="gap-2">{children}{raw && open && <Code label={t`执行器报的原话`}>{raw}</Code>}</Stack>}
+      </Panel>
+    </Stack>
   );
 }
+/** 卡片里的一句小字。 */
+export const Small = ({ bad, children }: { bad?: boolean; children: ReactNode }) => <Text block size="xs" tone={bad ? "bad" : "soft"} role={bad ? "alert" : undefined} className="leading-5 break-words">{children}</Text>;

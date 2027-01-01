@@ -9,7 +9,8 @@ import { useSeen } from "@/components/chat/useSeen";
 import { TurnOf, WrittenAt } from "@/components/chat/DeviceFile";
 import { MarkdownMessage } from "@/components/chat/MarkdownMessage";
 import { Files } from "@/components/home/Bubble";
-import { Failed } from "@/components/home/Failed";
+import { Failed, Small } from "@/components/home/Failed";
+import { Button, Go } from "@/components/kit/button";
 import { NoNeed } from "@/components/home/NoNeed";
 import { Changed, lasted } from "@/components/home/Ran";
 import { Asked, Reply, Trig } from "@/components/home/Reply";
@@ -139,18 +140,18 @@ export function Failure({ row, onGoOn }: { row: TimelineRow; onGoOn: (thread: st
       for (const key of ["timeline", "progress"]) void qc.invalidateQueries({ queryKey: [key] });
     },
   });
-  if (wait) return <Failed data-stopped="" title={why} raw={detail} icon="clock" muted acts={<NoNeed thread={row.thread.id} turn={wait} />} />;
+  if (wait) return <Failed data-stopped="" title={why} raw={detail} muted acts={<NoNeed thread={row.thread.id} turn={wait} />} />;
   return (
     <Failed data-stopped="" title={t`没做完：${why}`} next={next} raw={open ? undefined : detail} muted={!row.open}
       acts={(row.open || row.thread.mission_id) && (
         <>
-          {row.open && !row.stop?.change_input && <button type="button" className="btn sm primary" onClick={() => onGoOn(row.thread.id)}>{t`接着做`}</button>}
-          {row.open && <button type="button" className="btn sm" disabled={away.isPending} onClick={() => away.mutate()}>{t`先放着`}</button>}
-          {!row.open && <Link href={`/missions/${row.thread.mission_id}`} data-to-mission className="btn sm">{t`事项详情`}</Link>}
+          {row.open && !row.stop?.change_input && <Button variant="primary" onClick={() => onGoOn(row.thread.id)}>{t`接着做`}</Button>}
+          {row.open && <Button loading={away.isPending} onClick={() => away.mutate()}>{t`先放着`}</Button>}
+          {!row.open && <Go to={`/missions/${row.thread.mission_id}`} variant="secondary">{t`事项详情`}</Go>}
         </>
       )}>
-      {open && <p>{detail}</p>}
-      {away.isError && <p role="alert" className="hm-bad">{away.error.message}</p>}
+      {open && <Small>{detail}</Small>}
+      {away.isError && <Small bad>{away.error.message}</Small>}
     </Failed>
   );
 }

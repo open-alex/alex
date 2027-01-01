@@ -30,7 +30,8 @@ import { useWorkOpen } from "@/components/chat/useWorkOpen";
 import { Copy, SaidBubble, Tool } from "@/components/home/Bubble";
 import { Compacted } from "@/components/home/Compacted";
 import { Clock } from "@/components/home/Clock";
-import { Failed } from "@/components/home/Failed";
+import { Failed, Small } from "@/components/home/Failed";
+import { Button } from "@/components/kit/button";
 import { Line } from "@/components/home/Line";
 import { MoveMenu } from "@/components/home/MoveMenu";
 import { Needs } from "@/components/home/Need";
@@ -343,15 +344,15 @@ export function Talk({ detail, readAt, reply, flowLabel, taskRuns, older: turned
         );
       }
       const stop = detail.stops?.[m.ID];
-      if (stop?.wait) return <Failed data-stopped="" title={stop.why} raw={stop.detail} icon="clock" muted acts={<NoNeed thread={id} turn={stop.wait} />} />;
+      if (stop?.wait) return <Failed data-stopped="" title={stop.why} raw={stop.detail} muted acts={<NoNeed thread={id} turn={stop.wait} />} />;
       if (stop)
         return (
           <Failed data-stopped="" title={t`没做完：${stop.why}`} next={stop.next && `${stop.next}。`} raw={stop.open ? undefined : stop.detail} muted={!stop.next}
             acts={stop.next && <>
-              {stop.fresh_session && <button type="button" className="btn sm primary" disabled={!onGoOn} onClick={onGoOn}>{t`换新会话接着做`}</button>}
-              <button type="button" className="btn sm" onClick={() => onPutBack(m)}>{t`放回输入框`}</button>
+              {stop.fresh_session && <Button variant="primary" disabled={!onGoOn} onClick={onGoOn}>{t`换新会话接着做`}</Button>}
+              <Button onClick={() => onPutBack(m)}>{t`放回输入框`}</Button>
             </>}>
-            {stop.open && <p>{stop.detail}</p>}
+            {stop.open && <Small>{stop.detail}</Small>}
           </Failed>
         );
       // What came of a change links to its goal. Other notices may quote raw output.

@@ -374,7 +374,7 @@ const Only = ({ name, icon, n, onDrop }: { name: string; icon?: IconName; n?: nu
 const deep = (d: number) => ({ "data-d": d, style: { "--d": d } as CSSProperties });
 /** 左边那一格：要他看的是实心点，在跑的是转着的环，有新结果的是绿点。别的不画，名字就够了。 */
 const Standing = ({ flag, mark, fresh }: { flag: Talk["mark"]; mark: Talk["mark"]; fresh: boolean }) => (
-  <span className="idtw" aria-hidden="true">{flag ? <Mark tone={flag === "failed" ? "bad" : "warn"} /> : mark === "running" ? <span className="hm-turn"><Mark tone="live" /></span> : mark === "held" ? <Mark tone="calm" dashed /> : fresh ? <Mark tone="good" /> : null}</span>
+  <span className="idtw" data-s={flag === "failed" ? "failed" : flag ? "waiting" : mark || (fresh ? "fresh" : undefined)} aria-hidden="true">{flag ? <Mark tone={flag === "failed" ? "bad" : "warn"} /> : mark === "running" ? <span className="hm-turn"><Mark tone="live" /></span> : mark === "held" ? <Mark tone="calm" dashed /> : fresh ? <Mark tone="good" /> : null}</span>
 );
 
 function Collapse({ open, children }: { open: boolean; children: ReactNode }) {

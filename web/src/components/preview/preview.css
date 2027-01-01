@@ -83,7 +83,8 @@
   .fp :is(.fp-edge, .fp-wide) { display: none; }
 }
 @media (max-width: 767.98px) {
-  .fp { position: fixed; z-index: 60; padding: env(safe-area-inset-top) 0 env(safe-area-inset-bottom); }
+  /* Also above the sheet it was opened from. */
+  .fp { position: fixed; z-index: 76; padding: env(safe-area-inset-top) 0 env(safe-area-inset-bottom); }
   .fp-prose { padding: 14px 16px 40px; }
   .fp-line { padding-left: 48px; }
   .fp-line::before { width: 36px; }

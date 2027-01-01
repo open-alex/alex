@@ -34,6 +34,8 @@ const inside = (box: HTMLElement) => [...box.querySelectorAll<HTMLElement>(":is(
 /** 上下键在选项里走，Tab 不走出去，Esc 关上。 */
 export function useKeys(box: RefObject<HTMLElement | null>, onClose: () => void, role: "menu" | "dialog") {
   return (e: KeyboardEvent) => {
+    // 从里面又打开的小窗挂在别处，它的按键自己管：按一下 Esc 只关最上面那层。
+    if (e.defaultPrevented || !box.current!.contains(e.target as Node)) return;
     const all = inside(box.current!), items = all.filter((el) => el.matches(".mi")), typing = (e.target as Element).matches("input");
     const step = (list: HTMLElement[], by: number) => list[(list.indexOf(document.activeElement as HTMLElement) + by + list.length + (by < 0 && !list.includes(document.activeElement as HTMLElement) ? 1 : 0)) % list.length]?.focus();
     if (e.key === "Escape" || (e.key === "Tab" && role === "menu")) onClose();

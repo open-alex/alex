@@ -967,10 +967,6 @@ msgstr "{name}，更多操作"
 msgid "{name}，第 {0} 个"
 msgstr "{name}，第 {0} 个"
 
-#: src/pages/OverviewPage.tsx
-msgid "{name}："
-msgstr "{name}："
-
 #. placeholder {0}: diff.why[name]
 #. placeholder {0}: image.words
 #: src/components/chat/ChangesView.tsx
@@ -1089,6 +1085,10 @@ msgstr "{stopping}停下以后，这里给出终端命令。"
 #: src/components/kit/parts.tsx
 msgid "{title}，更多操作"
 msgstr "{title}，更多操作"
+
+#: src/pages/OverviewPage.tsx
+msgid "{title}："
+msgstr "{title}："
 
 #: src/components/Meet.tsx
 msgid "{until} 前有效，不点就不看"
@@ -3215,7 +3215,9 @@ msgstr "你说的"
 msgid "你说的：{0}"
 msgstr "你说的：{0}"
 
+#. placeholder {0}: q.said
 #. placeholder {0}: tr.said
+#: src/components/RouteQuestions.tsx
 #: src/pages/AutomationsPage.tsx
 msgid "你说的：「{0}」"
 msgstr "你说的：「{0}」"
@@ -6855,6 +6857,10 @@ msgstr "在副本里改"
 msgid "在副本里改，原目录保持不变"
 msgstr "在副本里改，原目录保持不变"
 
+#: src/components/chat/TalkInfo.tsx
+msgid "在副本里改，没有可应用的文件改动"
+msgstr "在副本里改，没有可应用的文件改动"
+
 #: src/pages/MissionsPage.tsx
 msgid "在原对话中执行"
 msgstr "在原对话中执行"
@@ -10037,6 +10043,10 @@ msgstr "执行器和设备"
 msgid "执行器带回的摘要"
 msgstr "执行器带回的摘要"
 
+#: src/components/home/Failed.tsx
+msgid "执行器报的原话"
+msgstr "执行器报的原话"
+
 #: src/components/home/Steps.tsx
 msgid "执行器未提供更多详情"
 msgstr "执行器未提供更多详情"
@@ -10751,6 +10761,10 @@ msgstr "接着说…"
 #: src/pages/ChatPage.tsx
 msgid "接着说《{headerTitle}》"
 msgstr "接着说《{headerTitle}》"
+
+#: src/pages/ChatPage.tsx
+msgid "接管命令"
+msgstr "接管命令"
 
 #: src/components/models/CapabilitiesMatrixCard.tsx
 msgid "推理"
@@ -14061,7 +14075,6 @@ msgid "没有可关联的独立事项"
 msgstr "没有可关联的独立事项"
 
 #: src/components/chat/ChangesView.tsx
-#: src/components/chat/TalkInfo.tsx
 msgid "没有可应用的文件改动"
 msgstr "没有可应用的文件改动"
 
@@ -15343,10 +15356,6 @@ msgstr "直接干预"
 #: src/components/chat/Composer.tsx
 msgid "直接打 @ 也行，打 # 只找会话"
 msgstr "直接打 @ 也行，打 # 只找会话"
-
-#: src/pages/ChatPage.tsx
-msgid "直接提问、粘贴截图或拖入文件即可开始；仅在需要改代码或运行命令时，按需在下方绑定目录或换一档权限。"
-msgstr "直接提问、粘贴截图或拖入文件即可开始；仅在需要改代码或运行命令时，按需在下方绑定目录或换一档权限。"
 
 #: src/components/chat/TalkInfo.tsx
 msgid "直接改在你的目录里"
@@ -17448,6 +17457,10 @@ msgstr "说明适合哪类任务"
 msgid "说是已提交，没核对到"
 msgstr "说是已提交，没核对到"
 
+#: src/pages/ChatPage.tsx
+msgid "说清想要的结果就行，也可以粘贴截图、拖入文件。要改代码或运行命令，在下面绑定目录、换一档权限。"
+msgstr "说清想要的结果就行，也可以粘贴截图、拖入文件。要改代码或运行命令，在下面绑定目录、换一档权限。"
+
 #: src/pages/settings/assistant.tsx
 msgid "说的话照原来的办法走。设备连上、更新到新版后就会生效。"
 msgstr "说的话照原来的办法走。设备连上、更新到新版后就会生效。"
@@ -18740,6 +18753,10 @@ msgstr "这句没有地方交了，想接着说就到对话里说。"
 #: src/components/home/MoveMenu.tsx
 msgid "这句话该去哪儿"
 msgstr "这句话该去哪儿"
+
+#: src/components/RouteQuestions.tsx
+msgid "这句话里的几件事"
+msgstr "这句话里的几件事"
 
 #: src/pages/knowledge/Wishes.tsx
 msgid "这句说得对吗？"

@@ -50,12 +50,14 @@ for (const width of [390, 1024, 1440]) test(width + "px 两段各选去向，重
     await expect(ask.locator("[data-split-part]")).toHaveText(parts);
     await checkRouteWidth(page, ask, "split");
     const picker = (n) => ask.getByRole("combobox", { name: "第 " + n + " 件的去向" });
+    const where = (value) => value === "say_new" ? "新开一条对话" : titles[ids.indexOf(value.slice(4))];
     const choose = async (n, value) => {
       await expect(picker(n)).toBeVisible();
       const saved = page.waitForResponse((r) => r.url().endsWith("/pick") && r.request().method() === "POST");
-      await picker(n).selectOption(value);
+      await picker(n).click();
+      await page.getByRole("option", { name: where(value) }).click();
       expect((await saved).ok()).toBeTruthy();
-      await expect(picker(n)).toHaveValue(value);
+      await expect(picker(n)).toContainText(where(value));
     };
     await choose(1, "say_" + ids[0]);
     await choose(2, "say_" + ids[1]);
@@ -69,7 +71,7 @@ for (const width of [390, 1024, 1440]) test(width + "px 两段各选去向，重
     await site.restart();
     device = await connect(site.hub, "desk", token, { seq });
     await page.reload();
-    for (let i = 0; i < 2; i++) await expect(picker(i + 1)).toHaveValue("say_" + ids[i]);
+    for (let i = 0; i < 2; i++) await expect(picker(i + 1)).toContainText(titles[i]);
     await button(ask, "分开做").click();
     const verify = (cmd, i) => {
       expect(cmd.user_prompt).toContain("本段原话：\n" + parts[i] + "\n");

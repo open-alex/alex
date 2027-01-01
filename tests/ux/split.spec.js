@@ -23,7 +23,7 @@ for (const width of [390, 1440]) {
       await expect(ask.getByRole("combobox"), "没有可换的旧对话时不列空菜单").toHaveCount(0);
       await expect(page.locator("[data-answer]")).toHaveCount(0);
       await expect(page.locator("[data-mine]")).toHaveCount(0);
-      await expect(ask.locator("li .hm-sub")).toHaveText(["新开一条对话", "新开一条对话"]);
+      await expect(ask.locator("[data-split-to]")).toHaveText(["新开一条对话", "新开一条对话"]);
       await expect(ask.getByRole("button")).toHaveText(["分开做", "合成一件", "不发了"]);
       await checkRouteWidth(page, ask, "before-send", "before-send");
       await page.reload();

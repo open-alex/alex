@@ -350,7 +350,7 @@ for (const [entry, width] of [["domain", 1440], ["local", 1440], ["domain", 390]
       await expect.poll(async () => (await (await request.get("/api/v1/threads/" + thread_id, { headers })).json()).messages.length).toBe(2);
       talked(hubHome, 90);
       await page.goto("/c/" + thread_id);
-      const last = page.getByText("问第 90 件事", { exact: true });
+      const last = page.locator("[data-user-message]").getByText("问第 90 件事", { exact: true });
       await expect(last).toBeInViewport();
       await expect(said(page, "整理值班手册")).toBeAttached();
       const older = page.locator("[data-older]");
@@ -364,7 +364,7 @@ for (const [entry, width] of [["domain", 1440], ["local", 1440], ["domain", 390]
         }).toPass();
         await older.click();
         await expect(page.locator("[data-user-message]").first()).not.toHaveText(top);
-        await expect(page.getByText(top, { exact: true }), "刚才最上面那句还在眼前").toBeInViewport();
+        await expect(page.locator("[data-user-message]").getByText(top, { exact: true }), "刚才最上面那句还在眼前").toBeInViewport();
         await expect(page.getByText("找到的这条"), "是翻到的，不是找到的").toHaveCount(0);
         if (!page_) await capture(page, "older");
       }
@@ -423,7 +423,7 @@ for (const [entry, width] of [["domain", 1440], ["local", 390]])
       await changes(page);
       await more(page, "关闭代码改动");
       await expect(diff).toHaveCount(0);
-      await more(page, /^代码改动\+\d+/);
+      await more(page, /^代码改动\s*\+\d+/);
       await expect(page.locator("[data-diff-tab-panel]")).toBeVisible();
       await expect(talk).not.toContainText("等你批准");
 

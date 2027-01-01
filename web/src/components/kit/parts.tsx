@@ -176,9 +176,9 @@ export function Row({ title, note, lead, time, end, value, control = [], menu, o
 }
 
 /** The one block that waits for the owner: what it is, why, and what they can do about it. */
-export function Panel({ title, note, children, foot, tone }: { title?: ReactNode; note?: ReactNode; children?: ReactNode; foot?: ReactNode; tone?: Tone }) {
+export function Panel({ title, note, children, foot, tone, label, hooks }: { title?: ReactNode; note?: ReactNode; children?: ReactNode; foot?: ReactNode; tone?: Tone; /** What it is called when it is read out */ label?: string; hooks?: { [data: `data-${string}`]: string | undefined } }) {
   return (
-    <Card size="sm" className="k-next">
+    <Card size="sm" className="k-next" {...(label && { role: "region", "aria-label": label })} {...hooks}>
       {title && <CardHeader><CardTitle className="flex items-center gap-2">{tone && <Mark tone={tone} />}{title}</CardTitle>{note && <CardDescription className="leading-5">{note}</CardDescription>}</CardHeader>}
       {children && <CardContent>{children}</CardContent>}
       {foot && <CardFooter className="flex-wrap gap-2 [&>[data-variant=ghost]:first-child]:-ml-2">{foot}</CardFooter>}

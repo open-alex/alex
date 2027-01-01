@@ -1719,17 +1719,13 @@
 .look[data-pointer=coarse] .companion-talk-capsule{min-height:44px}
 }
 @media (min-width: 768px), (max-width: 767.98px) {
-:where(.look) .companion-empty-chat{display:flex;flex-direction:column;align-items:center;text-align:center;gap:14px;padding:12px 12px 18px;animation:look-companion-doc-fade .28s var(--ease-expo)}
-:where(.look) .companion-empty-stage{position:relative;display:flex;flex-direction:column;align-items:center;gap:8px}
-:where(.look) .companion-empty-copy{display:flex;flex-direction:column;align-items:center;gap:6px}
-:where(.look) .companion-empty-name{margin:0;font-size:calc(22px * var(--text-scale, 1));font-weight:600;letter-spacing:-.018em;color:var(--text)}
-:where(.look) .companion-empty-greeting{margin:0;max-width:46ch;font-size:var(--text-control, 15px);line-height:1.62;color:var(--secondary)}
+:where(.look) .companion-empty-chat{padding-block:12px 18px;animation:look-companion-doc-fade .28s var(--ease-expo)}
 }
 @media (min-width: 768px) {
 :where(.look) .app:not([data-tier=mobile]) .companion-talk-stage[data-empty=true]{overflow-x:hidden;overflow-y:auto}
 :where(.look) .app:not([data-tier=mobile]) .companion-talk-stage[data-empty=true]>.companion-stream-host{flex:0 1 auto;margin-top:auto}
 :where(.look) .app:not([data-tier=mobile]) .companion-talk-stage[data-empty=true] .companion-stream-scroll.is-empty{overflow:visible;padding:24px 28px 18px}
-:where(.look) .app:not([data-tier=mobile]) .companion-talk-stage[data-empty=true] .companion-empty-chat{padding:4px 12px 6px}
+:where(.look) .app:not([data-tier=mobile]) .companion-talk-stage[data-empty=true] .companion-empty-chat{padding-block:4px 6px}
 :where(.look) .app:not([data-tier=mobile]) .companion-talk-stage[data-empty=true]>.dock.companion-composer-dock{margin-top:0;margin-bottom:auto;padding:8px 28px clamp(28px,8dvh,80px)}
 :where(.look) .app:not([data-tier=mobile]) .companion-talk-stage[data-empty=true]>.dock.companion-composer-dock>.dock-in{max-width:var(--companion-col-width)}
 @media(max-height:560px){:where(.look) .app:not([data-tier=mobile]) .companion-talk-stage[data-empty=true] .companion-stream-scroll.is-empty{padding:12px 24px 10px}:where(.look) .app:not([data-tier=mobile]) .companion-talk-stage[data-empty=true] .companion-empty-chat{gap:10px}:where(.look) .app:not([data-tier=mobile]) .companion-talk-stage[data-empty=true]>.dock.companion-composer-dock{padding-bottom:18px}}
@@ -1866,31 +1862,21 @@
 :where(.look) .companion-quote-bar-copy{flex:1;min-width:0;display:flex;flex-direction:column;gap:1px}
 :where(.look) .companion-quote-bar-copy b{font-size:var(--text-micro);font-weight:600;color:var(--secondary)}
 :where(.look) .companion-quote-bar-copy span{font-size:var(--text-caption);color:var(--text)}
-:where(.look) .companion-failure-card{--tone: var(--status-error);width:100%;max-width:min(74%,600px);display:flex;flex-direction:column;gap:10px;padding:13px 15px;border-radius:var(--radius-card);border:1px solid color-mix(in oklab,var(--tone) 34%,var(--border));background:radial-gradient(85% 110% at 0% 0%,color-mix(in oklab,var(--tone) 9%,transparent),transparent 68%),var(--raised);box-shadow:var(--elevation-raised)}
-:where(.look) .companion-failure-card[data-tone=attention]{--tone: var(--status-attention)}
-:where(.look) .companion-failure-card[data-tone=muted]{--tone: var(--secondary)}
-:where(.look) .companion-failure-head{display:flex;align-items:flex-start;gap:10px}
-:where(.look) .companion-failure-ic{width:28px;height:28px;border-radius:var(--radius-round);display:inline-grid;place-items:center;flex:none;background:color-mix(in oklab,var(--tone) 14%,transparent);color:var(--tone)}
-:where(.look) .companion-failure-copy{flex:1;min-width:0;display:flex;flex-direction:column;gap:3px}
-:where(.look) .companion-failure-copy b{font-size:var(--text-nav);font-weight:600;color:var(--text)}
-:where(.look) .companion-failure-copy p{margin:0;font-size:var(--text-caption);line-height:1.5;color:var(--secondary)}
-:where(.look) .companion-failure-raw{margin:4px 0 0;padding:8px 10px;border-radius:var(--radius-nav);border:1px solid var(--hairline);background:var(--code-fill);font-size:var(--text-micro);line-height:1.5;white-space:pre-wrap;word-break:break-word;max-height:160px;overflow:auto}
-:where(.look) .companion-failure-acts{display:flex;align-items:center;flex-wrap:wrap;gap:6px}
 }
 @media (min-width: 768px) {
-@container pane (max-width: 680px){:where(.look) .companion-stream-scroll{padding:18px 16px 34px}:where(.look) .app:not([data-tier=mobile]) .dock.companion-composer-dock{padding:6px 16px 14px}:where(.look) .app:not([data-tier=mobile]) .companion-talk-stage:not([data-empty=true])>.dock.companion-composer-dock{padding:0 16px 14px}:where(.look) .app:not([data-tier=mobile]) .companion-talk-stage[data-empty=true] .companion-stream-scroll.is-empty{padding:18px 16px 14px}:where(.look) .app:not([data-tier=mobile]) .companion-talk-stage[data-empty=true]>.dock.companion-composer-dock{padding:4px 16px clamp(20px,6dvh,56px)}:where(.look) .dock.companion-composer-dock>.dock-in{max-width:100%}:where(.look) .companion-msg-user-bubble,:where(.look) .companion-msg-quote-chip.is-user,:where(.look) .companion-outbox-recovery{max-width:66%}:where(.look) .companion-msg-bubble,:where(.look) .companion-msg-quote-chip.is-companion,:where(.look) .companion-choice-row,:where(.look) .companion-failure-card{max-width:68%}}
+@container pane (max-width: 680px){:where(.look) .companion-stream-scroll{padding:18px 16px 34px}:where(.look) .app:not([data-tier=mobile]) .dock.companion-composer-dock{padding:6px 16px 14px}:where(.look) .app:not([data-tier=mobile]) .companion-talk-stage:not([data-empty=true])>.dock.companion-composer-dock{padding:0 16px 14px}:where(.look) .app:not([data-tier=mobile]) .companion-talk-stage[data-empty=true] .companion-stream-scroll.is-empty{padding:18px 16px 14px}:where(.look) .app:not([data-tier=mobile]) .companion-talk-stage[data-empty=true]>.dock.companion-composer-dock{padding:4px 16px clamp(20px,6dvh,56px)}:where(.look) .dock.companion-composer-dock>.dock-in{max-width:100%}:where(.look) .companion-msg-user-bubble,:where(.look) .companion-msg-quote-chip.is-user,:where(.look) .companion-outbox-recovery{max-width:66%}:where(.look) .companion-msg-bubble,:where(.look) .companion-msg-quote-chip.is-companion,:where(.look) .companion-choice-row{max-width:68%}}
 }
 @media (max-width: 767.98px) {
-@container pane (max-width: 680px){:where(.look) .companion-stream-scroll{padding:18px 16px 34px}:where(.look) .dock.companion-composer-dock>.dock-in{max-width:100%}:where(.look) .companion-msg-user-bubble,:where(.look) .companion-msg-quote-chip.is-user,:where(.look) .companion-outbox-recovery{max-width:66%}:where(.look) .companion-msg-bubble,:where(.look) .companion-msg-quote-chip.is-companion,:where(.look) .companion-choice-row,:where(.look) .companion-failure-card{max-width:68%}}
+@container pane (max-width: 680px){:where(.look) .companion-stream-scroll{padding:18px 16px 34px}:where(.look) .dock.companion-composer-dock>.dock-in{max-width:100%}:where(.look) .companion-msg-user-bubble,:where(.look) .companion-msg-quote-chip.is-user,:where(.look) .companion-outbox-recovery{max-width:66%}:where(.look) .companion-msg-bubble,:where(.look) .companion-msg-quote-chip.is-companion,:where(.look) .companion-choice-row{max-width:68%}}
 }
 @media (min-width: 768px), (max-width: 767.98px) {
-@media(hover:none),(pointer:coarse){@container pane (max-width: 680px){:where(.look) .companion-msg-user-bubble,:where(.look) .companion-msg-quote-chip.is-user,:where(.look) .companion-outbox-recovery,:where(.look) .companion-msg-bubble,:where(.look) .companion-msg-quote-chip.is-companion,:where(.look) .companion-choice-row,:where(.look) .companion-failure-card{max-width:88%}}}
+@media(hover:none),(pointer:coarse){@container pane (max-width: 680px){:where(.look) .companion-msg-user-bubble,:where(.look) .companion-msg-quote-chip.is-user,:where(.look) .companion-outbox-recovery,:where(.look) .companion-msg-bubble,:where(.look) .companion-msg-quote-chip.is-companion,:where(.look) .companion-choice-row{max-width:88%}}}
 }
 @media (max-width: 767.98px) {
-@container pane (max-width: 680px){.look:is([data-hover=none],[data-pointer=coarse]) .companion-msg-user-bubble,.look:is([data-hover=none],[data-pointer=coarse]) .companion-msg-quote-chip.is-user,.look:is([data-hover=none],[data-pointer=coarse]) .companion-outbox-recovery,.look:is([data-hover=none],[data-pointer=coarse]) .companion-msg-bubble,.look:is([data-hover=none],[data-pointer=coarse]) .companion-msg-quote-chip.is-companion,.look:is([data-hover=none],[data-pointer=coarse]) .companion-choice-row,.look:is([data-hover=none],[data-pointer=coarse]) .companion-failure-card{max-width:88%}}
+@container pane (max-width: 680px){.look:is([data-hover=none],[data-pointer=coarse]) .companion-msg-user-bubble,.look:is([data-hover=none],[data-pointer=coarse]) .companion-msg-quote-chip.is-user,.look:is([data-hover=none],[data-pointer=coarse]) .companion-outbox-recovery,.look:is([data-hover=none],[data-pointer=coarse]) .companion-msg-bubble,.look:is([data-hover=none],[data-pointer=coarse]) .companion-msg-quote-chip.is-companion,.look:is([data-hover=none],[data-pointer=coarse]) .companion-choice-row{max-width:88%}}
 }
 @media (min-width: 768px), (max-width: 767.98px) {
-@container pane (max-width: 540px){:where(.look) .companion-msg-user-bubble,:where(.look) .companion-msg-quote-chip.is-user,:where(.look) .companion-outbox-recovery{max-width:86%}:where(.look) .companion-msg-bubble,:where(.look) .companion-msg-quote-chip.is-companion,:where(.look) .companion-choice-row,:where(.look) .companion-failure-card{max-width:92%}:where(.look) .companion-msg-user-group,:where(.look) .companion-msg-row.is-user,:where(.look) .companion-msg-companion-lead,:where(.look) .companion-msg-row.is-companion{display:contents}:where(.look) .companion-msg-overline,:where(.look) .companion-msg-quote-chip.is-companion{margin-bottom:-4px}:where(.look) .companion-msg-quote-chip.is-user{margin-bottom:-2px}:where(.look) .companion-msg-side-tools{order:10;align-self:flex-end;min-height:22px;padding:0 2px;margin-top:-4px;transform:translateY(2px)}:where(.look) .companion-msg-side-tools .companion-msg-hover-time{order:-1;margin-right:2px}:where(.look) .companion-msg-side-meta{order:10;align-self:flex-start;flex-direction:row;flex-wrap:wrap;align-items:center;gap:2px 8px;min-height:22px;padding:0 2px;margin-top:-4px;transform:translateY(2px)}:where(.look) .companion-msg-icon-btn{width:24px;height:24px}}
+@container pane (max-width: 540px){:where(.look) .companion-msg-user-bubble,:where(.look) .companion-msg-quote-chip.is-user,:where(.look) .companion-outbox-recovery{max-width:86%}:where(.look) .companion-msg-bubble,:where(.look) .companion-msg-quote-chip.is-companion,:where(.look) .companion-choice-row{max-width:92%}:where(.look) .companion-msg-user-group,:where(.look) .companion-msg-row.is-user,:where(.look) .companion-msg-companion-lead,:where(.look) .companion-msg-row.is-companion{display:contents}:where(.look) .companion-msg-overline,:where(.look) .companion-msg-quote-chip.is-companion{margin-bottom:-4px}:where(.look) .companion-msg-quote-chip.is-user{margin-bottom:-2px}:where(.look) .companion-msg-side-tools{order:10;align-self:flex-end;min-height:22px;padding:0 2px;margin-top:-4px;transform:translateY(2px)}:where(.look) .companion-msg-side-tools .companion-msg-hover-time{order:-1;margin-right:2px}:where(.look) .companion-msg-side-meta{order:10;align-self:flex-start;flex-direction:row;flex-wrap:wrap;align-items:center;gap:2px 8px;min-height:22px;padding:0 2px;margin-top:-4px;transform:translateY(2px)}:where(.look) .companion-msg-icon-btn{width:24px;height:24px}}
 @media(pointer:coarse){:where(.look) .companion-msg-icon-btn{position:relative;width:36px;height:36px;min-width:36px;min-height:36px}:where(.look) .companion-msg-icon-btn:after{content:"";position:absolute;inset:-4px}}
 }
 @media (max-width: 767.98px) {
@@ -1910,7 +1896,7 @@
 }
 @media (max-width: 767.98px) {
 .look[data-tier=mobile] .companion-msg-user-bubble,.look[data-tier=mobile] .companion-msg-quote-chip.is-user,.look[data-tier=mobile] .companion-outbox-recovery{max-width:82%}
-.look[data-tier=mobile] .companion-msg-bubble,.look[data-tier=mobile] .companion-msg-quote-chip.is-companion,.look[data-tier=mobile] .companion-choice-row,.look[data-tier=mobile] .companion-failure-card{max-width:88%}
+.look[data-tier=mobile] .companion-msg-bubble,.look[data-tier=mobile] .companion-msg-quote-chip.is-companion,.look[data-tier=mobile] .companion-choice-row{max-width:88%}
 }
 @media (min-width: 768px), (max-width: 767.98px) {
 @media(pointer:coarse){:where(.look) .composer.companion-composer[data-companion-capsule=true]{--companion-capsule-ctl: 36px}:where(.look) .companion-choice-pill,:where(.look) .companion-stream-pager-pill{min-height:44px}}
@@ -1938,7 +1924,6 @@
 @media(prefers-reduced-motion:no-preference){:where(.look) .companion-talk-stage[data-phone-talk] :is(.companion-empty-chat){transition:translate var(--motion-sheet) var(--ease-standard)}}
 :where(.look) .companion-talk-stage[data-phone-talk] .companion-stream-inner.is-empty{justify-content:start}
 :where(.look) .companion-talk-stage[data-phone-talk] .companion-empty-chat{padding-top:0}
-:where(.look) .companion-talk-stage[data-phone-talk] .companion-empty-greeting{text-wrap:balance}
 :where(.look) .app[data-companion-talk][data-vh-band=compact][data-kb-open=true],:where(.look) .app[data-companion-talk][data-vh-band=tight],:where(.look) .app[data-companion-talk]:has(.companion-talk-stage[data-phone-talk][data-has-banner]){--talk-face: 48px;--talk-top: calc(var(--mob-top-pad-t) + 54px)}
 @media(max-height:500px){:where(.look) .app[data-companion-talk]{--talk-face: 48px;--talk-top: calc(var(--mob-top-pad-t) + 54px)}}
 :where(.look) .app[data-companion-talk] .dock.companion-composer-dock{padding-inline:calc(var(--sal) + max(16px,var(--corner-bl-x))) calc(var(--sar) + max(16px,var(--corner-br-x)))}
@@ -2026,8 +2011,6 @@
 :where(.look) .card.ask.approval-card{width:100%;max-width:min(74%,600px)}
 :where(.look) .acts.approval-acts{display:flex;align-items:center;flex-wrap:wrap;gap:8px}
 :where(.look) .hm-more{margin-left:auto}
-:where(.look) .companion-failure-card .hm-fold{margin-bottom:-10px}
-:where(.look) .companion-failure-card .hm-fold[data-open=true]{margin-bottom:0}
 :where(.look) .companion-choice-pill .logo{width:15px;height:15px;display:grid;margin-right:1px}
 :where(.look) .companion-choice-pill .logo img{width:100%;height:100%}
 :where(.look) .companion-choice-pill{display:inline-flex;align-items:center;gap:7px}
@@ -2129,7 +2112,6 @@
 :where(.look) .hm-sr>.btn{flex:none;margin-right:4px}
 :where(.look) .composer .chip:not(.icon){gap:5px}
 :where(.look) .hm-perm[data-tone=danger]{color:var(--status-error)}
-:where(.look) .composer[data-perm=full]{border-color:color-mix(in oklab,var(--status-error) 45%,var(--border))}
 :where(.look) .composer.is-drag{outline:2px dashed var(--focus);outline-offset:3px}
 :where(.look) .composer-editor{outline:none}
 :where(.look) .chip.prof .amark>.i{width:15px;height:15px}
@@ -2153,7 +2135,6 @@
 }
 @media (max-width: 767.98px) {
 :where(.look) .app[data-tier=mobile] .cbar .chip{min-height:40px}
-:where(.look) .app[data-tier=mobile] .companion-failure-card{max-width:100%;width:100%}
 :where(.look) .app[data-tier=mobile] .jump-dock{padding-inline:12px}
 :where(.look) .app[data-tier=mobile] .companion-stream-scroll{padding-bottom:8px!important}
 :where(.look) .app[data-tier=mobile] :is(.card.ask.approval-card,.hm-proc){max-width:100%}
@@ -2171,13 +2152,11 @@
 .look[data-kb-open=true] .hm-strip{display:none}
 :where(.look) .mob-btab-ic{position:relative;display:grid}
 :where(.look) .hm-count.is-tab{position:absolute;top:-6px;left:calc(50% + 5px);box-shadow:0 0 0 2px var(--raised)}
-@media (pointer:coarse){:where(.look) .host-chip,:where(.look) .act-line.work-head{position:relative}:where(.look) .host-chip:after{content:"";position:absolute;inset:-7px 0}:where(.look) .mob-gcluster{overflow:visible}:where(.look) .act-line.work-head{min-height:42px}:where(.look) .companion-orow-main{min-height:46px}:where(.look) .hm-awaylist .companion-orow{min-height:46px} :where(.look) .hm-go{min-height:26px;gap:2px 10px}:where(.look) .hm-to,:where(.look) .hm-mv,:where(.look) .hm-st.is-link,:where(.look) .hm-ansof,:where(.look) .companion-msg-foot-btn,:where(.look) .companion-msg-system-link{position:relative} :where(.look) .hm-to:after,:where(.look) .hm-mv:after,:where(.look) .hm-st.is-link:after,:where(.look) .hm-ansof:after,:where(.look) .companion-msg-foot-btn:after,:where(.look) .companion-msg-system-link:after{content:"";position:absolute;inset:-11px -3px}:where(.look) .hm-to{overflow:visible}:where(.look) .hm-foot{min-height:32px}:where(.look) .hm-foot .companion-msg-foot-btn{min-height:28px}:where(.look) .btn.xs{min-height:32px;position:relative}:where(.look) .btn.xs:after{content:"";position:absolute;inset:-6px 0}:where(.look) .hm-sw-main{min-height:44px}:where(.look) .companion-choice-pill{min-height:44px} :where(.look) .approval-acts .btn,:where(.look) .companion-failure-acts .btn{min-height:40px;padding-inline:18px}}
+@media (pointer:coarse){:where(.look) .host-chip,:where(.look) .act-line.work-head{position:relative}:where(.look) .host-chip:after{content:"";position:absolute;inset:-7px 0}:where(.look) .mob-gcluster{overflow:visible}:where(.look) .act-line.work-head{min-height:42px}:where(.look) .companion-orow-main{min-height:46px}:where(.look) .hm-awaylist .companion-orow{min-height:46px} :where(.look) .hm-go{min-height:26px;gap:2px 10px}:where(.look) .hm-to,:where(.look) .hm-mv,:where(.look) .hm-st.is-link,:where(.look) .hm-ansof,:where(.look) .companion-msg-foot-btn,:where(.look) .companion-msg-system-link{position:relative} :where(.look) .hm-to:after,:where(.look) .hm-mv:after,:where(.look) .hm-st.is-link:after,:where(.look) .hm-ansof:after,:where(.look) .companion-msg-foot-btn:after,:where(.look) .companion-msg-system-link:after{content:"";position:absolute;inset:-11px -3px}:where(.look) .hm-to{overflow:visible}:where(.look) .hm-foot{min-height:32px}:where(.look) .hm-foot .companion-msg-foot-btn{min-height:28px}:where(.look) .btn.xs{min-height:32px;position:relative}:where(.look) .btn.xs:after{content:"";position:absolute;inset:-6px 0}:where(.look) .hm-sw-main{min-height:44px}:where(.look) .companion-choice-pill{min-height:44px} :where(.look) .approval-acts .btn{min-height:40px;padding-inline:18px}}
 :where(.look) .companion-vrow[data-shown=true] :is(.companion-msg-side-tools,.companion-msg-side-meta){display:flex!important;opacity:1!important;transform:none!important;pointer-events:auto!important}
 :where(.look) .pop.hm-menu{z-index:450}
 :where(.look) .toast-host{z-index:460}
 :where(.look) .veil.pal{z-index:470}
-:where(.look) .hm-starters{justify-content:center;margin-top:18px}
-:where(.look) .hm-starters .i{color:var(--secondary)}
 :where(.look) .hm-menu{overflow-y:auto}
 :where(.look) .hm-menu .mi.opt:not(:has(small)){align-items:center}
 :where(.look) .hm-menu .mi.opt:not(:has(small))>.mi-icon-slot{align-self:center;margin-top:0;display:grid;place-items:center}
@@ -2191,7 +2170,7 @@
 [data-look=prose]:where(.look, .look *) .companion-msg-bubble[data-intent=answer]{background:none;border-color:transparent;padding:2px 0;max-width:min(100%,700px);border-radius:0}
 [data-look=prose]:where(.look, .look *) .companion-vrow{padding-block:7px}
 [data-look=prose]:where(.look, .look *) .hm-foot{margin-left:-8px}
-[data-look=prose]:where(.look, .look *) .hm-proc,[data-look=prose]:where(.look, .look *) .card.ask.approval-card,[data-look=prose]:where(.look, .look *) .companion-failure-card{max-width:100%}
+[data-look=prose]:where(.look, .look *) .hm-proc,[data-look=prose]:where(.look, .look *) .card.ask.approval-card{max-width:100%}
 [data-look=prose]:where(.look, .look *) .companion-msg-overline{padding-left:0}
 [data-look=prose]:where(.look, .look *) .hm-c{font-weight:500}
 @media (prefers-reduced-motion:reduce){:where(.look) .hm-fold,:where(.look) .hm-date,:where(.look) .hm-foot .i,:where(.look) .hm-away .i,:where(.look) .work-head .chv{transition:none!important}}

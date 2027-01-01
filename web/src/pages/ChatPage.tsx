@@ -22,7 +22,10 @@ import { useSeen } from "@/components/chat/useSeen";
 import { ChangesView, type Ask } from "@/components/chat/ChangesView";
 import { TalkInfo } from "@/components/chat/TalkInfo";
 import { useDesk } from "@/components/home/Desk";
-import { Failed } from "@/components/home/Failed";
+import { Blank } from "@/components/chat/Blank";
+import { Failed, Small } from "@/components/home/Failed";
+import { Button } from "@/components/kit/button";
+import { Code } from "@/components/kit/parts";
 import { Banner } from "@/components/home/HomeNotices";
 import { Landed, Sending } from "@/components/home/Sending";
 import { Stream, tint } from "@/components/home/Stream";
@@ -593,18 +596,18 @@ export function ChatPage() {
                   >
                     {isDetached && (
                       <div className="companion-vrow">
-                        <Failed muted icon="term" data-in-terminal="" title={t`这条对话在终端里继续`} next={terminalOf("term") ? t`终端里说的不会显示在这里。退出里面的程序，或者点「交还给 Alex」，它从同一份记录往下接，终端里说过的它也知道。` : t`终端里说的不会显示在这里。要回来说，先退出终端里的程序，再交还给 Alex：它从同一份记录往下接，终端里说过的它也知道。`}
+                        <Failed muted data-in-terminal="" title={t`这条对话在终端里继续`} next={terminalOf("term") ? t`终端里说的不会显示在这里。退出里面的程序，或者点「交还给 Alex」，它从同一份记录往下接，终端里说过的它也知道。` : t`终端里说的不会显示在这里。要回来说，先退出终端里的程序，再交还给 Alex：它从同一份记录往下接，终端里说过的它也知道。`}
                           acts={
                             <>
-                              {!stopping && !terminalOf("term") && sess?.CLIResumeCmd && <button type="button" className="btn sm" onClick={() => copyCommand(sess.CLIResumeCmd).catch(setErrMsg)}><Icon name="copy" className="xs" />{t`复制命令`}</button>}
+                              {!stopping && !terminalOf("term") && sess?.CLIResumeCmd && <Button onClick={() => copyCommand(sess.CLIResumeCmd).catch(setErrMsg)}><Icon name="copy" className="xs" />{t`复制命令`}</Button>}
                               {!stopping && activeId && (terminalOf("term")
-                                ? <button type="button" className="btn sm primary" onClick={() => setMainTab("term")}><Icon name="term" className="xs" />{t`打开终端`}</button>
-                                : detailQ.data?.terminal?.access === "open" && sess?.CLIResumeCmd?.includes(" node resume ") && <button type="button" className="btn sm" title={t`先退出别处终端里的程序，两边同时写会乱`} onClick={() => openHere(activeId, "term")}><Icon name="term" className="xs" />{t`在这里打开`}</button>)}
-                              <button type="button" className="btn sm primary" disabled={handBackMut.isPending} onClick={() => sess && handBackMut.mutate(sess.ID)}>{handBackMut.isPending && <Spin />}{t`交还给 Alex`}</button>
-                              <button type="button" className="btn sm" onClick={() => setForceNewOnDetached(true)}>{forceNewOnDetached ? t`已解锁新会话` : t`强制开启新会话`}</button>
+                                ? <Button variant="primary" onClick={() => setMainTab("term")}><Icon name="term" className="xs" />{t`打开终端`}</Button>
+                                : detailQ.data?.terminal?.access === "open" && sess?.CLIResumeCmd?.includes(" node resume ") && <Button title={t`先退出别处终端里的程序，两边同时写会乱`} onClick={() => openHere(activeId, "term")}><Icon name="term" className="xs" />{t`在这里打开`}</Button>)}
+                              <Button variant="primary" loading={handBackMut.isPending} onClick={() => sess && handBackMut.mutate(sess.ID)}>{t`交还给 Alex`}</Button>
+                              <Button onClick={() => setForceNewOnDetached(true)}>{forceNewOnDetached ? t`已解锁新会话` : t`强制开启新会话`}</Button>
                             </>
                           }>
-                          {stopping ? <p role="status">{t`${stopping}停下以后，这里给出终端命令。`}</p> : !terminalOf("term") && sess?.CLIResumeCmd && <pre className="companion-failure-raw">{sess.CLIResumeCmd}</pre>}
+                          {stopping ? <Small><span role="status">{t`${stopping}停下以后，这里给出终端命令。`}</span></Small> : !terminalOf("term") && sess?.CLIResumeCmd && <Code label={t`接管命令`}>{sess.CLIResumeCmd}</Code>}
                         </Failed>
                       </div>
                     )}
@@ -615,14 +618,7 @@ export function ChatPage() {
                     {forkAt ? begins ? <BeforeBranch of={begins.branch} /> : (
                       <div className="hm-blank">{branchQ.isError ? <p role="alert" className="hm-note hm-bad">{branchQ.error.message}</p> : <p className="hm-note"><Spin /> {t`加载对话…`}</p>}</div>
                     ) : !activeId ? !lost.others.length && (
-                      <div className="hm-blank" data-blank>
-                        <div className="companion-empty-chat">
-                          <div className="companion-empty-copy">
-                            <h2 className="companion-empty-name">{t`想推进什么任务？`}</h2>
-                            <p className="companion-empty-greeting">{t`直接提问、粘贴截图或拖入文件即可开始；仅在需要改代码或运行命令时，按需在下方绑定目录或换一档权限。`}</p>
-                          </div>
-                        </div>
-                      </div>
+                      <Blank title={t`想推进什么任务？`} note={t`说清想要的结果就行，也可以粘贴截图、拖入文件。要改代码或运行命令，在下面绑定目录、换一档权限。`} />
                     ) : detailQ.isError ? (
                       <div role="alert" className="hm-blank"><p className="hm-note hm-bad">{t`对话加载失败，请检查链接或重试。`} <button type="button" className="btn xs" onClick={() => void detailQ.refetch()}>{t`重试`}</button></p></div>
                     ) : !waiting.length && <div className="hm-blank"><p className="hm-note"><Spin /> {t`加载对话…`}</p></div>}
