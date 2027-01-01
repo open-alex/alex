@@ -4,6 +4,7 @@ import { writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { count, tally } from "./home.js";
 import { connect, pair } from "./device.js";
+import { inGroup, view } from "./items.js";
 
 async function capacity(page, name) {
   await deviceMenu(page, name, "并发上限");
@@ -50,13 +51,14 @@ for (const [entry, width] of [["local", 390], ["local", 1440], ["domain", 1440]]
         const sent = await request.post("/api/v1/chat/send", { data: { prompt: "整理资料" + what, harness: "cc" } });
         expect((await sent.json()).queued ?? false).toBe(what === "五");
       }
-      const doing = page.locator("[data-progress-lane=doing] article");
+      const doing = inGroup(page, "doing");
       await page.goto("/");
       await expect(count(page, "doing")).toHaveText(tally("在做", 5));
-      await page.goto("/progress");
+      await page.goto("/progress?show=doing");
       await expect(doing).toHaveCount(5);
-      await expect(doing.last()).toContainText("整理资料五");
-      await expect(doing.last()).toContainText("排队中，第 1 个");
+      // 最新交代的在最上面。
+      await expect(doing.first()).toContainText("整理资料五");
+      await expect(doing.first()).toContainText("排队中，第 1 个");
       await expect(doing.filter({ hasText: "排队中" })).toHaveCount(1);
       await capture(page, "waits-" + entry);
 
@@ -76,7 +78,8 @@ for (const [entry, width] of [["local", 390], ["local", 1440], ["domain", 1440]]
       const again = await capacity(page, "local");
       await expect(again.limit).toHaveText("5");
       await again.close();
-      await visit(page, "全部进度");
+      await visit(page, "事项");
+      await view(page, "进行中");
       await expect(doing).toHaveCount(5);
       await expect(doing.filter({ hasText: "排队中" })).toHaveCount(0);
       await writeFile(join(hubHome, "go"), "");

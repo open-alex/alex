@@ -1,7 +1,7 @@
 import { test, expect, capture } from "./fixture.js";
 
 // 原型没有画的那些页，只换外框、字体和颜色：顶上一条，左边是它在菜单上的图标和名字，右边是这一页能做的。
-const HEADS = [["/missions", "事项"], ["/progress", "全部进度"], ["/results", "成果"], ["/nodes", "设备"]];
+const HEADS = [["/nodes", "设备"]];
 
 for (const [width, theme] of [[1440, "light"], [1066, "dark"], [390, "light"]])
   test.describe(`域名入口 ${width} ${theme}`, () => {
@@ -21,11 +21,10 @@ for (const [width, theme] of [[1440, "light"], [1066, "dark"], [390, "light"]])
           await expect(head.getByRole("button", { name: "配对设备" })).toBeInViewport();
         } else {
           const mark = await head.locator("svg").first().boundingBox();
-          const preferences = ["/missions", "/progress", "/results"].includes(path);
           const { height, y } = await head.boundingBox();
           marks.push({ path, x: mark.x, y: mark.y + mark.height / 2 - (y + height / 2) });
-          expect(height, path).toBe(preferences ? 56 : width === 390 ? 52 : 48);
-          expect(await title.evaluate((el) => getComputedStyle(el).fontSize), path).toBe(preferences || width === 390 ? "17px" : "15px");
+          expect(height, path).toBe(width === 390 ? 52 : 48);
+          expect(await title.evaluate((el) => getComputedStyle(el).fontSize), path).toBe(width === 390 ? "17px" : "15px");
         }
         expect(await page.locator("main").evaluate((el) => el.scrollWidth - el.clientWidth), path + " 横着多出来").toBeLessThanOrEqual(0);
         await capture(page, "page" + path.replace("/", "-"));

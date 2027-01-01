@@ -7,7 +7,7 @@ import { test, expect, settledPanel, capture, settingsSection, inMenu, visit } f
 import { asks } from "./tools.js";
 import { bar, openBar } from "./home.js";
 
-const pages = ["/", "/progress", "/c", "/repositories", "/projects", "/missions", "/automations", "/channels", "/profiles", "/profiles/new", "/nodes", "/nodes/local",
+const pages = ["/", "/progress", "/c", "/repositories", "/projects", "/missions", "/missions?view=all", "/missions?view=all&as=out", "/automations", "/channels", "/profiles", "/profiles/new", "/nodes", "/nodes/local",
   "/models", "/knowledge", "/knowledge?view=ask", "/knowledge?view=bin", ...["talk", "done", "feishu", "daily"].map((s) => "/knowledge?view=from&sec=" + s), "/health", "/health?view=use", "/health?view=day", ...["profile", "scope", "permission", "instructions", "skills", "mcp", "hooks", "migration", "appearance", "language", "menu", "identity", "desk", "login", "backup", "tiers", "executors", "judge", "feishu", "bots", "groups", "notice", "mine"].map((s) => "/settings?section=" + s)];
 
 // Every word on screen, and the ones only a screen reader or a hover says.
@@ -55,7 +55,7 @@ for (const entry of ["local", "domain"]) {
 
 for (const width of [390, 1440]) {
   test(width + "px 换成英文后，每一页都没有剩下的中文，也不横向溢出", async ({ page, request }) => {
-    test.setTimeout(120000);
+    test.setTimeout(120_000);
     await page.setViewportSize({ width, height: 860 });
     const config = await (await request.get("/api/v1/config")).json();
     expect((await request.patch("/api/v1/config", { data: { ...config, language: "en" } })).ok()).toBeTruthy();
@@ -85,17 +85,18 @@ test("英文界面里，全部事项的状态也有颜色", async ({ page, reque
   await make("Plan next week");
   expect((await request.post("/api/v1/missions/" + done + "/workspace", { data: { action: "complete", checked: [], revision: 1 } })).ok()).toBeTruthy();
   await switchTo(request, "en");
-  await page.goto("/missions");
+  await page.goto("/missions?view=all");
   await expect(page.locator("html")).toHaveAttribute("lang", "en-GB");
-  const state = (title) => page.locator("[data-mission-row]").filter({ hasText: title }).locator(".ws-state");
+  const state = (title) => page.locator("[data-item-group]").filter({ hasText: title });
+  const mark = (title) => state(title).locator(".k-mark").first();
   const colour = (name) => page.evaluate((name) => {
     const el = document.body.appendChild(Object.assign(document.createElement("i"), { style: "color:var(" + name + ")" })), { color } = getComputedStyle(el);
     el.remove();
     return color;
   }, name);
-  await expect(state("Tidy the handbook")).toHaveText("Completed");
-  await expect(state("Tidy the handbook")).toHaveCSS("color", await colour("--success-fg"));
-  await expect(state("Plan next week")).not.toHaveCSS("color", await colour("--success-fg"));
+  await expect(state("Tidy the handbook")).toHaveAccessibleName("Done");
+  await expect(mark("Tidy the handbook")).toHaveCSS("color", await colour("--skin-dot-ok"));
+  await expect(mark("Plan next week")).not.toHaveCSS("color", await colour("--skin-dot-ok"));
 });
 
 const switchTo = async (request, language) => {

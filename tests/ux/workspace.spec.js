@@ -4,6 +4,7 @@ import { openFixtureDatabase } from "./fixture-db.js";
 import { test, expect, capture, settledPanel, wear, openSearch, searchBox, visit } from "./fixture.js";
 import { decider, useDecider } from "./decider.js";
 import { answers, enter, fresh, goes, openBar } from "./home.js";
+import { itemRow, more } from "./items.js";
 
 const button = (p, name) => p.getByRole("button", { name, exact: true });
 const tab = (p, name) => p.getByRole("tab", { name });
@@ -288,8 +289,6 @@ test("390px 底栏与更多菜单可达全部页面，主题切换生效", async
     总台: "/",
     渠道: "/settings?section=feishu",
     事项: "/missions",
-    成果: "/results",
-    全部进度: "/progress",
     机器人档案: "/settings?section=bots",
     项目: "/projects",
     仓库: "/nodes?view=repo",
@@ -332,14 +331,20 @@ test("事项创建、追加修订、查看状态与不可变历史", async ({ pa
   await page.getByLabel("修订后的目标描述").fill("检查两个版本");
   await page.getByPlaceholder("修订原因").fill("覆盖旧客户端");
   await button(page, "保存新版本").click();
-  await expect(page.getByText("覆盖旧客户端")).toBeVisible();
+  await expect(page.locator("[data-goal]")).toHaveText("检查两个版本");
   await page.reload();
-  await expect(page.getByText("修订历史 (2)")).toBeVisible();
-  await expect(page.getByText("发布检查目标")).toBeVisible();
-  await page.getByRole("button", { name: /查看原始状态/ }).click();
-  await expect(page.locator("pre")).toContainText("检查两个版本");
-  await button(page, "收起原始状态 JSON").click();
+  await button(page, "历史版本").click();
+  const old = page.getByRole("dialog", { name: "历史版本" });
+  await expect(old.getByText(/^第 \d+ 版$/)).toHaveText(["第 2 版", "第 1 版"]);
+  await expect(old.getByText("覆盖旧客户端")).toBeVisible();
+  await expect(old.getByText("发布检查目标")).toBeVisible();
   await capture(page, "history");
+  await page.keyboard.press("Escape");
+  await more(page, "原始状态 JSON");
+  const raw = page.getByRole("dialog", { name: "原始状态 JSON" });
+  await expect(raw.locator("pre")).toContainText("检查两个版本");
+  await page.keyboard.press("Escape");
+  await expect(raw).toHaveCount(0);
 });
 
 test("切换事项不会把未提交的目标或原因带入另一事项", async ({ page }) => {
@@ -351,14 +356,16 @@ test("切换事项不会把未提交的目标或原因带入另一事项", async
   await field.fill("仅供第二项");
   await expect(field).toHaveValue("仅供第二项");
   await page.getByPlaceholder("修订原因").fill("第二项原因");
-  await page.getByRole("link", { name: "推进记录" }).click();
-  await page.getByRole("link", { name: /第一项/ }).click();
+  await page.keyboard.press("Escape");
+  await itemRow(page, "第一项").getByRole("button").click();
   await expect(page.getByRole("heading", { name: "第一项" })).toBeVisible();
   await button(page,"调整目标").click();
   await expect(field).toHaveValue("");
   await expect(page.getByPlaceholder("修订原因")).toHaveValue("");
-  await page.getByRole("link", { name: "推进记录" }).click();
-  await page.getByRole("link", { name: /第二项/ }).click();
+  await page.keyboard.press("Escape");
+  await itemRow(page, "第二项").getByRole("button").click();
+  await expect(page.getByRole("heading", { name: "第二项" })).toBeVisible();
+  await button(page,"调整目标").click();
   await expect(field).toHaveValue("仅供第二项");
   await expect(page.getByPlaceholder("修订原因")).toHaveValue("第二项原因");
 });
@@ -367,8 +374,9 @@ test("失效的事项链接需要显示错误，仍能切回有效事项", async
   await page.goto("/missions");
   await createMission(page, "现有事项");
   await page.goto("/missions/unknown");
-  await expect(page.getByText(/找不到事项|事项加载失败/)).toBeVisible();
-  await page.getByRole("link", { name: /现有事项/ }).click();
+  await expect(page.getByText("没找到这件事")).toBeVisible();
+  await button(page, "看全部").click();
+  await itemRow(page, "现有事项").getByRole("button").click();
   await expect(page.getByRole("heading", { name: "现有事项" })).toBeVisible();
 });
 

@@ -6,14 +6,12 @@ import { Shell } from "@/shell/Shell";
 import { AutomationsPage } from "@/pages/AutomationsPage";
 import { ChatPage } from "@/pages/ChatPage";
 import { ProjectsPage } from "@/pages/ProjectsPage";
-import { MissionsPage } from "@/pages/MissionsPage";
+import { ItemsPage, OldProgress, OldResults } from "@/pages/ItemsPage";
 import { NodesPage, RepositoriesMoved } from "@/pages/NodesPage";
-import { ProgressPage } from "@/pages/ProgressPage";
 import { OutsidePage } from "@/pages/OutsidePage";
 import { OverviewPage } from "@/pages/OverviewPage";
 import { KnowledgePage } from "@/pages/KnowledgePage";
 import { NowInSettings, SettingsPage } from "@/pages/SettingsPage";
-import { ResultsPage } from "@/pages/ResultsPage";
 import { OldTelemetry, RunPage } from "@/pages/health/RunPage";
 
 const queryClient = new QueryClient({
@@ -33,15 +31,13 @@ export function App() {
       <Shell>
         <Switch>
           <Route path="/" component={OverviewPage} />
-          <Route path="/progress" component={ProgressPage} />
+          <Route path="/progress" component={OldProgress} />
           <Route path="/c/*?"><Panes><ChatPage /></Panes></Route>
           <Route path="/repositories" component={RepositoriesMoved} />
           <Route path="/projects" component={ProjectsPage} />
           <Route path="/projects/:projectId" component={ProjectsPage} />
-          <Route path="/results" component={ResultsPage} />
-          <Route path="/results/:resultId" component={ResultsPage} />
-          <Route path="/missions" component={MissionsPage} />
-          <Route path="/missions/:missionId" component={MissionsPage} />
+          <Route path="/results/:id?" component={OldResults} />
+          <Route path="/missions/:id?" component={ItemsPage} />
           <Route path="/automations" component={AutomationsPage} />
           <Route path="/channels"><NowInSettings section="feishu" /></Route>
           <Route path="/profiles"><NowInSettings section="bots" /></Route>

@@ -1,5 +1,6 @@
 import { test, expect, capture } from "./fixture.js";
 import { asks } from "./tools.js";
+import { nextStep, openItem } from "./items.js";
 
 // “等那条做完再开始”：等的是一条普通对话。在等的写明等哪条、点得过去；它做完就开始，没做完来问他。
 const headers = { "X-Alex-Web": "1" };
@@ -38,12 +39,11 @@ for (const [width, theme] of [[1440, "light"], [390, "dark"]])
       expect(await narrow(page)).toBe(0);
       await capture(page, "waits");
 
-      await page.goto("/progress");
-      const row = page.locator("[data-progress-lane=waiting] article").filter({ hasText: "再发新版" });
+      await openItem(page, "再发新版", { view: "going", state: "wait" });
+      const row = nextStep(page);
       await expect(row).toContainText("在等《依赖升级》那条做完");
       await expect(row).toContainText("做完就自动开始");
       await expect(row).not.toContainText(/下次检查|仍无进展就问你/);
-      await row.getByRole("button", { name: "详情", exact: true }).click();
       await row.getByRole("link", { name: "《依赖升级》那条做完" }).click();
       await expect(page).toHaveURL(new RegExp("/c/" + first));
 
@@ -59,8 +59,8 @@ for (const [width, theme] of [[1440, "light"], [390, "dark"]])
       const { first, next } = await begin(page, request);
       await post(request, `threads/${first}/interrupt`, {});
       await expect.poll(async () => (await progress(request)).owner.some((i) => i.thread_id === next), { timeout: 30_000 }).toBe(true);
-      await page.goto("/progress");
-      const row = page.locator("[data-progress-lane=owner] article").filter({ hasText: "再发新版" });
+      await openItem(page, "再发新版", { view: "mine" });
+      const row = nextStep(page);
       await expect(row).toContainText("前一件没做完，这一件还没开始");
       await expect(row).toContainText("《依赖升级》被停下了，没做完");
       await expect(row).toContainText("让它接着做，它做完这一件就开始。");

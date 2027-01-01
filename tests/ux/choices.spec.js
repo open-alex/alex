@@ -1,6 +1,7 @@
 import { checkCardWidth } from "./card-width.js";
 import { test, expect, capture } from "./fixture.js";
 import { count, enter, mine, openBar, settled } from "./home.js";
+import { choose, inGroup, nextStep, openedItem } from "./items.js";
 
 // 拿不准的时候问他选哪个做法。「等你」、首页的线上、对话页三处都能选，选了一处，另外两处都收起，那条对话接着做。
 const QUESTION = "导出功能差一半，先发哪一版？";
@@ -216,16 +217,18 @@ test.describe("本机入口", () => {
     await expect(over(page)).toContainText("已选择");
   });
 
-  test("事项里问的，事项页说有一项等他决定，点过去就能选", async ({ page, request }) => {
+  test("事项里问的，那件事的页上就能选", async ({ page, request }) => {
     const { mission } = await (await post(request, "missions", { title: "做完导出", goal: "做完导出" })).json();
     await post(request, `missions/${mission.ID}/instruct`, { request_id: "r1", instruction: asksHim("推进导出") });
     await expect.poll(async () => (await waiting(request)).some((it) => it.choice)).toBe(true);
     await page.goto("/missions/" + mission.ID);
-    const there = page.getByRole("link", { name: "有一项需要你决定" });
-    await expect(there).toBeVisible();
-    await expect(page.getByRole("button", { name: "等条件再开始" })).toHaveCount(0);
-    await there.click();
-    await expect(page.locator("[data-progress-card][data-choice]")).toContainText(QUESTION);
+    const it = page.locator("[data-progress-card][data-choice]");
+    await expect(it).toContainText(QUESTION);
+    await expect(openedItem(page)).toHaveAttribute("data-state", "you");
+    await expect(nextStep(page).getByRole("button", { name: "等条件再开始" })).toHaveCount(0);
+    await choose(it, "等做全");
+    await expect(page.getByRole("status").filter({ hasText: "照「等做全」接着做" }).first()).toBeVisible();
+    await expect.poll(async () => (await waiting(request)).some((it) => it.choice)).toBe(false);
   });
 
   test("在别处先选了，这里再点说清已经选的是哪个，不会送两遍", async ({ page, request }) => {
@@ -246,7 +249,7 @@ test.describe("本机入口", () => {
     await expect(page.locator("[data-mine]").filter({ hasText: "选了「" })).toHaveCount(1);
   });
 
-  test("进度页也列着，能选；放了一夜、Alex 重启过，问题还在", async ({ page, site, request }) => {
+  test("事项页也列着，能选；放了一夜、Alex 重启过，问题还在", async ({ page, site, request }) => {
     await ask(page);
     await site.restart();
     await page.goto("/progress?show=owner");
@@ -254,7 +257,7 @@ test.describe("本机入口", () => {
     await expect(it).toContainText(QUESTION);
     await expect(it).toContainText("今天能用，大文件要等下周");
     await capture(page, "progress");
-    await it.getByRole("button", { name: "不发了" }).click();
+    await choose(it, "不发了");
     await expect(page.getByRole("status").filter({ hasText: "照「不发了」接着做" })).toBeVisible();
     await expect(it).toHaveCount(0, { timeout: 10_000 });
     await page.goto("/");
@@ -266,20 +269,26 @@ test.describe("本机入口", () => {
 test.describe("手机上写得长一点", () => {
   test.use({ entry: "domain", viewport: { width: 390, height: 900 }, hasTouch: true, isMobile: true });
 
-  test("进度页按钮上的名字写得全，收起后的那一行不伸出屏幕", async ({ page, request }) => {
+  test("事项页选项上的名字写得全，收起后的那一行不伸出屏幕", async ({ page, request }) => {
     const question = "依赖升级会动到登录和支付两个地方，要今天一起升，还是先升登录，支付等到下周？";
     const name = "先发能用的一半";
     // 后果从很短到换行，名字都不能被挤掉。
     for (const result of ["今天能用", "今天能用，大文件要等到下周三", "今天能用，大文件要等到下周三才能导", "今天能用，大文件要等到下周三才能导，说明里写清楚"])
       await asked(request, result, question, [{ name, result }, WAYS[0]]);
     await page.goto("/progress?show=owner");
-    const names = page.locator("[data-progress-card][data-choice]").getByRole("button", { name });
-    await expect(names).toHaveCount(4);
-    for (const it of await names.all()) expect((await it.boundingBox()).height, "够大").toBeGreaterThanOrEqual(40);
-    for (const it of await names.all()) expect(await it.evaluate((el) => [el, ...el.querySelectorAll("*")].every((x) => x.scrollWidth <= x.clientWidth + 1 || getComputedStyle(x).display === "inline")), "名字没被剪掉").toBe(true);
+    await expect(inGroup(page, "you")).toHaveCount(4);
+    const ids = await inGroup(page, "you").evaluateAll((all) => all.map((el) => el.dataset.item));
+    const it = page.locator("[data-progress-card][data-choice]"), way = it.locator("[data-slot=questionnaire-choice]").filter({ hasText: name });
+    for (const id of ids) {
+      await page.goto("/missions/" + id);
+      await expect(way).toHaveCount(1);
+      expect((await way.boundingBox()).height, "够大").toBeGreaterThanOrEqual(40);
+      expect(await way.evaluate((el) => [...el.querySelectorAll("*")].every((x) => x.scrollWidth <= x.clientWidth + 1 || getComputedStyle(x).display === "inline")), "名字没被剪掉").toBe(true);
+    }
     await capture(page, "names");
-    await names.first().click();
-    await expect(names).toHaveCount(3, { timeout: 10_000 });
+    await choose(it, name);
+    await page.goto("/missions");
+    await expect(inGroup(page, "you")).toHaveCount(3, { timeout: 10_000 });
     await page.goto("/");
     await expect(over(page)).toContainText("已选择");
     await expect(mine(page, "选了「" + name + "」")).toBeVisible();

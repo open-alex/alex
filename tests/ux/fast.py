@@ -28,7 +28,7 @@ SHARED = {"tests/ux/" + name for name in (
 # These are first checks for changed paths, not a substitute for the full run.
 FEATURE_FLOWS = {
     r"/(?:hub/(?:desk(?:_tools)?|reception)|store/desk|protocol/desk)(?:_test)?[.]go|/home/desk[.]tsx|/deskcard[.]tsx": {"front-desk"},
-    r"/subtasks[.]|/hub/(?:missions_http|task_sessions_test|mission_advance)[.]go|/(?:taskpane|missionspage|talk|chatpage)[.]tsx": {"mission-autonomy", "task-pane", "task-session"},
+    r"/subtasks[.]|/hub/(?:missions_http|task_sessions_test|mission_advance)[.]go|/(?:taskpane|itemspage|talk|chatpage)[.]tsx": {"mission-autonomy", "task-pane", "task-session"},
     r"/useprofilefield[.]ts$": {"settings", "meet", "restart"},
     r"/home/useplace[.]ts$": {"timeline", "chat-smooth", "reading"},
     r"/(?:decide/(?:route[.]go|cases[.]json)|hub/(?:assessment_route|router|classifier)[_.])": {"classifier"},
@@ -63,6 +63,7 @@ AREAS = {
     r"/(?:products?|results?)(?:page|row|detail|view|_test)?[.](?:go|tsx|css)|/commit_facts|/publishing[.]go": {"products", "results"},
     r"/(?:devicesessions|outsidepage|projectsessions)[.]tsx|/useoutside[.]ts|/device_sessions(?:_test)?[.]go|/history/": {"device-sessions"},
     r"/nodes/(?:noderestart|pairing|pairnodedialog)|device_restart|/node_(?:service|keeper|login)": {"node-restart", "pairing"},
+    r"/components/items/|/itemspage[.]tsx|/lib/(?:items|itemwords|useitems|useitemacts)[.]": {"items", "progress", "results", "owner-rows"},
     r"mission|reached|queue.status|ownerlist|task-?pane|taskoutcome": {"mission-review", "task-pane", "queue-status"},
     r"task-?pane|/(?:hub|store)/topic[._]|/timeline\.go|/overviewpage\.tsx": {"topic-tasks"},
     r"topic[-_]?notes|topicmenu": {"topic-notes", "daily"},

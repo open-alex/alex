@@ -1,5 +1,6 @@
 import { test, expect, capture, visit } from "./fixture.js";
 import { connect, pair } from "./device.js";
+import { openedItem } from "./items.js";
 import { body, forget, inList, list, record } from "./knowledge.js";
 
 test.use({ entry: "domain", here: false });
@@ -44,10 +45,10 @@ for (const width of [390, 1440]) {
       const read = async () => (await (await request.get(path)).json());
       await expect.poll(async () => (await read()).mailbox.at(-1).status).toBe("done");
       const reply = (await read()).mailbox.at(-1).reply_message_id;
-      await page.goto("/missions/" + mid);
+      await page.goto("/missions/" + mid + "?tab=check");
       await page.getByRole("checkbox", { name: "核对金额", exact: true }).check();
       await button(page, "验收并完成").click();
-      await expect(button(page, "重新打开事项")).toBeVisible();
+      await expect(openedItem(page)).toHaveAttribute("data-state", "done");
       const entries = async () => (await (await page.request.get("/api/v1/settings/knowledge", { headers: { "X-Alex-Web": "1" } })).json()).filter((d) => d.kind === "archive");
       await expect.poll(async () => (await entries()).map((d) => [d.title, d.content]), { timeout: 30000 }).toEqual([[entry.title, entry.text]]);
       expect(drafts).toHaveLength(2);

@@ -62,7 +62,7 @@ export function Groups() {
           {!groups.length && <Row title={<Text tone="soft">{t`还没有进过群。`}</Text>} />}
         </Sec>
         {turn.error && <Trouble of={t`没改成：${turn.error.message}`} />}
-        <Text block size="xs" tone="soft" className="leading-5">{t`在群里只查不改。发之前先检查一遍，没有把握的不进群，放到`}<Jump to="/progress?show=owner">{t`等你`}</Jump>{t`里。主机器人默认不在群里说话，有人 @ 过它，那个群就会列在这里，由你打开。`}</Text>
+        <Text block size="xs" tone="soft" className="leading-5">{t`在群里只查不改。发之前先检查一遍，没有把握的不进群，放到`}<Jump to="/missions?at=owner">{t`等你`}</Jump>{t`里。主机器人默认不在群里说话，有人 @ 过它，那个群就会列在这里，由你打开。`}</Text>
       </Stack>
       <Stack className="gap-1">
         <Sec name={t`不让带出去的`}><Row title={t`你的网段`} note={t`草稿里出现这些网段的地址，就不发到群里。连着的设备自己的地址，不登记也认得。`} value={networks.length ? t`${networks.length} 个` : t`没有登记`} onOpen={() => setNet((was) => ({ n: was.n + 1, open: true }))} /></Sec>

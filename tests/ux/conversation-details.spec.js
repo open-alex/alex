@@ -1,5 +1,6 @@
 import { test, expect, capture } from "./fixture.js";
 import { within } from "./home.js";
+import { itemRow, part } from "./items.js";
 
 test.use({ entry: "domain", viewport: { width: 390, height: 844 } });
 
@@ -15,18 +16,19 @@ test("中文机器人档案和渠道只显示档位名称", async ({ page, reque
   expect(await page.locator("main").innerText()).not.toContain("workhorse");
 });
 
-test("推进记录属于全部事项，搜索框与标题分开", async ({ page, request }) => {
+test("推进记录在事项的进展里，搜索框与标题分开", async ({ page, request }) => {
   expect((await request.post("/api/v1/missions", { data: { title: "核对账单", goal: "核对账单" } })).ok()).toBeTruthy();
   for (const width of [390, 1440]) {
     await page.setViewportSize({ width, height: 844 });
     await page.goto("/results");
-    await page.getByRole("link", { name: "自动推进和等待的记录" }).click();
-    const search = page.getByRole("searchbox", { name: "搜索事项" });
+    const search = page.getByRole("searchbox", { name: "搜标题、编号、成果或原话" });
     await search.fill("账单");
-    await expect(page.locator("[data-mission-row]")).toHaveCount(1);
-    expect.soft(await page.locator('.ws-views [aria-current="page"]').allTextContents()).toEqual([expect.stringContaining("全部事项")]);
-    const title = await page.getByRole("heading", { name: /推进记录/ }).boundingBox();
+    await expect(itemRow(page)).toHaveCount(1);
+    await expect(page.getByRole("tab", { name: "全部", exact: true })).toHaveAttribute("aria-selected", "true");
+    const title = await page.getByRole("heading", { level: 1, name: "事项" }).boundingBox();
     expect.soft((await search.boundingBox()).y - title.y - title.height).toBeGreaterThanOrEqual(8);
+    await itemRow(page).getByRole("button").click();
+    await expect((await part(page, "进展")).getByText("执行记录")).toBeVisible();
     await capture(page, "records-" + width);
   }
 });

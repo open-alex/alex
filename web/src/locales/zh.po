@@ -7,11 +7,6 @@ msgstr ""
 "X-Generator: @lingui/cli\n"
 "Language: zh\n"
 
-#. placeholder {0}: waitTime(item.ask_at)
-#: src/components/OwnerList.tsx
-msgid " · {0} 仍无进展就问你"
-msgstr " · {0} 仍无进展就问你"
-
 #. placeholder {0}: commandSummary.failed
 #: src/components/chat/WorktreeDrawer.tsx
 msgid " / {0} 失败"
@@ -59,8 +54,9 @@ msgstr "，这里列出前 {MOST} 个，写几个字缩小范围"
 #: src/components/chat/WorktreeDrawer.tsx
 #: src/components/home/Side.tsx
 #: src/components/home/TaskPane.tsx
+#: src/components/items/Asks.tsx
+#: src/components/items/Tabs.tsx
 #: src/components/nodes/RepositoryView.tsx
-#: src/components/OwnerList.tsx
 #: src/pages/health/Board.tsx
 #: src/pages/ProjectPlaces.tsx
 #: src/pages/settings/market.tsx
@@ -69,6 +65,8 @@ msgstr "，这里列出前 {MOST} 个，写几个字缩小范围"
 msgid "、"
 msgstr "、"
 
+#: src/components/items/Next.tsx
+#: src/components/items/Tabs.tsx
 #: src/components/MilestoneEvidence.tsx
 msgid "；"
 msgstr "；"
@@ -151,7 +149,7 @@ msgstr "{0} · 已按新指令接手，原条件没有触发"
 #. placeholder {0}: ask.by
 #. placeholder {1}: ask.group
 #: src/components/home/Side.tsx
-#: src/components/OwnerList.tsx
+#: src/components/items/Asks.tsx
 msgid "{0} · 群「{1}」"
 msgstr "{0} · 群「{1}」"
 
@@ -167,20 +165,22 @@ msgstr "{0} · 默认"
 msgid "{0} / {1} 在线"
 msgstr "{0} / {1} 在线"
 
+#. placeholder {0}: standards.count
+#. placeholder {1}: standards.total
+#: src/components/items/Tabs.tsx
+msgid "{0} / {1} 条标准有证据"
+msgstr "{0} / {1} 条标准有证据"
+
 #. placeholder {0}: many(w.total_tokens)
 #. placeholder {0}: unit.word
 #: src/pages/health/Use.tsx
 msgid "{0} token"
 msgstr "{0} token"
 
-#. placeholder {0}: waitTime(item.live_at)
-#: src/components/OwnerList.tsx
-msgid "{0} 上线"
-msgstr "{0} 上线"
-
 #. placeholder {0}: list.length
+#. placeholder {0}: mission.tasks.length
 #. placeholder {0}: networks.length
-#. placeholder {0}: picked.length
+#: src/components/items/Tabs.tsx
 #: src/components/models/TierSheet.tsx
 #: src/pages/settings/botPicks.tsx
 #: src/pages/settings/groups.tsx
@@ -208,8 +208,8 @@ msgstr "{0} 个仓库 · {total} 个工作目录"
 msgid "{0} 个会话"
 msgstr "{0} 个会话"
 
-#. placeholder {0}: delivery.open_tasks
-#: src/pages/MissionsPage.tsx
+#. placeholder {0}: mission.delivery.open_tasks
+#: src/components/items/Tabs.tsx
 msgid "{0} 个子任务未完成"
 msgstr "{0} 个子任务未完成"
 
@@ -222,6 +222,11 @@ msgstr "{0} 个插件"
 #: src/components/chat/WorktreeDrawer.tsx
 msgid "{0} 个改动文件"
 msgstr "{0} 个改动文件"
+
+#. placeholder {0}: op.files.length
+#: src/components/items/Tabs.tsx
+msgid "{0} 个文件"
+msgstr "{0} 个文件"
 
 #. placeholder {0}: cat?.models?.length ?? 0
 #. placeholder {0}: h.Capabilities?.catalog?.models?.length ?? 0
@@ -247,8 +252,8 @@ msgstr "{0} 个附件"
 msgid "{0} 个项目共享"
 msgstr "{0} 个项目共享"
 
-#. placeholder {0}: waitTime(current.ask_at)
-#: src/pages/ProgressPage.tsx
+#. placeholder {0}: waitTime(op.ask_at)
+#: src/components/items/Next.tsx
 msgid "{0} 仍无进展就问你"
 msgstr "{0} 仍无进展就问你"
 
@@ -356,10 +361,22 @@ msgstr "{0} 小时"
 msgid "{0} 小时前"
 msgstr "{0} 小时前"
 
+#. placeholder {0}: v.commit.slice(0, 12)
+#. placeholder {1}: v.version ?? ""
+#: src/components/items/Tabs.tsx
+msgid "{0} 已上线 {1}"
+msgstr "{0} 已上线 {1}"
+
 #. placeholder {0}: waitTime(wait.last_at)
 #: src/components/chat/threadActivity.ts
 msgid "{0} 已唤醒 · 已回复"
 msgstr "{0} 已唤醒 · 已回复"
+
+#. placeholder {0}: v.commit.slice(0, 12)
+#. placeholder {1}: v.branch || t`目标分支`
+#: src/components/items/Tabs.tsx
+msgid "{0} 已进入 {1}"
+msgstr "{0} 已进入 {1}"
 
 #. placeholder {0}: pending.name
 #: src/components/nodes/PairNodeDialog.tsx
@@ -436,8 +453,8 @@ msgstr "{0} 条看不出是不是你写的，没有看"
 msgid "{0} 条记录"
 msgstr "{0} 条记录"
 
-#. placeholder {0}: delivery.unchecked
-#: src/pages/MissionsPage.tsx
+#. placeholder {0}: mission.delivery.unchecked
+#: src/components/items/Tabs.tsx
 msgid "{0} 条验收条件未勾选"
 msgstr "{0} 条验收条件未勾选"
 
@@ -445,6 +462,11 @@ msgstr "{0} 条验收条件未勾选"
 #: src/pages/settings/bot.tsx
 msgid "{0} 查还是改"
 msgstr "{0} 查还是改"
+
+#. placeholder {0}: history.length
+#: src/components/items/Tabs.tsx
+msgid "{0} 次"
+msgstr "{0} 次"
 
 #. placeholder {0}: s.unread
 #: src/components/MeetPortrait.tsx
@@ -589,7 +611,7 @@ msgid "{0}，Alex 归的"
 msgstr "{0}，Alex 归的"
 
 #. placeholder {0}: p.title
-#: src/components/results/ProductView.tsx
+#: src/components/items/Product.tsx
 msgid "{0}，改前"
 msgstr "{0}，改前"
 
@@ -615,7 +637,7 @@ msgid "{0}：{why}"
 msgstr "{0}：{why}"
 
 #. placeholder {0}: p.title
-#: src/components/results/ResultDetail.tsx
+#: src/components/items/Tabs.tsx
 msgid "{0}：已提交，没有上线记录"
 msgstr "{0}：已提交，没有上线记录"
 
@@ -624,13 +646,13 @@ msgstr "{0}：已提交，没有上线记录"
 msgid "{0}。只管浏览和选择，对话能改哪里的文件仍由它自己的权限决定。"
 msgstr "{0}。只管浏览和选择，对话能改哪里的文件仍由它自己的权限决定。"
 
-#. placeholder {0}: delivery?.unfinished ?? ""
-#: src/components/MissionReview.tsx
+#. placeholder {0}: delivery.unfinished
+#: src/components/items/useReview.ts
 msgid "{0}。等有了结果再确认做完。"
 msgstr "{0}。等有了结果再确认做完。"
 
 #. placeholder {0}: delivery?.leftover ?? ""
-#: src/components/MissionReview.tsx
+#: src/components/items/useReview.ts
 msgid "{0}。算做完以后它们留在设备上不动，不会检查也不会提交。"
 msgstr "{0}。算做完以后它们留在设备上不动，不会检查也不会提交。"
 
@@ -644,6 +666,12 @@ msgstr "{0}（点击查看 Diff）"
 msgid "{0}（默认）"
 msgstr "{0}（默认）"
 
+#. placeholder {0}: standards.count
+#. placeholder {1}: standards.total
+#: src/components/items/One.tsx
+msgid "{0}/{1}"
+msgstr "{0}/{1}"
+
 #. placeholder {0}: st.nodes_online
 #. placeholder {1}: st.nodes_total
 #: src/pages/OverviewPage.tsx
@@ -655,6 +683,12 @@ msgstr "{0}/{1} 台在线"
 #: src/components/shell/Frame.tsx
 msgid "{0}/{1} 台设备在线"
 msgstr "{0}/{1} 台设备在线"
+
+#. placeholder {0}: standards.count
+#. placeholder {1}: standards.total
+#: src/components/items/Tabs.tsx
+msgid "{0}/{1} 条有证据"
+msgstr "{0}/{1} 条有证据"
 
 #. placeholder {0}: lib.nodes.filter((n) => n.files || n.text).length
 #. placeholder {1}: lib.nodes.length
@@ -797,8 +831,8 @@ msgid "{diffSec} 秒前"
 msgstr "{diffSec} 秒前"
 
 #: src/components/shell/Tree.tsx
-msgid "{elsewhere} 件在「全部进度」里"
-msgstr "{elsewhere} 件在「全部进度」里"
+msgid "{elsewhere} 件在「事项」里"
+msgstr "{elsewhere} 件在「事项」里"
 
 #: src/pages/health/Patrol.tsx
 msgid "{events} 次 · {threads} 条对话"
@@ -878,6 +912,10 @@ msgstr "{minutes} 分钟"
 msgid "{ms} 毫秒"
 msgstr "{ms} 毫秒"
 
+#: src/lib/itemWords.ts
+msgid "{n} 个审批"
+msgstr "{n} 个审批"
+
 #: src/pages/settings/market.tsx
 msgid "{n} 个服务等你同意"
 msgstr "{n} 个服务等你同意"
@@ -890,9 +928,29 @@ msgstr "{n} 个模型"
 msgid "{n} 个资源文件"
 msgstr "{n} 个资源文件"
 
+#: src/components/items/useItemActs.ts
+msgid "{n} 件完成"
+msgstr "{n} 件完成"
+
+#: src/components/items/useItemActs.ts
+msgid "{n} 件归档了，可以恢复"
+msgstr "{n} 件归档了，可以恢复"
+
+#: src/components/items/useItemActs.ts
+msgid "{n} 件接着做"
+msgstr "{n} 件接着做"
+
+#: src/components/items/useItemActs.ts
+msgid "{n} 件放下了"
+msgstr "{n} 件放下了"
+
 #: src/pages/ProjectsPage.tsx
 msgid "{n} 件要处理"
 msgstr "{n} 件要处理"
+
+#: src/components/items/useItemActs.ts
+msgid "{n} 件重新打开了"
+msgstr "{n} 件重新打开了"
 
 #: src/review/main.tsx
 msgid "{n} 天"
@@ -901,6 +959,10 @@ msgstr "{n} 天"
 #: src/components/shell/Tree.tsx
 msgid "{n} 条"
 msgstr "{n} 条"
+
+#: src/lib/itemWords.ts
+msgid "{n} 样要你定"
+msgstr "{n} 样要你定"
 
 #: src/pages/knowledge/Sources.tsx
 msgid "{n} 次"
@@ -1187,11 +1249,6 @@ msgstr "「{0}」{text}"
 msgid "「{0}」不再列在这里"
 msgstr "「{0}」不再列在这里"
 
-#. placeholder {0}: at.title
-#: src/components/results/ResultDetail.tsx
-msgid "「{0}」哪里不对，直接说"
-msgstr "「{0}」哪里不对，直接说"
-
 #. placeholder {0}: now.name
 #. placeholder {1}: now.home
 #: src/pages/projects/Place.tsx
@@ -1229,17 +1286,21 @@ msgstr "「{0}」的目录现在都连不上，这条先不带目录。"
 msgid "「{0}」的配对命令失效了"
 msgstr "「{0}」的配对命令失效了"
 
+#. placeholder {0}: item.title
+#: src/components/items/One.tsx
+msgid "「{0}」要改：{words}"
+msgstr "「{0}」要改：{words}"
+
 #. placeholder {0}: pending.name
 #: src/components/nodes/PairNodeDialog.tsx
 msgid "「{0}」认下来了，正在等它连上"
 msgstr "「{0}」认下来了，正在等它连上"
 
-#. placeholder {0}: r.title
-#. placeholder {1}: at?.title ?? r.title
-#. placeholder {2}: wants!.trim()
-#: src/components/results/ResultDetail.tsx
-msgid "「{0}」里的「{1}」要改：{2}"
-msgstr "「{0}」里的「{1}」要改：{2}"
+#. placeholder {0}: item.title
+#. placeholder {1}: p.title
+#: src/components/items/One.tsx
+msgid "「{0}」里的「{1}」要改：{words}"
+msgstr "「{0}」里的「{1}」要改：{words}"
 
 #. placeholder {0}: p.Project
 #: src/pages/knowledge/records.ts
@@ -1254,6 +1315,10 @@ msgstr "「{0}」里的相关对话都会带上这一条。"
 #: src/components/shell/Tree.tsx
 msgid "「{name}」的更多操作"
 msgstr "「{name}」的更多操作"
+
+#: src/components/items/Tabs.tsx
+msgid "「{name}」要改的"
+msgstr "「{name}」要改的"
 
 #: src/components/chat/TakeOver.tsx
 msgid "「{node}」上的 Alex 版本太旧，更新后才能在网页里打开。"
@@ -1287,9 +1352,29 @@ msgstr "「{title}」"
 msgid "「{title}」先放着了"
 msgstr "「{title}」先放着了"
 
+#: src/components/items/useItemActs.ts
+msgid "「{title}」完成"
+msgstr "「{title}」完成"
+
+#: src/components/items/useItemActs.ts
+msgid "「{title}」归档了，可以恢复"
+msgstr "「{title}」归档了，可以恢复"
+
+#: src/components/items/useItemActs.ts
+msgid "「{title}」接着做"
+msgstr "「{title}」接着做"
+
+#: src/components/items/useItemActs.ts
+msgid "「{title}」放下了"
+msgstr "「{title}」放下了"
+
 #: src/components/topics/TopicBar.tsx
 msgid "「{title}」的更多操作"
 msgstr "「{title}」的更多操作"
+
+#: src/components/items/useItemActs.ts
+msgid "「{title}」重新打开了"
+msgstr "「{title}」重新打开了"
 
 #: src/pages/settings/assistant.tsx
 msgid "「不用办了」只划掉这一条，不会停任何任务"
@@ -1307,11 +1392,6 @@ msgstr "「自动」可能不问你就推送到当前仓库。想在动手前批
 #: src/pages/settings/groups.tsx
 msgid "@ 它就回答"
 msgstr "@ 它就回答"
-
-#. placeholder {0}: m.CurrentRevisionNo
-#: src/pages/MissionsPage.tsx
-msgid "/　第 {0} 版"
-msgstr "/　第 {0} 版"
 
 #: src/components/nodes/pairing.ts
 msgid "# 1. 先下载脚本到本地审查（脚本本身不含任何密钥）"
@@ -1342,10 +1422,6 @@ msgstr "## 发布前\n"
 "## 发布后\n"
 "\n"
 "验证服务状态并记录入口。"
-
-#: src/pages/MissionsPage.tsx
-msgid "＋ 关联对话"
-msgstr "＋ 关联对话"
 
 #: src/pages/health/Use.tsx
 msgid "0 表示不限额"
@@ -1407,6 +1483,10 @@ msgstr "Alex 助理"
 msgid "Alex 在这台"
 msgstr "Alex 在这台"
 
+#: src/components/items/Tabs.tsx
+msgid "Alex 已核对"
+msgstr "Alex 已核对"
+
 #. placeholder {0}: now.name
 #: src/components/topics/TopicMenu.tsx
 msgid "Alex 按内容归到了「{0}」。只影响列在哪里，不换目录和会话。"
@@ -1420,8 +1500,8 @@ msgstr "Alex 放在这里"
 msgid "Alex 替项目提交前，你就那处改动说过的话、你说之前那段回答的末尾和改到的文件名也会发去，看你是不是要先别提交。"
 msgstr "Alex 替项目提交前，你就那处改动说过的话、你说之前那段回答的末尾和改到的文件名也会发去，看你是不是要先别提交。"
 
+#: src/components/items/Product.tsx
 #: src/components/Products.tsx
-#: src/components/results/ResultDetail.tsx
 msgid "Alex 查到的"
 msgstr "Alex 查到的"
 
@@ -1490,7 +1570,7 @@ msgstr "HTTP（测试用）"
 msgid "Hub 和数据库"
 msgstr "Hub 和数据库"
 
-#: src/pages/MissionsPage.tsx
+#: src/components/items/Tabs.tsx
 msgid "Hub 未返回交付记录。"
 msgstr "Hub 未返回交付记录。"
 
@@ -1639,7 +1719,6 @@ msgid "三档有什么不同"
 msgstr "三档有什么不同"
 
 #: src/components/kit/page.tsx
-#: src/pages/ResultsPage.tsx
 msgid "上一件"
 msgstr "上一件"
 
@@ -1737,6 +1816,10 @@ msgstr "上次检查　{0}"
 msgid "上次检查 {0} · 新增 {1} 个"
 msgstr "上次检查 {0} · 新增 {1} 个"
 
+#: src/components/items/Tabs.tsx
+msgid "上次检查没有通过"
+msgstr "上次检查没有通过"
+
 #: src/components/nodes/NodeVersion.tsx
 msgid "上次没有重启成"
 msgstr "上次没有重启成"
@@ -1764,14 +1847,15 @@ msgstr "上次连上时，程序是 {at} 启动的"
 msgid "上移"
 msgstr "上移"
 
-#: src/components/results/ProductView.tsx
+#: src/components/items/One.tsx
+#: src/components/items/Product.tsx
 msgid "上线"
 msgstr "上线"
 
-#. placeholder {0}: p.version
-#: src/components/results/ProductView.tsx
-msgid "上线 {0}"
-msgstr "上线 {0}"
+#. placeholder {0}: waitTime(early)
+#: src/components/items/Tabs.tsx
+msgid "上线前写的，{0}"
+msgstr "上线前写的，{0}"
 
 #. placeholder {0}: waitTime(reply)
 #: src/lib/desk.ts
@@ -1782,7 +1866,7 @@ msgstr "上线前的回复 · {0}"
 msgid "上线检查中"
 msgstr "上线检查中"
 
-#: src/components/Continuation.tsx
+#: src/components/items/Rounds.tsx
 msgid "上轮还有内容要核对，正在等执行位置。"
 msgstr "上轮还有内容要核对，正在等执行位置。"
 
@@ -1791,7 +1875,6 @@ msgid "下一个等你处理的对话"
 msgstr "下一个等你处理的对话"
 
 #: src/components/kit/page.tsx
-#: src/pages/ResultsPage.tsx
 msgid "下一件"
 msgstr "下一件"
 
@@ -1799,12 +1882,11 @@ msgstr "下一件"
 msgid "下一句只发给主会话，可在下方换执行器、模型和权限"
 msgstr "下一句只发给主会话，可在下方换执行器、模型和权限"
 
-#. placeholder {0}: m.Ledger.next_action
-#: src/pages/MissionsPage.tsx
-msgid "下一步　{0}"
-msgstr "下一步　{0}"
+#: src/components/items/Tabs.tsx
+msgid "下一步"
+msgstr "下一步"
 
-#: src/pages/MissionsPage.tsx
+#: src/components/items/Dialogs.tsx
 msgid "下一步指令"
 msgstr "下一步指令"
 
@@ -1839,9 +1921,7 @@ msgstr "下次 {next}"
 msgid "下次最早 {0}"
 msgstr "下次最早 {0}"
 
-#. placeholder {0}: waitTime(item.next_check)
 #. placeholder {0}: waitTime(w.next_at)
-#: src/components/OwnerList.tsx
 #: src/components/WaitContext.tsx
 msgid "下次检查 {0}"
 msgstr "下次检查 {0}"
@@ -1859,10 +1939,10 @@ msgstr "下移"
 
 #: src/components/chat/DeviceFile.tsx
 #: src/components/chat/MediaAttachments.tsx
+#: src/components/items/Product.tsx
 #: src/components/nodes/NodeUpgrade.tsx
 #: src/components/preview/FilePreview.tsx
 #: src/components/Products.tsx
-#: src/components/results/ProductView.tsx
 msgid "下载"
 msgstr "下载"
 
@@ -2015,7 +2095,7 @@ msgid "不是一件事"
 msgstr "不是一件事"
 
 #: src/components/home/NoNeed.tsx
-#: src/components/OwnerList.tsx
+#: src/components/items/Next.tsx
 msgid "不用了"
 msgstr "不用了"
 
@@ -2057,7 +2137,7 @@ msgstr "不管什么"
 
 #: src/components/home/Sending.tsx
 #: src/components/home/Side.tsx
-#: src/components/OwnerList.tsx
+#: src/components/items/Asks.tsx
 msgid "不管它了"
 msgstr "不管它了"
 
@@ -2081,12 +2161,15 @@ msgstr "不能接"
 msgid "不能撤销。这一条和旧版本都会清掉，之后也搜不到。原对话和已有备份里可能还有。"
 msgstr "不能撤销。这一条和旧版本都会清掉，之后也搜不到。原对话和已有备份里可能还有。"
 
+#: src/components/items/One.tsx
 #: src/components/Products.tsx
-#: src/components/results/ResultDetail.tsx
-#: src/components/results/ResultRow.tsx
 #: src/pages/settings/personal.tsx
 msgid "不要了"
 msgstr "不要了"
+
+#: src/lib/items.ts
+msgid "不要了的和归档的，可以恢复"
+msgstr "不要了的和归档的，可以恢复"
 
 #: src/pages/settings/groups.tsx
 msgid "不让带出去的"
@@ -2274,6 +2357,7 @@ msgid "之前用的副本没有文件差异"
 msgstr "之前用的副本没有文件差异"
 
 #: src/components/home/DeskNote.tsx
+#: src/components/items/Tabs.tsx
 msgid "之前的说法"
 msgstr "之前的说法"
 
@@ -2312,25 +2396,16 @@ msgstr "事实"
 
 #: src/components/shell/pages.ts
 #: src/pages/health/Use.tsx
-#: src/pages/MissionsPage.tsx
+#: src/pages/ItemsPage.tsx
 #: src/pages/projects/Work.tsx
-#: src/pages/ResultsPage.tsx
 msgid "事项"
 msgstr "事项"
 
-#: src/components/shell/pages.ts
-msgid "事项 · 进度概览"
-msgstr "事项 · 进度概览"
-
-#: src/pages/MissionsPage.tsx
+#: src/components/items/One.tsx
 msgid "事项内容"
 msgstr "事项内容"
 
-#: src/pages/MissionsPage.tsx
-msgid "事项加载失败，请检查链接或选择其他事项。"
-msgstr "事项加载失败，请检查链接或选择其他事项。"
-
-#: src/components/results/ResultDetail.tsx
+#: src/components/items/Dialogs.tsx
 #: src/pages/settings/personal.tsx
 msgid "事项名称"
 msgstr "事项名称"
@@ -2339,17 +2414,9 @@ msgstr "事项名称"
 msgid "事项和对话"
 msgstr "事项和对话"
 
-#: src/pages/MissionsPage.tsx
-msgid "事项已结束"
-msgstr "事项已结束"
-
 #: src/components/MissionActions.tsx
 msgid "事项标题"
 msgstr "事项标题"
-
-#: src/pages/WorkHeader.tsx
-msgid "事项视图"
-msgstr "事项视图"
 
 #: src/pages/settings/notice.tsx
 msgid "事项等我确认完成"
@@ -2358,7 +2425,6 @@ msgstr "事项等我确认完成"
 #: src/components/home/AnswerRow.tsx
 #: src/components/home/Side.tsx
 #: src/components/home/TaskPane.tsx
-#: src/components/OwnerList.tsx
 msgid "事项详情"
 msgstr "事项详情"
 
@@ -2379,13 +2445,18 @@ msgstr "互相认识"
 msgid "五"
 msgstr "五"
 
-#: src/pages/MissionsPage.tsx
+#: src/components/items/Tabs.tsx
 msgid "交付核验"
 msgstr "交付核验"
 
 #: src/components/shell/pages.ts
 msgid "交付物"
 msgstr "交付物"
+
+#: src/components/items/Dialogs.tsx
+#: src/components/items/Tabs.tsx
+msgid "交代下一步"
+msgstr "交代下一步"
 
 #: src/components/chat/WorktreeDrawer.tsx
 msgid "交接来源"
@@ -2420,7 +2491,7 @@ msgstr "交谈中"
 msgid "交还给 Alex"
 msgstr "交还给 Alex"
 
-#: src/components/results/ResultRow.tsx
+#: src/components/items/kinds.ts
 msgid "产物"
 msgstr "产物"
 
@@ -2554,11 +2625,11 @@ msgstr "今天用了 {0} 次，还有 {1} 条没看。读了 {2} token，写了 
 msgid "仍是私密，只有你查得到"
 msgstr "仍是私密，只有你查得到"
 
-#: src/components/Continuation.tsx
+#: src/components/items/Rounds.tsx
 msgid "仍有内容待核对"
 msgstr "仍有内容待核对"
 
-#: src/components/results/ResultDetail.tsx
+#: src/components/items/Tabs.tsx
 msgid "仍有完成标准缺少证据"
 msgstr "仍有完成标准缺少证据"
 
@@ -2653,10 +2724,6 @@ msgstr "从哪里跟 Alex 说话，和它把活派给谁。"
 msgid "从域名登录着，就是你本人"
 msgstr "从域名登录着，就是你本人"
 
-#: src/pages/MissionsPage.tsx
-msgid "从对话中关联"
-msgstr "从对话中关联"
-
 #: src/pages/knowledge/dialogs.tsx
 msgid "从对话和成果里写成的每一条，采用的、忽略的都在。"
 msgstr "从对话和成果里写成的每一条，采用的、忽略的都在。"
@@ -2679,6 +2746,10 @@ msgstr "从已有主机拷贝"
 #: src/pages/knowledge/records.ts
 msgid "从成果提取"
 msgstr "从成果提取"
+
+#: src/components/items/One.tsx
+msgid "从清单里拿走，可以恢复"
+msgstr "从清单里拿走，可以恢复"
 
 #: src/components/OwnerAsk.tsx
 msgid "从现在开始计算。期间如果条件满足，会自动继续。"
@@ -2736,7 +2807,8 @@ msgstr "仓库分组"
 msgid "仓库的默认分支"
 msgstr "仓库的默认分支"
 
-#: src/components/results/ResultRow.tsx
+#: src/components/items/kinds.ts
+#: src/pages/ItemsPage.tsx
 msgid "代码"
 msgstr "代码"
 
@@ -2800,10 +2872,6 @@ msgstr "任何拿到链接的人都能免登录标注，昵称未经验证。只
 #: src/review/main.tsx
 msgid "任何拿到链接的人都能免登录阅读这一版，无法留言或查看其他版本。"
 msgstr "任何拿到链接的人都能免登录阅读这一版，无法留言或查看其他版本。"
-
-#: src/pages/MissionsPage.tsx
-msgid "任务"
-msgstr "任务"
 
 #: src/pages/health/model.ts
 msgid "任务可能变慢"
@@ -2948,9 +3016,17 @@ msgstr "会话首条命中"
 msgid "会跳过已移除的"
 msgstr "会跳过已移除的"
 
-#: src/components/results/ResultDetail.tsx
+#: src/components/items/Tabs.tsx
 msgid "会送到做它的那条对话，接着改"
 msgstr "会送到做它的那条对话，接着改"
+
+#: src/components/items/One.tsx
+msgid "会送到做它的那条对话，接着改。"
+msgstr "会送到做它的那条对话，接着改。"
+
+#: src/components/items/One.tsx
+msgid "会送到正在做它的那条对话，它接着照新的做。"
+msgstr "会送到正在做它的那条对话，它接着照新的做。"
 
 #: src/pages/settings/assistant.tsx
 msgid "传一张"
@@ -3047,6 +3123,12 @@ msgstr "你在飞书里取消了。"
 msgid "你好，我是 {0}。"
 msgstr "你好，我是 {0}。"
 
+#. placeholder {0}: r.checked.length
+#. placeholder {1}: r.criteria.length
+#: src/components/items/Tabs.tsx
+msgid "你已核对 {0} / {1}"
+msgstr "你已核对 {0} / {1}"
+
 #: src/components/OwnerAsk.tsx
 msgid "你希望怎么做"
 msgstr "你希望怎么做"
@@ -3101,6 +3183,10 @@ msgstr "你是这么说的"
 msgid "你本人"
 msgstr "你本人"
 
+#: src/components/items/Tabs.tsx
+msgid "你核对过"
+msgstr "你核对过"
+
 #: src/pages/knowledge/Sources.tsx
 msgid "你核对过原文、收录下来的飞书内容。原文撤回、修改或过期以后，这里的也会失效。"
 msgstr "你核对过原文、收录下来的飞书内容。原文撤回、修改或过期以后，这里的也会失效。"
@@ -3116,6 +3202,10 @@ msgstr "你没批准"
 #: src/components/home/Steps.tsx
 msgid "你没批准，没有执行"
 msgstr "你没批准，没有执行"
+
+#: src/components/items/Next.tsx
+msgid "你没提过它，就当已经完成。看过可以确认一下，不对就退回去改。"
+msgstr "你没提过它，就当已经完成。看过可以确认一下，不对就退回去改。"
 
 #: src/components/OwnerList.tsx
 msgid "你登录用的邮箱"
@@ -3172,6 +3262,10 @@ msgstr "你的飞书账号（OpenID）"
 msgid "你确认了，但飞书还没给这些：{left}。过一会儿再看，还缺就到飞书开发者后台加。"
 msgstr "你确认了，但飞书还没给这些：{left}。过一会儿再看，还缺就到飞书开发者后台加。"
 
+#: src/lib/items.ts
+msgid "你确认过的，和没再提起的"
+msgstr "你确认过的，和没再提起的"
+
 #. placeholder {0}: elapsed(away.from, Date.parse(away.to))
 #: src/components/home/AwayLine.tsx
 msgid "你离开的 {0}：{counts}"
@@ -3199,13 +3293,17 @@ msgstr "你自己的对话里生效，网页和飞书私聊都算。独立进程
 msgid "你自己的所有对话"
 msgstr "你自己的所有对话"
 
+#: src/lib/itemWords.ts
+msgid "你要的这一样，回复里没有交代"
+msgstr "你要的这一样，回复里没有交代"
+
 #: src/components/models/modelUtils.ts
 msgid "你许可了「完全放开」：选这一档时，它不受目录限制。"
 msgstr "你许可了「完全放开」：选这一档时，它不受目录限制。"
 
 #: src/components/chat/Talk.tsx
 #: src/components/home/SaidRow.tsx
-#: src/components/results/ResultDetail.tsx
+#: src/components/items/Tabs.tsx
 #: src/components/WaitContext.tsx
 msgid "你说的"
 msgstr "你说的"
@@ -3223,6 +3321,10 @@ msgstr "你说的：「{0}」"
 #: src/pages/settings/judge.tsx
 msgid "你说的这句，设备的名字和标签、项目的名字，加上最近 8 条对话的标题和最后一问一答（各取开头 160 字）"
 msgstr "你说的这句，设备的名字和标签、项目的名字，加上最近 8 条对话的标题和最后一问一答（各取开头 160 字）"
+
+#: src/components/items/Next.tsx
+msgid "你说过不要了"
+msgstr "你说过不要了"
 
 #: src/components/topics/TopicBar.tsx
 msgid "你还没有在这件事里说过话"
@@ -3260,7 +3362,7 @@ msgstr "使用自定义: {id}"
 msgid "使用范围"
 msgstr "使用范围"
 
-#: src/pages/ProgressPage.tsx
+#: src/components/items/Dialogs.tsx
 msgid "例如 main 或 origin/main"
 msgstr "例如 main 或 origin/main"
 
@@ -3276,7 +3378,7 @@ msgstr "例如，个人学习"
 msgid "例如，使用中文。交付时列出验证证据和未完成项。"
 msgstr "例如，使用中文。交付时列出验证证据和未完成项。"
 
-#: src/pages/MissionsPage.tsx
+#: src/components/items/Dialogs.tsx
 msgid "例如，复测上次失败的一步，给出结果和证据。"
 msgstr "例如，复测上次失败的一步，给出结果和证据。"
 
@@ -3288,7 +3390,7 @@ msgstr "例如，换设备后能接着上轮回答"
 msgid "例如，改用已发布的版本核对，先把差异告诉我。"
 msgstr "例如，改用已发布的版本核对，先把差异告诉我。"
 
-#: src/pages/ProgressPage.tsx
+#: src/components/items/Dialogs.tsx
 msgid "例如，验证新版本的手机界面并回报结果。"
 msgstr "例如，验证新版本的手机界面并回报结果。"
 
@@ -3321,10 +3423,10 @@ msgstr "依据"
 msgid "便宜快速"
 msgstr "便宜快速"
 
+#: src/components/items/Dialogs.tsx
 #: src/components/models/ModelDefaults.tsx
 #: src/components/nodes/NodeCapacity.tsx
 #: src/components/nodes/NodeForms.tsx
-#: src/components/results/ResultDetail.tsx
 #: src/components/TriggerDrawer.tsx
 #: src/pages/health/Use.tsx
 #: src/pages/knowledge/dialogs.tsx
@@ -3365,7 +3467,7 @@ msgstr "保存并启用"
 msgid "保存并恢复"
 msgstr "保存并恢复"
 
-#: src/pages/MissionsPage.tsx
+#: src/components/items/Dialogs.tsx
 #: src/pages/projects/Work.tsx
 msgid "保存归属"
 msgstr "保存归属"
@@ -3378,7 +3480,7 @@ msgstr "保存扩展草稿"
 msgid "保存技能草稿"
 msgstr "保存技能草稿"
 
-#: src/pages/MissionsPage.tsx
+#: src/components/items/Dialogs.tsx
 msgid "保存新版本"
 msgstr "保存新版本"
 
@@ -3443,7 +3545,7 @@ msgstr "保留 {0} 天"
 msgid "保留原对话。保存后可从事项继续执行，不会自动发送消息。"
 msgstr "保留原对话。保存后可从事项继续执行，不会自动发送消息。"
 
-#: src/pages/MissionsPage.tsx
+#: src/components/items/Dialogs.tsx
 msgid "保留原目标和约束。保存新版本后需要重新确认验收条件。"
 msgstr "保留原目标和约束。保存新版本后需要重新确认验收条件。"
 
@@ -3468,16 +3570,15 @@ msgstr "修改"
 msgid "修订事项记录"
 msgstr "修订事项记录"
 
-#. placeholder {0}: revs.length
-#: src/pages/MissionsPage.tsx
-msgid "修订历史 ({0})"
-msgstr "修订历史 ({0})"
+#: src/components/items/Dialogs.tsx
+msgid "修订历史"
+msgstr "修订历史"
 
-#: src/pages/MissionsPage.tsx
+#: src/components/items/Dialogs.tsx
 msgid "修订原因"
 msgstr "修订原因"
 
-#: src/pages/MissionsPage.tsx
+#: src/components/items/Dialogs.tsx
 msgid "修订后的目标描述"
 msgstr "修订后的目标描述"
 
@@ -3535,18 +3636,36 @@ msgstr "偏好候选和记忆在知识库里确认、修改和忘记"
 msgid "做不到，按这个来"
 msgstr "做不到，按这个来"
 
+#. placeholder {0}: elapsed(op.since, now)
+#: src/components/items/Next.tsx
+msgid "做了 {0}"
+msgstr "做了 {0}"
+
 #: src/components/chat/WorktreeDrawer.tsx
-#: src/components/results/ResultDetail.tsx
+#: src/components/items/Product.tsx
 msgid "做出了什么"
 msgstr "做出了什么"
 
-#: src/pages/ProgressPage.tsx
-msgid "做出来的"
-msgstr "做出来的"
+#: src/components/items/Next.tsx
+msgid "做出来了，有一处没验证"
+msgstr "做出来了，有一处没验证"
 
-#: src/pages/MissionsPage.tsx
-msgid "做出来的事项"
-msgstr "做出来的事项"
+#: src/components/items/Next.tsx
+#: src/lib/items.ts
+msgid "做出来了，等你看过"
+msgstr "做出来了，等你看过"
+
+#: src/components/items/Gallery.tsx
+msgid "做出来的网页、图片、代码和结论会列在这里。"
+msgstr "做出来的网页、图片、代码和结论会列在这里。"
+
+#: src/components/items/Next.tsx
+msgid "做出来的都在，交付还差一步。"
+msgstr "做出来的都在，交付还差一步。"
+
+#: src/components/items/Next.tsx
+msgid "做到一半的改动都在，可以接着做。"
+msgstr "做到一半的改动都在，可以接着做。"
 
 #: src/components/Products.tsx
 msgid "做好了"
@@ -3563,10 +3682,12 @@ msgstr "做完 {0} 件"
 
 #: src/components/home/DoingRow.tsx
 #: src/components/home/ReportRow.tsx
-#: src/components/results/ResultRow.tsx
-#: src/pages/ResultsPage.tsx
 msgid "做完了"
 msgstr "做完了"
+
+#: src/components/items/Next.tsx
+msgid "做完了，没有单独确认"
+msgstr "做完了，没有单独确认"
 
 #: src/pages/AutomationsPage.tsx
 msgid "做完发到飞书私聊"
@@ -3579,10 +3700,6 @@ msgstr "做完后"
 #: src/pages/AutomationsPage.tsx
 msgid "做完告诉你"
 msgstr "做完告诉你"
-
-#: src/components/OwnerList.tsx
-msgid "做完就自动开始"
-msgstr "做完就自动开始"
 
 #: src/pages/knowledge/records.ts
 #: src/pages/knowledge/Sources.tsx
@@ -3604,6 +3721,7 @@ msgstr "做的时候用表情示意，做完发一张卡片。"
 #: src/components/chat/Talk.tsx
 #: src/components/home/Side.tsx
 #: src/components/home/TaskCard.tsx
+#: src/components/items/Next.tsx
 msgid "停下"
 msgstr "停下"
 
@@ -3659,7 +3777,7 @@ msgstr "停止执行"
 
 #: src/components/chat/Matter.tsx
 #: src/components/home/Side.tsx
-#: src/components/OwnerList.tsx
+#: src/components/items/Next.tsx
 msgid "停止检查"
 msgstr "停止检查"
 
@@ -3671,7 +3789,7 @@ msgstr "停止监听"
 msgid "停止监听或解绑以后，其他档案绑定的机器人也一起断开。"
 msgstr "停止监听或解绑以后，其他档案绑定的机器人也一起断开。"
 
-#: src/components/Continuation.tsx
+#: src/components/items/Rounds.tsx
 msgid "停止自动推进"
 msgstr "停止自动推进"
 
@@ -3807,6 +3925,10 @@ msgstr "先放着"
 msgid "先放着，连上就发"
 msgstr "先放着，连上就发"
 
+#: src/components/items/Tabs.tsx
+msgid "先核对上一步的结果"
+msgstr "先核对上一步的结果"
+
 #: src/pages/settings/personal.tsx
 msgid "先核对账号和范围，核对时不读取消息。"
 msgstr "先核对账号和范围，核对时不读取消息。"
@@ -3869,17 +3991,30 @@ msgstr "全群静默"
 msgid "全选"
 msgstr "全选"
 
+#. placeholder {0}: items.length
 #. placeholder {0}: keys.length
+#. placeholder {0}: may.length
 #: src/components/home/DeskActions.tsx
+#: src/components/items/Batch.tsx
+#: src/components/items/ItemList.tsx
 msgid "全选 {0} 件"
 msgstr "全选 {0} 件"
+
+#: src/components/items/ItemList.tsx
+msgid "全选{name}"
+msgstr "全选{name}"
 
 #: src/components/nodes/RepositoryImport.tsx
 msgid "全选可导入仓库"
 msgstr "全选可导入仓库"
 
+#: src/components/items/Batch.tsx
+msgid "全选这里的"
+msgstr "全选这里的"
+
 #: src/components/nodes/RepositoryView.tsx
 #: src/components/shell/Tree.tsx
+#: src/pages/ItemsPage.tsx
 #: src/pages/NodesPage.tsx
 #: src/pages/projects/Work.tsx
 #: src/pages/settings/executors.tsx
@@ -3891,8 +4026,6 @@ msgid "全部 {all}"
 msgstr "全部 {all}"
 
 #: src/components/shell/pages.ts
-#: src/pages/ResultsPage.tsx
-#: src/pages/WorkHeader.tsx
 msgid "全部事项"
 msgstr "全部事项"
 
@@ -3939,6 +4072,10 @@ msgstr "全部展开"
 msgid "全部恢复"
 msgstr "全部恢复"
 
+#: src/pages/ItemsPage.tsx
+msgid "全部成果"
+msgstr "全部成果"
+
 #: src/components/models/CatalogDialog.tsx
 msgid "全部执行器"
 msgstr "全部执行器"
@@ -3967,8 +4104,8 @@ msgstr "全部来源"
 msgid "全部核对通过"
 msgstr "全部核对通过"
 
+#: src/pages/ItemsPage.tsx
 #: src/pages/knowledge/dialogs.tsx
-#: src/pages/MissionsPage.tsx
 #: src/pages/settings/capability.tsx
 msgid "全部状态"
 msgstr "全部状态"
@@ -4006,6 +4143,7 @@ msgstr "全部设备刷新"
 msgid "全部进度"
 msgstr "全部进度"
 
+#: src/pages/ItemsPage.tsx
 #: src/pages/knowledge/Library.tsx
 #: src/pages/ProjectsPage.tsx
 msgid "全部项目"
@@ -4117,16 +4255,16 @@ msgstr "关联事项"
 msgid "关联依据 · {0}"
 msgstr "关联依据 · {0}"
 
-#. placeholder {0}: threads.length
-#: src/pages/MissionsPage.tsx
-msgid "关联对话 · {0}"
-msgstr "关联对话 · {0}"
+#: src/components/items/One.tsx
+#: src/components/items/Tabs.tsx
+msgid "关联对话"
+msgstr "关联对话"
 
 #: src/pages/projects/Work.tsx
 msgid "关联已有事项"
 msgstr "关联已有事项"
 
-#: src/pages/MissionsPage.tsx
+#: src/components/items/Dialogs.tsx
 msgid "关联已有对话"
 msgstr "关联已有对话"
 
@@ -4134,9 +4272,9 @@ msgstr "关联已有对话"
 msgid "关联的仓库和目录也过去"
 msgstr "关联的仓库和目录也过去"
 
-#: src/pages/MissionsPage.tsx
-msgid "关联项目"
-msgstr "关联项目"
+#: src/components/items/Tabs.tsx
+msgid "关键文件"
+msgstr "关键文件"
 
 #: src/components/chat/DeviceFile.tsx
 #: src/components/chat/FlowDialog.tsx
@@ -4223,7 +4361,6 @@ msgstr "其中 1 个位置留给你刚说的话"
 #: src/components/home/TaskPane.tsx
 #: src/components/MeetPortrait.tsx
 #: src/pages/health/Use.tsx
-#: src/pages/ProgressPage.tsx
 msgid "其他"
 msgstr "其他"
 
@@ -4231,6 +4368,8 @@ msgstr "其他"
 msgid "其他…"
 msgstr "其他…"
 
+#: src/components/items/Asks.tsx
+#: src/components/items/Next.tsx
 #: src/pages/knowledge/Wishes.tsx
 msgid "其他处理"
 msgstr "其他处理"
@@ -4257,7 +4396,7 @@ msgid "其他设备最高"
 msgstr "其他设备最高"
 
 #. placeholder {0}: files.length - shown.length
-#: src/components/results/ProductView.tsx
+#: src/components/items/Product.tsx
 msgid "其余 {0} 个文件"
 msgstr "其余 {0} 个文件"
 
@@ -4361,9 +4500,9 @@ msgstr "再看 {0} 次"
 msgid "再看 {0} 版"
 msgstr "再看 {0} 版"
 
-#: src/pages/ResultsPage.tsx
-msgid "再看一些"
-msgstr "再看一些"
+#: src/components/items/Tabs.tsx
+msgid "再看更早的"
+msgstr "再看更早的"
 
 #: src/components/OwnerList.tsx
 msgid "再等多久"
@@ -4453,11 +4592,6 @@ msgstr "最近上线前快照"
 msgid "最近启动"
 msgstr "最近启动"
 
-#. placeholder {0}: last.reply_message_id && last.status === "done" ? t`有结果` : stateName(last.status)
-#: src/pages/MissionsPage.tsx
-msgid "最近执行 · {0}"
-msgstr "最近执行 · {0}"
-
 #. placeholder {0}: date(c.LastCheck)
 #. placeholder {1}: c.CheckedRecords
 #: src/pages/settings/personal.tsx
@@ -4472,6 +4606,10 @@ msgstr "最近用过"
 #: src/pages/SettingsPage.tsx
 msgid "最近的判断"
 msgstr "最近的判断"
+
+#: src/components/items/Tabs.tsx
+msgid "最近的回复"
+msgstr "最近的回复"
 
 #: src/components/nodes/DeviceDetail.tsx
 #: src/pages/projects/Work.tsx
@@ -4503,10 +4641,6 @@ msgstr "最高 (max)"
 #: src/pages/NewDirectory.tsx
 msgid "写上项目名称，目录就跟着它叫"
 msgstr "写上项目名称，目录就跟着它叫"
-
-#: src/pages/MissionsPage.tsx
-msgid "写下目标，关联已有对话或发起新对话。每次执行的结果都能回到这里，最后由你验收。"
-msgstr "写下目标，关联已有对话或发起新对话。每次执行的结果都能回到这里，最后由你验收。"
 
 #: src/pages/NewDirectory.tsx
 msgid "写代码时选"
@@ -4547,6 +4681,10 @@ msgstr "写成草稿"
 #: src/pages/knowledge/Library.tsx
 msgid "写成这一条所依据的那句回答"
 msgstr "写成这一条所依据的那句回答"
+
+#: src/components/items/Tabs.tsx
+msgid "写清要做什么，会送到做它的那条对话"
+msgstr "写清要做什么，会送到做它的那条对话"
 
 #: src/review/main.tsx
 msgid "写评论"
@@ -4590,6 +4728,15 @@ msgstr "几点"
 #: src/pages/settings/skills.tsx
 msgid "出现不支持的目录"
 msgstr "出现不支持的目录"
+
+#. placeholder {0}: item.desk.source
+#: src/components/items/Next.tsx
+msgid "出自「{0}」"
+msgstr "出自「{0}」"
+
+#: src/components/items/Tabs.tsx
+msgid "出错"
+msgstr "出错"
 
 #: src/components/models/ExecSheet.tsx
 msgid "出错只停那台设备上的这一个执行器，别的照常"
@@ -4716,7 +4863,6 @@ msgstr "刚失败"
 
 #: src/components/home/TaskPane.tsx
 #: src/components/shell/pages.ts
-#: src/pages/ProgressPage.tsx
 msgid "刚完成"
 msgstr "刚完成"
 
@@ -4741,8 +4887,8 @@ msgstr "刚才那句没有换执行器。是想让 {name} 来做吗？"
 msgid "创建"
 msgstr "创建"
 
+#: src/components/items/Dialogs.tsx
 #: src/components/MissionActions.tsx
-#: src/pages/MissionsPage.tsx
 msgid "创建事项"
 msgstr "创建事项"
 
@@ -4879,7 +5025,7 @@ msgstr "到「仓库」页扫描设备"
 msgid "到了每日预算"
 msgstr "到了每日预算"
 
-#: src/components/Continuation.tsx
+#: src/components/items/Rounds.tsx
 msgid "到原对话答复"
 msgstr "到原对话答复"
 
@@ -4891,11 +5037,11 @@ msgstr "到复核日期了，核对一下现在还是不是这样"
 msgid "到对话里看过程"
 msgstr "到对话里看过程"
 
-#: src/pages/ProgressPage.tsx
+#: src/components/items/Dialogs.tsx
 msgid "到指定时间"
 msgstr "到指定时间"
 
-#: src/pages/ProgressPage.tsx
+#: src/components/items/Dialogs.tsx
 msgid "到时只查看和回答，不改文件"
 msgstr "到时只查看和回答，不改文件"
 
@@ -4930,7 +5076,6 @@ msgstr "到点提醒你，不花额度。"
 msgid "到点提醒你：{0}"
 msgstr "到点提醒你：{0}"
 
-#: src/components/OwnerList.tsx
 #: src/components/WaitContext.tsx
 msgid "到点自动继续"
 msgstr "到点自动继续"
@@ -4975,7 +5120,7 @@ msgstr "刷新目录"
 msgid "刷新讨论"
 msgstr "刷新讨论"
 
-#: src/pages/ProgressPage.tsx
+#: src/pages/ItemsPage.tsx
 msgid "刷新进度"
 msgstr "刷新进度"
 
@@ -4984,6 +5129,7 @@ msgid "刷新页面时还没发出去"
 msgstr "刷新页面时还没发出去"
 
 #: src/components/OwnerList.tsx
+#: src/lib/itemWords.ts
 msgid "前一件没做完，这一件还没开始"
 msgstr "前一件没做完，这一件还没开始"
 
@@ -4991,7 +5137,7 @@ msgstr "前一件没做完，这一件还没开始"
 msgid "前一句没送到，先停在这里"
 msgstr "前一句没送到，先停在这里"
 
-#: src/components/results/ResultRow.tsx
+#: src/components/items/kinds.ts
 msgid "前后对比"
 msgstr "前后对比"
 
@@ -5009,13 +5155,9 @@ msgstr "前提可能变了"
 msgid "前景色"
 msgstr "前景色"
 
-#: src/pages/ProgressPage.tsx
+#: src/components/items/Dialogs.tsx
 msgid "前置事项"
 msgstr "前置事项"
-
-#: src/pages/MissionsPage.tsx
-msgid "前置条件记录"
-msgstr "前置条件记录"
 
 #: src/components/home/Steps.tsx
 msgid "前面还有 {before} 步"
@@ -5257,21 +5399,20 @@ msgstr "卸载插件"
 msgid "历史对话"
 msgstr "历史对话"
 
-#: src/pages/MissionsPage.tsx
-msgid "历史对话与执行记录会保留。"
-msgstr "历史对话与执行记录会保留。"
-
 #: src/components/MeetPortrait.tsx
 msgid "历史来源"
 msgstr "历史来源"
 
+#: src/components/items/Dialogs.tsx
+#: src/components/items/One.tsx
+#: src/components/items/Tabs.tsx
 #: src/pages/knowledge/dialogs.tsx
 #: src/pages/knowledge/Library.tsx
 #: src/pages/settings/skills.tsx
 msgid "历史版本"
 msgstr "历史版本"
 
-#: src/components/Continuation.tsx
+#: src/components/items/Rounds.tsx
 msgid "历史记录"
 msgstr "历史记录"
 
@@ -5317,6 +5458,11 @@ msgstr "原因"
 msgid "原因（可选）"
 msgstr "原因（可选）"
 
+#: src/components/items/Dialogs.tsx
+#: src/components/items/One.tsx
+msgid "原始状态 JSON"
+msgstr "原始状态 JSON"
+
 #: src/components/chat/DeskTask.tsx
 #: src/components/WaitContext.tsx
 msgid "原对话"
@@ -5356,7 +5502,8 @@ msgstr "原目录 {theirs}"
 msgid "原计划"
 msgstr "原计划"
 
-#: src/pages/MissionsPage.tsx
+#: src/components/items/One.tsx
+#: src/components/items/Tabs.tsx
 msgid "原设备"
 msgstr "原设备"
 
@@ -5381,6 +5528,10 @@ msgstr "原问题"
 msgid "去「分类器」"
 msgstr "去「分类器」"
 
+#: src/pages/ItemsPage.tsx
+msgid "去交代一件事"
+msgstr "去交代一件事"
+
 #: src/pages/settings/market.tsx
 msgid "去启用"
 msgstr "去启用"
@@ -5389,9 +5540,13 @@ msgstr "去启用"
 msgid "去备份"
 msgstr "去备份"
 
-#: src/components/results/ResultDetail.tsx
+#: src/components/items/Next.tsx
 msgid "去安排"
 msgstr "去安排"
+
+#: src/components/items/Next.tsx
+msgid "去对话里答复"
+msgstr "去对话里答复"
 
 #: src/pages/settings/groups.tsx
 msgid "去开分类器"
@@ -5459,6 +5614,10 @@ msgstr "去设备"
 #: src/pages/settings/notice.tsx
 msgid "去连接"
 msgstr "去连接"
+
+#: src/components/items/Next.tsx
+msgid "去逐条核对"
+msgstr "去逐条核对"
 
 #: src/pages/knowledge/Sources.tsx
 msgid "去配一个"
@@ -5543,7 +5702,8 @@ msgstr "发起审批请求"
 
 #: src/components/chat/Composer.tsx
 #: src/components/chat/EditSaid.tsx
-#: src/components/results/ResultDetail.tsx
+#: src/components/items/Dialogs.tsx
+#: src/components/items/Tabs.tsx
 msgid "发送"
 msgstr "发送"
 
@@ -5579,6 +5739,7 @@ msgstr "取回了《{0}》"
 #: src/components/chat/WorktreeDrawer.tsx
 #: src/components/home/DeskActions.tsx
 #: src/components/home/DeskControls.tsx
+#: src/components/items/Dialogs.tsx
 #: src/components/kit/dialog.tsx
 #: src/components/MeetPortrait.tsx
 #: src/components/MissionActions.tsx
@@ -5594,7 +5755,6 @@ msgstr "取回了《{0}》"
 #: src/pages/health/Patrol.tsx
 #: src/pages/health/Use.tsx
 #: src/pages/knowledge/dialogs.tsx
-#: src/pages/ProgressPage.tsx
 #: src/pages/ProjectForm.tsx
 #: src/pages/projects/Place.tsx
 #: src/pages/projects/Recognize.tsx
@@ -5637,6 +5797,7 @@ msgstr "取消后不会在条件满足时自动开始，已有工作和记录会
 msgid "取消收录，保留原文"
 msgstr "取消收录，保留原文"
 
+#: src/components/items/Tabs.tsx
 #: src/components/MissionReview.tsx
 msgid "取消标记"
 msgstr "取消标记"
@@ -5645,6 +5806,11 @@ msgstr "取消标记"
 msgid "取消标记：{label}"
 msgstr "取消标记：{label}"
 
+#: src/components/items/Tabs.tsx
+msgid "取消标记：{text}"
+msgstr "取消标记：{text}"
+
+#: src/components/items/Next.tsx
 #: src/components/OwnerList.tsx
 msgid "取消等待"
 msgstr "取消等待"
@@ -5675,11 +5841,15 @@ msgstr "受管的 Claude 和 Pi 会收到下列资源的完整文本。总计最
 msgid "受管设备可按文件读取，也可单独允许将资源以只读文本交给模型。时间是技能放好的时间，不代表模型用过。技能库版本 {0}。"
 msgstr "受管设备可按文件读取，也可单独允许将资源以只读文本交给模型。时间是技能放好的时间，不代表模型用过。技能库版本 {0}。"
 
+#: src/components/items/Tabs.tsx
+msgid "受阻"
+msgstr "受阻"
+
 #: src/pages/settings/market.tsx
 msgid "变更"
 msgstr "变更"
 
-#: src/pages/ProgressPage.tsx
+#: src/components/items/Dialogs.tsx
 msgid "另一个事项做完"
 msgstr "另一个事项做完"
 
@@ -5769,7 +5939,7 @@ msgid "只去掉归类，文件和在跑的任务都保留"
 msgstr "只去掉归类，文件和在跑的任务都保留"
 
 #. placeholder {0}: new Date(until).toLocaleString(locale)
-#: src/components/Continuation.tsx
+#: src/components/items/Rounds.tsx
 msgid "只在 {0} 前安排下一轮。停止后，已写入的文件会保留。"
 msgstr "只在 {0} 前安排下一轮。停止后，已写入的文件会保留。"
 
@@ -5835,6 +6005,11 @@ msgstr "只想停一会儿，用「停止监听」就够了。解绑会断开连
 msgid "只想在终端里临时跑一下？"
 msgstr "只想在终端里临时跑一下？"
 
+#. placeholder {0}: names[view]
+#: src/pages/ItemsPage.tsx
+msgid "只找了「{0}」里的。"
+msgstr "只找了「{0}」里的。"
+
 #: src/pages/settings/skills.tsx
 msgid "只按文件读取。要允许发送只读文本，请撤销后重新启用。"
 msgstr "只按文件读取。要允许发送只读文本，请撤销后重新启用。"
@@ -5879,6 +6054,7 @@ msgstr "只改这条新对话，直到你换回来"
 msgid "只是不放进画像，记忆还在"
 msgstr "只是不放进画像，记忆还在"
 
+#: src/components/items/ItemList.tsx
 #: src/lib/desk.ts
 msgid "只是问答"
 msgstr "只是问答"
@@ -6038,7 +6214,7 @@ msgstr "只读一次仓库信息，不因此获得执行权限；定时更新时
 msgid "只读名称、来源和能不能导入，不连接服务，也不执行脚本。"
 msgstr "只读名称、来源和能不能导入，不连接服务，也不执行脚本。"
 
-#: src/pages/MissionsPage.tsx
+#: src/components/items/Dialogs.tsx
 msgid "只调整归属，不会启动任务或发送消息。"
 msgstr "只调整归属，不会启动任务或发送消息。"
 
@@ -6109,9 +6285,13 @@ msgstr "可以讲代码细节"
 msgid "可公开的摘要"
 msgstr "可公开的摘要"
 
-#: src/pages/MissionsPage.tsx
+#: src/components/items/Dialogs.tsx
 msgid "可关联对话"
 msgstr "可关联对话"
+
+#: src/components/items/Tabs.tsx
+msgid "可关联本人已有讨论，也可在推进时新建。"
+msgstr "可关联本人已有讨论，也可在推进时新建。"
 
 #: src/components/nodes/NodeUpgrade.tsx
 msgid "可在与总台相同的提交上运行 make build-releases，将匹配的程序放入总台的 releases 目录，再重新核对。"
@@ -6190,10 +6370,6 @@ msgstr "可访问"
 #: src/pages/settings/market.tsx
 msgid "可访问，没有清单"
 msgstr "可访问，没有清单"
-
-#: src/components/MissionActions.tsx
-msgid "可选"
-msgstr "可选"
 
 #: src/pages/settings/assistant.tsx
 msgid "可选 AGENTS.md、CLAUDE.md 或粘贴选段。文件只在浏览器读取，请移除凭据。"
@@ -6299,7 +6475,7 @@ msgstr "同一个名字记了不同的内容。没定之前，用最新的一条
 msgid "同一事项的对话算在一起"
 msgstr "同一事项的对话算在一起"
 
-#: src/components/results/ResultDetail.tsx
+#: src/components/items/Tabs.tsx
 msgid "同一条对话还做了"
 msgstr "同一条对话还做了"
 
@@ -6320,7 +6496,6 @@ msgid "同事拉进去的"
 msgstr "同事拉进去的"
 
 #: src/components/home/TaskPane.tsx
-#: src/components/OwnerList.tsx
 msgid "同名 {n} 条"
 msgstr "同名 {n} 条"
 
@@ -6331,10 +6506,6 @@ msgstr "同名但内容不同"
 #: src/pages/knowledge/records.ts
 msgid "同名内容冲突"
 msgstr "同名内容冲突"
-
-#: src/components/OwnerList.tsx
-msgid "同名的另外几条"
-msgstr "同名的另外几条"
 
 #: src/pages/knowledge/Wishes.tsx
 msgid "同意以后，群里的同事问到时 Alex 可以拿这段内容回答。现在只有你查得到。"
@@ -6454,6 +6625,10 @@ msgstr "后续在等这件事"
 #: src/components/WaitContext.tsx
 msgid "后续工作"
 msgstr "后续工作"
+
+#: src/components/items/Tabs.tsx
+msgid "后面在等它的"
+msgstr "后面在等它的"
 
 #: src/components/OwnerList.tsx
 msgid "后面的{names}在等它"
@@ -6588,12 +6763,12 @@ msgid "命令已在 {took} 内运行完成"
 msgstr "命令已在 {took} 内运行完成"
 
 #. placeholder {0}: r.commands_ok
-#: src/components/Continuation.tsx
+#: src/components/items/Rounds.tsx
 msgid "命令成功 {0} 次"
 msgstr "命令成功 {0} 次"
 
 #. placeholder {0}: r.commands_failed
-#: src/components/Continuation.tsx
+#: src/components/items/Rounds.tsx
 msgid "命令未成功 {0} 次"
 msgstr "命令未成功 {0} 次"
 
@@ -6645,6 +6820,10 @@ msgstr "和{0}共用说话方式"
 #: src/components/topics/TopicAdvice.tsx
 msgid "和《{title}》是同一件事吗？"
 msgstr "和《{title}》是同一件事吗？"
+
+#: src/components/items/Tabs.tsx
+msgid "和你的核对分开记"
+msgstr "和你的核对分开记"
 
 #: src/components/topics/TopicMenu.tsx
 msgid "和别的合成一件…"
@@ -6704,11 +6883,12 @@ msgstr "哪些设备能接"
 msgid "哪些项目在用"
 msgstr "哪些项目在用"
 
-#: src/components/results/ResultDetail.tsx
-msgid "哪里不对，直接说"
-msgstr "哪里不对，直接说"
+#: src/components/items/Tabs.tsx
+msgid "哪里不对"
+msgstr "哪里不对"
 
-#: src/components/results/ResultDetail.tsx
+#: src/components/items/One.tsx
+#: src/components/items/Tabs.tsx
 msgid "哪里要改"
 msgstr "哪里要改"
 
@@ -6735,7 +6915,7 @@ msgid "回到列表"
 msgstr "回到列表"
 
 #: src/components/chat/WebTerminal.tsx
-#: src/pages/MissionsPage.tsx
+#: src/components/items/Tabs.tsx
 #: src/review/main.tsx
 msgid "回到对话"
 msgstr "回到对话"
@@ -6749,6 +6929,7 @@ msgstr "回到总台"
 msgid "回到汇总"
 msgstr "回到汇总"
 
+#: src/pages/ItemsPage.tsx
 #: src/pages/settings/market.tsx
 msgid "回到清单"
 msgstr "回到清单"
@@ -6847,7 +7028,8 @@ msgid "图案 {i}"
 msgstr "图案 {i}"
 
 #: src/components/chat/MarkdownMessage.tsx
-#: src/components/results/ResultRow.tsx
+#: src/components/items/kinds.ts
+#: src/pages/ItemsPage.tsx
 msgid "图片"
 msgstr "图片"
 
@@ -6902,10 +7084,15 @@ msgstr "在你内网的另一台机器上"
 
 #: src/components/home/Side.tsx
 #: src/lib/desk.ts
+#: src/lib/items.ts
 #: src/pages/projects/states.ts
 #: src/pages/projects/Work.tsx
 msgid "在做"
 msgstr "在做"
+
+#: src/pages/ItemsPage.tsx
+msgid "在全部里找"
+msgstr "在全部里找"
 
 #: src/components/shell/useOutside.ts
 msgid "在别的工具里聊的，只能看"
@@ -6919,7 +7106,7 @@ msgstr "在副本里改"
 msgid "在副本里改，原目录保持不变"
 msgstr "在副本里改，原目录保持不变"
 
-#: src/pages/MissionsPage.tsx
+#: src/components/items/Dialogs.tsx
 msgid "在原对话中执行"
 msgstr "在原对话中执行"
 
@@ -6952,6 +7139,10 @@ msgstr "在哪台设备上"
 #: src/pages/projects/Place.tsx
 msgid "在哪里做"
 msgstr "在哪里做"
+
+#: src/pages/ItemsPage.tsx
+msgid "在对话里交代一件事，做的过程和结果都会列在这里。也可以先写下目标。"
+msgstr "在对话里交代一件事，做的过程和结果都会列在这里。也可以先写下目标。"
 
 #: src/components/shell/Tree.tsx
 msgid "在对话里找"
@@ -7009,6 +7200,10 @@ msgstr "在等{target}"
 #: src/pages/settings/judge.tsx
 msgid "在等你选"
 msgstr "在等你选"
+
+#: src/components/items/Next.tsx
+msgid "在等条件"
+msgstr "在等条件"
 
 #: src/components/chat/useAtWork.ts
 msgid "在等模型回应，{silence} 没有动静"
@@ -7070,10 +7265,6 @@ msgstr "在跑的任务照常做，开始换程序时才打断。现在取消，
 msgid "在跑的任务这时打断，能接着做的等设备连上后自动接着做。"
 msgstr "在跑的任务这时打断，能接着做的等设备连上后自动接着做。"
 
-#: src/pages/ResultsPage.tsx
-msgid "在路上"
-msgstr "在路上"
-
 #: src/components/nodes/PairNodeDialog.tsx
 msgid "在这个终端里前台运行，关掉终端就断开。之后随时可以在那里运行 alex node install 转成后台服务，不用重新配对。"
 msgstr "在这个终端里前台运行，关掉终端就断开。之后随时可以在那里运行 alex node install 转成后台服务，不用重新配对。"
@@ -7081,10 +7272,6 @@ msgstr "在这个终端里前台运行，关掉终端就断开。之后随时可
 #: src/components/nodes/DeviceDetail.tsx
 msgid "在这台设备上能做到哪一步"
 msgstr "在这台设备上能做到哪一步"
-
-#: src/components/results/ResultDetail.tsx
-msgid "在这里做的"
-msgstr "在这里做的"
 
 #: src/pages/ChatPage.tsx
 msgid "在这里打开"
@@ -7189,7 +7376,7 @@ msgstr "填入示例，预览后再发布"
 msgid "填写"
 msgstr "填写"
 
-#: src/pages/MissionsPage.tsx
+#: src/components/items/Tabs.tsx
 msgid "填写复验指令"
 msgstr "填写复验指令"
 
@@ -7224,6 +7411,7 @@ msgstr "备用模型"
 
 #: src/components/chat/MarkdownMessage.tsx
 #: src/components/home/Steps.tsx
+#: src/components/items/Product.tsx
 #: src/components/kit/parts.tsx
 #: src/review/main.tsx
 msgid "复制"
@@ -7338,6 +7526,10 @@ msgstr "失败"
 msgid "失败 {0}"
 msgstr "失败 {0}"
 
+#: src/lib/items.ts
+msgid "失败、断了，或者结果没核对"
+msgstr "失败、断了，或者结果没核对"
+
 #: src/pages/settings/assistant.tsx
 #: src/pages/SettingsPage.tsx
 msgid "头像"
@@ -7349,6 +7541,7 @@ msgid "好"
 msgstr "好"
 
 #: src/components/home/TaskPane.tsx
+#: src/components/items/Tabs.tsx
 #: src/components/Subtasks.tsx
 #: src/pages/ChatPage.tsx
 msgid "子任务"
@@ -7391,6 +7584,10 @@ msgstr "它会接着做。还有话就等它再问你，或者到对话里说。
 msgid "它做了什么，写在下面这几条对话里。"
 msgstr "它做了什么，写在下面这几条对话里。"
 
+#: src/pages/ItemsPage.tsx
+msgid "它可能已经收尾，或者不归你看。"
+msgstr "它可能已经收尾，或者不归你看。"
+
 #: src/pages/ChatPage.tsx
 msgid "它在等你批准，改了主意就直接说…"
 msgstr "它在等你批准，改了主意就直接说…"
@@ -7427,7 +7624,7 @@ msgstr "它照这两栏判断该不该回答。进群时用这一栏介绍自己
 msgid "它用同一份凭据接管原来的进程，不用重新配对。有任务在跑时不会打断，会先告诉你。"
 msgstr "它用同一份凭据接管原来的进程，不用重新配对。有任务在跑时不会打断，会先告诉你。"
 
-#: src/pages/MissionsPage.tsx
+#: src/components/items/Tabs.tsx
 msgid "它给了结果，没有另外检查过。你看过没问题，就点「验收并完成」。"
 msgstr "它给了结果，没有另外检查过。你看过没问题，就点「验收并完成」。"
 
@@ -7491,7 +7688,11 @@ msgstr "完全放开时，执行器可直接运行命令、读写账号能访问
 
 #: src/components/home/DeskActions.tsx
 #: src/components/home/Steps.tsx
+#: src/components/items/Batch.tsx
+#: src/components/items/Next.tsx
 #: src/components/nodes/PairNodeDialog.tsx
+#: src/lib/items.ts
+#: src/pages/ItemsPage.tsx
 #: src/pages/settings/feishuSetup.tsx
 msgid "完成"
 msgstr "完成"
@@ -7502,13 +7703,13 @@ msgctxt "事项状态"
 msgid "完成"
 msgstr "完成"
 
-#: src/pages/MissionsPage.tsx
-msgid "完成情况"
-msgstr "完成情况"
+#: src/components/items/Tabs.tsx
+msgid "完成标准"
+msgstr "完成标准"
 
-#. placeholder {0}: delivery.passed
-#. placeholder {1}: delivery.steps
-#: src/pages/MissionsPage.tsx
+#. placeholder {0}: mission.delivery.passed
+#. placeholder {1}: mission.delivery.steps
+#: src/components/items/Tabs.tsx
 msgid "完成清单 · {0}/{1}"
 msgstr "完成清单 · {0}/{1}"
 
@@ -7544,7 +7745,7 @@ msgstr "定了以后"
 msgid "定位 {0} 越线时刻"
 msgstr "定位 {0} 越线时刻"
 
-#: src/pages/MissionsPage.tsx
+#: src/components/items/Tabs.tsx
 msgid "定位回复"
 msgstr "定位回复"
 
@@ -7557,7 +7758,7 @@ msgid "定时"
 msgstr "定时"
 
 #: src/components/home/Side.tsx
-#: src/components/OwnerList.tsx
+#: src/components/items/Asks.tsx
 #: src/pages/AutomationsPage.tsx
 #: src/pages/health/model.ts
 #: src/pages/health/Use.tsx
@@ -7634,6 +7835,7 @@ msgid "对比度"
 msgstr "对比度"
 
 #: src/components/chat/TalkTop.tsx
+#: src/components/items/Tabs.tsx
 #: src/components/nodes/OutsideTalk.tsx
 #: src/components/shell/pages.ts
 #: src/components/shell/Phone.tsx
@@ -7649,6 +7851,10 @@ msgstr "对话"
 #: src/pages/projects/Setup.tsx
 msgid "对话、事项和仓库都转过去，合并以后不能一键拆开"
 msgstr "对话、事项和仓库都转过去，合并以后不能一键拆开"
+
+#: src/components/items/One.tsx
+msgid "对话与来源"
+msgstr "对话与来源"
 
 #: src/pages/ChatPage.tsx
 msgid "对话加载失败，请检查链接或重试。"
@@ -7775,7 +7981,7 @@ msgstr "小时"
 msgid "少"
 msgstr "少"
 
-#: src/pages/MissionsPage.tsx
+#: src/components/items/Tabs.tsx
 msgid "尚无执行记录。"
 msgstr "尚无执行记录。"
 
@@ -7815,6 +8021,10 @@ msgstr "尝试插话，不支持时继续排队，不会停下当前轮"
 msgid "就绪"
 msgstr "就绪"
 
+#: src/components/items/Asks.tsx
+msgid "就这么定"
+msgstr "就这么定"
+
 #: src/components/approvals/ApprovalContent.tsx
 #: src/components/models/TierSheet.tsx
 #: src/pages/health/Daily.tsx
@@ -7851,7 +8061,7 @@ msgstr "展开分支"
 msgid "展开回复"
 msgstr "展开回复"
 
-#: src/pages/MissionsPage.tsx
+#: src/components/items/Tabs.tsx
 msgid "展开完整结果"
 msgstr "展开完整结果"
 
@@ -7927,10 +8137,9 @@ msgid "左右滑动查看更多"
 msgstr "左右滑动查看更多"
 
 #: src/components/home/Publishing.tsx
+#: src/components/items/One.tsx
 #: src/components/Products.tsx
-#: src/components/results/ResultRow.tsx
 #: src/lib/workStatus.ts
-#: src/pages/MissionsPage.tsx
 #: src/pages/projects/Ship.tsx
 msgid "已上线"
 msgstr "已上线"
@@ -7962,6 +8171,10 @@ msgstr "已交付"
 #: src/components/OwnerAsk.tsx
 msgid "已交给原事项"
 msgstr "已交给原事项"
+
+#: src/components/items/Dialogs.tsx
+msgid "已交给它接着做"
+msgstr "已交给它接着做"
 
 #: src/components/WaitContext.tsx
 msgid "已人工接管"
@@ -8003,6 +8216,10 @@ msgstr "已保存，机器人已启动。"
 msgid "已保存，还没有用起来。打开后，网页和飞书私聊都会用你的称呼、偏好和相关记忆。"
 msgstr "已保存，还没有用起来。打开后，网页和飞书私聊都会用你的称呼、偏好和相关记忆。"
 
+#: src/components/items/Dialogs.tsx
+msgid "已保存为新的一版"
+msgstr "已保存为新的一版"
+
 #. placeholder {0}: c.Sequence
 #. placeholder {1}: c.Head
 #: src/pages/settings/personal.tsx
@@ -8018,6 +8235,7 @@ msgid "已做的改动会保留，停下后先发这句"
 msgstr "已做的改动会保留，停下后先发这句"
 
 #: src/components/home/Side.tsx
+#: src/components/items/Next.tsx
 msgid "已停下"
 msgstr "已停下"
 
@@ -8038,7 +8256,7 @@ msgstr "已停止"
 msgid "已停止监听。"
 msgstr "已停止监听。"
 
-#: src/components/Continuation.tsx
+#: src/components/items/Rounds.tsx
 msgid "已停止续轮"
 msgstr "已停止续轮"
 
@@ -8057,6 +8275,7 @@ msgstr "已停用"
 msgid "已关掉，不再发新的私聊。等你的事只在网页上看。"
 msgstr "已关掉，不再发新的私聊。等你的事只在网页上看。"
 
+#: src/components/items/Dialogs.tsx
 #: src/components/nodes/RepositoryImport.tsx
 #: src/components/nodes/RepositoryView.tsx
 msgid "已关联"
@@ -8192,6 +8411,7 @@ msgstr "已在 {took} 内运行"
 
 #: src/components/chat/MarkdownMessage.tsx
 #: src/components/chat/TableReader.tsx
+#: src/components/items/Product.tsx
 #: src/pages/settings/look.tsx
 #: src/review/main.tsx
 msgid "已复制"
@@ -8236,20 +8456,16 @@ msgstr "已安装的插件"
 
 #: src/components/chat/chatUtils.ts
 #: src/components/chat/FlowDialog.tsx
+#: src/components/items/Tabs.tsx
 #: src/components/nodes/DeviceDetail.tsx
 #: src/components/shell/twigs.ts
 #: src/lib/workStatus.ts
-#: src/pages/MissionsPage.tsx
 msgid "已完成"
 msgstr "已完成"
 
 #: src/components/chat/FlowDialog.tsx
 msgid "已完成 {done}/{total}"
 msgstr "已完成 {done}/{total}"
-
-#: src/pages/MissionsPage.tsx
-msgid "已完成　{x}"
-msgstr "已完成　{x}"
 
 #. placeholder {0}: result.added
 #: src/components/nodes/RepositoryImport.tsx
@@ -8286,6 +8502,10 @@ msgstr "已开启自动导入，只添加此后新发现的仓库。"
 #: src/lib/workStatus.ts
 msgid "已归档"
 msgstr "已归档"
+
+#: src/components/items/Next.tsx
+msgid "已归档，对话和文件都在"
+msgstr "已归档，对话和文件都在"
 
 #: src/pages/knowledge/dialogs.tsx
 msgid "已彻底清理，旧版本也清掉了"
@@ -8353,6 +8573,11 @@ msgstr "已拒绝「{name}」"
 msgid "已指定其他身份"
 msgstr "已指定其他身份"
 
+#. placeholder {0}: projects.data?.find((p) => p.id === to)?.name ?? ""
+#: src/components/items/Dialogs.tsx
+msgid "已换到「{0}」"
+msgstr "已换到「{0}」"
+
 #: src/components/chat/MarkdownMessage.tsx
 msgid "已换行"
 msgstr "已换行"
@@ -8378,8 +8603,6 @@ msgid "已接管"
 msgstr "已接管"
 
 #: src/components/Products.tsx
-#: src/components/results/ProductView.tsx
-#: src/components/results/ResultRow.tsx
 msgid "已提交"
 msgstr "已提交"
 
@@ -8406,6 +8629,7 @@ msgid "已收到回复，具体内容可展开查看。"
 msgstr "已收到回复，具体内容可展开查看。"
 
 #: src/components/OwnerList.tsx
+#: src/lib/items.ts
 #: src/pages/health/Patrol.tsx
 #: src/pages/projects/states.ts
 msgid "已收起"
@@ -8450,7 +8674,7 @@ msgstr "已暂停"
 msgid "已暂停 {0}"
 msgstr "已暂停 {0}"
 
-#: src/pages/MissionsPage.tsx
+#: src/components/items/Dialogs.tsx
 msgid "已暂停，继续时将恢复派发"
 msgstr "已暂停，继续时将恢复派发"
 
@@ -8491,7 +8715,7 @@ msgstr "已查阅 {n} 项"
 msgid "已标记完成"
 msgstr "已标记完成"
 
-#: src/pages/MissionsPage.tsx
+#: src/components/items/Tabs.tsx
 msgid "已标记完成，未核实独立交付"
 msgstr "已标记完成，未核实独立交付"
 
@@ -8508,6 +8732,7 @@ msgid "已核对 · {commit} 已进入 {branch}"
 msgstr "已核对 · {commit} 已进入 {branch}"
 
 #: src/components/home/TaskPane.tsx
+#: src/components/items/Asks.tsx
 msgid "已核对 {n} / {total}"
 msgstr "已核对 {n} / {total}"
 
@@ -8519,7 +8744,7 @@ msgstr "已核对 {total} 个提交"
 msgid "已核对 {total} 个提交，{live} 个已上线"
 msgstr "已核对 {total} 个提交，{live} 个已上线"
 
-#: src/pages/MissionsPage.tsx
+#: src/components/items/Next.tsx
 msgid "已核对，不重发"
 msgstr "已核对，不重发"
 
@@ -8537,6 +8762,7 @@ msgid "已清除清单，现有项目保持不变。"
 msgstr "已清除清单，现有项目保持不变。"
 
 #: src/components/DeliveryChecklist.tsx
+#: src/components/items/Tabs.tsx
 #: src/components/WaitContext.tsx
 msgid "已满足"
 msgstr "已满足"
@@ -8569,10 +8795,10 @@ msgstr "已留下 {archived} 条"
 msgid "已登录 · {0} · 可操作"
 msgstr "已登录 · {0} · 可操作"
 
-#. placeholder {0}: pages.rows.length
-#: src/pages/MissionsPage.tsx
-msgid "已看过最近 {0} 件"
-msgstr "已看过最近 {0} 件"
+#. placeholder {0}: of.seen
+#: src/components/items/ItemList.tsx
+msgid "已看过最近 {0} 条"
+msgstr "已看过最近 {0} 条"
 
 #: src/components/chat/Composer.tsx
 msgid "已知仓库"
@@ -8600,6 +8826,10 @@ msgstr "已移出，原记忆还在"
 msgid "已移出画像，记忆还在"
 msgstr "已移出画像，记忆还在"
 
+#: src/components/items/Dialogs.tsx
+msgid "已移出项目"
+msgstr "已移出项目"
+
 #: src/pages/settings/executors.tsx
 #: src/pages/settings/judge.tsx
 msgid "已移除"
@@ -8626,6 +8856,10 @@ msgstr "已纠正"
 msgid "已纠正，旧版本还能翻到"
 msgstr "已纠正，旧版本还能翻到"
 
+#: src/components/items/Product.tsx
+msgid "已经上线"
+msgstr "已经上线"
+
 #: src/pages/settings/bot.tsx
 #: src/pages/settings/botPicks.tsx
 msgid "已经不在了"
@@ -8642,6 +8876,10 @@ msgstr "已经开始了。找到的会写在那条对话里，要你确认的也
 #: src/components/nodes/NodeUpgrade.tsx
 msgid "已经开始换程序，不能再取消。"
 msgstr "已经开始换程序，不能再取消。"
+
+#: src/components/items/Next.tsx
+msgid "已经暂停，恢复后接着做。"
+msgstr "已经暂停，恢复后接着做。"
 
 #: src/components/nodes/PairNodeDialog.tsx
 msgid "已经有一台叫「{name}」的设备在线，换个名字"
@@ -8671,7 +8909,7 @@ msgstr "已经跑完"
 msgid "已结束 {total}"
 msgstr "已结束 {total}"
 
-#: src/components/Continuation.tsx
+#: src/components/items/Rounds.tsx
 msgid "已给出结果"
 msgstr "已给出结果"
 
@@ -8797,17 +9035,25 @@ msgstr "已连接"
 msgid "已退回，原来那版也留着"
 msgstr "已退回，原来那版也留着"
 
-#: src/components/MissionReview.tsx
+#: src/components/items/useReview.ts
 msgid "已退回原对话，等待执行。"
 msgstr "已退回原对话，等待执行。"
 
-#: src/components/MissionReview.tsx
+#: src/components/items/useReview.ts
 msgid "已退回原对话修改。"
 msgstr "已退回原对话修改。"
 
-#: src/components/results/ResultDetail.tsx
+#: src/components/items/Asks.tsx
+msgid "已送到原对话"
+msgstr "已送到原对话"
+
+#: src/components/items/Tabs.tsx
 msgid "已送到原来的对话，改好以后这里会跟着变"
 msgstr "已送到原来的对话，改好以后这里会跟着变"
+
+#: src/components/items/Dialogs.tsx
+msgid "已送到原来的对话，这里会跟着变"
+msgstr "已送到原来的对话，这里会跟着变"
 
 #: src/pages/health/Board.tsx
 #: src/pages/health/model.ts
@@ -8829,8 +9075,10 @@ msgstr "已选"
 msgid "已选 {0} 个仓库"
 msgstr "已选 {0} 个仓库"
 
+#. placeholder {0}: picked.length
 #. placeholder {0}: selected.length
 #: src/components/home/DeskActions.tsx
+#: src/components/items/Batch.tsx
 msgid "已选 {0} 件"
 msgstr "已选 {0} 件"
 
@@ -8876,7 +9124,7 @@ msgstr "已错过"
 msgid "已驳回，原记忆还在"
 msgstr "已驳回，原记忆还在"
 
-#: src/components/MissionReview.tsx
+#: src/components/items/useReview.ts
 msgid "已验收并完成"
 msgstr "已验收并完成"
 
@@ -9052,7 +9300,8 @@ msgstr "开始"
 msgid "开始和结束时间不能相同"
 msgstr "开始和结束时间不能相同"
 
-#: src/pages/MissionsPage.tsx
+#: src/components/items/Dialogs.tsx
+#: src/components/items/Next.tsx
 msgid "开始执行"
 msgstr "开始执行"
 
@@ -9182,6 +9431,12 @@ msgstr "归到项目"
 msgid "归到项目…"
 msgstr "归到项目…"
 
+#: src/components/items/Tabs.tsx
+msgid "归属"
+msgstr "归属"
+
+#: src/components/items/Batch.tsx
+#: src/components/items/One.tsx
 #: src/components/shell/pages.ts
 #: src/components/topics/TopicMenu.tsx
 #: src/pages/knowledge/Library.tsx
@@ -9233,10 +9488,9 @@ msgstr "当前 {before}"
 msgid "当前为远端只读，登录后请重新操作。"
 msgstr "当前为远端只读，登录后请重新操作。"
 
-#. placeholder {0}: m.Ledger.active_task
-#: src/pages/MissionsPage.tsx
-msgid "当前任务　{0}"
-msgstr "当前任务　{0}"
+#: src/components/items/Tabs.tsx
+msgid "当前任务"
+msgstr "当前任务"
 
 #: src/shell/RemoteAccess.tsx
 msgid "当前使用 HTTP，请确认连接已通过可信的加密组网保护。"
@@ -9326,8 +9580,6 @@ msgid "往授权目录里找五层，找到的每个仓库建一个项目。不�
 msgstr "往授权目录里找五层，找到的每个仓库建一个项目。不下载代码。"
 
 #: src/components/home/DeskList.tsx
-#: src/pages/DeskProgress.tsx
-#: src/pages/ProgressPage.tsx
 msgid "待你看"
 msgstr "待你看"
 
@@ -9336,7 +9588,7 @@ msgstr "待你看"
 msgid "待你确认"
 msgstr "待你确认"
 
-#: src/components/Continuation.tsx
+#: src/components/items/Rounds.tsx
 msgid "待你验收"
 msgstr "待你验收"
 
@@ -9362,11 +9614,10 @@ msgid "待导入"
 msgstr "待导入"
 
 #: src/components/home/Side.tsx
-#: src/components/results/ResultRow.tsx
 #: src/lib/desk.ts
+#: src/lib/items.ts
 #: src/lib/workStatus.ts
 #: src/pages/projects/states.ts
-#: src/pages/ResultsPage.tsx
 msgid "待开始"
 msgstr "待开始"
 
@@ -9378,7 +9629,7 @@ msgstr "待执行"
 msgid "待授权"
 msgstr "待授权"
 
-#: src/components/Continuation.tsx
+#: src/components/items/Rounds.tsx
 msgid "待本人核对的验收条件"
 msgstr "待本人核对的验收条件"
 
@@ -9389,7 +9640,6 @@ msgstr "待核实"
 #: src/components/shell/twigs.ts
 #: src/lib/workStatus.ts
 #: src/pages/health/model.ts
-#: src/pages/MissionsPage.tsx
 msgid "待核对"
 msgstr "待核对"
 
@@ -9402,6 +9652,7 @@ msgid "待核对隔离环境"
 msgstr "待核对隔离环境"
 
 #: src/components/DeliveryChecklist.tsx
+#: src/components/items/Tabs.tsx
 msgid "待核验"
 msgstr "待核验"
 
@@ -9425,6 +9676,7 @@ msgstr "待认证"
 msgid "待选设备"
 msgstr "待选设备"
 
+#: src/lib/items.ts
 #: src/pages/projects/states.ts
 msgid "待验收"
 msgstr "待验收"
@@ -9494,10 +9746,6 @@ msgstr "怎么填"
 #: src/components/nodes/NodeCapacity.tsx
 msgid "怎么定"
 msgstr "怎么定"
-
-#: src/pages/MissionsPage.tsx
-msgid "怎么推进的：目标、等待和验收"
-msgstr "怎么推进的：目标、等待和验收"
 
 #: src/components/preview/FilePreview.tsx
 msgid "怎么看"
@@ -9608,6 +9856,8 @@ msgstr "总台版本"
 msgid "总台还没有 {0} 的安装包。"
 msgstr "总台还没有 {0} 的安装包。"
 
+#: src/components/items/Next.tsx
+#: src/components/items/One.tsx
 #: src/pages/AutomationsPage.tsx
 #: src/pages/settings/executors.tsx
 msgid "恢复"
@@ -9617,21 +9867,26 @@ msgstr "恢复"
 msgid "恢复 {name}"
 msgstr "恢复 {name}"
 
-#: src/pages/MissionsPage.tsx
-msgid "恢复事项"
-msgstr "恢复事项"
-
 #: src/pages/knowledge/Library.tsx
 msgid "恢复以后"
 msgstr "恢复以后"
+
+#: src/components/items/Next.tsx
+msgid "恢复以后会回到原来的清单里。"
+msgstr "恢复以后会回到原来的清单里。"
 
 #: src/pages/AutomationsPage.tsx
 msgid "恢复后会运行"
 msgstr "恢复后会运行"
 
-#: src/pages/MissionsPage.tsx
+#: src/components/items/Dialogs.tsx
 msgid "恢复并执行"
 msgstr "恢复并执行"
+
+#: src/components/items/Next.tsx
+#: src/components/items/Tabs.tsx
+msgid "恢复并接着做"
+msgstr "恢复并接着做"
 
 #: src/pages/health/Patrol.tsx
 msgid "恢复提醒"
@@ -9672,6 +9927,10 @@ msgstr "情况刚刚变了，没有重启，也没有打断任何任务。请看
 msgid "想推进什么任务？"
 msgstr "想推进什么任务？"
 
+#: src/components/items/Next.tsx
+msgid "想现在就做，先取消等待，再交代下一步。"
+msgstr "想现在就做，先取消等待，再交代下一步。"
+
 #: src/pages/settings/assistant.tsx
 msgid "想自己另开一条，在输入框的「归到哪件」里选「新开一件」。"
 msgstr "想自己另开一条，在输入框的「归到哪件」里选「新开一件」。"
@@ -9689,9 +9948,16 @@ msgstr "意见"
 msgid "成功"
 msgstr "成功"
 
+#: src/components/items/Gallery.tsx
+#: src/components/items/One.tsx
 #: src/components/shell/pages.ts
+#: src/pages/ItemsPage.tsx
 msgid "成果"
 msgstr "成果"
+
+#: src/pages/ItemsPage.tsx
+msgid "成果类型"
+msgstr "成果类型"
 
 #: src/pages/knowledge/Wishes.tsx
 msgid "成果里是这么写的"
@@ -9718,13 +9984,17 @@ msgstr "我的画像"
 msgid "我的称呼"
 msgstr "我的称呼"
 
-#: src/pages/ProgressPage.tsx
+#: src/components/items/Dialogs.tsx
 msgid "我确认另一个事项做完"
 msgstr "我确认另一个事项做完"
 
 #: src/components/Meet.tsx
 msgid "我记下的，你看对不对"
 msgstr "我记下的，你看对不对"
+
+#: src/components/items/Asks.tsx
+msgid "或者自己写…"
+msgstr "或者自己写…"
 
 #. placeholder {0}: i + 1
 #: src/components/chat/StepPictures.tsx
@@ -9743,8 +10013,8 @@ msgstr "截至 {0}"
 msgid "所属对话：{0}"
 msgstr "所属对话：{0}"
 
+#: src/components/items/Dialogs.tsx
 #: src/components/MissionActions.tsx
-#: src/pages/MissionsPage.tsx
 #: src/pages/projects/Work.tsx
 msgid "所属项目"
 msgstr "所属项目"
@@ -9787,10 +10057,10 @@ msgid "打不开"
 msgstr "打不开"
 
 #: src/components/home/Side.tsx
+#: src/components/items/Product.tsx
+#: src/components/items/Tabs.tsx
 #: src/components/Meet.tsx
-#: src/components/OwnerList.tsx
 #: src/components/Products.tsx
-#: src/components/results/ProductView.tsx
 msgid "打开"
 msgstr "打开"
 
@@ -9835,10 +10105,6 @@ msgstr "打开「对我生效」"
 msgid "打开「对我生效」以后才会读新对话。"
 msgstr "打开「对我生效」以后才会读新对话。"
 
-#: src/components/OwnerList.tsx
-msgid "打开事项"
-msgstr "打开事项"
-
 #. placeholder {0}: w.title
 #: src/pages/AutomationsPage.tsx
 msgid "打开事项 {0}"
@@ -9865,7 +10131,8 @@ msgstr "打开代码改动标签页"
 msgid "打开以后，Alex 在项目目录里改完文件就在一份干净的副本里跑一遍检查，没通过接着修。"
 msgstr "打开以后，Alex 在项目目录里改完文件就在一份干净的副本里跑一遍检查，没通过接着修。"
 
-#: src/components/Continuation.tsx
+#: src/components/items/Asks.tsx
+#: src/components/items/Rounds.tsx
 msgid "打开原对话"
 msgstr "打开原对话"
 
@@ -9894,6 +10161,9 @@ msgstr "打开完整搜索目录"
 #: src/components/home/ReportRow.tsx
 #: src/components/home/Side.tsx
 #: src/components/home/TaskPane.tsx
+#: src/components/items/Asks.tsx
+#: src/components/items/Next.tsx
+#: src/components/items/Tabs.tsx
 #: src/components/OwnerAsk.tsx
 #: src/components/OwnerList.tsx
 msgid "打开对话"
@@ -9936,7 +10206,7 @@ msgid "打开网页"
 msgstr "打开网页"
 
 #: src/components/home/Side.tsx
-#: src/components/OwnerList.tsx
+#: src/components/items/Asks.tsx
 msgid "打开自动化"
 msgstr "打开自动化"
 
@@ -10034,6 +10304,10 @@ msgstr "执行器上报的合计"
 msgid "执行器与目录"
 msgstr "执行器与目录"
 
+#: src/components/items/Tabs.tsx
+msgid "执行器交来的，你还可以逐条核对"
+msgstr "执行器交来的，你还可以逐条核对"
+
 #: src/pages/health/Use.tsx
 msgid "执行器最近一次报的"
 msgstr "执行器最近一次报的"
@@ -10062,8 +10336,14 @@ msgstr "执行器未提供消息正文"
 msgid "执行器自述 · {count}/{total} 条有证据"
 msgstr "执行器自述 · {count}/{total} 条有证据"
 
+#. placeholder {0}: standards.count
+#. placeholder {1}: standards.total
+#: src/components/items/Tabs.tsx
+msgid "执行器自述 {0}/{1} 条有证据"
+msgstr "执行器自述 {0}/{1} 条有证据"
+
+#: src/components/items/Product.tsx
 #: src/components/Products.tsx
-#: src/components/results/ResultDetail.tsx
 msgid "执行器说的"
 msgstr "执行器说的"
 
@@ -10072,7 +10352,7 @@ msgstr "执行器说的"
 msgid "执行器默认型号"
 msgstr "执行器默认型号"
 
-#: src/pages/MissionsPage.tsx
+#: src/components/items/Dialogs.tsx
 msgid "执行对话"
 msgstr "执行对话"
 
@@ -10080,7 +10360,7 @@ msgstr "执行对话"
 msgid "执行工具"
 msgstr "执行工具"
 
-#: src/pages/MissionsPage.tsx
+#: src/components/items/Dialogs.tsx
 msgid "执行时创建并关联对话"
 msgstr "执行时创建并关联对话"
 
@@ -10096,7 +10376,7 @@ msgstr "执行档案"
 msgid "执行次数"
 msgstr "执行次数"
 
-#: src/pages/MissionsPage.tsx
+#: src/components/items/Dialogs.tsx
 msgid "执行目录"
 msgstr "执行目录"
 
@@ -10104,23 +10384,16 @@ msgstr "执行目录"
 msgid "执行端须在自己的 connectors.json 中按服务名授权相同配置。"
 msgstr "执行端须在自己的 connectors.json 中按服务名授权相同配置。"
 
-#: src/pages/MissionsPage.tsx
+#: src/components/items/Next.tsx
 msgid "执行结果待核对"
 msgstr "执行结果待核对"
 
-#. placeholder {0}: it.id
-#. placeholder {1}: it.node_id ? " · " + (nodes.data?.find((n) => n.ID === it.node_id) ?.Name || t`原设备`) : ""
-#: src/pages/MissionsPage.tsx
-msgid "执行编号 {0}{1}"
-msgstr "执行编号 {0}{1}"
+#. placeholder {0}: m.id
+#: src/components/items/Tabs.tsx
+msgid "执行编号 {0}"
+msgstr "执行编号 {0}"
 
-#. placeholder {0}: last.id
-#. placeholder {1}: originalInstruction(last.instruction)
-#: src/pages/MissionsPage.tsx
-msgid "执行编号 {0}<0/>{1}"
-msgstr "执行编号 {0}<0/>{1}"
-
-#: src/pages/MissionsPage.tsx
+#: src/components/items/Tabs.tsx
 msgid "执行记录"
 msgstr "执行记录"
 
@@ -10129,7 +10402,7 @@ msgstr "执行记录"
 msgid "执行设备"
 msgstr "执行设备"
 
-#: src/pages/MissionsPage.tsx
+#: src/components/items/Tabs.tsx
 msgid "执行详情"
 msgstr "执行详情"
 
@@ -10252,6 +10525,7 @@ msgid "批量升级"
 msgstr "批量升级"
 
 #: src/components/home/DeskActions.tsx
+#: src/pages/ItemsPage.tsx
 msgid "批量处理"
 msgstr "批量处理"
 
@@ -10321,10 +10595,6 @@ msgstr "技能重名或技能库已满"
 msgid "把 {0} 装成后台服务"
 msgstr "把 {0} 装成后台服务"
 
-#: src/pages/MissionsPage.tsx
-msgid "把一次讨论变成可跟进的事项"
-msgstr "把一次讨论变成可跟进的事项"
-
 #: src/pages/knowledge/Sources.tsx
 msgid "把以后还用得上的写成条目，没有就不写。暂停期间的先留着，恢复后接着读。"
 msgstr "把以后还用得上的写成条目，没有就不写。暂停期间的先留着，恢复后接着读。"
@@ -10371,8 +10641,13 @@ msgid "报的是 {0} 恢复，之后没再报"
 msgstr "报的是 {0} 恢复，之后没再报"
 
 #: src/components/home/DeskActions.tsx
+#: src/components/items/Tabs.tsx
 msgid "拆开"
 msgstr "拆开"
+
+#: src/components/items/One.tsx
+msgid "拆开了，之前的说法各归各的"
+msgstr "拆开了，之前的说法各归各的"
 
 #: src/pages/settings/market.tsx
 msgid "拉取失败，请检查地址、网络和设备的 Git 凭据"
@@ -10399,7 +10674,7 @@ msgid "拟稿要求"
 msgstr "拟稿要求"
 
 #: src/components/home/Side.tsx
-#: src/components/OwnerList.tsx
+#: src/components/items/Asks.tsx
 msgid "拿不准"
 msgstr "拿不准"
 
@@ -10448,6 +10723,10 @@ msgstr "按住左边的点拖动。前 {BAR} 个放在底栏，其余在「更�
 msgid "按你的要求登记"
 msgstr "按你的要求登记"
 
+#: src/components/items/Tabs.tsx
+msgid "按你说的那句话核对就行。"
+msgstr "按你说的那句话核对就行。"
+
 #: src/components/shell/TabStrip.tsx
 msgid "按名字找"
 msgstr "按名字找"
@@ -10477,6 +10756,10 @@ msgstr "按开始日期算，周五和周六使用周末时段。"
 msgid "按总台指定的上限运行。"
 msgstr "按总台指定的上限运行。"
 
+#: src/pages/ItemsPage.tsx
+msgid "按成果类型筛选"
+msgstr "按成果类型筛选"
+
 #: src/components/shell/Tree.tsx
 msgid "按时间"
 msgstr "按时间"
@@ -10504,6 +10787,7 @@ msgid "按状态"
 msgstr "按状态"
 
 #: src/components/shell/Tree.tsx
+#: src/pages/ItemsPage.tsx
 msgid "按状态筛选"
 msgstr "按状态筛选"
 
@@ -10536,6 +10820,10 @@ msgstr "按需启用"
 #: src/components/shell/Tree.tsx
 msgid "按项目"
 msgstr "按项目"
+
+#: src/pages/ItemsPage.tsx
+msgid "按项目筛选"
+msgstr "按项目筛选"
 
 #: src/pages/settings/assistant.tsx
 msgid "挑一个头像"
@@ -10599,6 +10887,11 @@ msgstr "换新会话接着做"
 msgid "换行"
 msgstr "换行"
 
+#: src/components/items/One.tsx
+#: src/components/items/Tabs.tsx
+msgid "换项目"
+msgstr "换项目"
+
 #: src/components/shell/Tree.tsx
 msgid "换颜色"
 msgstr "换颜色"
@@ -10619,6 +10912,10 @@ msgstr "排序"
 msgid "排查问题时发给别人看的，不含令牌和凭据。"
 msgstr "排查问题时发给别人看的，不含令牌和凭据。"
 
+#: src/components/items/Dialogs.tsx
+msgid "排查问题时用，只读。"
+msgstr "排查问题时用，只读。"
+
 #: src/components/models/ExecSheet.tsx
 msgid "排查问题时看"
 msgstr "排查问题时看"
@@ -10635,7 +10932,7 @@ msgstr "排第 {nth}"
 msgid "排第 {nth}，等前面 {checking} 项检查完"
 msgstr "排第 {nth}，等前面 {checking} 项检查完"
 
-#: src/components/results/ProductView.tsx
+#: src/components/items/Product.tsx
 #: src/pages/health/Board.tsx
 msgid "排队"
 msgstr "排队"
@@ -10647,13 +10944,13 @@ msgid "排队 {0}，等批准 {1}"
 msgstr "排队 {0}，等批准 {1}"
 
 #: src/components/Products.tsx
-#: src/components/results/ResultRow.tsx
 #: src/lib/workStatus.ts
-#: src/pages/MissionsPage.tsx
 msgid "排队上线"
 msgstr "排队上线"
 
 #. placeholder {0}: placeOf(it, going)
+#. placeholder {0}: placeOf(release, going)
+#: src/components/items/Next.tsx
 #: src/lib/stage.ts
 msgid "排队上线，{0}"
 msgstr "排队上线，{0}"
@@ -10758,16 +11055,11 @@ msgid "推理强度"
 msgstr "推理强度"
 
 #: src/components/home/Need.tsx
-#: src/components/OwnerList.tsx
+#: src/components/items/Asks.tsx
 msgid "推荐"
 msgstr "推荐"
 
-#: src/pages/MissionsPage.tsx
-msgid "推进事项"
-msgstr "推进事项"
-
 #: src/components/shell/pages.ts
-#: src/pages/MissionsPage.tsx
 msgid "推进记录"
 msgstr "推进记录"
 
@@ -10783,6 +11075,7 @@ msgstr "描述任务，或拖入/粘贴图片与文件…"
 msgid "描述任务…"
 msgstr "描述任务…"
 
+#: src/components/items/Product.tsx
 #: src/pages/projects/Setup.tsx
 msgid "提交"
 msgstr "提交"
@@ -10808,7 +11101,7 @@ msgstr "提交回复"
 msgid "提交图"
 msgstr "提交图"
 
-#: src/pages/ProgressPage.tsx
+#: src/components/items/Dialogs.tsx
 msgid "提交编号"
 msgstr "提交编号"
 
@@ -10816,7 +11109,7 @@ msgstr "提交编号"
 msgid "提交评论"
 msgstr "提交评论"
 
-#: src/pages/ProgressPage.tsx
+#: src/components/items/Dialogs.tsx
 msgid "提交进入指定分支"
 msgstr "提交进入指定分支"
 
@@ -10872,10 +11165,6 @@ msgstr "插话"
 msgid "搜一件事、一页，或者你说过的话"
 msgstr "搜一件事、一页，或者你说过的话"
 
-#: src/pages/ResultsPage.tsx
-msgid "搜事项、产物，或者你说过的话"
-msgstr "搜事项、产物，或者你说过的话"
-
 #: src/components/nodes/RepositoryView.tsx
 msgid "搜仓库、项目、远端或设备"
 msgstr "搜仓库、项目、远端或设备"
@@ -10883,6 +11172,10 @@ msgstr "搜仓库、项目、远端或设备"
 #: src/pages/ProjectPlaces.tsx
 msgid "搜仓库或粘贴路径"
 msgstr "搜仓库或粘贴路径"
+
+#: src/pages/ItemsPage.tsx
+msgid "搜标题、编号、成果或原话"
+msgstr "搜标题、编号、成果或原话"
 
 #: src/pages/knowledge/Library.tsx
 msgid "搜知识、项目或原话"
@@ -10909,15 +11202,6 @@ msgstr "搜索个人档案"
 #: src/shell/CommandPalette.tsx
 msgid "搜索中…"
 msgstr "搜索中…"
-
-#: src/pages/MissionsPage.tsx
-#: src/pages/ResultsPage.tsx
-msgid "搜索事项"
-msgstr "搜索事项"
-
-#: src/pages/MissionsPage.tsx
-msgid "搜索事项或编号"
-msgstr "搜索事项或编号"
 
 #: src/components/nodes/RepositoryView.tsx
 msgid "搜索仓库"
@@ -11010,6 +11294,7 @@ msgid "撤权并清除知识"
 msgstr "撤权并清除知识"
 
 #: src/components/DeleteMission.tsx
+#: src/components/items/useItemActs.ts
 #: src/components/models/ModelDefaults.tsx
 #: src/components/shell/Nav.tsx
 #: src/components/shell/TabStrip.tsx
@@ -11128,7 +11413,6 @@ msgstr "收新消息"
 #: src/components/models/ExecSheet.tsx
 #: src/components/models/TierSheet.tsx
 #: src/pages/health/Daily.tsx
-#: src/pages/MissionsPage.tsx
 #: src/pages/settings/capability.tsx
 msgid "收起"
 msgstr "收起"
@@ -11154,10 +11438,6 @@ msgstr "收起候选 {0}"
 msgid "收起分支"
 msgstr "收起分支"
 
-#: src/pages/MissionsPage.tsx
-msgid "收起原始状态 JSON"
-msgstr "收起原始状态 JSON"
-
 #: src/components/home/TaskOutcome.tsx
 msgid "收起回复"
 msgstr "收起回复"
@@ -11175,13 +11455,17 @@ msgstr "收起文件路径 {name}"
 msgid "收起早先没听准的"
 msgstr "收起早先没听准的"
 
-#: src/pages/MissionsPage.tsx
+#: src/components/items/Tabs.tsx
 msgid "收起结果"
 msgstr "收起结果"
 
 #: src/components/MeetPortrait.tsx
 msgid "收起记录"
 msgstr "收起记录"
+
+#: src/components/items/Tabs.tsx
+msgid "收起详情"
+msgstr "收起详情"
 
 #: src/components/chat/Composer.tsx
 msgid "收起输入框高度"
@@ -11214,7 +11498,7 @@ msgstr "改为装成后台服务（推荐）"
 msgid "改了 {0} 个文件"
 msgstr "改了 {0} 个文件"
 
-#: src/components/results/ProductView.tsx
+#: src/components/items/Product.tsx
 msgid "改了 {count} 个文件"
 msgstr "改了 {count} 个文件"
 
@@ -11245,20 +11529,21 @@ msgstr "改写成一条"
 msgid "改到别的对话"
 msgstr "改到别的对话"
 
-#: src/components/results/ProductView.tsx
+#: src/components/items/Product.tsx
 msgid "改前"
 msgstr "改前"
 
-#: src/components/results/ResultRow.tsx
+#: src/components/items/kinds.ts
+#: src/pages/ItemsPage.tsx
 msgid "改动"
 msgstr "改动"
 
 #. placeholder {0}: r.files_changed
-#: src/components/Continuation.tsx
+#: src/components/items/Rounds.tsx
 msgid "改动 {0} 个文件"
 msgstr "改动 {0} 个文件"
 
-#: src/pages/ProgressPage.tsx
+#: src/components/items/Dialogs.tsx
 msgid "改动名称（可选）"
 msgstr "改动名称（可选）"
 
@@ -11287,7 +11572,8 @@ msgstr "改动还没保存"
 msgid "改叫法"
 msgstr "改叫法"
 
-#: src/components/results/ResultDetail.tsx
+#: src/components/items/Dialogs.tsx
+#: src/components/items/One.tsx
 #: src/components/topics/TopicMenu.tsx
 msgid "改名"
 msgstr "改名"
@@ -11300,7 +11586,7 @@ msgstr "改名、复制 ID"
 msgid "改名…"
 msgstr "改名…"
 
-#: src/components/results/ProductView.tsx
+#: src/components/items/Product.tsx
 msgid "改后"
 msgstr "改后"
 
@@ -11341,6 +11627,10 @@ msgstr "改成能在那里做"
 msgid "改文件、删文件、跑命令、联网、推送代码，都不再问你，也不再检查。"
 msgstr "改文件、删文件、跑命令、联网、推送代码，都不再问你，也不再检查。"
 
+#: src/components/items/Tabs.tsx
+msgid "改标准"
+msgstr "改标准"
+
 #: src/components/chat/Composer.tsx
 msgid "改用 {name}"
 msgstr "改用 {name}"
@@ -11376,6 +11666,9 @@ msgid "改这句话"
 msgstr "改这句话"
 
 #: src/components/home/DeskActions.tsx
+#: src/components/items/Batch.tsx
+#: src/components/items/Next.tsx
+#: src/components/items/One.tsx
 msgid "放下"
 msgstr "放下"
 
@@ -11453,6 +11746,11 @@ msgstr "放进我的画像"
 msgid "放进闲聊"
 msgstr "放进闲聊"
 
+#: src/components/items/One.tsx
+#: src/components/items/Tabs.tsx
+msgid "放进项目"
+msgstr "放进项目"
+
 #: src/pages/health/model.ts
 msgid "数据备份"
 msgstr "数据备份"
@@ -11486,7 +11784,8 @@ msgstr "整理"
 msgid "整理一份文档"
 msgstr "整理一份文档"
 
-#: src/components/results/ResultRow.tsx
+#: src/components/items/kinds.ts
+#: src/pages/ItemsPage.tsx
 #: src/pages/settings/skills.tsx
 msgid "文件"
 msgstr "文件"
@@ -11581,7 +11880,7 @@ msgstr "新增"
 msgid "新对话"
 msgstr "新对话"
 
-#: src/pages/MissionsPage.tsx
+#: src/components/items/Dialogs.tsx
 msgid "新对话 · 默认档位"
 msgstr "新对话 · 默认档位"
 
@@ -11618,8 +11917,8 @@ msgid "新建"
 msgstr "新建"
 
 #: src/components/MissionActions.tsx
+#: src/pages/ItemsPage.tsx
 #: src/pages/projects/Work.tsx
-#: src/pages/WorkHeader.tsx
 msgid "新建事项"
 msgstr "新建事项"
 
@@ -11690,7 +11989,7 @@ msgstr "新版本 · {0}"
 msgid "新版本已上线，刷新后可以继续用这里"
 msgstr "新版本已上线，刷新后可以继续用这里"
 
-#: src/pages/MissionsPage.tsx
+#: src/components/items/Dialogs.tsx
 msgid "新目标"
 msgstr "新目标"
 
@@ -11833,6 +12132,10 @@ msgstr "旧版没有保留这次草稿，仍可回看对话原文。"
 msgid "早先建的主机器人收不到进群、退群的消息。到飞书开放平台打开这个应用，在「事件与回调」里加上这三个事件，再发布一个版本："
 msgstr "早先建的主机器人收不到进群、退群的消息。到飞书开放平台打开这个应用，在「事件与回调」里加上这三个事件，再发布一个版本："
 
+#: src/components/items/Tabs.tsx
+msgid "早先等过的"
+msgstr "早先等过的"
+
 #: src/pages/health/Use.tsx
 msgid "早期记录，发起人未知"
 msgstr "早期记录，发起人未知"
@@ -11903,6 +12206,10 @@ msgstr "昵称（未验证）"
 msgid "显示打开时的内容。回答还在更新，重新打开可查看最新内容。"
 msgstr "显示打开时的内容。回答还在更新，重新打开可查看最新内容。"
 
+#: src/pages/ItemsPage.tsx
+msgid "显示方式"
+msgstr "显示方式"
+
 #: src/components/ProjectDirectoryBrowser.tsx
 msgid "显示隐藏目录"
 msgstr "显示隐藏目录"
@@ -11944,7 +12251,7 @@ msgstr "暂无已配对设备。"
 msgid "暂无生成的补丁或附件输出。"
 msgstr "暂无生成的补丁或附件输出。"
 
-#: src/pages/MissionsPage.tsx
+#: src/components/items/Dialogs.tsx
 msgid "暂无空闲且未关联的对话"
 msgstr "暂无空闲且未关联的对话"
 
@@ -11964,7 +12271,7 @@ msgstr "暂时无法核对副本"
 msgid "暂时无法核对身份，请稍后重试。"
 msgstr "暂时无法核对身份，请稍后重试。"
 
-#: src/components/Continuation.tsx
+#: src/components/items/Rounds.tsx
 msgid "暂时无法继续"
 msgstr "暂时无法继续"
 
@@ -12028,10 +12335,7 @@ msgstr "更改"
 msgid "更改、来源与输出内容"
 msgstr "更改、来源与输出内容"
 
-#: src/pages/MissionsPage.tsx
-msgid "更改项目"
-msgstr "更改项目"
-
+#: src/components/items/One.tsx
 #: src/pages/knowledge/dialogs.tsx
 msgid "更新"
 msgstr "更新"
@@ -12072,6 +12376,8 @@ msgid "更新有效期"
 msgstr "更新有效期"
 
 #. placeholder {0}: Math.max(0, total - ended.length)
+#. placeholder {0}: mails.length - SOME
+#: src/components/items/Tabs.tsx
 #: src/pages/AutomationsPage.tsx
 msgid "更早的 {0} 条"
 msgstr "更早的 {0} 条"
@@ -12088,7 +12394,7 @@ msgstr "更早的判断"
 msgid "更早的在原对话里看"
 msgstr "更早的在原对话里看"
 
-#: src/pages/MissionsPage.tsx
+#: src/components/items/ItemList.tsx
 msgid "更早的没读到"
 msgstr "更早的没读到"
 
@@ -12150,10 +12456,6 @@ msgstr "有一句没听准：「{said}」"
 msgid "有一部分"
 msgstr "有一部分"
 
-#: src/pages/ProgressPage.tsx
-msgid "有一项需要你决定"
-msgstr "有一项需要你决定"
-
 #: src/pages/settings/judge.tsx
 msgid "有两台以上设备，或者有项目时，你在对话里说的话也会发去，问派到哪里，不带别的对话。首页的一句和这 8 条都对不上时，还会带上最多 4 条有相同字词的旧对话再问一次。{commits}"
 msgstr "有两台以上设备，或者有项目时，你在对话里说的话也会发去，问派到哪里，不带别的对话。首页的一句和这 8 条都对不上时，还会带上最多 4 条有相同字词的旧对话再问一次。{commits}"
@@ -12161,6 +12463,14 @@ msgstr "有两台以上设备，或者有项目时，你在对话里说的话也
 #: src/components/Products.tsx
 msgid "有了新的一版"
 msgstr "有了新的一版"
+
+#: src/pages/ItemsPage.tsx
+msgid "有了结果或需要你定的，会先出现在这里。"
+msgstr "有了结果或需要你定的，会先出现在这里。"
+
+#: src/components/items/Tabs.tsx
+msgid "有了网页、代码、图片或结论，会先放在这里。"
+msgstr "有了网页、代码、图片或结论，会先放在这里。"
 
 #: src/pages/settings/feishu.tsx
 msgid "有人 @ 它时，一起给它看的上文。"
@@ -12257,12 +12567,12 @@ msgstr "有未发布的更改"
 msgid "有独立工作区授权的设备使用受管环境，个人指令、技能和 MCP 不再按目录继承"
 msgstr "有独立工作区授权的设备使用受管环境，个人指令、技能和 MCP 不再按目录继承"
 
-#: src/pages/MissionsPage.tsx
+#: src/components/items/Tabs.tsx
 msgid "有结果"
 msgstr "有结果"
 
+#: src/components/items/Tabs.tsx
 #: src/lib/workStatus.ts
-#: src/pages/MissionsPage.tsx
 msgid "有结果，可以看了"
 msgstr "有结果，可以看了"
 
@@ -12273,6 +12583,10 @@ msgstr "有结果的会话"
 #: src/pages/health/Use.tsx
 msgid "有缓存读取的记录"
 msgstr "有缓存读取的记录"
+
+#: src/components/items/Tabs.tsx
+msgid "有证据"
+msgstr "有证据"
 
 #: src/lib/workStatus.ts
 msgid "有阻塞"
@@ -12330,6 +12644,7 @@ msgstr "未决问题"
 msgid "未加载"
 msgstr "未加载"
 
+#: src/components/items/Tabs.tsx
 #: src/components/MissionReview.tsx
 msgid "未单列验收条件，请根据目标核对结果。可在「调整目标」中补充。"
 msgstr "未单列验收条件，请根据目标核对结果。可在「调整目标」中补充。"
@@ -12405,6 +12720,7 @@ msgstr "未授权历史读取，仅接收变更。"
 msgid "未接入"
 msgstr "未接入"
 
+#: src/components/items/Tabs.tsx
 #: src/components/MilestoneEvidence.tsx
 msgid "未提供证据"
 msgstr "未提供证据"
@@ -12419,6 +12735,7 @@ msgid "未核实上线"
 msgstr "未核实上线"
 
 #: src/components/DeliveryChecklist.tsx
+#: src/components/items/Tabs.tsx
 msgid "未满足"
 msgstr "未满足"
 
@@ -12449,7 +12766,7 @@ msgstr "未能完成升级。请重新核对版本和设备状态，或使用下
 msgid "未能应用到原目录。{0}"
 msgstr "未能应用到原目录。{0}"
 
-#: src/components/Continuation.tsx
+#: src/components/items/Rounds.tsx
 msgid "未能确认进展"
 msgstr "未能确认进展"
 
@@ -12507,14 +12824,14 @@ msgstr "未验证"
 msgid "末值 {0}"
 msgstr "末值 {0}"
 
-#: src/pages/MissionsPage.tsx
+#: src/components/items/Dialogs.tsx
 #: src/pages/settings/system.tsx
 msgid "本人"
 msgstr "本人"
 
-#: src/pages/MissionsPage.tsx
-msgid "本人可在此预览。旁观时请到原对话查看这条回复。<0>定位回复 ↗</0>"
-msgstr "本人可在此预览。旁观时请到原对话查看这条回复。<0>定位回复 ↗</0>"
+#: src/components/items/Tabs.tsx
+msgid "本人可在此预览。旁观时请到原对话查看这条回复。"
+msgstr "本人可在此预览。旁观时请到原对话查看这条回复。"
 
 #: src/pages/knowledge/records.ts
 msgid "本人录入"
@@ -12538,7 +12855,7 @@ msgstr "本地仓库"
 msgid "本地仓库 · {0}"
 msgstr "本地仓库 · {0}"
 
-#: src/pages/ProgressPage.tsx
+#: src/components/items/Dialogs.tsx
 msgid "本地时间"
 msgstr "本地时间"
 
@@ -12569,15 +12886,15 @@ msgstr "本群发言身份"
 msgid "本轮已结束"
 msgstr "本轮已结束"
 
-#: src/components/Continuation.tsx
+#: src/components/items/Rounds.tsx
 msgid "本轮未成功"
 msgstr "本轮未成功"
 
-#: src/components/Continuation.tsx
+#: src/components/items/Rounds.tsx
 msgid "本轮没有核验记录"
 msgstr "本轮没有核验记录"
 
-#: src/components/Continuation.tsx
+#: src/components/items/Rounds.tsx
 msgid "本轮结束后会核对结果，再决定是否继续。"
 msgstr "本轮结束后会核对结果，再决定是否继续。"
 
@@ -12744,19 +13061,12 @@ msgstr "查看仓库清单"
 msgid "查看任务：{0}"
 msgstr "查看任务：{0}"
 
-#. placeholder {0}: all.length
 #. placeholder {0}: idle.length
-#. placeholder {0}: list.made
+#. placeholder {0}: rows.length
 #: src/components/home/Side.tsx
 #: src/components/home/TaskPane.tsx
-#: src/pages/DeskProgress.tsx
-#: src/pages/ProgressPage.tsx
 msgid "查看全部 · {0}"
 msgstr "查看全部 · {0}"
-
-#: src/pages/ProgressPage.tsx
-msgid "查看全部 · {all}"
-msgstr "查看全部 · {all}"
 
 #: src/components/home/Side.tsx
 msgid "查看全部 · {count}"
@@ -12784,13 +13094,10 @@ msgstr "查看历史版本"
 
 #: src/components/chat/Talk.tsx
 #: src/components/home/TaskOutcome.tsx
+#: src/components/items/Tabs.tsx
 #: src/components/Subtasks.tsx
 msgid "查看原回复"
 msgstr "查看原回复"
-
-#: src/pages/MissionsPage.tsx
-msgid "查看原始状态 JSON（高级）"
-msgstr "查看原始状态 JSON（高级）"
 
 #: src/pages/settings/feishu.tsx
 msgid "查看原始诊断"
@@ -12800,15 +13107,12 @@ msgstr "查看原始诊断"
 msgid "查看原始请求数据"
 msgstr "查看原始请求数据"
 
-#: src/pages/MissionsPage.tsx
-msgid "查看原对话 ↗"
-msgstr "查看原对话 ↗"
-
 #: src/components/topics/TopicNotes.tsx
 msgid "查看原话"
 msgstr "查看原话"
 
 #: src/components/chat/FlowDialog.tsx
+#: src/components/items/Tabs.tsx
 #: src/components/Subtasks.tsx
 msgid "查看原问题"
 msgstr "查看原问题"
@@ -12855,10 +13159,6 @@ msgstr "查看工作区"
 msgid "查看差异"
 msgstr "查看差异"
 
-#: src/pages/MissionsPage.tsx
-msgid "查看当前指令"
-msgstr "查看当前指令"
-
 #: src/components/chat/chatUtils.ts
 msgid "查看授权工具"
 msgstr "查看授权工具"
@@ -12875,7 +13175,7 @@ msgstr "查看新原话"
 msgid "查看本人原话"
 msgstr "查看本人原话"
 
-#: src/components/Continuation.tsx
+#: src/components/items/Rounds.tsx
 msgid "查看本轮答复"
 msgstr "查看本轮答复"
 
@@ -12922,7 +13222,6 @@ msgid "查看近期对话"
 msgstr "查看近期对话"
 
 #: src/components/chat/Matter.tsx
-#: src/pages/ProgressPage.tsx
 msgid "查看进度"
 msgstr "查看进度"
 
@@ -12934,6 +13233,7 @@ msgstr "查看项目仓库关系"
 msgid "标为解决"
 msgstr "标为解决"
 
+#: src/components/items/Tabs.tsx
 #: src/components/MissionReview.tsx
 msgid "标为需修改"
 msgstr "标为需修改"
@@ -12941,6 +13241,22 @@ msgstr "标为需修改"
 #: src/components/MissionReview.tsx
 msgid "标为需修改：{label}"
 msgstr "标为需修改：{label}"
+
+#: src/components/items/Tabs.tsx
+msgid "标为需修改：{text}"
+msgstr "标为需修改：{text}"
+
+#: src/components/items/One.tsx
+msgid "标准"
+msgstr "标准"
+
+#: src/components/items/Tabs.tsx
+msgid "标准都有证据"
+msgstr "标准都有证据"
+
+#: src/components/items/Next.tsx
+msgid "标准都有证据，看一眼就能收"
+msgstr "标准都有证据，看一眼就能收"
 
 #: src/review/main.tsx
 msgid "标注选段"
@@ -13023,7 +13339,7 @@ msgstr "档位名称"
 msgid "档位里选「跟随执行器默认型号」时用它"
 msgstr "档位里选「跟随执行器默认型号」时用它"
 
-#: src/components/results/ProductView.tsx
+#: src/components/items/Product.tsx
 msgid "检查"
 msgstr "检查"
 
@@ -13040,9 +13356,9 @@ msgstr "检查 {0} 条 · 变化 {1} 条 · 新归档 {2} 条 · 冲突 {3} 组"
 msgid "检查中"
 msgstr "检查中"
 
-#: src/pages/MissionsPage.tsx
-msgid "检查原对话 ↗"
-msgstr "检查原对话 ↗"
+#: src/components/items/Next.tsx
+msgid "检查原对话"
+msgstr "检查原对话"
 
 #: src/pages/projects/Setup.tsx
 msgid "检查命令"
@@ -13072,7 +13388,7 @@ msgstr "检查更新"
 msgid "检查记录"
 msgstr "检查记录"
 
-#: src/pages/MissionsPage.tsx
+#: src/components/items/Tabs.tsx
 msgid "检查通过"
 msgstr "检查通过"
 
@@ -13099,10 +13415,6 @@ msgstr "检索知识库"
 #: src/pages/knowledge/records.ts
 msgid "概念"
 msgstr "概念"
-
-#: src/pages/MissionsPage.tsx
-msgid "概览"
-msgstr "概览"
 
 #: src/components/affect/model-picker.tsx
 #: src/components/chat/FlowDialog.tsx
@@ -13189,9 +13501,9 @@ msgstr "正在使用"
 msgid "正在保存…"
 msgstr "正在保存…"
 
+#: src/components/items/Next.tsx
 #: src/components/nodes/DeviceDetail.tsx
 #: src/components/nodes/NodeCapacity.tsx
-#: src/components/results/ResultRow.tsx
 #: src/components/shell/pages.ts
 #: src/lib/workStatus.ts
 #: src/shell/CommandPalette.tsx
@@ -13208,6 +13520,10 @@ msgstr "正在做 {0} 件"
 #: src/components/models/ExecSheet.tsx
 msgid "正在做 {0}/{1}"
 msgstr "正在做 {0}/{1}"
+
+#: src/lib/items.ts
+msgid "正在做、检查或排队上线"
+msgstr "正在做、检查或排队上线"
 
 #: src/components/home/HomeNotices.tsx
 msgid "正在做的不会停。话可以先写，连上再发。"
@@ -13241,12 +13557,6 @@ msgstr "正在写草稿。"
 #: src/pages/projects/Place.tsx
 msgid "正在准备代码…"
 msgstr "正在准备代码…"
-
-#: src/components/results/ResultDetail.tsx
-#: src/pages/MissionsPage.tsx
-#: src/pages/ResultsPage.tsx
-msgid "正在加载…"
-msgstr "正在加载…"
 
 #: src/components/chat/WorktreeDrawer.tsx
 msgid "正在加载改动…"
@@ -13324,7 +13634,7 @@ msgid "正在执行 {step}"
 msgstr "正在执行 {step}"
 
 #: src/components/chat/MentionList.tsx
-#: src/pages/ResultsPage.tsx
+#: src/pages/ItemsPage.tsx
 msgid "正在找…"
 msgstr "正在找…"
 
@@ -13340,10 +13650,14 @@ msgstr "正在换…"
 msgid "正在接着做没完成的"
 msgstr "正在接着做没完成的"
 
-#: src/components/Continuation.tsx
-#: src/pages/MissionsPage.tsx
+#: src/components/items/Dialogs.tsx
+#: src/components/items/Rounds.tsx
 msgid "正在推进"
 msgstr "正在推进"
+
+#: src/components/items/Tabs.tsx
+msgid "正在推进，做完这一步再交代"
+msgstr "正在推进，做完这一步再交代"
 
 #: src/components/chat/HandoverCard.tsx
 msgid "正在收尾"
@@ -13371,10 +13685,10 @@ msgid "正在核对设备目录…"
 msgstr "正在核对设备目录…"
 
 #: src/components/Products.tsx
-#: src/components/results/ResultRow.tsx
 msgid "正在检查"
 msgstr "正在检查"
 
+#: src/components/items/Next.tsx
 #: src/lib/stage.ts
 msgid "正在检查，过了就上线"
 msgstr "正在检查，过了就上线"
@@ -13464,7 +13778,7 @@ msgstr "正在试 20 句"
 msgid "正在读取…"
 msgstr "正在读取…"
 
-#: src/components/results/ProductView.tsx
+#: src/components/items/Product.tsx
 msgid "正在读取改动…"
 msgstr "正在读取改动…"
 
@@ -13480,9 +13794,9 @@ msgstr "正在读取过程…"
 msgid "正在读取运行状况"
 msgstr "正在读取运行状况"
 
-#: src/pages/ProgressPage.tsx
-msgid "正在读取进度…"
-msgstr "正在读取进度…"
+#: src/components/items/ItemList.tsx
+msgid "正在读更早的"
+msgstr "正在读更早的"
 
 #: src/components/MergeProject.tsx
 msgid "正在跑的接着跑。原来的事项还在原来的目录里做。"
@@ -13535,7 +13849,7 @@ msgstr "此设备未探测到"
 msgid "每 2 核、每 4 GiB 各算一件，取较小值，最少 1 件、最多 16 件。只上报一项时按该项计算。"
 msgstr "每 2 核、每 4 GiB 各算一件，取较小值，最少 1 件、最多 16 件。只上报一项时按该项计算。"
 
-#: src/pages/ProgressPage.tsx
+#: src/components/items/Dialogs.tsx
 msgid "每 60 秒检查一次。一小时仍未满足时询问你，条件先满足则自动继续。"
 msgstr "每 60 秒检查一次。一小时仍未满足时询问你，条件先满足则自动继续。"
 
@@ -13715,9 +14029,8 @@ msgstr "没保存成功：{0}"
 #: src/components/home/TaskPane.tsx
 #: src/components/OwnerList.tsx
 #: src/components/shell/twigs.ts
+#: src/lib/items.ts
 #: src/lib/workStatus.ts
-#: src/pages/DeskProgress.tsx
-#: src/pages/ProgressPage.tsx
 #: src/pages/projects/states.ts
 #: src/shell/CommandPalette.tsx
 msgid "没做完"
@@ -13788,6 +14101,10 @@ msgstr "没处理"
 msgid "没处理 {lying} 件"
 msgstr "没处理 {lying} 件"
 
+#: src/components/items/Product.tsx
+msgid "没复制成，请手动选择"
+msgstr "没复制成，请手动选择"
+
 #: src/components/nodes/DeviceSessions.tsx
 #: src/components/nodes/OutsideTalk.tsx
 #: src/components/shell/Tree.tsx
@@ -13795,6 +14112,10 @@ msgstr "没处理 {lying} 件"
 #: src/pages/projects/Work.tsx
 msgid "没归项目"
 msgstr "没归项目"
+
+#: src/pages/ItemsPage.tsx
+msgid "没找到这件事"
+msgstr "没找到这件事"
 
 #: src/pages/health/Use.tsx
 msgid "没报几点恢复"
@@ -13808,10 +14129,18 @@ msgstr "没报剩多少"
 msgid "没报过"
 msgstr "没报过"
 
+#: src/components/items/Tabs.tsx
+msgid "没提交的文件"
+msgstr "没提交的文件"
+
 #. placeholder {0}: files.length
 #: src/components/OwnerList.tsx
 msgid "没提交的文件 · {0}"
 msgstr "没提交的文件 · {0}"
+
+#: src/pages/ItemsPage.tsx
+msgid "没搜成，只列出已经读到的"
+msgstr "没搜成，只列出已经读到的"
 
 #: src/api/webAccess.ts
 msgid "没收到回音，不知道办成没有。先看一眼现在的样子，再决定要不要重来"
@@ -13857,8 +14186,6 @@ msgid "没有一台设备在线"
 msgstr "没有一台设备在线"
 
 #: src/components/Products.tsx
-#: src/components/results/ResultRow.tsx
-#: src/pages/ResultsPage.tsx
 msgid "没有上成"
 msgstr "没有上成"
 
@@ -13879,13 +14206,13 @@ msgstr "没有丢掉：{0}"
 msgid "没有中断的"
 msgstr "没有中断的"
 
-#: src/components/results/ResultDetail.tsx
-msgid "没有了"
-msgstr "没有了"
-
 #: src/pages/settings/personal.tsx
 msgid "没有会话目录权限，无法核对全部会话。"
 msgstr "没有会话目录权限，无法核对全部会话。"
+
+#: src/components/items/Next.tsx
+msgid "没有做完"
+msgstr "没有做完"
 
 #: src/shell/Shell.tsx
 msgid "没有其他等你处理的对话"
@@ -13895,7 +14222,7 @@ msgstr "没有其他等你处理的对话"
 msgid "没有写明原因"
 msgstr "没有写明原因"
 
-#: src/components/results/ResultDetail.tsx
+#: src/components/items/Tabs.tsx
 msgid "没有写验证过什么"
 msgstr "没有写验证过什么"
 
@@ -13907,14 +14234,17 @@ msgstr "没有别的仓库了。"
 msgid "没有别的对话了"
 msgstr "没有别的对话了"
 
+#: src/components/items/Tabs.tsx
+msgid "没有别的没做"
+msgstr "没有别的没做"
+
 #: src/pages/projects/Place.tsx
 msgid "没有别的设备。到「设备」里接一台，就能选它。"
 msgstr "没有别的设备。到「设备」里接一台，就能选它。"
 
-#: src/pages/MissionsPage.tsx
-#: src/pages/ResultsPage.tsx
-msgid "没有匹配的事项。"
-msgstr "没有匹配的事项。"
+#: src/pages/ItemsPage.tsx
+msgid "没有匹配的事项"
+msgstr "没有匹配的事项"
 
 #: src/components/nodes/RepositoryView.tsx
 msgid "没有匹配的仓库"
@@ -13962,6 +14292,14 @@ msgstr "没有匹配的设置"
 msgid "没有匹配的配置。"
 msgstr "没有匹配的配置。"
 
+#: src/components/items/Tabs.tsx
+msgid "没有单列标准"
+msgstr "没有单列标准"
+
+#: src/components/items/ItemList.tsx
+msgid "没有单独确认"
+msgstr "没有单独确认"
+
 #: src/pages/projects/Ship.tsx
 msgid "没有发布记录"
 msgstr "没有发布记录"
@@ -14007,6 +14345,10 @@ msgstr "没有可见的子目录。"
 msgid "没有可选的模型"
 msgstr "没有可选的模型"
 
+#: src/pages/ItemsPage.tsx
+msgid "没有在做的"
+msgstr "没有在做的"
+
 #: src/pages/NodesPage.tsx
 msgid "没有在线的设备"
 msgstr "没有在线的设备"
@@ -14047,6 +14389,10 @@ msgstr "没有归成：{0}"
 #: src/components/shell/Tree.tsx
 msgid "没有归档的对话"
 msgstr "没有归档的对话"
+
+#: src/components/items/Tabs.tsx
+msgid "没有归进项目"
+msgstr "没有归进项目"
 
 #: src/pages/knowledge/Library.tsx
 msgid "没有忘记的"
@@ -14103,7 +14449,7 @@ msgstr "没有改动。"
 msgid "没有改动文件。"
 msgstr "没有改动文件。"
 
-#: src/components/Continuation.tsx
+#: src/components/items/Rounds.tsx
 msgid "没有新增执行证据"
 msgstr "没有新增执行证据"
 
@@ -14123,9 +14469,10 @@ msgstr "没有暂停着的等待"
 msgid "没有未读对话"
 msgstr "没有未读对话"
 
+#: src/components/items/Dialogs.tsx
+#: src/components/items/Tabs.tsx
 #: src/components/nodes/DeviceSessions.tsx
 #: src/components/nodes/OutsideTalk.tsx
-#: src/components/results/ResultDetail.tsx
 #: src/components/shell/useOutside.ts
 #: src/pages/projects/Work.tsx
 msgid "没有标题"
@@ -14139,7 +14486,7 @@ msgstr "没有标题的对话"
 msgid "没有独立检查记录"
 msgstr "没有独立检查记录"
 
-#: src/pages/MissionsPage.tsx
+#: src/components/items/Tabs.tsx
 msgid "没有独立检查记录，是你看过以后点的完成。"
 msgstr "没有独立检查记录，是你看过以后点的完成。"
 
@@ -14163,7 +14510,7 @@ msgstr "没有登记这条会话"
 msgid "没有目录也能用，对话和事项照样归类。"
 msgstr "没有目录也能用，对话和事项照样归类。"
 
-#: src/components/MissionReview.tsx
+#: src/components/items/useReview.ts
 msgid "没有确认送达，请先查看执行记录。"
 msgstr "没有确认送达，请先查看执行记录。"
 
@@ -14180,13 +14527,10 @@ msgid "没有等你的"
 msgstr "没有等你的"
 
 #: src/components/home/TaskPane.tsx
-#: src/pages/ProgressPage.tsx
 msgid "没有等你的事"
 msgstr "没有等你的事"
 
 #: src/components/home/TaskPane.tsx
-#: src/pages/DeskProgress.tsx
-#: src/pages/ProgressPage.tsx
 msgid "没有等你的事，也没有在做的"
 msgstr "没有等你的事，也没有在做的"
 
@@ -14199,7 +14543,7 @@ msgstr "没有置顶成：{0}"
 msgid "没有能写条目的模型"
 msgstr "没有能写条目的模型"
 
-#: src/components/results/ProductView.tsx
+#: src/components/items/Product.tsx
 msgid "没有能按行看的改动"
 msgstr "没有能按行看的改动"
 
@@ -14210,6 +14554,10 @@ msgstr "没有能用的执行器。"
 #: src/pages/health/Board.tsx
 msgid "没有落后"
 msgstr "没有落后"
+
+#: src/pages/ItemsPage.tsx
+msgid "没有要你处理的"
+msgstr "没有要你处理的"
 
 #: src/components/home/DeskSummary.tsx
 msgid "没有要你定的，也没有在做的"
@@ -14282,7 +14630,7 @@ msgid "没移除：{0}"
 msgstr "没移除：{0}"
 
 #: src/components/home/Side.tsx
-#: src/components/OwnerList.tsx
+#: src/components/items/Asks.tsx
 #: src/components/Unheard.tsx
 msgid "没等到回音，不知道送到没有"
 msgstr "没等到回音，不知道送到没有"
@@ -14292,7 +14640,7 @@ msgid "没等到回音，还不知道交到没有。再按一次还是这一句�
 msgstr "没等到回音，还不知道交到没有。再按一次还是这一句，不会说两遍。"
 
 #: src/components/home/Side.tsx
-#: src/components/OwnerList.tsx
+#: src/components/items/Asks.tsx
 msgid "没答上"
 msgstr "没答上"
 
@@ -14415,14 +14763,14 @@ msgstr "没送到："
 msgid "没送到：{why}"
 msgstr "没送到：{why}"
 
+#: src/components/items/Tabs.tsx
+msgid "没验证"
+msgstr "没验证"
+
 #. placeholder {0}: p.unchecked
 #: src/components/Products.tsx
 msgid "没验证：{0}"
 msgstr "没验证：{0}"
-
-#: src/components/results/ResultDetail.tsx
-msgid "没验证：{x}"
-msgstr "没验证：{x}"
 
 #. placeholder {0}: p.name
 #: src/pages/settings/bot.tsx
@@ -14601,6 +14949,7 @@ msgstr "添加附件"
 msgid "添加附件（支持拖拽与粘贴截图）"
 msgstr "添加附件（支持拖拽与粘贴截图）"
 
+#: src/pages/ItemsPage.tsx
 #: src/pages/settings/market.tsx
 msgid "清单"
 msgstr "清单"
@@ -14612,6 +14961,7 @@ msgstr "清单中没有插件"
 #: src/components/approvals/ApprovalRequest.tsx
 #: src/components/home/Need.tsx
 #: src/components/home/Ways.tsx
+#: src/components/items/Asks.tsx
 #: src/components/OwnerList.tsx
 msgid "清单刚变过，这一下没算，请再按一次"
 msgstr "清单刚变过，这一下没算，请再按一次"
@@ -14632,7 +14982,7 @@ msgstr "清理命令"
 msgid "清空"
 msgstr "清空"
 
-#: src/pages/MissionsPage.tsx
+#: src/pages/ItemsPage.tsx
 #: src/pages/settings/capability.tsx
 msgid "清空筛选"
 msgstr "清空筛选"
@@ -14665,8 +15015,6 @@ msgstr "清除提示？"
 #: src/components/chat/Composer.tsx
 #: src/components/look/Menu.tsx
 #: src/components/shell/Tree.tsx
-#: src/pages/MissionsPage.tsx
-#: src/pages/ResultsPage.tsx
 msgid "清除搜索"
 msgstr "清除搜索"
 
@@ -14707,7 +15055,7 @@ msgstr "源码安装（Go 1.27）"
 msgid "满足后"
 msgstr "满足后"
 
-#: src/pages/ProgressPage.tsx
+#: src/components/items/Dialogs.tsx
 msgid "满足后做什么"
 msgstr "满足后做什么"
 
@@ -14721,6 +15069,7 @@ msgid "灰色"
 msgstr "灰色"
 
 #: src/components/home/TaskPane.tsx
+#: src/components/items/Asks.tsx
 msgid "点「确认做完」会通过全部条件"
 msgstr "点「确认做完」会通过全部条件"
 
@@ -14760,6 +15109,11 @@ msgstr "点按 p75"
 #: src/components/OwnerList.tsx
 msgid "照「{name}」接着做「{title}」"
 msgstr "照「{name}」接着做「{title}」"
+
+#. placeholder {0}: item.title
+#: src/components/items/Asks.tsx
+msgid "照你说的接着做「{0}」"
+msgstr "照你说的接着做「{0}」"
 
 #: src/components/nodes/NodeUpgrade.tsx
 msgid "照原来的方式把它启动起来，不用重新配对。启动不了就停掉它，用同目录的 alex.previous 恢复旧程序。"
@@ -14817,6 +15171,7 @@ msgstr "状况"
 
 #: src/components/chat/FlowDialog.tsx
 #: src/components/chat/WorktreeDrawer.tsx
+#: src/pages/ItemsPage.tsx
 #: src/pages/knowledge/dialogs.tsx
 #: src/pages/settings/capability.tsx
 #: src/pages/settings/extensions.tsx
@@ -14842,8 +15197,9 @@ msgstr "状态图"
 msgid "状态未知"
 msgstr "状态未知"
 
+#: src/components/items/Dialogs.tsx
+#: src/components/items/Tabs.tsx
 #: src/components/MissionActions.tsx
-#: src/pages/MissionsPage.tsx
 #: src/pages/projects/Work.tsx
 msgid "独立事项"
 msgstr "独立事项"
@@ -14852,11 +15208,15 @@ msgstr "独立事项"
 msgid "独立把关"
 msgstr "独立把关"
 
-#: src/components/Continuation.tsx
+#: src/components/items/Tabs.tsx
+msgid "独立检查"
+msgstr "独立检查"
+
+#: src/components/items/Rounds.tsx
 msgid "独立检查未通过"
 msgstr "独立检查未通过"
 
-#: src/components/Continuation.tsx
+#: src/components/items/Rounds.tsx
 msgid "独立检查通过"
 msgstr "独立检查通过"
 
@@ -14867,10 +15227,16 @@ msgid "独立检查通过 {0} / {1} 项"
 msgstr "独立检查通过 {0} / {1} 项"
 
 #: src/components/home/Side.tsx
+#: src/components/items/Tabs.tsx
 #: src/components/look/Look.tsx
 #: src/components/OwnerAsk.tsx
 msgid "现在"
 msgstr "现在"
+
+#. placeholder {0}: now.length
+#: src/components/items/Tabs.tsx
+msgid "现在 {0} 条"
+msgstr "现在 {0} 条"
 
 #: src/pages/knowledge/Library.tsx
 msgid "现在不用它"
@@ -14904,6 +15270,10 @@ msgstr "现在提醒一次"
 #: src/components/nodes/DeviceDetail.tsx
 msgid "现在没有在做的"
 msgstr "现在没有在做的"
+
+#: src/components/items/Tabs.tsx
+msgid "现在没有在等的"
+msgstr "现在没有在等的"
 
 #: src/pages/AutomationsPage.tsx
 msgid "现在没有在等的条件"
@@ -15169,6 +15539,7 @@ msgstr "界面字体"
 msgid "留下"
 msgstr "留下"
 
+#: src/components/items/Tabs.tsx
 #: src/components/MissionReview.tsx
 msgid "留下这些文件，算做完"
 msgstr "留下这些文件，算做完"
@@ -15198,7 +15569,11 @@ msgstr "留空就是长期有效。"
 msgid "留空就是长期有效。过期以后不再带进对话。"
 msgstr "留空就是长期有效。过期以后不再带进对话。"
 
-#: src/pages/ProgressPage.tsx
+#: src/components/items/Dialogs.tsx
+msgid "留空就沿用现在的目标"
+msgstr "留空就沿用现在的目标"
+
+#: src/components/items/Dialogs.tsx
 msgid "留空时从仓库读取提交说明"
 msgstr "留空时从仓库读取提交说明"
 
@@ -15244,7 +15619,7 @@ msgstr "登录当前实例"
 msgid "登录页改好了吗？"
 msgstr "登录页改好了吗？"
 
-#: src/pages/ProgressPage.tsx
+#: src/components/items/Dialogs.tsx
 msgid "登记等待"
 msgstr "登记等待"
 
@@ -15295,6 +15670,7 @@ msgstr "目录所在的设备都不在线。新开的对话先不带目录。"
 msgid "目录超过文件或容量限制"
 msgstr "目录超过文件或容量限制"
 
+#: src/components/items/Tabs.tsx
 #: src/components/MissionActions.tsx
 #: src/components/shell/pages.ts
 msgid "目标"
@@ -15304,10 +15680,15 @@ msgstr "目标"
 msgid "目标、经过和验收都在那里"
 msgstr "目标、经过和验收都在那里"
 
+#: src/components/items/Dialogs.tsx
+#: src/components/items/Tabs.tsx
 #: src/components/MilestoneEvidence.tsx
-#: src/pages/ProgressPage.tsx
 msgid "目标分支"
 msgstr "目标分支"
+
+#: src/components/items/Dialogs.tsx
+msgid "目标每改一次就多一版，旧的都留着。"
+msgstr "目标每改一次就多一版，旧的都留着。"
 
 #: src/pages/settings/personal.tsx
 msgid "目标群和机器人"
@@ -15337,12 +15718,15 @@ msgstr "直接改在你的目录里"
 msgid "直接用它"
 msgstr "直接用它"
 
+#: src/components/items/Tabs.tsx
+msgid "直接说，比如「标题太长，改短一点」"
+msgstr "直接说，比如「标题太长，改短一点」"
+
 #: src/pages/knowledge/Library.tsx
 msgid "相关"
 msgstr "相关"
 
 #: src/components/chat/DeskTask.tsx
-#: src/pages/MissionsPage.tsx
 msgid "相关对话"
 msgstr "相关对话"
 
@@ -15379,6 +15763,10 @@ msgstr "看事项"
 msgid "看什么"
 msgstr "看什么"
 
+#: src/components/items/Tabs.tsx
+msgid "看做到哪了"
+msgstr "看做到哪了"
+
 #: src/components/home/AnswerRow.tsx
 #: src/components/home/Publishing.tsx
 #: src/components/home/ReportRow.tsx
@@ -15386,6 +15774,7 @@ msgid "看全文"
 msgstr "看全文"
 
 #: src/components/topics/TopicBar.tsx
+#: src/pages/ItemsPage.tsx
 msgid "看全部"
 msgstr "看全部"
 
@@ -15401,6 +15790,10 @@ msgstr "看全部进度"
 msgid "看全部项目"
 msgstr "看全部项目"
 
+#: src/pages/ItemsPage.tsx
+msgid "看其余的"
+msgstr "看其余的"
+
 #: src/pages/health/Patrol.tsx
 msgid "看最近一次"
 msgstr "看最近一次"
@@ -15409,13 +15802,18 @@ msgstr "看最近一次"
 msgid "看原因"
 msgstr "看原因"
 
+#: src/components/items/Product.tsx
+msgid "看原图"
+msgstr "看原图"
+
 #: src/pages/knowledge/dialogs.tsx
 #: src/pages/knowledge/Library.tsx
 #: src/pages/knowledge/Wishes.tsx
 msgid "看原话"
 msgstr "看原话"
 
-#: src/components/OwnerList.tsx
+#: src/components/items/Asks.tsx
+#: src/components/items/Next.tsx
 msgid "看发布"
 msgstr "看发布"
 
@@ -15435,6 +15833,10 @@ msgstr "看哪些改动"
 msgid "看哪些设备"
 msgstr "看哪些设备"
 
+#: src/components/items/Next.tsx
+msgid "看回复"
+msgstr "看回复"
+
 #: src/components/chat/MarkdownMessage.tsx
 #: src/components/kit/chart.tsx
 msgid "看图"
@@ -15453,6 +15855,10 @@ msgstr "看它在哪些群里"
 msgid "看完了"
 msgstr "看完了"
 
+#: src/components/items/Tabs.tsx
+msgid "看完成标准"
+msgstr "看完成标准"
+
 #: src/pages/AutomationsPage.tsx
 #: src/pages/settings/profile.tsx
 msgid "看对话"
@@ -15461,6 +15867,10 @@ msgstr "看对话"
 #: src/pages/knowledge/Library.tsx
 msgid "看归档"
 msgstr "看归档"
+
+#: src/components/items/Asks.tsx
+msgid "看执行副本并放回"
+msgstr "看执行副本并放回"
 
 #: src/components/chat/MarkdownMessage.tsx
 msgid "看整张"
@@ -15507,6 +15917,10 @@ msgstr "看过哪些设备"
 #: src/pages/projects/Work.tsx
 msgid "看过的对话"
 msgstr "看过的对话"
+
+#: src/components/items/Next.tsx
+msgid "看过程"
+msgstr "看过程"
 
 #: src/pages/settings/system.tsx
 msgid "看运行状况"
@@ -15572,8 +15986,8 @@ msgstr "确认做完"
 msgid "确认停用"
 msgstr "确认停用"
 
+#: src/components/items/Dialogs.tsx
 #: src/components/MissionActions.tsx
-#: src/pages/MissionsPage.tsx
 #: src/pages/projects/Work.tsx
 msgid "确认关联"
 msgstr "确认关联"
@@ -15614,6 +16028,10 @@ msgstr "确认启用"
 #: src/pages/settings/personal.tsx
 msgid "确认委托拟稿"
 msgstr "确认委托拟稿"
+
+#: src/components/items/Next.tsx
+msgid "确认完成"
+msgstr "确认完成"
 
 #: src/pages/knowledge/dialogs.tsx
 msgid "确认导入本批"
@@ -15705,7 +16123,7 @@ msgstr "磁盘空间不足"
 msgid "示例"
 msgstr "示例"
 
-#: src/components/results/ResultRow.tsx
+#: src/components/items/kinds.ts
 msgid "视频"
 msgstr "视频"
 
@@ -15905,22 +16323,18 @@ msgstr "第 {0} 格画出来的图"
 msgid "第 {0} 次"
 msgstr "第 {0} 次"
 
+#. placeholder {0}: m!.CurrentRevisionNo
 #. placeholder {0}: old.length + 1 - n
-#. placeholder {0}: v.revision
+#. placeholder {0}: r.RevisionNo
+#: src/components/items/Dialogs.tsx
+#: src/components/items/Tabs.tsx
 #: src/pages/knowledge/dialogs.tsx
 #: src/pages/settings/bot.tsx
 msgid "第 {0} 版"
 msgstr "第 {0} 版"
 
-#. placeholder {0}: r.RevisionNo
-#. placeholder {1}: new Date(r.CreatedAt).toLocaleDateString(locale)
-#. placeholder {2}: r.AuthorID.startsWith("owner") ? t`本人` : r.AuthorID
-#: src/pages/MissionsPage.tsx
-msgid "第 {0} 版 · {1} · {2}"
-msgstr "第 {0} 版 · {1} · {2}"
-
 #. placeholder {0}: r.round
-#: src/components/Continuation.tsx
+#: src/components/items/Rounds.tsx
 msgid "第 {0} 轮"
 msgstr "第 {0} 轮"
 
@@ -15933,11 +16347,11 @@ msgstr "第 {n} 页，共 {0} 页"
 msgid "第 {number} 件的去向"
 msgstr "第 {number} 件的去向"
 
-#: src/components/Continuation.tsx
+#: src/components/items/Rounds.tsx
 msgid "第 {round} 轮"
 msgstr "第 {round} 轮"
 
-#: src/components/Continuation.tsx
+#: src/components/items/Rounds.tsx
 msgid "第 {round} 轮，最多 {limit} 轮"
 msgstr "第 {round} 轮，最多 {limit} 轮"
 
@@ -15962,25 +16376,25 @@ msgid "等主机器人连上"
 msgstr "等主机器人连上"
 
 #. placeholder {0}: elapsed(item.since, now)
+#. placeholder {0}: elapsed(since, now)
+#: src/components/items/Next.tsx
 #: src/components/OwnerList.tsx
 msgid "等了 {0}"
 msgstr "等了 {0}"
 
-#: src/pages/ProgressPage.tsx
+#: src/components/items/Dialogs.tsx
 msgid "等什么"
 msgstr "等什么"
 
 #: src/components/home/ReportRow.tsx
 #: src/components/home/Side.tsx
 #: src/components/home/TaskPane.tsx
-#: src/components/results/ResultRow.tsx
 #: src/components/shell/pages.ts
 #: src/lib/desk.ts
+#: src/lib/items.ts
 #: src/lib/workStatus.ts
-#: src/pages/ProgressPage.tsx
 #: src/pages/projects/states.ts
 #: src/pages/projects/Work.tsx
-#: src/pages/ResultsPage.tsx
 #: src/pages/settings/assistant.tsx
 #: src/pages/settings/groups.tsx
 #: src/shell/CommandPalette.tsx
@@ -16047,6 +16461,10 @@ msgstr "等你批准，点开看"
 msgid "等你批准：{words}"
 msgstr "等你批准：{words}"
 
+#: src/components/items/Next.tsx
+msgid "等你拿主意"
+msgstr "等你拿主意"
+
 #: src/components/home/AwayLine.tsx
 msgid "等你的都处理了"
 msgstr "等你的都处理了"
@@ -16057,7 +16475,6 @@ msgid "等你确认"
 msgstr "等你确认"
 
 #: src/components/home/Side.tsx
-#: src/components/OwnerList.tsx
 msgid "等你选"
 msgstr "等你选"
 
@@ -16065,6 +16482,10 @@ msgstr "等你选"
 #: src/components/home/Ways.tsx
 msgid "等你选：{0}"
 msgstr "等你选：{0}"
+
+#: src/components/items/Tabs.tsx
+msgid "等到条件后自动接着做"
+msgstr "等到条件后自动接着做"
 
 #: src/components/Unheard.tsx
 msgid "等前一句有了着落就发"
@@ -16084,12 +16505,11 @@ msgstr "等待 {0} 秒"
 msgid "等待 {0} 连接"
 msgstr "等待 {0} 连接"
 
-#: src/components/OwnerList.tsx
 #: src/components/WaitContext.tsx
 msgid "等待下一次检查"
 msgstr "等待下一次检查"
 
-#: src/components/Continuation.tsx
+#: src/components/items/Rounds.tsx
 msgid "等待下一轮"
 msgstr "等待下一轮"
 
@@ -16119,10 +16539,6 @@ msgstr "等待处理结果，请稍后重新查询"
 msgid "等待审批"
 msgstr "等待审批"
 
-#: src/pages/MissionsPage.tsx
-msgid "等待执行结果，可进入对话查看进度和审批。"
-msgstr "等待执行结果，可进入对话查看进度和审批。"
-
 #: src/pages/health/Board.tsx
 msgid "等待批准"
 msgstr "等待批准"
@@ -16131,10 +16547,11 @@ msgstr "等待批准"
 msgid "等待新消息"
 msgstr "等待新消息"
 
-#: src/pages/ProgressPage.tsx
+#: src/components/items/Dialogs.tsx
 msgid "等待时不调用模型。到点或条件满足后，继续推进原事项。"
 msgstr "等待时不调用模型。到点或条件满足后，继续推进原事项。"
 
+#: src/components/items/Tabs.tsx
 #: src/pages/AutomationsPage.tsx
 msgid "等待条件"
 msgstr "等待条件"
@@ -16171,11 +16588,16 @@ msgstr "等待重试"
 msgid "等我"
 msgstr "等我"
 
-#: src/components/Continuation.tsx
+#: src/lib/items.ts
+msgid "等时间、等别的事，或者先停着"
+msgstr "等时间、等别的事，或者先停着"
+
+#: src/components/items/Rounds.tsx
 msgid "等本轮执行结果"
 msgstr "等本轮执行结果"
 
 #: src/components/shell/pages.ts
+#: src/lib/items.ts
 #: src/lib/workStatus.ts
 #: src/pages/projects/states.ts
 #: src/pages/projects/Work.tsx
@@ -16187,7 +16609,10 @@ msgctxt "对话状态"
 msgid "等条件"
 msgstr "等条件"
 
-#: src/pages/ProgressPage.tsx
+#: src/components/items/Dialogs.tsx
+#: src/components/items/Next.tsx
+#: src/components/items/One.tsx
+#: src/components/items/Tabs.tsx
 msgid "等条件再开始"
 msgstr "等条件再开始"
 
@@ -16216,10 +16641,6 @@ msgstr "答这 {0} 句：{words}"
 msgid "筛选"
 msgstr "筛选"
 
-#: src/pages/MissionsPage.tsx
-msgid "筛选事项状态"
-msgstr "筛选事项状态"
-
 #: src/components/ProjectDirectoryBrowser.tsx
 msgid "筛选子目录"
 msgstr "筛选子目录"
@@ -16244,7 +16665,8 @@ msgstr "筛选状态"
 msgid "筛选项目事项"
 msgstr "筛选项目事项"
 
-#: src/components/results/ResultDetail.tsx
+#: src/components/items/Next.tsx
+#: src/components/items/One.tsx
 msgid "算做完"
 msgstr "算做完"
 
@@ -16261,13 +16683,10 @@ msgstr "管理关联"
 msgid "管理可用的执行器和模型"
 msgstr "管理可用的执行器和模型"
 
-#: src/pages/MissionsPage.tsx
-msgid "管理项目 ↗"
-msgstr "管理项目 ↗"
-
-#: src/pages/MissionsPage.tsx
-msgid "管理项目与目录 ↗"
-msgstr "管理项目与目录 ↗"
+#: src/components/items/Dialogs.tsx
+#: src/components/items/Tabs.tsx
+msgid "管理项目"
+msgstr "管理项目"
 
 #: src/components/chat/MarkdownMessage.tsx
 msgid "类图"
@@ -16331,7 +16750,7 @@ msgid "红色"
 msgstr "红色"
 
 #. placeholder {0}: r.Constraints.join(" · ")
-#: src/pages/MissionsPage.tsx
+#: src/components/items/Dialogs.tsx
 msgid "约束　{0}"
 msgstr "约束　{0}"
 
@@ -16416,6 +16835,7 @@ msgstr "结束命令行"
 msgid "结束时只提醒仍需处理的事。免打扰不会批准操作，也不会替你做选择。"
 msgstr "结束时只提醒仍需处理的事。免打扰不会批准操作，也不会替你做选择。"
 
+#: src/components/items/Tabs.tsx
 #: src/pages/health/Use.tsx
 #: src/shell/CommandPalette.tsx
 msgid "结果"
@@ -16443,7 +16863,8 @@ msgstr "结果未知"
 msgid "结果未确认"
 msgstr "结果未确认"
 
-#: src/components/results/ResultRow.tsx
+#: src/components/items/kinds.ts
+#: src/pages/ItemsPage.tsx
 msgid "结论"
 msgstr "结论"
 
@@ -16473,6 +16894,9 @@ msgstr "给这条对话改名"
 
 #: src/components/chat/BrokenOff.tsx
 #: src/components/home/DeskActions.tsx
+#: src/components/items/Batch.tsx
+#: src/components/items/Next.tsx
+#: src/components/items/useItemActs.ts
 #: src/lib/useGoOn.ts
 #: src/pages/ChatPage.tsx
 #: src/pages/OverviewPage.tsx
@@ -16484,7 +16908,7 @@ msgstr "继续"
 msgid "继续处理「{0}」"
 msgstr "继续处理「{0}」"
 
-#: src/pages/MissionsPage.tsx
+#: src/components/items/ItemList.tsx
 msgid "继续往前找"
 msgstr "继续往前找"
 
@@ -16534,6 +16958,10 @@ msgstr "缓存读 {0}"
 msgid "缓存读取"
 msgstr "缓存读取"
 
+#: src/components/items/Tabs.tsx
+msgid "编号"
+msgstr "编号"
+
 #: src/components/kit/form.tsx
 #: src/components/nodes/DeviceDetail.tsx
 #: src/components/topics/TopicNotes.tsx
@@ -16582,6 +17010,11 @@ msgstr "编辑配置"
 msgid "编辑项目"
 msgstr "编辑项目"
 
+#. placeholder {0}: missing.join(t`；`)
+#: src/components/items/Tabs.tsx
+msgid "缺：{0}"
+msgstr "缺：{0}"
+
 #: src/components/nodes/NodeBatchUpgrade.tsx
 msgid "缺少安装包"
 msgstr "缺少安装包"
@@ -16606,6 +17039,10 @@ msgstr "缺少资源读数"
 msgid "缺少配置"
 msgstr "缺少配置"
 
+#: src/components/items/Tabs.tsx
+msgid "缺证据"
+msgstr "缺证据"
+
 #: src/pages/settings/personal.tsx
 msgid "网关会过滤未订阅的事件，序号差不能换算成缺失消息数。"
 msgstr "网关会过滤未订阅的事件，序号差不能换算成缺失消息数。"
@@ -16619,8 +17056,9 @@ msgid "网络检索"
 msgstr "网络检索"
 
 #: src/components/home/SaidRow.tsx
+#: src/components/items/kinds.ts
 #: src/components/nodes/HubDialog.tsx
-#: src/components/results/ResultRow.tsx
+#: src/pages/ItemsPage.tsx
 msgid "网页"
 msgstr "网页"
 
@@ -16682,6 +17120,15 @@ msgstr "群里"
 #: src/pages/settings/feishu.tsx
 msgid "群里带上最近几条"
 msgstr "群里带上最近几条"
+
+#: src/lib/itemWords.ts
+msgid "群里有人 @ 了它，没写别的"
+msgstr "群里有人 @ 了它，没写别的"
+
+#. placeholder {0}: item.group_ask.question
+#: src/lib/itemWords.ts
+msgid "群里有人问：「{0}」"
+msgstr "群里有人问：「{0}」"
 
 #: src/pages/settings/bot.tsx
 msgid "群里照这些技能写的做法回答，附带的文件用不上。"
@@ -16801,13 +17248,9 @@ msgstr "自动扫描范围 · {0}"
 msgid "自动换行"
 msgstr "自动换行"
 
-#: src/components/Continuation.tsx
+#: src/components/items/Rounds.tsx
 msgid "自动推进"
 msgstr "自动推进"
-
-#: src/pages/ResultsPage.tsx
-msgid "自动推进和等待的记录"
-msgstr "自动推进和等待的记录"
 
 #: src/pages/knowledge/Sources.tsx
 msgid "自动提取新对话"
@@ -16842,7 +17285,7 @@ msgstr "自动模式拦下了 <0>{what}</0>：{why}"
 msgid "自动选择设备"
 msgstr "自动选择设备"
 
-#: src/pages/MissionsPage.tsx
+#: src/components/items/Dialogs.tsx
 msgid "自动选择设备 · 项目的目录"
 msgstr "自动选择设备 · 项目的目录"
 
@@ -16861,6 +17304,10 @@ msgstr "自定义 Workdir 路径"
 #: src/components/nodes/PairNodeDialog.tsx
 msgid "自定义地址"
 msgstr "自定义地址"
+
+#: src/components/items/Asks.tsx
+msgid "自己写"
+msgstr "自己写"
 
 #: src/components/TriggerDrawer.tsx
 msgid "自己写表达式"
@@ -16887,7 +17334,7 @@ msgid "范围"
 msgstr "范围"
 
 #: src/components/home/Side.tsx
-#: src/components/OwnerList.tsx
+#: src/components/items/Asks.tsx
 #: src/components/Products.tsx
 msgid "草稿"
 msgstr "草稿"
@@ -16910,7 +17357,7 @@ msgstr "草稿没写出来，去看看。"
 
 #. placeholder {0}: about.join(t`、`)
 #: src/components/home/Side.tsx
-#: src/components/OwnerList.tsx
+#: src/components/items/Asks.tsx
 msgid "草稿没有发出去，里面可能带出{0}。"
 msgstr "草稿没有发出去，里面可能带出{0}。"
 
@@ -16943,10 +17390,16 @@ msgstr "菜单里"
 msgid "蓝色"
 msgstr "蓝色"
 
+#: src/components/items/Next.tsx
+#: src/components/items/One.tsx
+msgid "补一句话"
+msgstr "补一句话"
+
 #: src/pages/settings/capability.tsx
 msgid "补充本轮上下文"
 msgstr "补充本轮上下文"
 
+#: src/components/items/Tabs.tsx
 #: src/components/MissionReview.tsx
 msgid "补充说明"
 msgstr "补充说明"
@@ -17011,6 +17464,18 @@ msgstr "要不要让我看看你以前和编程工具的对话？"
 msgid "要不要记下来"
 msgstr "要不要记下来"
 
+#: src/pages/ItemsPage.tsx
+msgid "要你处理"
+msgstr "要你处理"
+
+#: src/lib/items.ts
+msgid "要你批准、选择或拿主意"
+msgstr "要你批准、选择或拿主意"
+
+#: src/components/items/Tabs.tsx
+msgid "要修改"
+msgstr "要修改"
+
 #: src/pages/knowledge/Sources.tsx
 msgid "要先在设置的「分类器」里加一个本机地址。"
 msgstr "要先在设置的「分类器」里加一个本机地址。"
@@ -17023,6 +17488,10 @@ msgstr "要写成 名字=值，用逗号隔开，名字不能重复"
 msgid "要当成这个项目的要求吗？"
 msgstr "要当成这个项目的要求吗？"
 
+#: src/components/items/Tabs.tsx
+msgid "要改的"
+msgstr "要改的"
+
 #: src/pages/settings/judge.tsx
 msgid "要有一个在本机判断的候选"
 msgstr "要有一个在本机判断的候选"
@@ -17034,6 +17503,10 @@ msgstr "要求"
 #: src/pages/settings/personal.tsx
 msgid "要看一下"
 msgstr "要看一下"
+
+#: src/components/items/One.tsx
+msgid "要补的话"
+msgstr "要补的话"
 
 #: src/pages/settings/feishuSetup.tsx
 msgid "要订阅的事件"
@@ -17129,6 +17602,8 @@ msgstr "设为默认档位"
 #: src/components/chat/FlowDialog.tsx
 #: src/components/chat/MentionList.tsx
 #: src/components/chat/WorktreeDrawer.tsx
+#: src/components/items/One.tsx
+#: src/components/items/Tabs.tsx
 #: src/components/nodes/RepositoryImport.tsx
 #: src/components/Subtasks.tsx
 #: src/pages/health/Use.tsx
@@ -17188,7 +17663,7 @@ msgstr "设备上的程序文件刚被别的方式换过。"
 msgid "设备上的程序文件或所在目录是链接，或者别的用户也能改写。"
 msgstr "设备上的程序文件或所在目录是链接，或者别的用户也能改写。"
 
-#: src/pages/MissionsPage.tsx
+#: src/components/items/Dialogs.tsx
 #: src/pages/ProjectPlaces.tsx
 #: src/pages/projects/Place.tsx
 msgid "设备不可用"
@@ -17206,7 +17681,7 @@ msgstr "设备名称"
 msgid "设备已在线，版本与提交号均和 Alex 一致。"
 msgstr "设备已在线，版本与提交号均和 Alex 一致。"
 
-#: src/pages/ProgressPage.tsx
+#: src/components/items/Dialogs.tsx
 msgid "设备已登记的检查名"
 msgstr "设备已登记的检查名"
 
@@ -17426,10 +17901,6 @@ msgstr "该设备没有可导入的技能。"
 msgid "该飞书消息已撤回 · 正文已隐藏"
 msgstr "该飞书消息已撤回 · 正文已隐藏"
 
-#: src/components/OwnerList.tsx
-msgid "详情"
-msgstr "详情"
-
 #: src/pages/OverviewPage.tsx
 msgid "说一件事，或者问问进度"
 msgstr "说一件事，或者问问进度"
@@ -17454,6 +17925,7 @@ msgstr "说在"
 msgid "说找不到 alex 时，换成 ~/.local/bin/alex。"
 msgstr "说找不到 alex 时，换成 ~/.local/bin/alex。"
 
+#: src/components/items/Tabs.tsx
 #: src/pages/settings/skills.tsx
 msgid "说明"
 msgstr "说明"
@@ -17466,6 +17938,7 @@ msgstr "说明 Alex 的角色、判断原则和工作边界。你的个人档案
 msgid "说明和关联不保留"
 msgstr "说明和关联不保留"
 
+#: src/components/items/Tabs.tsx
 #: src/components/MissionReview.tsx
 msgid "说明哪里不符合要求（可选）"
 msgstr "说明哪里不符合要求（可选）"
@@ -17537,7 +18010,7 @@ msgstr "请到那台设备上看 Alex 服务是否在运行，启动不了就用
 msgid "请在 {device} 上打开 {0}，用上面的会话 ID 查找原记录。确认会话存在且未归档后，回到设备页重新扫描。"
 msgstr "请在 {device} 上打开 {0}，用上面的会话 ID 查找原记录。确认会话存在且未归档后，回到设备页重新扫描。"
 
-#: src/pages/MissionsPage.tsx
+#: src/components/items/Dialogs.tsx
 msgid "请在当前事项的原工作区复验上一次未通过的检查，回报结果和证据。不要提交或部署。"
 msgstr "请在当前事项的原工作区复验上一次未通过的检查，回报结果和证据。不要提交或部署。"
 
@@ -17766,7 +18239,9 @@ msgstr "调整上限"
 msgid "调整清单的宽度"
 msgstr "调整清单的宽度"
 
-#: src/pages/MissionsPage.tsx
+#: src/components/items/Dialogs.tsx
+#: src/components/items/One.tsx
+#: src/components/items/Tabs.tsx
 msgid "调整目标"
 msgstr "调整目标"
 
@@ -17954,6 +18429,11 @@ msgstr "身份 ID"
 msgid "身份或令牌无效，请核对后重试。"
 msgstr "身份或令牌无效，请核对后重试。"
 
+#: src/components/items/One.tsx
+#: src/components/items/Tabs.tsx
+msgid "转为事项"
+msgstr "转为事项"
+
 #: src/components/MissionActions.tsx
 msgid "转为新事项"
 msgstr "转为新事项"
@@ -18039,6 +18519,14 @@ msgstr "过程 {0} 步"
 #: src/pages/settings/feishu.tsx
 msgid "过程卡片"
 msgstr "过程卡片"
+
+#: src/components/items/Tabs.tsx
+msgid "过程都在对话里"
+msgstr "过程都在对话里"
+
+#: src/components/items/Tabs.tsx
+msgid "过程都在对话里，事项只收结果"
+msgstr "过程都在对话里，事项只收结果"
 
 #: src/components/shell/pages.ts
 #: src/pages/health/RunPage.tsx
@@ -18212,7 +18700,11 @@ msgstr "还不能接：{0}"
 msgid "还不能自动检查"
 msgstr "还不能自动检查"
 
-#: src/components/results/ResultDetail.tsx
+#: src/components/items/Tabs.tsx
+msgid "还剩"
+msgstr "还剩"
+
+#: src/components/items/Tabs.tsx
 msgid "还剩什么"
 msgstr "还剩什么"
 
@@ -18244,7 +18736,7 @@ msgid "还有 {0} 个，输入名字找"
 msgstr "还有 {0} 个，输入名字找"
 
 #. placeholder {0}: count - files.length
-#: src/components/results/ProductView.tsx
+#: src/components/items/Product.tsx
 msgid "还有 {0} 个文件没有列出"
 msgstr "还有 {0} 个文件没有列出"
 
@@ -18258,9 +18750,14 @@ msgstr "还有 {0} 处"
 msgid "还有 {0} 字没显示。内容太长，Alex 只留了前面这些，看不全，不能在这里批准。可以拒绝，让它分几次来。"
 msgstr "还有 {0} 字没显示。内容太长，Alex 只留了前面这些，看不全，不能在这里批准。可以拒绝，让它分几次来。"
 
+#. placeholder {0}: of.length - shown.length
+#: src/components/items/Product.tsx
+msgid "还有 {0} 样"
+msgstr "还有 {0} 样"
+
 #: src/components/shell/Tree.tsx
-msgid "还有 {elsewhere} 件在「全部进度」里"
-msgstr "还有 {elsewhere} 件在「全部进度」里"
+msgid "还有 {elsewhere} 件在「事项」里"
+msgstr "还有 {elsewhere} 件在「事项」里"
 
 #: src/components/RouteQuestions.tsx
 msgid "还有 {folded} 句没听准"
@@ -18282,7 +18779,7 @@ msgstr "还有 {left} 项待核对"
 msgid "还有 {rest} 条，再看一些"
 msgstr "还有 {rest} 条，再看一些"
 
-#: src/components/Continuation.tsx
+#: src/components/items/Rounds.tsx
 msgid "还有内容要核对，继续下一轮"
 msgstr "还有内容要核对，继续下一轮"
 
@@ -18298,7 +18795,11 @@ msgstr "还有未完成的任务"
 msgid "还有话就到对话里说。"
 msgstr "还有话就到对话里说。"
 
-#: src/pages/MissionsPage.tsx
+#: src/components/items/Product.tsx
+msgid "还没上线"
+msgstr "还没上线"
+
+#: src/components/items/Tabs.tsx
 msgid "还没做完"
 msgstr "还没做完"
 
@@ -18318,6 +18819,10 @@ msgstr "还没提交的改动留在目录里。"
 #: src/pages/knowledge/Sources.tsx
 msgid "还没有"
 msgstr "还没有"
+
+#: src/pages/ItemsPage.tsx
+msgid "还没有事项"
+msgstr "还没有事项"
 
 #: src/pages/projects/Work.tsx
 msgid "还没有事项。关联已有的事项时，原对话会一起显示。"
@@ -18344,13 +18849,9 @@ msgstr "还没有候选。可以填自己的本地模型、Jev，或者用 Claud
 msgid "还没有做事的地方"
 msgstr "还没有做事的地方"
 
-#: src/components/results/ResultDetail.tsx
-msgid "还没有做出东西。"
-msgstr "还没有做出东西。"
-
-#: src/pages/ResultsPage.tsx
-msgid "还没有做出来的东西。交代一件事，做好以后会列在这里。"
-msgstr "还没有做出来的东西。交代一件事，做好以后会列在这里。"
+#: src/components/items/Tabs.tsx
+msgid "还没有做出东西"
+msgstr "还没有做出东西"
 
 #: src/components/shell/Tree.tsx
 msgid "还没有做完的"
@@ -18360,9 +18861,9 @@ msgstr "还没有做完的"
 msgid "还没有允许过的工具，先到<0>MCP 服务</0>里接上。"
 msgstr "还没有允许过的工具，先到<0>MCP 服务</0>里接上。"
 
-#: src/pages/MissionsPage.tsx
-msgid "还没有关联对话。可关联本人已有讨论，也可在推进时新建。"
-msgstr "还没有关联对话。可关联本人已有讨论，也可在推进时新建。"
+#: src/components/items/Tabs.tsx
+msgid "还没有关联对话"
+msgstr "还没有关联对话"
 
 #: src/components/shell/Tree.tsx
 msgid "还没有最近的对话"
@@ -18383,6 +18884,10 @@ msgstr "还没有在它上面扫到仓库。"
 #: src/pages/settings/personal.tsx
 msgid "还没有委托。在下面找到那个人的一条消息，从它开始。"
 msgstr "还没有委托。在下面找到那个人的一条消息，从它开始。"
+
+#: src/pages/ItemsPage.tsx
+msgid "还没有完成的"
+msgstr "还没有完成的"
 
 #: src/pages/AutomationsPage.tsx
 msgid "还没有定时任务"
@@ -18549,6 +19054,11 @@ msgstr "还没来得及重启，设备就断开了。"
 msgid "还没检查过"
 msgstr "还没检查过"
 
+#: src/components/items/Next.tsx
+#: src/lib/items.ts
+msgid "还没派出去"
+msgstr "还没派出去"
+
 #: src/pages/settings/judge.tsx
 msgid "还没试过，停任务前先问你"
 msgstr "还没试过，停任务前先问你"
@@ -18566,9 +19076,10 @@ msgstr "还没验证：{0}"
 msgid "还用得上吗？"
 msgstr "还用得上吗？"
 
-#: src/components/results/ResultDetail.tsx
-msgid "还要改"
-msgstr "还要改"
+#. placeholder {0}: missing.length
+#: src/components/items/Next.tsx
+msgid "还缺 {0} 条证据"
+msgstr "还缺 {0} 条证据"
 
 #: src/components/home/TaskOutcome.tsx
 msgid "还需核对「{first}」"
@@ -18730,14 +19241,30 @@ msgstr "这个项目的更多操作"
 msgid "这个项目的知识"
 msgstr "这个项目的知识"
 
+#: src/components/items/Gallery.tsx
+msgid "这些事项还没有成果"
+msgstr "这些事项还没有成果"
+
 #: src/components/chat/WorktreeDrawer.tsx
 msgid "这些只在副本里，会一起丢掉："
 msgstr "这些只在副本里，会一起丢掉："
 
 #: src/components/home/Side.tsx
-#: src/components/OwnerList.tsx
+#: src/components/items/Asks.tsx
 msgid "这些要是可以说，到<0>它的机器人档案</0>里打开「可以讲代码细节」，以后就直接答。"
 msgstr "这些要是可以说，到<0>它的机器人档案</0>里打开「可以讲代码细节」，以后就直接答。"
+
+#: src/components/items/One.tsx
+msgid "这件事，更多操作"
+msgstr "这件事，更多操作"
+
+#: src/pages/ItemsPage.tsx
+msgid "这件事处理好了"
+msgstr "这件事处理好了"
+
+#: src/components/items/Tabs.tsx
+msgid "这件事没有单独立目标，做的每一步都写在原来的对话里。"
+msgstr "这件事没有单独立目标，做的每一步都写在原来的对话里。"
 
 #: src/components/chat/Matter.tsx
 msgid "这件事等你决定"
@@ -18822,6 +19349,10 @@ msgstr "这台设备上的仓库"
 #: src/components/nodes/DeviceDetail.tsx
 msgid "这台设备上的代码"
 msgstr "这台设备上的代码"
+
+#: src/components/items/Dialogs.tsx
+msgid "这台设备不在线"
+msgstr "这台设备不在线"
 
 #: src/pages/NewDirectory.tsx
 msgid "这台设备不在线，换一台，或者先选「先不定」。"
@@ -18943,7 +19474,7 @@ msgid "这是我"
 msgstr "这是我"
 
 #. placeholder {0}: record.revision
-#: src/components/Continuation.tsx
+#: src/components/items/Rounds.tsx
 msgid "这是第 {0} 版目标的记录，不代表当前进展。"
 msgstr "这是第 {0} 版目标的记录，不代表当前进展。"
 
@@ -18983,6 +19514,10 @@ msgstr "这条对话归到哪件事"
 #: src/components/chat/Composer.tsx
 msgid "这条对话改文件、跑命令、联网都不再问你，也不再检查，直到你换回来。它能动整台设备，不只是当前目录。托管项目不会自动检查和交付，可以在对话里让它检查并提交。"
 msgstr "这条对话改文件、跑命令、联网都不再问你，也不再检查，直到你换回来。它能动整台设备，不只是当前目录。托管项目不会自动检查和交付，可以在对话里让它检查并提交。"
+
+#: src/components/items/Dialogs.tsx
+msgid "这条对话正在忙，等它空下来，或者换一条新对话。"
+msgstr "这条对话正在忙，等它空下来，或者换一条新对话。"
 
 #: src/components/chat/Composer.tsx
 msgid "这条对话现在只读，不改文件。选一档之后才会动手。"
@@ -19063,6 +19598,10 @@ msgstr "这种文件不能在这里看，请下载下来打开。"
 msgid "这里只剩登记信息，没有对话正文。"
 msgstr "这里只剩登记信息，没有对话正文。"
 
+#: src/pages/ItemsPage.tsx
+msgid "这里只看得到进展。要你处理的，本人登录后才能办。"
+msgstr "这里只看得到进展。要你处理的，本人登录后才能办。"
+
 #: src/pages/ChatPage.tsx
 msgid "这里放不下两格了，旁支单独打开"
 msgstr "这里放不下两格了，旁支单独打开"
@@ -19072,9 +19611,9 @@ msgstr "这里放不下两格了，旁支单独打开"
 msgid "这里没有 {0} 的安装包。可以用下面的办法装，或者在运行 Alex 的那台设备上执行 make build-releases 生成。"
 msgstr "这里没有 {0} 的安装包。可以用下面的办法装，或者在运行 Alex 的那台设备上执行 make build-releases 生成。"
 
-#: src/pages/WorkHeader.tsx
-msgid "进度概览"
-msgstr "进度概览"
+#: src/components/items/One.tsx
+msgid "进展"
+msgstr "进展"
 
 #: src/shell/RemoteAccess.tsx
 msgid "进度没读到，不知道有没有事在等你"
@@ -19083,10 +19622,6 @@ msgstr "进度没读到，不知道有没有事在等你"
 #: src/shell/RemoteAccess.tsx
 msgid "进度没读到，等你的事停在 {at}"
 msgstr "进度没读到，等你的事停在 {at}"
-
-#: src/pages/ProgressPage.tsx
-msgid "进度读取失败。"
-msgstr "进度读取失败。"
 
 #: src/pages/health/model.ts
 msgid "进程内存"
@@ -19105,16 +19640,12 @@ msgstr "进程占用"
 msgid "进程返回 · {0}"
 msgstr "进程返回 · {0}"
 
-#: src/pages/MissionsPage.tsx
-msgid "进行与等待"
-msgstr "进行与等待"
-
 #: src/components/chat/FlowDialog.tsx
 #: src/components/home/Steps.tsx
 #: src/components/home/TaskPane.tsx
 #: src/components/shell/twigs.ts
 #: src/lib/workStatus.ts
-#: src/pages/ProgressPage.tsx
+#: src/pages/ItemsPage.tsx
 msgid "进行中"
 msgstr "进行中"
 
@@ -19172,7 +19703,7 @@ msgstr "连不上飞书：{0}"
 msgid "连接"
 msgstr "连接"
 
-#: src/pages/MissionsPage.tsx
+#: src/components/items/Next.tsx
 msgid "连接中断或由备份恢复，请先检查原对话及实际产出。核对后不重发此指令，后续排队任务可继续执行。"
 msgstr "连接中断或由备份恢复，请先检查原对话及实际产出。核对后不重发此指令，后续排队任务可继续执行。"
 
@@ -19223,6 +19754,7 @@ msgstr "连续失败"
 msgid "连通性探测"
 msgstr "连通性探测"
 
+#: src/components/items/Batch.tsx
 #: src/components/nodes/NodeUpgrade.tsx
 msgid "退出"
 msgstr "退出"
@@ -19230,6 +19762,10 @@ msgstr "退出"
 #: src/shell/RemoteAccess.tsx
 msgid "退出失败，请重试。"
 msgstr "退出失败，请重试。"
+
+#: src/pages/ItemsPage.tsx
+msgid "退出批量"
+msgstr "退出批量"
 
 #: src/components/shell/SignOut.tsx
 #: src/pages/settings/system.tsx
@@ -19247,6 +19783,8 @@ msgid "退回"
 msgstr "退回"
 
 #. placeholder {0}: failed.length
+#. placeholder {0}: r.failed.length
+#: src/components/items/Tabs.tsx
 #: src/components/MissionReview.tsx
 msgid "退回 {0} 项，保留已通过项"
 msgstr "退回 {0} 项，保留已通过项"
@@ -19255,6 +19793,9 @@ msgstr "退回 {0} 项，保留已通过项"
 msgid "退回会生成新的一版，不会丢掉现在的。"
 msgstr "退回会生成新的一版，不会丢掉现在的。"
 
+#: src/components/items/Next.tsx
+#: src/components/items/One.tsx
+#: src/components/items/Tabs.tsx
 #: src/components/MissionReview.tsx
 msgid "退回修改"
 msgstr "退回修改"
@@ -19358,9 +19899,17 @@ msgstr "选了「{name}」"
 msgid "选好了"
 msgstr "选好了"
 
+#: src/components/items/Next.tsx
+msgid "选好对话和目录就能开始。"
+msgstr "选好对话和目录就能开始。"
+
 #: src/components/chat/Composer.tsx
 msgid "选它在哪个目录里做"
 msgstr "选它在哪个目录里做"
+
+#: src/components/items/Asks.tsx
+msgid "选完就开始"
+msgstr "选完就开始"
 
 #: src/pages/projects/Place.tsx
 msgid "选已有的"
@@ -19369,6 +19918,11 @@ msgstr "选已有的"
 #: src/components/home/DeskActions.tsx
 msgid "选择"
 msgstr "选择"
+
+#. placeholder {0}: it.title
+#: src/components/items/ItemList.tsx
+msgid "选择 {0}"
+msgstr "选择 {0}"
 
 #: src/components/nodes/RepositoryView.tsx
 msgid "选择 {name}"
@@ -19382,17 +19936,13 @@ msgstr "选择 Markdown 文件"
 msgid "选择前景色"
 msgstr "选择前景色"
 
-#: src/pages/ProgressPage.tsx
+#: src/components/items/Dialogs.tsx
 msgid "选择另一事项"
 msgstr "选择另一事项"
 
 #: src/pages/settings/personal.tsx
 msgid "选择只读来源"
 msgstr "选择只读来源"
-
-#: src/pages/MissionsPage.tsx
-msgid "选择对话，写下这次要做的事。执行后在这里查看结果。"
-msgstr "选择对话，写下这次要做的事。执行后在这里查看结果。"
 
 #: src/pages/settings/skills.tsx
 msgid "选择已授权设备"
@@ -19410,7 +19960,7 @@ msgstr "选择强调色"
 msgid "选择当前目录"
 msgstr "选择当前目录"
 
-#: src/pages/MissionsPage.tsx
+#: src/components/items/Dialogs.tsx
 msgid "选择所属项目"
 msgstr "选择所属项目"
 
@@ -19440,7 +19990,7 @@ msgstr "选择文件"
 msgid "选择目标群"
 msgstr "选择目标群"
 
-#: src/pages/MissionsPage.tsx
+#: src/components/items/Dialogs.tsx
 msgid "选择空闲对话"
 msgstr "选择空闲对话"
 
@@ -19465,6 +20015,7 @@ msgid "选错了也没关系，扫码后会自动换过来。"
 msgstr "选错了也没关系，扫码后会自动换过来。"
 
 #: src/components/home/TaskPane.tsx
+#: src/components/items/Asks.tsx
 msgid "逐项验收"
 msgstr "逐项验收"
 
@@ -19523,6 +20074,10 @@ msgstr "都在这里了"
 #: src/pages/knowledge/Wishes.tsx
 msgid "都处理完了"
 msgstr "都处理完了"
+
+#: src/components/items/Tabs.tsx
+msgid "都已结束"
+msgstr "都已结束"
 
 #: src/components/home/DeskActions.tsx
 msgid "都看过了"
@@ -19625,14 +20180,10 @@ msgstr "重新取"
 msgid "重新取二维码"
 msgstr "重新取二维码"
 
-#: src/components/results/ResultDetail.tsx
+#: src/components/items/One.tsx
 #: src/review/main.tsx
 msgid "重新打开"
 msgstr "重新打开"
-
-#: src/pages/MissionsPage.tsx
-msgid "重新打开事项"
-msgstr "重新打开事项"
 
 #: src/components/nodes/DeviceSessions.tsx
 msgid "重新扫描"
@@ -19682,6 +20233,8 @@ msgstr "重置"
 #: src/components/home/AnswerRow.tsx
 #: src/components/home/ReportRow.tsx
 #: src/components/home/TaskPane.tsx
+#: src/components/items/ItemList.tsx
+#: src/components/items/Tabs.tsx
 #: src/components/kit/button.tsx
 #: src/components/MissionReply.tsx
 #: src/components/MissionReview.tsx
@@ -19691,8 +20244,6 @@ msgstr "重置"
 #: src/pages/health/Board.tsx
 #: src/pages/health/Daily.tsx
 #: src/pages/health/RunPage.tsx
-#: src/pages/MissionsPage.tsx
-#: src/pages/ProgressPage.tsx
 #: src/pages/settings/market.tsx
 #: src/pages/settings/profile.tsx
 #: src/pages/settings/system.tsx
@@ -19736,6 +20287,10 @@ msgstr "长期记忆"
 #: src/pages/settings/feishuSetup.tsx
 msgid "长连接（推荐）"
 msgstr "长连接（推荐）"
+
+#: src/components/items/ItemList.tsx
+msgid "问一句答一句的，没有要做的"
+msgstr "问一句答一句的，没有要做的"
 
 #: src/pages/knowledge/Library.tsx
 #: src/pages/knowledge/Wishes.tsx
@@ -19811,7 +20366,7 @@ msgstr "随设备默认（{0}）"
 msgid "隔多久"
 msgstr "隔多久"
 
-#: src/components/Continuation.tsx
+#: src/components/items/Rounds.tsx
 msgid "需要你答复"
 msgstr "需要你答复"
 
@@ -19841,11 +20396,15 @@ msgstr "需要我选择"
 msgid "需要手动升级"
 msgstr "需要手动升级"
 
-#: src/components/results/ResultDetail.tsx
+#: src/components/items/Tabs.tsx
 msgid "靠得住吗"
 msgstr "靠得住吗"
 
-#: src/components/results/ResultRow.tsx
+#: src/pages/ItemsPage.tsx
+msgid "音视频"
+msgstr "音视频"
+
+#: src/components/items/kinds.ts
 msgid "音频"
 msgstr "音频"
 
@@ -19861,9 +20420,12 @@ msgstr "页面刷新时还没传完，请重新添加"
 
 #: src/components/chat/Composer.tsx
 #: src/components/chat/MentionList.tsx
+#: src/components/items/One.tsx
+#: src/components/items/Tabs.tsx
 #: src/components/nodes/RepositoryView.tsx
 #: src/components/shell/pages.ts
 #: src/pages/AutomationsPage.tsx
+#: src/pages/ItemsPage.tsx
 #: src/pages/ProjectsPage.tsx
 #: src/shell/CommandPalette.tsx
 msgid "项目"
@@ -19907,7 +20469,11 @@ msgstr "项目列表没读到，重新读取"
 msgid "项目名称"
 msgstr "项目名称"
 
-#: src/pages/ProgressPage.tsx
+#: src/components/items/Product.tsx
+msgid "项目根目录"
+msgstr "项目根目录"
+
+#: src/components/items/Dialogs.tsx
 msgid "项目检查通过"
 msgstr "项目检查通过"
 
@@ -19949,6 +20515,7 @@ msgstr "预算"
 
 #: src/components/chat/DeviceFile.tsx
 #: src/components/chat/MediaAttachments.tsx
+#: src/components/items/Product.tsx
 #: src/components/preview/FilePreview.tsx
 #: src/components/Products.tsx
 msgid "预览"
@@ -20156,8 +20723,12 @@ msgstr "马上不再用它，旧版本一起忘记。24 小时内能撤销，之
 msgid "驳回"
 msgstr "驳回"
 
+#: src/components/items/One.tsx
+msgid "验收"
+msgstr "验收"
+
 #. placeholder {0}: r.Milestones.join(" · ")
-#: src/pages/MissionsPage.tsx
+#: src/components/items/Dialogs.tsx
 msgid "验收　{0}"
 msgstr "验收　{0}"
 
@@ -20165,6 +20736,7 @@ msgstr "验收　{0}"
 msgid "验收以后写成一条能单独看懂的结论，只有你看得到。没有以后用得上的就不写。关掉以后，留下的还在。"
 msgstr "验收以后写成一条能单独看懂的结论，只有你看得到。没有以后用得上的就不写。关掉以后，留下的还在。"
 
+#: src/components/items/Tabs.tsx
 #: src/components/MissionReview.tsx
 msgid "验收并完成"
 msgstr "验收并完成"
@@ -20178,7 +20750,7 @@ msgstr "验收条件"
 msgid "验收条件（每行一条，可选）"
 msgstr "验收条件（每行一条，可选）"
 
-#: src/pages/MissionsPage.tsx
+#: src/components/items/Dialogs.tsx
 msgid "验收条件（每行一条）"
 msgstr "验收条件（每行一条）"
 
@@ -20189,6 +20761,10 @@ msgstr "验收条件已全部勾选"
 #: src/components/chat/DeskTask.tsx
 msgid "验收要求"
 msgstr "验收要求"
+
+#: src/components/items/Tabs.tsx
+msgid "验证过"
+msgstr "验证过"
 
 #: src/components/models/modelUtils.ts
 msgid "高"

@@ -2,6 +2,7 @@ import { useEnglish } from "./english.js";
 import { openFixtureDatabase } from "./fixture-db.js";
 import { join } from "node:path";
 import { test, expect, capture, stopLearning } from "./fixture.js";
+import { inGroup, itemRow } from "./items.js";
 
 const button = (p, name) => p.getByRole("button", { name, exact: true });
 const row = (page, name) => page.locator(`[data-trigger-row="${name}"]`);
@@ -145,9 +146,11 @@ for (const [width, entry] of [[1440, "domain"], [390, "local"]])
       };
 
       due(25); // the Hub looks every ten seconds
-      await page.goto("/progress");
-      const card = page.locator("[data-progress-card]", { hasText: "交周报" });
-      await expect(card).toContainText("重新定个时间", { timeout: 25_000 });
+      await page.goto("/missions");
+      const card = page.locator("[data-next] [data-progress-card]"), listed = itemRow(page, "交周报");
+      await expect(listed).toBeVisible({ timeout: 25_000 });
+      await listed.getByRole("button").click();
+      await expect(card).toContainText("重新定个时间");
       await page.goto("/automations");
       await expect(on(page, "交周报")).not.toBeChecked();
       await expect(row(page, "交周报")).toContainText("没跑成");
@@ -155,9 +158,9 @@ for (const [width, entry] of [[1440, "domain"], [390, "local"]])
       await again("2037-01-03", "2037年1月3日");
       await expect(row(page, "交周报")).not.toContainText("没跑成");
       await capture(page, "given-another-time");
-      await page.goto("/progress");
-      await expect(page.locator("main")).toBeVisible();
-      await expect(card).toHaveCount(0);
+      await page.goto("/missions");
+      await expect(page.getByText("没有要你处理的").or(page.getByText("还没有事项"))).toBeVisible();
+      await expect(listed).toHaveCount(0);
 
       due(0);
       await page.goto("/automations");
@@ -383,7 +386,7 @@ test.describe("从页面交代一件定时的事", () => {
     await expect(on(page, "交周报")).toBeChecked();
     await capture(page, "limit");
     await page.goto("/progress?show=waiting");
-    const card = page.locator("[data-progress-card]", { hasText: "交周报" });
+    const card = inGroup(page, "wait").filter({ hasText: "交周报" });
     await expect(card).toContainText("恢复后自动再试");
     await expect(page.locator("main")).not.toContainText("等待恢复或切换执行器");
     await capture(page, "limit-progress");

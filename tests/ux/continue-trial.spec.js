@@ -3,6 +3,7 @@ import http from "node:http";
 import { captureProof, example } from "./demo-device.js";
 import { test, expect, capture } from "./fixture.js";
 import { asks } from "./tools.js";
+import { inGroup, nextStep, openedItem, openItem, part } from "./items.js";
 
 test.use({ initialPermission: "auto",
   entry: "domain",
@@ -49,8 +50,8 @@ test("域名交代两项工作，自动继续一轮后等本人验收，重启�
   expect(before.mission.Status).toBe("active");
   expect(before.mailbox).toHaveLength(1);
   expect(before.mailbox[0].bounded_round).toBe(2);
-  await page.goto("/progress");
-  const review = page.locator("[data-progress-lane=owner] article").filter({ hasText: goal });
+  await openItem(page, goal, { view: "mine", state: "review" });
+  const review = nextStep(page);
   await expect(review).toContainText("等你确认");
   await capture(page, "review");
   await site.restart();
@@ -73,11 +74,10 @@ for (const width of [1440, 390]) {
     await expect(page).toHaveURL(/\/c\/thr_/);
     await expect(page.locator("[data-owner-receipt]")).toContainText("最多接着做 8 轮");
     const thread = new URL(page.url()).pathname.split("/").pop();
-    await page.goto("/progress");
-    const target = page.locator("[data-progress-lane=owner] article").filter({ hasText: goal });
-    await target.getByRole("button", { name: "详情", exact: true }).click({ timeout: 25_000 });
-    await target.getByRole("link", { name: "事项详情" }).click();
+    await page.goto("/missions");
+    await inGroup(page, "review").filter({ hasText: goal }).getByRole("button").click({ timeout: 25_000 });
     await expect(page).toHaveURL(/\/missions\/mis_/);
+    await part(page, "进展");
     const task = new URL(page.url()).pathname.split("/").pop();
     const box = page.getByRole("region", { name: "自动推进", exact: true });
     await expect(box).toContainText("待你验收");
@@ -95,7 +95,8 @@ for (const width of [1440, 390]) {
     await expect(page.locator("main")).not.toContainText("只用获准的本地文件工具");
     expect(await box.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
     await capture(page, "rounds");
-    await page.getByRole("checkbox", { name: "确认箱数", exact: true }).check();
+    await (await part(page, "验收")).getByRole("checkbox", { name: "确认箱数", exact: true }).check();
+    await part(page, "进展");
     await expect(box).not.toContainText("确认箱数");
     await expect(box).toContainText("核对装运日期");
     await site.restart();
@@ -134,9 +135,9 @@ example("从事项详情按停当前交代，重启后不重发，旁观者看�
   const other = await outsider.get(site.hub + path);
   if (other.ok()) expect((await other.json()).continuation).toBeUndefined();
   else expect([401, 403]).toContain(other.status());
-  await page.goto("/progress");
-  await page.locator("[data-progress-lane=doing] article").getByRole("button", { name: "详情", exact: true }).click();
-  await page.locator('[href="/missions/' + mid + '"]').filter({ visible: true }).first().click();
+  await page.goto("/progress?show=doing");
+  await page.locator('[data-item="' + mid + '"]').getByRole("button").click();
+  await part(page, "进展");
   const box = page.getByRole("region", { name: "自动推进", exact: true });
   const stop = box.getByRole("button", { name: "停止自动推进" });
   await expect(stop).toBeVisible();
@@ -148,7 +149,7 @@ example("从事项详情按停当前交代，重启后不重发，旁观者看�
   await expect(stop).toHaveCount(0);
   await expect.poll(async () => (await (await request.get("/api/v1/threads/" + thread)).json()).session.Status).toBe("interrupted");
   // The progress header has its own subscription. Wait for it to catch up too.
-  await expect(page.locator(".ws-detail").getByText("等你", { exact: true })).toBeVisible();
+  await expect(openedItem(page)).toHaveAttribute("data-state", /^(you|stuck|review)$/);
   await captureProof(page, "stopped");
   await site.restart();
   await page.reload();

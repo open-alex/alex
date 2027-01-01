@@ -10,6 +10,7 @@ import { join, resolve } from "node:path";
 import { openFixtureDatabase } from "./fixture-db.js";
 import { inMenu, openAccount, settingsSection, signOut, visit } from "./fixture.js";
 import { count, mine, tally } from "./home.js";
+import { openedItem, part } from "./items.js";
 
 const LIVE = "/api/v1/events";
 const ACCESS = "/api/v1/web/access";
@@ -401,11 +402,11 @@ test("事项开着时断开过，接上后没读到列表或详情，页面不�
   const { mission } = await site.post("/api/v1/missions", { title: "核对发布清单", goal: "核对发布清单" });
   await page.goto(site.origin + "/missions/" + mission.ID);
   await login(page, site);
-  const chats = button(page, "相关对话");
-  await chats.click();
+  await part(page, "对话与来源");
+  const chats = openedItem(page).getByRole("tab", { name: "对话与来源" });
   for (const path of ["/api/v1/missions", "/api/v1/missions/" + mission.ID]) {
     await cutAndFail(page, site, path, 2);
-    await expect(chats).toHaveAttribute("aria-pressed", "true");
+    await expect(chats).toHaveAttribute("aria-selected", "true");
   }
 });
 

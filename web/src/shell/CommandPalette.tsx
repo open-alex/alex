@@ -35,7 +35,7 @@ const LANES = [
 const FAILED = [t`没做完`, t`刚失败`, t`失败`, t`已中断`];
 
 const itemPath = (item: ProgressItem) =>
-  item.mission_id && !item.approval_id ? "/missions/" + item.mission_id : item.thread_id ? "/c/" + item.thread_id : "/progress?show=owner";
+  item.mission_id && !item.approval_id ? "/missions/" + item.mission_id : item.thread_id ? "/c/" + item.thread_id : "/missions?at=owner";
 
 function hitDate(iso: string): string {
   const at = new Date(iso);

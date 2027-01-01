@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { openFixtureDatabase } from "./fixture-db.js";
 import { count, mine, openBar, tally } from "./home.js";
 import { talk } from "./sidebar.js";
+import { inGroup } from "./items.js";
 
 // A device that is gone, as the owner meets it: what ran there says so wherever it
 // is shown, other work goes on, and its result still arrives.
@@ -46,8 +47,8 @@ for (const [entry, width] of [["local", 390], ["domain", 1440]])
       await expect(count(page, "doing")).toHaveText(tally("在做", 1));
       await openBar(page);
       await expect(page.locator("[data-doing-card] article")).toContainText(lost);
-      await page.goto("/progress");
-      await expect(page.locator("[data-progress-lane=doing] article").filter({ hasText: "生成压测报表" })).toContainText(lost);
+      await page.goto("/progress?show=doing");
+      await expect(inGroup(page, "doing").filter({ hasText: "生成压测报表" })).toContainText(lost);
       await capture(page, "progress");
       await visit(page, "设备");
       await inspectDevice(page, "laptop");
