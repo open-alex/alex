@@ -1,3 +1,4 @@
+import { more, note, open } from "./knowledge.js";
 import {settingsSection} from "./fixture.js";
 import { test, expect } from "@playwright/test";
 import { execFileSync, spawn } from "node:child_process";
@@ -187,13 +188,9 @@ test("从设置启用本机档案，重启后切换到 Claude Code 追问，关�
           await button("发布新版本").click();
           await expect(page.getByText("当前版本 1 · 对我生效")).toBeVisible();
           await page.goto(url + "/knowledge");
-          await button("新建页面").click();
-          await page.getByRole("textbox",{name:"标题"}).fill("回答风格");
-          await page.getByRole("textbox",{name:"知识内容"}).fill("表格列出风险");
-          await button("保存记忆").click();
-          await expect(page.getByRole("dialog")).toHaveCount(0);
-          await button("放进我的画像").click();
-          await expect(button("移出我的画像")).toBeVisible();
+          await note(page, "回答风格", "表格列出风险");
+          await more(page, "放进我的画像");
+          await expect(page.locator("[data-profile=accept]")).toBeVisible();
           await page.goto(url + "/c");
           await send("整理今天的工作记录");
           await expect(page.getByText("回归任务完成", { exact: true })).toBeVisible();
@@ -207,21 +204,17 @@ test("从设置启用本机档案，重启后切换到 Claude Code 追问，关�
           await expect(page.getByRole("status")).toContainText("已保存，下轮生效")
           await settingsSection(page,"scope","使用范围")
           await page.getByRole("link",{name:"去知识库"}).click()
-          await button("新建页面").click()
-          await page.getByRole("textbox",{name:"标题"}).fill("蓝鸟项目")
-          await page.getByLabel("知识内容").fill("蓝鸟项目下周二交付")
-          await button("保存记忆").click()
-          await expect(page.getByRole("dialog")).toHaveCount(0)
+          await note(page, "蓝鸟项目", "蓝鸟项目下周二交付")
         } else {
           await expect(page.getByLabel("我的称呼")).toHaveValue("林舟")
           await settingsSection(page,"scope","使用范围")
           await expect(page.getByRole("switch", { name: "对我生效" })).toBeChecked()
           await settingsSection(page,"instructions","全局指令")
           await expect(page.getByRole("textbox",{name:"Markdown 指令"})).toHaveValue("交付时附核验记录")
-          await page.goto(url+"/knowledge")
+          await page.goto(url+"/knowledge?view=all")
           await expect(page.getByRole("button",{name:/蓝鸟项目/})).toBeVisible()
-          await page.getByRole("button",{name:/回答风格/}).click()
-          await expect(button("移出我的画像")).toBeVisible()
+          await open(page, /回答风格/)
+          await expect(page.locator("[data-profile=accept]")).toBeVisible()
         }
         if(round){
           await page.goto(url + thread);

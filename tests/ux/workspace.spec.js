@@ -384,7 +384,7 @@ test("定时任务几种时间、选档、运行、启停、删除及刷新", as
   await page.goto("/automations");
   for (const [every, shown] of [["每隔多久", "每隔 30 分钟"], ["只跑一次", "，一次"], ["每天", "每天 09:00"]]) {
     const name = "回归-" + every;
-    await button(page, "新建定时任务").click();
+    await button(page, "新建定时任务").first().click();
     await page.getByLabel("任务名称").fill(name);
     await select(page, "什么时候跑", every);
     await select(page, "执行档位", /日常主力/);

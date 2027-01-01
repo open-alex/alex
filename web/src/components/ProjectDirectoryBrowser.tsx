@@ -1,18 +1,13 @@
 import { t } from "@lingui/core/macro";
 import { useState, useEffect, useLayoutEffect, useRef } from "react";
 import { useMutation, useQuery } from "@tanstack/react-query";
-import {
-  ArrowUp,
-  ChevronRight,
-  Folder,
-  House,
-  RefreshCw,
-  X,
-} from "lucide-react";
+import { ArrowUp, Folder, House, RefreshCw, X } from "lucide-react";
 import { api } from "@/api/client";
 import { HubError } from "@/api/webAccess";
-import { Button } from "@/components/affect/button-clean";
-import { field, small } from "@/components/MissionActions";
+import { Button, IconButton } from "@/components/kit/button";
+import { Checkbox, Find } from "@/components/kit/form";
+import { Flex, Grow, Stack, Text } from "@/components/kit/layout";
+import { Glyph, Row } from "@/components/kit/parts";
 
 export function directoryKind(vcs?: string) {
   return vcs === "git"
@@ -87,168 +82,72 @@ export function ProjectDirectoryBrowser({
     setSearch("");
     setFilter("");
   }
-  const tool =
-    "inline-flex items-center gap-1 rounded-md px-1.5 py-1 text-[12px] text-[var(--ink-2)] hover:bg-[var(--fill-strong)] disabled:opacity-40";
+  const word = "px-2 py-1.5";
   return (
-    <section
-      ref={browser}
-      aria-label={t`浏览设备目录`}
-      className="min-w-0 space-y-2 rounded-xl border border-[var(--border-strong)] bg-[var(--surface-l2)] p-2.5"
-    >
-      <div className="flex items-center justify-between gap-1">
-        <b className="min-w-0 truncate text-[12px]">{name}</b>
-        <div className="flex shrink-0 gap-0.5">
-          <button type="button" className={tool} onClick={() => go("")}>
-            <House size={14} />{t`起点`}</button>
-          <button
-            type="button"
-            className={tool}
-            disabled={!data?.parent}
-            onClick={() => go(data!.parent!)}
-          >
-            <ArrowUp size={14} />{t`上一级`}</button>
-          <button
-            type="button"
-            aria-label={t`刷新子目录`}
-            className={tool}
-            disabled={!online || list.isFetching}
-            onClick={() => void list.refetch()}
-          >
-            <RefreshCw size={14} />
-          </button>
-          <button
-            type="button"
-            aria-label={t`关闭目录浏览`}
-            className={tool}
-            onClick={onClose}
-          >
-            <X size={15} />
-          </button>
-        </div>
-      </div>
+    <Stack as="section" ref={browser} aria-label={t`浏览设备目录`} className="kit gap-2 rounded-lg border p-2">
+      <Flex className="gap-1 pl-2">
+        <Text strong clip>{name}</Text><Grow />
+        <Button variant="ghost" icon={<House />} onClick={() => go("")}>{t`起点`}</Button>
+        <Button variant="ghost" icon={<ArrowUp />} disabled={!data?.parent} onClick={() => go(data!.parent!)}>{t`上一级`}</Button>
+        <IconButton label={t`刷新子目录`} icon={<RefreshCw />} disabled={!online || list.isFetching} onClick={() => void list.refetch()} />
+        <IconButton label={t`关闭目录浏览`} icon={<X />} onClick={onClose} />
+      </Flex>
       {!online ? (
-        <p role="alert">{t`设备离线，请切换设备或等待重新连接。`}</p>
+        <Text block role="alert" className={word}>{t`设备离线，请切换设备或等待重新连接。`}</Text>
       ) : list.isError ? (
         <>
-          <p role="alert" className="break-words text-[var(--danger-fg)]">
-            {list.error.message}
-          </p>
-          {notOpened(list.error) && !asking && (
-            <Button size="sm" variant="secondary" onClick={() => setAsking(true)}>{t`放开全部目录`}</Button>
-          )}
+          <Text block role="alert" tone="bad" className={word + " break-words"}>{list.error.message}</Text>
+          {notOpened(list.error) && !asking && <Button className="self-start" onClick={() => setAsking(true)}>{t`放开全部目录`}</Button>}
         </>
       ) : (
         <>
           {data && (
-            <div className="flex flex-wrap items-center gap-1 text-[12px]">
-              {data.roots.map((root) => (
-                <button
-                  key={root}
-                  type="button"
-                  onClick={() => go(root)}
-                  className={tool + " bg-[var(--fill)] break-all"}
-                >
-                  {root === "/" ? t`根目录 /` : root}
-                </button>
-              ))}
-              <code className="min-w-0 break-all" data-current-path>
-                {data.path}
-              </code>
-            </div>
+            <Flex wrap className="gap-1 pl-2">
+              {data.roots.map((root) => <Button key={root} size="xs" variant="ghost" className="h-auto max-w-full shrink whitespace-normal break-all" onClick={() => go(root)}>{root === "/" ? t`根目录 /` : root}</Button>)}
+              <Text mono tone="soft" className="break-all" data-current-path>{data.path}</Text>
+            </Flex>
           )}
-          <div className="flex items-center gap-2">
-            <input
-              type="search"
-              aria-label={t`筛选子目录`}
-              className={field + " flex-1"}
-              placeholder={t`筛选当前层的文件夹`}
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-            />
-            <label className={small + " flex shrink-0 items-center gap-1"}>
-              <input
-                type="checkbox"
-                checked={hidden}
-                onChange={(e) => {
-                  setHidden(e.target.checked);
-                  setOffset(0);
-                }}
-              />{t`显示隐藏目录`}</label>
-          </div>
-          <div
-            key={path + ":" + offset}
-            className="max-h-[min(24dvh,215px)] min-h-12 overflow-y-auto overscroll-contain rounded-lg bg-[var(--surface)] p-1"
-          >
-            {list.isFetching || filter !== search ? (
-              <p role="status" className={small + " p-2"}>{t`正在读取目录…`}</p>
-            ) : data?.entries.length ? (
-              data.entries.map((d) => (
-                <button
-                  key={d.path}
-                  type="button"
-                  className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left hover:bg-[var(--fill)]"
-                  title={d.path}
-                  onClick={() => go(d.path)}
-                >
-                  <Folder
-                    size={15}
-                    className="shrink-0 text-[var(--working-fg)]"
-                  />
-                  <span className="min-w-0 flex-1 truncate">{d.name}</span>
-                  <ChevronRight
-                    size={14}
-                    className="shrink-0 text-[var(--ink-3)]"
-                  />
-                </button>
-              ))
-            ) : (
-              <p className={small + " p-2"}>
-                {filter
-                  ? t`没有匹配的子目录`
-                  : t`没有可见的子目录。`}
-              </p>
-            )}
-          </div>
+          <Flex className="gap-3 pr-2">
+            <Find grow hint={t`筛选子目录`} placeholder={t`筛选当前层的文件夹`} value={search} onChange={setSearch} />
+            <Flex as="label" className="shrink-0 gap-1.5">
+              <Checkbox checked={hidden} onChange={(on) => {
+                setHidden(on);
+                setOffset(0);
+              }} />
+              <Text size="xs" tone="soft">{t`显示隐藏目录`}</Text>
+            </Flex>
+          </Flex>
+          <Stack key={path + ":" + offset} className="max-h-[min(24dvh,215px)] min-h-12 overflow-y-auto overscroll-contain">
+            {list.isFetching || filter !== search
+              ? <Text block role="status" size="xs" tone="faint" className={word}>{t`正在读取目录…`}</Text>
+              : data?.entries.length
+                ? <Stack role="list">{data.entries.map((d) => <Row key={d.path} lead={<Glyph><Folder /></Glyph>} title={d.name} onOpen={() => go(d.path)} />)}</Stack>
+                : <Text block size="xs" tone="faint" className={word}>{filter ? t`没有匹配的子目录` : t`没有可见的子目录。`}</Text>}
+          </Stack>
           {data && (data.total > 100 || offset > 0) && (
-            <div className="flex justify-between">
-              <button
-                className={tool}
-                disabled={!offset}
-                onClick={() => setOffset(offset - 100)}
-              >{t`上一页`}</button>
-              <span className={small}>{t`共 ${data.total} 个`}</span>
-              <button
-                className={tool}
-                disabled={offset + 100 >= data.total}
-                onClick={() => setOffset(offset + 100)}
-              >{t`下一页`}</button>
-            </div>
+            <Flex className="justify-between">
+              <Button variant="ghost" disabled={!offset} onClick={() => setOffset(offset - 100)}>{t`上一页`}</Button>
+              <Text size="xs" tone="faint">{t`共 ${data.total} 个`}</Text>
+              <Button variant="ghost" disabled={offset + 100 >= data.total} onClick={() => setOffset(offset + 100)}>{t`下一页`}</Button>
+            </Flex>
           )}
-          <div className="flex items-center justify-between gap-2">
-            <span className={small}>{data && directoryKind(data.vcs)}</span>
-            <Button
-              size="sm"
-              disabled={!data || list.isFetching}
-              onClick={() => data && onSelect(data.path, data.vcs)}
-            >{pick}</Button>
-          </div>
-          {data?.limited && (
-            <p className={small}>{t`这个目录在设备给对话限定的范围之外。在这里做事，对话的权限要选「完全放开」。`}</p>
-          )}
+          <Flex className="justify-between pl-2">
+            <Text size="xs" tone="soft">{data && directoryKind(data.vcs)}</Text>
+            <Button disabled={!data || list.isFetching} onClick={() => data && onSelect(data.path, data.vcs)}>{pick}</Button>
+          </Flex>
+          {data?.limited && <Text block size="xs" tone="soft" className={word}>{t`这个目录在设备给对话限定的范围之外。在这里做事，对话的权限要选「完全放开」。`}</Text>}
         </>
       )}
       {online && asking && (
-        <div role="group" aria-label={t`确认放开全部目录`} className="space-y-2 rounded-lg bg-[var(--surface)] p-2">
-          <p className="text-[12px]">{t`放开后，你可以在网页上浏览、选择 ${name} 上的任何目录，随时能在设备页收回。对话能改哪里的文件，仍由它自己的权限决定。`}</p>
-          <div className="flex justify-end gap-2">
-            <Button size="sm" variant="secondary" disabled={opening.isPending} onClick={() => setAsking(false)}>{t`先不放开`}</Button>
-            <Button size="sm" disabled={opening.isPending} onClick={() => opening.mutate()}>{t`确认放开`}</Button>
-          </div>
-        </div>
+        <Stack role="group" aria-label={t`确认放开全部目录`} className="gap-2 rounded-md bg-fill p-3">
+          <Text block size="xs">{t`放开后，你可以在网页上浏览、选择 ${name} 上的任何目录，随时能在设备页收回。对话能改哪里的文件，仍由它自己的权限决定。`}</Text>
+          <Flex className="justify-end">
+            <Button disabled={opening.isPending} onClick={() => setAsking(false)}>{t`先不放开`}</Button>
+            <Button variant="primary" loading={opening.isPending} onClick={() => opening.mutate()}>{t`确认放开`}</Button>
+          </Flex>
+        </Stack>
       )}
-      {opening.isError && (
-        <p role="alert" className="break-words text-[var(--danger-fg)]">{opening.error.message}</p>
-      )}
-    </section>
+      {opening.isError && <Text block role="alert" size="xs" tone="bad" className="break-words">{opening.error.message}</Text>}
+    </Stack>
   );
 }

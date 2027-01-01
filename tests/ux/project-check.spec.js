@@ -6,6 +6,7 @@ import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { folders } from "./home.js";
 import { openNow } from "./sidebar.js";
+import { inProjects, part } from "./project.js";
 
 const linux = process.platform === "linux";
 
@@ -70,7 +71,7 @@ async function project(page, folder) {
     await call("PUT", "tiers/workhorse", { candidates: [{ harness: "cc" }], is_default: true });
     return (await call("POST", "projects", { name: "小店", folders: [{ node_id, path }] })).id;
   }, folder);
-  await page.goto("/projects/" + id);
+  await page.goto("/projects/" + id + "?tab=set");
   return id;
 }
 
@@ -85,14 +86,15 @@ test.describe("从域名", () => {
 
   test("项目页填检查命令，刷新和重启后还在；写错了改对再查，没通过说出原因，通过后提交", async ({ page, repo, site }) => {
     test.setTimeout(240_000);
-    const at = "/projects/" + (await project(page, repo.path)), before = repo.git("rev-parse", "HEAD");
+    const at = "/projects/" + (await project(page, repo.path)) + "?tab=set", before = repo.git("rev-parse", "HEAD");
     const initial = linux ? 'echo started > "$TMPDIR/shell-ran" && sh check.sh' : "sh chek.sh";
     const corrected = linux ? "go-test" : "sh check.sh";
-    await expect(page.getByText("没有打开。")).toBeVisible();
+    await expect(page.getByText("没有打开", { exact: true })).toBeVisible();
     await command(page).fill(initial);
-    await page.getByLabel("检查通过后").selectOption({ label: "通过后提交到 main，不推送" });
-    await page.getByRole("button", { name: "保存检查" }).click();
-    const on = page.getByText(`已打开：跑「${initial}」，通过后提交到 main。`);
+    await page.getByRole("radio", { name: "提交到 main" }).click();
+    await expect(page.getByText("只提交，不推送。")).toBeVisible();
+    await page.getByRole("button", { name: "打开自动检查" }).click();
+    const on = page.getByText(`跑「${initial}」，通过后提交到 main。`);
     await expect(on).toBeVisible();
     await page.reload();
     await expect(on).toBeVisible();
@@ -102,7 +104,8 @@ test.describe("从域名", () => {
     await expect(command(page)).toHaveValue(initial);
     for (const width of [1440, 390]) {
       await page.setViewportSize({ width, height: 844 });
-      await command(page).scrollIntoViewIfNeeded();
+      // 过了手机那条线，清单和详情换一种摆法，要等换好。
+      await expect(async () => command(page).scrollIntoViewIfNeeded({ timeout: 1000 })).toPass();
       await capture(page, "check-" + width);
     }
     await page.setViewportSize({ width: 1440, height: 900 });
@@ -130,7 +133,7 @@ test.describe("从域名", () => {
     await page.goto(at);
     await command(page).fill(corrected);
     await page.getByRole("button", { name: "保存检查" }).click();
-    await expect(page.getByText(`已打开：跑「${corrected}」，通过后提交到 main。`)).toBeVisible();
+    await expect(page.getByText(`跑「${corrected}」，通过后提交到 main。`)).toBeVisible();
     await page.goto(talk);
     await say(page, "重新检查");
     const reason = linux ? /返修没有产生新改动[\s\S]*价格应为 42，现在是 41/ : /返修没有产生新改动.*价格应为 42，现在是 41/;
@@ -154,7 +157,7 @@ test.describe("从域名", () => {
 
     await page.goto(at);
     await page.getByRole("button", { name: "关闭自动检查" }).click();
-    await expect(page.getByText("没有打开。")).toBeVisible();
+    await expect(page.getByText("没有打开", { exact: true })).toBeVisible();
   });
 });
 
@@ -166,8 +169,8 @@ test.describe("设备只登记了一种检查", () => {
     await expect(command(page)).toHaveValue("go-test");
     await expect(command(page)).toHaveJSProperty("readOnly", true);
     await expect(page.getByText("把那台设备 workspace-grant.json 里的 verification 改成 command")).toBeVisible();
-    await page.getByRole("button", { name: "保存检查" }).click();
-    await expect(page.getByText("已打开：跑「go-test」，通过后不提交。")).toBeVisible();
+    await page.getByRole("button", { name: "打开自动检查" }).click();
+    await expect(page.getByText("跑「go-test」，通过后不提交。")).toBeVisible();
 
     const other = join(hubHome, "work", "other");
     await mkdir(other);
@@ -177,9 +180,10 @@ test.describe("设备只登记了一种检查", () => {
       await fetch("/api/v1/projects", { method: "POST", headers: { "Content-Type": "application/json", "X-Alex-Web": "1" }, body: JSON.stringify({ name: "别的", folders: [{ node_id, path }] }) });
     }, other);
     await page.reload();
-    await page.getByRole("link", { name: /^别的/ }).click();
+    await inProjects(page, "别的").getByRole("button").click();
+    await part(page, "项目设置");
     await expect(page.getByText("没有登记这个目录，不能自动检查")).toBeVisible();
     await expect(command(page)).toHaveCount(0);
-    await expect(page.getByRole("button", { name: "保存检查" })).toHaveCount(0);
+    await expect(page.getByRole("button", { name: /^(保存检查|打开自动检查)$/ })).toHaveCount(0);
   });
 });

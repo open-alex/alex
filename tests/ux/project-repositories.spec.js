@@ -1,6 +1,7 @@
 import { test, expect, capture, settledPanel, visit } from "./fixture.js";
 import { execFileSync } from "node:child_process";
 import { join } from "node:path";
+import { act, part, pick, place, placeAct } from "./project.js";
 import { writeFile, stat } from "node:fs/promises";
 
 for (const width of [390, 1440])
@@ -52,26 +53,27 @@ for (const width of [390, 1440])
       await expect(page.getByText(/3 个仓库 · 4 个工作目录/)).toBeVisible();
       await page.goto("/projects");
       await click("新建项目");
-      const dialog = page.getByRole("dialog"), chosen = dialog.getByRole("list", { name: "已选的地方" }), rows = chosen.locator(":scope > li");
+      const dialog = page.getByRole("dialog"), chosen = dialog.getByRole("list", { name: "已选的地方" }), rows = chosen.locator("[data-place]");
       await dialog.getByLabel("项目名称").fill("Atlas");
       await dialog.getByLabel("项目说明").fill("交付新的客户端");
       await dialog.getByRole("radio", { name: "用已有的", exact: true }).click();
       await expect(button("创建项目")).toBeDisabled();
       const offer = (name) => dialog.locator(`[data-repository="${name}"]`);
-      await offer("atlas-ui").click();
+      await offer("atlas-ui").getByRole("button").click();
       // 选了一个，和它有关的排到前面，写明凭什么。
       await expect(offer("shared")).toContainText("npm:shared-kit");
       await expect(dialog.locator("[data-repository]").first()).toHaveAttribute("data-repository", "shared");
       expect(await projects()).toHaveLength(0);
-      await offer("shared").click();
+      await offer("shared").getByRole("button").click();
       await expect(rows).toHaveCount(2);
-      await expect(rows.filter({ hasText: "team/atlas-ui" })).toContainText("默认在这里做");
+      await expect(rows.filter({ hasText: "team/atlas-ui" }).getByText("默认", { exact: true })).toBeVisible();
       await capture(page, "multi-project");
       expect(await dialog.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
       await click("创建项目");
       await expect(dialog).toHaveCount(0);
       await page.reload();
-      await expect(page.locator("main").getByText("默认在这里做")).toHaveCount(1);
+      await part(page, "仓库与目录");
+      await expect(page.locator("main").getByText("默认", { exact: true })).toHaveCount(1);
       const [p] = await projects();
       expect(p.description).toBe("交付新的客户端");
       expect(p.folders, "两份副本只取一份").toHaveLength(2);
@@ -80,11 +82,10 @@ for (const width of [390, 1440])
       expect(primary.alias).toBe("atlas-ui");
       await settledPanel(page.locator("main"));
       await capture(page, "repo-links");
-      const summary = page.locator("main summary").filter({ hasText: "atlas-ui" });
-      await summary.click();
-      await expect(page.locator("main code").getByText(p.folders.find((f) => f.repository_id === primary.id).path, { exact: true })).toBeVisible();
-      await summary.click();
-      await click("编辑项目");
+      const main = place(page, p.folders.find((f) => f.repository_id === primary.id).path);
+      await expect(main).toContainText("atlas-ui");
+      await expect(main.getByText("默认", { exact: true })).toBeVisible();
+      await act(page, "编辑名称和说明");
       await expect(dialog.getByRole("region", { name: "在哪里做" })).toHaveCount(0);
       await expect(dialog.getByRole("searchbox")).toHaveCount(0);
       await expect(dialog.locator("input,textarea")).toHaveCount(2);
@@ -100,22 +101,24 @@ for (const width of [390, 1440])
       await expect(page.getByRole("heading", { name: "Atlas 客户端" })).toBeVisible();
       expect((await projects())[0]).toMatchObject({ folders: p.folders, repositories: p.repositories, description: "维护客户端和公共模块" });
 
-      await click("调整");
-      await expect(dialog.getByLabel("项目名称")).toHaveCount(0);
-      await expect(dialog.getByLabel("项目说明")).toHaveCount(0);
-      const ui = rows.filter({ hasText: "team/atlas-ui" });
-      await ui.getByText("叫法和目录").click();
-      await dialog.getByLabel("仓库别名 atlas-ui").fill("前端");
-      await click("默认在 shared 里做");
+      await placeAct(page, main, "改叫法");
+      await dialog.getByLabel("叫法").fill("前端");
       await settledPanel(dialog);
       await capture(page, "change-places");
-      await click("保存关联");
+      await click("保存");
       await expect(dialog).toHaveCount(0);
+      await expect(main).toContainText("前端");
+      const shared = page.locator("main [data-place]").filter({ hasText: "shared · " });
+      await shared.getByRole("button", { name: "设为默认" }).click();
+      await expect(shared.getByText("默认", { exact: true })).toBeVisible();
       expect((await projects())[0].repositories.map((r) => [r.alias, r.primary]).sort()).toEqual([["shared", true], ["前端", false]]);
-      await click("调整");
-      await click("移除 shared");
-      await click("保存关联");
-      await expect(dialog).toHaveCount(0);
+      await placeAct(page, shared, "移除");
+      const sure = page.getByRole("alertdialog", { name: "移除「shared」？" });
+      await expect(sure).toContainText("文件不动");
+      await expect(sure).toContainText("剩下的第一个会变成默认");
+      await sure.getByRole("button", { name: "移除", exact: true }).click();
+      await expect(sure).toHaveCount(0);
+      await expect(shared).toHaveCount(0);
       const [left] = await projects();
       expect(left.folders).toHaveLength(1);
       expect(left.repositories.map((r) => [r.alias, r.primary]), "默认的去掉了，剩下的顶上").toEqual([["前端", true]]);
@@ -133,10 +136,10 @@ test("让 Agent 找相关仓库：只读，没等到回音再按还是同一句"
       expect((await request.post("/api/v1/projects/map", { headers, data: { Action: "scan", Revision: map.State.Revision, Nodes: [node], Automatic: false, UseSessions: false } })).ok()).toBe(true);
       expect((await request.post("/api/v1/projects", { headers, data: { name: "Atlas", folders: [{ node_id: node, path: repo }] } })).ok()).toBe(true);
       const [left] = await (await request.get("/api/v1/projects", { headers })).json();
-      await page.goto("/projects");
+      await page.goto("/projects?tab=place");
       await page.route("**/api/v1/chat/send", (route) => route.fulfill({ json: { thread_id: "demo-thread" } }));
       await click("让 Agent 找相关仓库");
-      await dialog.getByLabel("归纳执行器").selectOption("cc");
+      await pick(page, "用哪个执行器", "Claude Code");
       // 头一次没等到回音，再按还是同一句，不会做两遍。
       await page.route("**/api/v1/chat/send", (route) => route.abort(), { times: 1 });
       const unheard = page.waitForRequest("**/api/v1/chat/send");
@@ -185,7 +188,7 @@ test.describe("项目建议", () => {
     );
     await page.goto("/projects?draft=synthetic-review");
     await expect(page.getByRole("dialog")).toContainText("支付依赖");
-    await expect(page.getByRole("list", { name: "已选的地方" }).locator(":scope > li")).toHaveCount(2);
+    await expect(page.getByRole("list", { name: "已选的地方" }).locator("[data-place]")).toHaveCount(2);
     const projects = async () =>
       await (await request.get("/api/v1/projects", opts)).json();
     expect(await projects()).toEqual([]);
@@ -211,7 +214,7 @@ test.describe("项目建议", () => {
     // 说明变更须在确认时可见，仍沿用本人写的项目名。
     Object.assign(draft, { project_id: p.id, name: "建议名", description: "建议说明", primary_id: ids[1] });
     await page.goto("/projects?draft=existing-review");
-    const places = page.getByRole("dialog", { name: "在哪里做" });
+    const places = page.getByRole("dialog", { name: "核对关联建议" });
     await expect(places).toContainText("联调");
     await expect(places.getByLabel("项目名称")).toHaveCount(0);
     await expect(places.getByLabel("项目说明")).toHaveValue(draft.description);
@@ -224,7 +227,7 @@ test.describe("项目建议", () => {
     }
     expect((await projects())[0].revision).toBe(p.revision);
     await button("保存项目").click();
-    await expect(page).toHaveURL("/projects/" + p.id);
+    await expect(page).toHaveURL("/projects/" + p.id + "?tab=place");
     await page.reload();
     const [saved] = await projects();
     expect(saved).toMatchObject({ name: p.name, description: draft.description });

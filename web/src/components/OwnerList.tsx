@@ -13,7 +13,7 @@ import { isUnread, Unread } from "@/components/Unread";
 import { useInstruct } from "@/lib/instruct";
 import { useSince } from "@/lib/useSince";
 import { useStill, type Ask, type KeptRow, type KeptRows, type OwnerRows } from "@/lib/useOwnerRows";
-import { brokeOff, elapsed, liveWord, waitTime } from "@/lib/workStatus";
+import { brokeOff, elapsed, waitTime } from "@/lib/workStatus";
 
 export const linkClass =
   "inline-flex items-center gap-1 text-[12px] font-medium text-[var(--working-fg)] no-underline hover:underline";
@@ -278,12 +278,6 @@ export const whyAsked = (wait: WaitInfo) => (wait.broke ? t`前一件没做完�
 
 export const askTitle = (mode: Ask, item: ProgressItem) =>
   mode === "reply" ? t`回到群里` : mode === "extend" ? t`再等多久` : mode === "cancel-wait" ? t`取消等待` : item.phase === "confirm" ? t`说下一步` : t`直接干预`;
-
-/** 上线没有：一个点加两三个字，不铺底色。 */
-export function Live({ item }: { item: ProgressItem }) {
-  const word = liveWord(item);
-  return word && <span className="ws-live" data-live={item.live} title={item.live_at && t`${waitTime(item.live_at)} 上线`}>{word}</span>;
-}
 
 export function Holds({ item }: { item: ProgressItem }) {
   if (!item.holds?.length) return null;

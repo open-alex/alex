@@ -2,6 +2,7 @@ import { useEnglish } from "./english.js";
 import { test, captureTopicPage as capture } from "./topic-device.js";
 import { expect, visit } from "./fixture.js";
 import { decider } from "./decider.js";
+import { act, detail, pick } from "./project.js";
 import { showAll, inGroup, openTree, still, talk } from "./sidebar.js";
 
 // 建了项目，最近的对话正往里归：看得出在归、看到第几条，归完说一句，能撤回。项目删得掉，里面的都还在。从域名进。
@@ -64,9 +65,10 @@ for (const width of [390, 1440])
     });
     try {
       await create(page, "风筝");
-      const strip = page.locator(".ax-filing");
+      const strip = page.locator("[data-filing]");
       await expect(strip).toContainText("看过 0/3 条");
-      await expect(strip.getByRole("progressbar")).toHaveAttribute("aria-valuemax", "3");
+      await expect(strip).toHaveAttribute("role", "progressbar");
+      await expect(strip).toHaveAttribute("aria-valuemax", "3");
       if (width > 768) {
         await showAll(page);
         // 还没有一条归进来，左栏里已经有这个项目，写着看到第几条。
@@ -89,7 +91,7 @@ for (const width of [390, 1440])
       }
       await clock.send("Animation.setPlaybackRate", { playbackRate: 1 });
       await expect(strip).toContainText("归进来 2 条");
-      await expect(strip.getByRole("progressbar")).toHaveCount(0);
+      await expect(page.locator("main").getByRole("progressbar")).toHaveCount(0);
       expect(await listed(request)).toEqual({ [about[0]]: "风筝", [about[1]]: "风筝", [other]: "" });
       if (width > 768) {
         const row = inGroup(page, "p:" + page.url().split("/").pop()).getByRole("treeitem", { name: new RegExp(about.join("|")) });
@@ -103,7 +105,7 @@ for (const width of [390, 1440])
       await page.reload();
       await expect(strip, "刷新了结果还在").toContainText("归进来 2 条");
       await capture(page, "filed");
-      await strip.getByRole("button", { name: "撤回" }).click();
+      await button(page, "撤回归类").click();
       await expect(page.locator(".toast")).toContainText("撤回了 2 条");
       await expect(strip).toHaveCount(0);
       expect(new Set(Object.values(await listed(request)))).toEqual(new Set([""]));
@@ -111,7 +113,7 @@ for (const width of [390, 1440])
       // 又建一个：撤回过的不再动，没有要归进来的也说一声。
       await create(page, "账本");
       await expect(strip).toContainText("没有要归进来的");
-      await strip.getByRole("button", { name: "知道了" }).click();
+      await button(page, "知道了").click();
       await expect(strip).toHaveCount(0);
       expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(0);
     } finally {
@@ -124,7 +126,7 @@ test("在别的页面时归完说一声，也能撤回；关了动效就直接�
   try {
     await page.emulateMedia({ reducedMotion: "reduce" });
     await create(page, "风筝");
-    await expect(page.locator(".ax-filing")).toContainText("看过 0/3 条");
+    await expect(page.locator("[data-filing]")).toContainText("看过 0/3 条");
     await showAll(page);
     await visit(page, "自动化");
     await page.evaluate(() => {
@@ -155,8 +157,8 @@ for (const width of [390, 1440])
     expect(mission.ok(), await mission.text()).toBe(true);
 
     await page.goto("/projects/" + project);
-    await expect(page.getByRole("link", { name: /改风筝的标签/ })).toBeVisible();
-    await button(page, "删除项目").click();
+    await expect(detail(page).getByRole("button", { name: /改风筝的标签/ })).toBeVisible();
+    await act(page, "删除项目");
     const ask = page.getByRole("alertdialog", { name: "删除项目「风筝」？" });
     await expect(ask).toContainText("回到「没归项目」");
     await expect(ask).toContainText("目录和里面的文件不动");
@@ -166,7 +168,7 @@ for (const width of [390, 1440])
     await expect(ask).toHaveCount(0);
     expect((await (await request.get("/api/v1/projects", { headers: web })).json()).length, "取消就不删").toBe(1);
 
-    await button(page, "删除项目").click();
+    await act(page, "删除项目");
     await ask.getByRole("button", { name: "删除项目" }).click();
     await expect(page.locator(".toast")).toContainText("项目「风筝」删掉了");
     await expect(page).toHaveURL(/\/projects$/);
@@ -209,15 +211,14 @@ for (const width of [390, 1440])
     await page.getByRole("menuitem", { name: "合并到别的项目…" }).click();
     const ask = page.getByRole("alertdialog", { name: "合并项目「风筝」" });
     await expect(ask).toContainText("不能一键拆开");
-    await ask.getByRole("button", { name: "合并", exact: true }).click();
-    await expect(ask).toContainText("先选合并到哪个项目");
+    await expect(ask.getByRole("button", { name: "合并", exact: true }), "没选合并到哪个，按不下去").toBeDisabled();
     await ask.getByRole("button", { name: "取消" }).click();
     await expect(ask).toHaveCount(0);
     expect(await names(), "取消就不动").toEqual(all);
 
     // 项目页上也有，并完就到那个项目里。
     await page.goto("/projects/" + ids["风筝"]);
-    await button(page, "合并到…").click();
+    await act(page, "合并到别的项目");
     await ask.getByRole("combobox").click();
     await page.getByRole("option", { name: "手工" }).click();
     await ask.evaluate((el) => Promise.all(el.getAnimations({ subtree: true }).map((a) => a.finished)));
@@ -227,7 +228,7 @@ for (const width of [390, 1440])
     await expect(page.locator(".toast")).toContainText("「风筝」并进「手工」了");
     await expect(page).toHaveURL(new RegExp("/projects/" + ids["手工"] + "$"));
     await expect(ask).toHaveCount(0);
-    await expect(page.getByRole("link", { name: /改风筝的标签/ })).toBeVisible();
+    await expect(detail(page).getByRole("button", { name: /改风筝的标签/ })).toBeVisible();
     expect(await names()).toEqual(all.filter((name) => name !== "风筝"));
     expect(new Set(Object.values(await listed(request)))).toEqual(new Set(["手工"]));
     await openTree(page);
@@ -252,22 +253,24 @@ for (const width of [390, 1440])
       expect(set.ok()).toBe(true);
       for (const text of about) await desk.send(text, "好了。");
       await page.goto("/projects");
-      const card = page.getByRole("region", { name: "建议新建项目" });
-      for (const text of about) await expect(card.getByRole("link", { name: text })).toBeVisible();
+      const card = page.locator("main [data-suggestion]"), ask = page.getByRole("dialog", { name: "建议新建项目" });
+      await expect(card).toContainText("2 条对话像是同一个项目");
+      await button(card, "新建").click();
+      for (const text of about) await expect(ask.getByRole("button", { name: text })).toBeVisible();
       expect(await listed(request)).toEqual({ [about[0]]: "", [about[1]]: "" });
       const projects = async () => (await request.get("/api/v1/projects", { headers: web })).json();
       expect(await projects()).toHaveLength(0);
       expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(0);
       await capture(page, "project-suggestion");
       if (width === 390) {
-        await button(card, "忽略建议").click();
+        await button(ask, "忽略建议").click();
         await expect(card).toHaveCount(0);
         await page.reload();
         await expect(button(page, "创建第一个项目")).toBeVisible();
         expect(await projects()).toHaveLength(0);
       } else {
-        await card.getByLabel("项目名称", { exact: true }).fill("风筝");
-        await button(card, "创建并归入").click();
+        await ask.getByLabel("项目名称", { exact: true }).fill("风筝");
+        await button(ask, "创建并归入").click();
         await expect(page.getByRole("heading", { name: "风筝", exact: true })).toBeVisible();
         await page.reload();
         await expect(page.getByRole("heading", { name: "风筝", exact: true })).toBeVisible();
@@ -317,7 +320,7 @@ test("英文深色的新项目能看见归属进度和刷新后的结果", async
     await page.getByLabel("Project name", { exact: true }).fill("风筝");
     await page.getByRole("radio", { name: "Decide later", exact: true }).click();
     await button(page, "Create project").click();
-    const strip = page.locator(".ax-filing");
+    const strip = page.locator("[data-filing]");
     await expect(strip).toContainText("0/3 seen");
     await judge.next();
     await expect(strip).toContainText("1/3 seen");

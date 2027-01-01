@@ -6,6 +6,7 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { test, expect, capture } from "./fixture.js";
 import { runBy } from "./home.js";
+import { act, part, pick, place } from "./project.js";
 
 // Avoid recording the one-time credential screen or the exchange payload.
 test.use({ video: "off", trace: "off", screenshot: "off" });
@@ -56,6 +57,7 @@ test("从页面配对第二个设备，指定设备执行，断开后显示离�
     },
   );
   const exited = once(node, "exit");
+  let path = "";
   try {
     await expect(page.getByText("Quality Runner 已连接上线")).toBeVisible();
     await capture(page, "paired");
@@ -100,21 +102,21 @@ test("从页面配对第二个设备，指定设备执行，断开后显示离�
     await page.getByLabel("项目名称").fill("远端路径验收");
     await page.getByRole("radio", { name: "用已有的" }).click();
     await page.getByRole("button", { name: "到设备上找目录" }).click();
-    const device = page.getByLabel("设备", { exact: true });
-    await device.selectOption({ label: "Quality Runner" });
+    await pick(page, "设备", "Quality Runner");
     const remote = page.getByRole("button", { name: "Remote application" });
     await remote.click();
-    const path = await realpath(join(dir, "Remote application"));
+    path = await realpath(join(dir, "Remote application"));
     await expect(page.locator("[data-current-path]")).toHaveText(path);
-    await device.selectOption({ label: "local" });
+    await pick(page, "设备", "local");
     await expect(page.locator("[data-current-path]")).not.toHaveText(path);
     await expect(remote).toHaveCount(0);
-    await device.selectOption({ label: "Quality Runner" });
+    await pick(page, "设备", "Quality Runner");
     await remote.click();
     await expect(page.locator("[data-current-path]")).toHaveText(path);
     await page.getByRole("button", { name: "用这个目录" }).click();
     await page.getByRole("button", { name: "创建项目" }).click();
-    await expect(page.locator("main code").getByText(path, { exact: true })).toBeVisible();
+    await part(page, "仓库与目录");
+    await expect(place(page, path)).toBeVisible();
   } finally {
     node.kill("SIGTERM");
     const timeout = setTimeout(() => node.kill("SIGKILL"), 5000);
@@ -126,15 +128,16 @@ test("从页面配对第二个设备，指定设备执行，断开后显示离�
     }
   }
   await page.reload();
-  await page.getByRole("button", { name: "编辑项目" }).click();
+  await act(page, "编辑名称和说明");
   await page.getByLabel("项目说明").fill("设备离线也能编辑");
   await page.getByRole("button", { name: "保存项目" }).click();
   await expect(page.getByRole("dialog")).toHaveCount(0);
   await page.reload();
-  await expect(page.locator("main").getByText("设备离线也能编辑")).toBeVisible();
-  await page.getByRole("button", { name: "调整", exact: true }).click();
+  await expect(page.locator("main .k-detail").getByText("设备离线也能编辑")).toBeVisible();
+  await expect(place(page, path)).toContainText("不在线");
+  await page.getByRole("button", { name: "添加仓库或目录" }).click();
   await page.getByRole("button", { name: "到设备上找目录" }).click();
-  await page.getByLabel("设备", { exact: true }).selectOption({ label: "Quality Runner（离线）" });
+  await pick(page, "设备", "Quality Runner（离线）");
   await expect(page.getByRole("alert")).toContainText("设备离线");
   await page.getByRole("button", { name: "取消" }).click();
   await page.goto("/nodes");

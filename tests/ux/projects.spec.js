@@ -1,9 +1,11 @@
 import { test, expect, capture } from "./fixture.js";
 import { more } from "./home.js";
+import { act, detail, part, pick, place, talkHere, talkRow, inProjects } from "./project.js";
 import { mkdir, mkdtemp, readFile, realpath, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { execFileSync } from "node:child_process";
 import { join } from "node:path";
+import { instruct, more as settle, nextStep, openedItem, part as tab } from "./items.js";
 
 const button = (page, name) => page.getByRole("button", { name, exact: true });
 const link = (page, name) => page.getByRole("link", { name });
@@ -47,39 +49,42 @@ test("已有对话转为项目事项，执行、验收、刷新与回到原对�
   await field(page, "事项标题").fill("发布核对");
   await field(page, "初始目标描述").fill("完成发布回归");
   await page.getByLabel(/验收条件/).fill("构建通过\n核对结果");
-  await field(page, "所属项目").selectOption({ label: "工作台回归" });
+  await pick(page, "所属项目", "工作台回归");
   await button(page, "创建事项").click();
   await expect(
     page.getByRole("heading", { name: "发布核对", exact: true }),
   ).toBeVisible();
   const mission = page.url();
   expect(await messages()).toHaveLength(2);
+  await tab(page, "验收");
   await expect(button(page, "验收并完成")).toBeDisabled();
-  await field(page, "下一步指令").fill("核对构建状态");
-  await button(page, "开始执行").click();
-  await expect(page.getByText("最近执行 · 有结果")).toBeVisible();
-  await expect(page.getByText(/ack:.*核对构建状态/s)).toBeVisible();
+  await instruct(page, "核对构建状态");
+  await expect(page.locator("[data-mail]").first()).toContainText("有结果");
+  await tab(page, "成果");
+  await expect(page.locator("[data-execution-result]")).toContainText(/ack:.*核对构建状态/s);
+  await tab(page, "验收");
   expect(await messages()).toHaveLength(4);
   await page.reload();
   await field(page, "构建通过").check();
   await expect(field(page, "核对结果")).toBeEnabled();
   await field(page, "核对结果").check();
   await button(page, "验收并完成").click();
-  await expect(button(page, "重新打开事项")).toBeVisible();
+  await expect(openedItem(page)).toHaveAttribute("data-state", "done");
   await capture(page, "mission-result");
   await page.reload();
   await expect(field(page, "构建通过")).toBeChecked();
-  await link(page, /查看原对话/).click();
+  await link(await tab(page, "对话与来源"), "打开对话").click();
   await expect(page).toHaveURL(chat);
   await link(page, "查看关联事项").click();
   await expect(page).toHaveURL(mission);
-  await button(page, "重新打开事项").click();
-  await expect(button(page, "开始执行")).toBeVisible();
+  await settle(page, "重新打开");
+  await expect(openedItem(page)).not.toHaveAttribute("data-state", "done");
+  await expect((await tab(page, "进展")).getByRole("button", { name: "交代下一步" })).toBeVisible();
   await link(page, /^项目$/)
     .first()
     .click();
-  await expect(link(page, /发布核对/)).toBeVisible();
-  await expect(link(page, /讨论上线时间/)).toBeVisible();
+  await expect(detail(page).getByRole("button", { name: "发布核对" })).toBeVisible();
+  await expect(talkRow(page, chat.split("/").pop())).toContainText("讨论上线时间");
   await capture(page, "project");
 });
 
@@ -93,18 +98,24 @@ test("项目指定目录启动对话，手机入口可追到原事项", async ({
     await page.goto("/");
     await createProject(page, dir);
     await page.reload();
-    await expect(page.locator("main code").getByText(dir, { exact: true })).toBeVisible();
+    await part(page, "仓库与目录");
+    await expect(place(page, dir)).toBeVisible();
+    await part(page, "事项和对话");
     await button(page, "新建事项").click();
     await field(page, "事项标题").fill("目录关联");
     await field(page, "初始目标描述").fill("检查目录选择");
     await button(page, "创建事项").click();
-    await field(page, "执行目录").selectOption({ index: 1 });
-    await field(page, "下一步指令").fill("检查指定目录");
-    await button(page, "开始执行").click();
-    await expect(page.getByText("最近执行 · 有结果")).toBeVisible();
+    await button(nextStep(page), "开始执行").click();
+    const run = page.getByRole("dialog", { name: "交代下一步" });
+    await run.getByRole("combobox", { name: "执行目录" }).click();
+    await page.getByRole("option").nth(1).click();
+    await field(run, "下一步指令").fill("检查指定目录");
+    await button(run, "开始执行").click();
+    await tab(page, "进展");
+    await expect(page.locator("[data-mail]").first()).toContainText("有结果");
     await page.setViewportSize({ width: 390, height: 844 });
     await capture(page, "mobile-mission");
-    await link(page, /查看原对话/).click();
+    await link(await tab(page, "对话与来源"), "打开对话").click();
     await expect(page).toHaveURL(/\/c\/thr_/);
     const d = await (
       await request.get("/api/v1/threads/" + page.url().split("/").pop())
@@ -138,37 +149,33 @@ test("项目关联旧事项，事项绑定旧对话只归类不派发", async ({
   await field(page, "事项标题").fill("现有项目归类");
   await field(page, "初始目标描述").fill("只关联，不派发");
   await button(page, "创建事项").click();
-  await expect(page.getByText("独立事项")).toBeVisible();
+  await expect(await tab(page, "对话与来源")).toContainText("独立事项");
   await createProject(page);
   await button(page, "关联已有事项").click();
-  await field(page, "选择独立事项").selectOption({ label: "现有项目归类" });
+  await pick(page, "独立事项", "现有项目归类");
   await button(page, "确认关联").click();
-  await link(page, /现有项目归类/).click();
-  await button(page,"相关对话").click();
-  await page.getByRole("button", { name: /关联对话/ }).click();
-  await field(page, "可关联对话").selectOption({ label: "原有讨论" });
+  await detail(page).getByRole("button", { name: "现有项目归类" }).click();
+  const talks = async () => (await tab(page, "对话与来源")).getByRole("listitem").filter({ hasText: "原有讨论" });
+  await button(await tab(page, "对话与来源"), "关联对话").click();
+  await pick(page, "可关联对话", "原有讨论");
   await button(page, "确认关联").click();
-  await expect(
-    page.getByRole("heading", { name: /关联对话 · 1/ }),
-  ).toBeVisible();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await expect(await talks()).toHaveCount(1);
   await page.reload();
-  await button(page,"相关对话").click();
-  await link(page, /原有讨论/).click();
+  await link(await talks(), "打开对话").click();
   await expect(page).toHaveURL(chatURL);
   const data = await (
     await request.get("/api/v1/threads/" + chatURL.split("/").pop())
   ).json();
   expect(data.messages).toHaveLength(2);
   await link(page, "查看关联事项").click();
-  await button(page,"相关对话").click();
-  await button(page, "更改项目").click();
-  await field(page, "所属项目").selectOption({ label: "独立事项" });
+  await button(await tab(page, "对话与来源"), "换项目").click();
+  await pick(page, "所属项目", "独立事项");
   await button(page, "保存归属").click();
   await expect(page.getByRole("dialog")).toHaveCount(0);
   await page.reload();
-  await expect(page.getByText("独立事项", { exact: true })).toBeVisible();
-  await button(page,"相关对话").click();
-  await expect(link(page, /原有讨论/)).toBeVisible();
+  await expect((await tab(page, "对话与来源")).getByText("独立事项", { exact: true })).toBeVisible();
+  await expect(await talks()).toBeVisible();
 });
 
 test("浏览设备目录，过滤中文空格，识别仓库并在保存时复核", async ({
@@ -209,13 +216,14 @@ test("浏览设备目录，过滤中文空格，识别仓库并在保存时复�
     page.getByRole("heading", { name: "目录浏览测试" }),
   ).toBeVisible();
   await page.reload();
-  await expect(page.locator("main code").getByText(repo, { exact: true })).toBeVisible();
+  await part(page, "仓库与目录");
+  await expect(place(page, repo)).toContainText("Git 仓库");
   const headers = { "X-Alex-Web": "1" };
   const result = await request.get("/api/v1/projects", { headers });
   const saved = (await result.json())[0].folders[0];
   expect(saved.workdir_id).toBeTruthy();
   expect(saved.vcs).toBe("git");
-  await button(page, "调整").click();
+  await button(page, "添加仓库或目录").click();
   const path = field(page, "搜仓库或粘贴路径");
   for (const [wrong, why] of [["~/工作 区/不存在", "目录不存在"], ["~/工作 区/普通文件.txt", "不是目录"]]) {
     await path.fill(wrong);
@@ -226,8 +234,10 @@ test("浏览设备目录，过滤中文空格，识别仓库并在保存时复�
   await path.press("Enter");
   await expect(page.locator("[data-current-path]")).toHaveText(repo);
   await button(page, "用这个目录").click();
-  await expect(page.getByRole("list", { name: "已选的地方" }).locator(":scope > li")).toHaveCount(1);
-  await button(page, "保存关联").click();
+  // 已经在这个项目里了：没有新加的，也就没有可保存的。
+  await expect(page.getByRole("list", { name: "已选的地方" })).toHaveCount(0);
+  await expect(button(page, "添加")).toBeDisabled();
+  await button(page, "取消").click();
   await expect(page.getByRole("dialog")).toHaveCount(0);
   expect(
     (await (await request.get("/api/v1/projects", { headers })).json())[0]
@@ -275,7 +285,8 @@ test("目录没放开时当场放开全部，保存后能收回，命令和外�
     await button(page, "创建项目").click();
     await expect(page.getByRole("heading", { name: "目录之外" })).toBeVisible();
     await page.reload();
-    await expect(page.locator("main code").getByText(outside, { exact: true })).toBeVisible();
+    await part(page, "仓库与目录");
+    await expect(place(page, outside)).toBeVisible();
 
     const saved = (await (await request.get("/api/v1/projects", { headers: { "X-Alex-Web": "1" } })).json())[0].folders[0];
     expect(saved.vcs).toBe("git");
@@ -374,9 +385,10 @@ for (const width of [1440, 390])
     await make.click();
     await expect(page.getByRole("heading", { name: "个人学习", exact: true })).toBeVisible();
     expect((await stat(path)).isDirectory()).toBe(true);
-    await expect(page.locator("main code").getByText(path, { exact: true })).toBeVisible();
+    await part(page, "仓库与目录");
+    await expect(place(page, path)).toBeVisible();
     await capture(page, "project-with-directory");
-    await button(page.locator("main"), "在项目中对话").click();
+    await talkHere(page);
     await expect(page.locator("main textarea:visible").first()).toBeFocused();
     if (width === 1440) await expect(page.locator("main").getByRole("button", { name: /个人学习/ })).toBeVisible();
 
@@ -416,6 +428,7 @@ for (const width of [1440, 390])
     await expect(page.getByRole("heading", { name: "小工具", exact: true })).toBeVisible();
     await mkdir(join(hubHome, "代码"));
     await capture(page, "project-without-directory");
+    await part(page, "仓库与目录");
     await button(page.locator("main"), "建目录").click();
     await button(dialog, "换个位置").click();
     await button(dialog, "代码").click();
@@ -423,7 +436,7 @@ for (const width of [1440, 390])
     await button(dialog, "放在这里").click();
     const tool = join(hubHome, "代码", "小工具");
     await expect(dialog.locator("[data-new-directory]")).toHaveText(tool);
-    await field(page, "同时初始化 Git写代码时选").check();
+    await field(page, "同时初始化 Git").check();
     await button(dialog, "建目录并保存").click();
     await expect(dialog).toHaveCount(0);
     expect((await stat(join(tool, ".git"))).isDirectory()).toBe(true);
@@ -446,7 +459,7 @@ test("设备太旧不会建目录，说清楚，不让点", async ({ page }) => 
 });
 
 for (const width of [1440, 390])
-  test(width + "px 归进项目的对话列在项目页，写着眼下怎么样；手机上项目排成一行，项目自己在第一屏", async ({ page, request }) => {
+  test(width + "px 归进项目的对话列在项目页，写着眼下怎么样；手机上先是名单，点开才是项目", async ({ page, request }) => {
     const headers = { "X-Alex-Web": "1" };
     const made = async (name) => (await (await request.post("/api/v1/projects", { headers, data: { name, folders: [] } })).json()).id;
     for (const name of ["照片", "花园", "阅读"]) await made(name);
@@ -454,14 +467,17 @@ for (const width of [1440, 390])
     const { thread_id } = await (await request.post("/api/v1/chat/send", { headers, data: { prompt: "排一下下周的班", harness: "fake", force_new_session: true } })).json();
     expect((await request.put(`/api/v1/threads/${thread_id}/project`, { headers, data: { project: id } })).ok()).toBe(true);
     await page.setViewportSize({ width, height: 844 });
-    await page.goto("/projects/" + id);
-    const row = page.locator(".ax-project-detail").getByRole("link", { name: /排一下下周的班/ });
+    await page.goto("/projects");
+    await expect(inProjects(page, "值班")).toBeInViewport();
+    await inProjects(page, "值班").getByRole("button").click();
+    await expect(page).toHaveURL("/projects/" + id);
+    const row = talkRow(page, thread_id), head = page.getByRole("heading", { name: "值班", exact: true });
+    await expect(row).toContainText("排一下下周的班");
     await expect(row).toContainText(/有新结果|已回复/);
-    await expect(row).toHaveAttribute("href", "/c/" + thread_id);
-    const index = page.getByRole("navigation", { name: "全部项目" }), head = page.getByRole("heading", { name: "值班", exact: true });
-    await expect(index.getByRole("link", { name: "值班" })).toBeInViewport();
-    if (width === 390) expect((await index.boundingBox()).height, "只占一行").toBeLessThan(50);
     expect((await head.boundingBox()).y).toBeLessThan(180);
+    await expect(inProjects(page, "值班")).toHaveCount(width === 390 ? 0 : 1);
     expect(await page.locator("main").evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(0);
     await capture(page, "project-talks");
+    await row.getByRole("button").click();
+    await expect(page).toHaveURL("/c/" + thread_id);
   });

@@ -1,11 +1,12 @@
 import { test, expect, capture, closeKept, pickFrom } from "./fixture.js";
+import { body as written, inList, list, note, record } from "./knowledge.js";
 import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 for (const width of [390, 1440]) {
   test(width + "px 从目录阅读知识正文、查找来源与历史", async ({ page }) => {
     await page.setViewportSize({ width, height: 910 });
     await page.goto("/knowledge");
-    await expect(page.getByRole("button", { name: "新建页面" })).toBeVisible({
+    await expect(page.getByRole("button", { name: "记一条" }).first()).toBeVisible({
       timeout: 3000,
     });
     for (const [title, body] of [
@@ -15,29 +16,21 @@ for (const width of [390, 1440]) {
         "## 发布前\n\n- 核对构建\n- 执行检查\n\n## 发布后\n\n回读正式入口。",
       ],
     ]) {
-      await page.getByRole("button", { name: "新建页面" }).click();
-      await page.getByRole("textbox", { name: "标题" }).fill(title);
-      await page.getByRole("textbox", { name: "知识内容" }).fill(body);
-      await page.getByRole("button", { name: "保存记忆" }).click();
-      await expect(page.getByRole("dialog")).toHaveCount(0);
+      await note(page, title, body);
     }
-    if (
-      width === 390 &&
-      (await page.getByRole("button", { name: "目录", exact: true }).count())
-    )
-      await page.getByRole("button", { name: "目录", exact: true }).click();
-    const directory = page.getByRole("region", { name: "知识目录" });
-    await page.getByLabel("搜索知识").fill("没有这篇");
-    await expect(directory).toContainText("未找到匹配内容");
-    await directory.getByRole("button", { name: "清除搜索", exact: true }).click();
-    await expect(page.getByLabel("搜索知识")).toHaveValue("");
+    await list(page);
+    const search = page.getByRole("searchbox", { name: "搜知识、项目或原话" }), directory = page.locator("main .k-list");
+    await search.fill("没有这篇");
+    await expect(directory).toContainText("没有找到");
+    await page.getByRole("button", { name: "清空", exact: true }).click();
+    await expect(search).toHaveValue("");
     await expect(directory.getByRole("button", { name: /移动端回归/ })).toBeVisible();
-    await page.getByLabel("搜索知识").fill("版本");
-    await page.getByRole("button", { name: /版本交付/ }).click();
-    const paper = page.locator("[data-wiki-article]");
-    await expect(paper.getByRole("heading", { name: "发布前" })).toBeVisible();
-    await expect(paper.getByRole("listitem")).toHaveCount(2);
-    await expect(paper).toContainText("本人录入");
+    await search.fill("版本");
+    await expect(inList(page, "移动端回归")).toHaveCount(0);
+    await directory.getByRole("button", { name: /版本交付/ }).click();
+    await expect(written(page).getByRole("heading", { name: "发布前" })).toBeVisible();
+    await expect(written(page).getByRole("listitem")).toHaveCount(2);
+    await expect(record(page)).toContainText("本人录入");
     await capture(page, "wiki");
   });
   test(

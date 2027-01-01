@@ -1,5 +1,4 @@
-.settings-view,
-.wiki-view {
+.settings-view {
   max-width: 1220px;
 }
 .settings-layout {
@@ -15,8 +14,7 @@
   border-right: 1px solid var(--hairline);
 }
 .settings-layout nav a,
-.profile-link,
-.tree-entry {
+.profile-link {
   display: flex;
   align-items: center;
   gap: 10px;
@@ -36,12 +34,10 @@
   margin-top: 20px;
 }
 .settings-layout nav a:hover,
-.profile-link:hover,
-.tree-entry:hover {
+.profile-link:hover {
   background: var(--fill);
 }
-.settings-layout nav a[aria-current],
-.tree-entry[aria-current] {
+.settings-layout nav a[aria-current] {
   background: var(--fill-strong);
   font-weight: 500;
   color: var(--ink);
@@ -312,117 +308,12 @@ details[open] > .cap-grid .cap-name svg {
   overflow-wrap: anywhere;
   white-space: pre-wrap;
 }
-.wiki-grid {
-  display: grid;
-  grid-template-columns: 235px minmax(0, 1fr);
-  align-items: start;
-  gap: clamp(25px, 4vw, 58px);
-}
-.wiki-tree {
-  min-width: 0;
-  border-right: 1px solid var(--hairline);
-  padding-right: 16px;
-  position: sticky;
-  top: 16px;
-  max-height: calc(100dvh - 50px);
-  overflow-y: auto;
-}
-.tree-group {
-  margin-top: 15px;
-}
-.tree-group summary {
-  cursor: pointer;
-  color: var(--ink-2);
-  font-size: 13px;
-  font-weight: 550;
-  padding: 5px;
-}
-.tree-entry {
-  width: 100%;
-  padding: 8px 9px;
-  align-items: start;
-  cursor: pointer;
-  text-align: left;
-  font-size: 13px;
-  line-height: 1.55;
-}
-.tree-entry svg {
-  flex: none;
-  margin-top: 3px;
-}
-.wiki-paper {
-  max-width: 740px;
-  min-width: 0;
-}
-.wiki-paper h2 {
-  font-size: clamp(23px, 2.2vw, 30px);
-  letter-spacing: -0.035em;
-  line-height: 1.45;
-  margin: 12px 0;
-  font-weight: 630;
-}
-.wiki-body {
-  padding: 20px 0;
-  line-height: 1.9;
-  color: var(--ink-2);
-  font-size: 15px;
-  overflow-wrap: anywhere;
-}
-.wiki-body :is(h1, h2, h3, h4, h5, h6) {
-  margin: 1.2em 0 0.5em;
-  color: var(--ink);
-  font-size: 18px;
-  font-weight: 600;
-}
-.wiki-body > *:first-child {
-  margin-top: 0;
-}
-.wiki-body ul,
-.wiki-body ol {
-  list-style: revert;
-  padding-left: 22px;
-}
-.wiki-body p {
-  margin-bottom: 12px;
-  white-space: pre-wrap;
-}
-.wiki-body pre {
-  padding: 12px 14px;
-  overflow: auto;
-  background: var(--fill);
-  border-radius: 8px;
-}
-.wiki-body blockquote {
-  border-left: 3px solid var(--working-fg);
-  padding: 8px 14px;
-  background: var(--working-soft);
-}
-.wiki-body table {
-  display: block;
-  overflow-x: auto;
-  border-collapse: collapse;
-}
-.wiki-body th,
-.wiki-body td {
-  border: 1px solid var(--border);
-  padding: 7px 10px;
-}
-.wiki-body a {
-  color: var(--working-fg);
-  text-decoration: underline;
-}
-.wiki-view > details {
-  border-radius: 0;
-  border-width: 0 0 1px;
-  padding: 10px 0 16px;
-}
 @media (max-width: 1130px) {
   .settings-layout {
     grid-template-columns: 163px minmax(0, 1fr);
     gap: 23px;
   }
-  .workspace.settings-view,
-  .workspace.wiki-view {
+  .workspace.settings-view {
     padding-inline: 23px;
   }
   .settings-layout nav {
@@ -434,10 +325,6 @@ details[open] > .cap-grid .cap-name svg {
   }
   .cap-toggle {
     right: 28px;
-  }
-  .wiki-grid {
-    grid-template-columns: 194px minmax(0, 1fr);
-    gap: 25px;
   }
 }
 @media (max-width: 980px) {
@@ -489,22 +376,11 @@ details[open] > .cap-grid .cap-name svg {
   }
 }
 @media (max-width: 767px) {
-  .settings-layout,
-  .wiki-grid {
+  .settings-layout {
     display: block;
   }
-  .workspace.settings-view,
-  .workspace.wiki-view {
+  .workspace.settings-view {
     padding-inline: 17px;
-  }
-  .wiki-tree {
-    border: 0;
-    padding: 0;
-    max-height: none;
-    position: static;
-  }
-  .tree-entry {
-    padding: 11px 9px;
   }
   .settings-layout .ui-crdc__title {
     font-size: 18px;
@@ -519,12 +395,8 @@ details[open] > .cap-grid .cap-name svg {
   .profile-field {
     padding: 13px 0;
   }
-  .profile-field button,
-  .tree-group summary {
+  .profile-field button {
     min-height: 36px;
-  }
-  .wiki-body {
-    font-size: 14px;
   }
 }
 .settings-caption {
@@ -552,33 +424,7 @@ details[open] > .cap-grid .cap-name svg {
 .cap-grid small {
   font-weight: 400;
 }
-.wiki-body {
-  color: var(--ink);
-}
-.wiki-toast {
-  position: fixed;
-  inset: auto auto calc(24px + var(--foot, 0px)) 50%;
-  transform: translateX(-50%);
-  background: var(--ink);
-  color: var(--surface);
-  border-radius: 10px;
-  box-shadow: 0 3px 18px #0002;
-  padding: 10px 15px;
-  z-index: 10;
-  width: max-content;
-  max-width: 85vw;
-  font-size: 13px;
-  pointer-events: none;
-}
-.wiki-view > details:not([open]) {
-  padding-block: 3px 12px;
-  font-size: 12px;
-  color: var(--ink-2);
-}
 @media (max-width: 767px) {
-  .wiki-toast {
-    bottom: 86px;
-  }
   .cap-origin small {
     flex-basis: 100%;
   }
@@ -592,26 +438,4 @@ details[open] > .cap-grid .cap-name svg {
   .cap-list > .flex button {
     min-height: 34px;
   }
-}
-
-.knowledge-page .workspace.wiki-view { max-width: 1120px; }
-.knowledge-page .wiki-tree { scrollbar-width: thin; }
-.knowledge-page .tree-entry { border-radius: 6px; }
-.knowledge-page .tree-entry[aria-current] {
-  background: var(--working-soft);
-  color: var(--working-fg);
-}
-.knowledge-page .tree-group summary { color: var(--ink-3); font-size: 12px; }
-.knowledge-page .wiki-paper > h2 { font-size: 22px; letter-spacing: -.02em; }
-.knowledge-page .wiki-body { line-height: 1.75; }
-.knowledge-page .wiki-body blockquote { border-color: var(--border-strong); }
-.knowledge-page .wiki-body :is(th, td) { font-variant-numeric: tabular-nums; }
-.knowledge-page .work-filters .ui-buttonc { padding-inline: 6px; }
-@media (min-width: 768px) {
-  .knowledge-page .wiki-tree { max-height: calc(100dvh - 144px); }
-}
-@media (max-width: 767.98px) {
-  .knowledge-page .wiki-paper > h2 { font-size: 20px; }
-  .knowledge-page .tree-entry { min-height: 44px; }
-  .knowledge-page .tree-group summary { padding-block: 10px; }
 }

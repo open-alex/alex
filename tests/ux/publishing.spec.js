@@ -236,10 +236,14 @@ for (const width of [1440, 390]) test.describe(width + "px", () => {
     await capture(page, "two-boards");
 
     await page.goto("/projects/" + id);
-    const mine = page.locator("[data-project-releases]");
+    await page.getByRole("tab", { name: "发布" }).click();
+    const mine = page.locator("main").getByRole("region", { name: "发布" });
     await expect(mine.locator("[data-release]")).toHaveCount(2);
     await expect(mine).toContainText("用例红了");
-    await mine.scrollIntoViewIfNeeded();
+    await mine.getByRole("button", { name: "换首页图" }).click();
+    await expect(page.getByRole("dialog", { name: "发布详情" })).toContainText("用例红了");
+    await page.keyboard.press("Escape");
+    await expect(page.getByRole("dialog")).toHaveCount(0);
     expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(0);
     await capture(page, "project");
   });
