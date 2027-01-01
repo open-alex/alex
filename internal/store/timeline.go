@@ -480,7 +480,40 @@ func attributeReplies(ctx context.Context, db instructionReader, tid domain.Thre
 			w.ReplyInputs[reply] = input
 		}
 	}
-	return rows.Err()
+	if err = rows.Err(); err != nil {
+		return err
+	}
+	// What was said before a turn was over, or broke off, is not its reply. It
+	// belongs to the turn that had begun last when it was stored.
+	var parts []domain.MessageID
+	for _, m := range w.Messages {
+		if m.SenderType == "assistant" && w.ReplyInputs[m.ID] == "" {
+			parts = append(parts, m.ID)
+		}
+	}
+	if len(parts) == 0 {
+		return nil
+	}
+	list, err := json.Marshal(parts)
+	if err != nil {
+		return err
+	}
+	said, err := db.QueryContext(ctx, `WITH asked AS MATERIALIZED (SELECT DISTINCT q.rowid AS at,q.id FROM sessions s JOIN instructions i ON i.session_id=s.id
+ JOIN messages q ON q.id=json_extract(i.item,'$.input_message_id') WHERE s.thread_id=?1 AND q.thread_id=?1 AND i.delivery<>'')
+ SELECT m.id,(SELECT id FROM asked WHERE at<m.rowid ORDER BY at DESC LIMIT 1) AS input FROM messages m
+ WHERE m.id IN (SELECT value FROM json_each(?2)) AND input IS NOT NULL`, tid, string(list))
+	if err != nil {
+		return err
+	}
+	defer func() { _ = said.Close() }()
+	for said.Next() {
+		var part, input domain.MessageID
+		if err = said.Scan(&part, &input); err != nil {
+			return err
+		}
+		w.ReplyInputs[part] = input
+	}
+	return said.Err()
 }
 
 // DraftCut records only how many Unicode code points had been shown at the
