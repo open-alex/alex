@@ -191,7 +191,7 @@ export function Panel({ title, note, act, children, foot, tone, label, hooks }: 
 }
 /** A command or a piece of raw text, with a button to copy it. */
 export const Code = ({ children, label }: { children: string; label?: string }) => (
-  <CodeBlock size="sm"><CodeBlockContent wrap aria-label={label}>{children}</CodeBlockContent><CodeBlockActions><CodeBlockCopyButton value={children} aria-label={t`复制`} /></CodeBlockActions></CodeBlock>
+  <CodeBlock size="sm"><CodeBlockContent wrap aria-label={label} className="data-wrap:wrap-anywhere">{children}</CodeBlockContent><CodeBlockActions><CodeBlockCopyButton value={children} aria-label={t`复制`} /></CodeBlockActions></CodeBlock>
 );
 /** Terms and their values: in a line, in two columns (wide), or in a narrow pane (col). */
 export function Facts({ of, wide, col }: { of: ([string, ReactNode] | false | undefined)[]; wide?: boolean; col?: boolean }) {

@@ -3,6 +3,7 @@ import { ChevronRight, Download, Eye } from "lucide-react";
 import { createContext, use, useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { fetchFile, whyNot } from "@/api/deviceFile";
 import { hubRequest } from "@/api/webAccess";
+import { Button } from "@/components/ui/button";
 import { Dialog } from "@/components/kit/dialog";
 import { cleanPath, openPreview } from "@/components/preview/opened";
 import { useDevicePicture } from "./devicePictures";
@@ -121,7 +122,7 @@ export function DevicePicture({ path, alt, children }: { path: string; alt: stri
         <img {...image} alt={name} decoding="sync" className="m-0 block h-auto max-h-[420px] w-auto max-w-full" />
       </button>
       {Date.parse(at) > Date.parse(written) && <span className="mt-1 block text-[12px] text-[var(--ink-3)]">{t`这张图后来改过，这是现在的样子。`}</span>}
-      <Dialog open={open} onOpenChange={setOpen} title={name} size="view" foot={<TurnOf value={turn}><DeviceFile path={path} /></TurnOf>}>
+      <Dialog open={open} onOpenChange={setOpen} title={name} size="view" foot={<TurnOf value={turn}><DeviceFile foot path={path} /></TurnOf>}>
           <img {...image} alt={name} className="mx-auto my-0 block h-auto max-h-[75dvh] w-auto max-w-full" />
       </Dialog>
     </span>
@@ -129,7 +130,7 @@ export function DevicePicture({ path, alt, children }: { path: string; alt: stri
 }
 
 /** 把回答里提到的文件从那台设备取回来。能不能给由设备决定，不给时原样说原因。 */
-export function DeviceFile({ path, small }: { path: string; small?: boolean }) {
+export function DeviceFile({ path, small, foot }: { path: string; small?: boolean; /** In the foot of a dialog it is a button like the others there */ foot?: boolean }) {
   const turn = use(TurnOf);
   const [state, setState] = useState<{ busy?: boolean; why?: string }>({});
   if (!turn) return null;
@@ -147,6 +148,8 @@ export function DeviceFile({ path, small }: { path: string; small?: boolean }) {
       setState({ why: whyNot(e) });
     }
   };
+  const why = state.why && <span role="alert" className="text-[12px] text-[var(--danger-fg)]">{state.why} </span>;
+  if (foot) return <>{why}<Button size="sm" disabled={state.busy} onClick={() => void take()}><Download />{state.busy ? t`正在取…` : t`下载`}</Button></>;
   return (
     <>
       <button
@@ -161,7 +164,7 @@ export function DeviceFile({ path, small }: { path: string; small?: boolean }) {
         {state.busy ? t`正在取…` : small ? <Download className="size-3" strokeWidth={1.75} /> : t`下载`}
       </button>
       {!small && " "}
-      {state.why && <span role="alert" className="text-[12px] text-[var(--danger-fg)]">{state.why} </span>}
+      {why}
     </>
   );
 }

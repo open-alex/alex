@@ -34,7 +34,7 @@ function Shot({ id, name, turn }: Seen & { name: string }) {
         {src ? <img src={src} alt={name} /> : <span>{why === undefined ? t`正在取…` : why || name}</span>}
       </button>
       {open && (
-        <Dialog open onOpenChange={setOpen} title={name} size="view" foot={<TurnOf value={session}><DeviceFile path={path} /></TurnOf>}>
+        <Dialog open onOpenChange={setOpen} title={name} size="view" foot={<TurnOf value={session}><DeviceFile foot path={path} /></TurnOf>}>
           <img src={src} alt={name} className="mx-auto my-0 block h-auto max-h-[75dvh] w-auto max-w-full" />
         </Dialog>
       )}
