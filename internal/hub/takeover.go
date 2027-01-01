@@ -2,6 +2,8 @@ package hub
 
 import (
 	"context"
+	"database/sql"
+	"errors"
 	"slices"
 	"strings"
 
@@ -191,6 +193,13 @@ func successor(ctx context.Context, h *Hub, th domain.Thread, sess domain.Sessio
 			err = ErrNoCapable // that history is on the other device
 		}
 		return node, cand, "", "", err
+	}
+	if sess.Tier == "" { // he named it, and the others are those of the default tier
+		if held, err := h.store.GetSystemState(ctx, historyThread(th.ID)); held != "" {
+			return node, cand, "", "", ErrNoCapable // not everyone can be held to reading the history, see readersLimit
+		} else if err != nil && !errors.Is(err, sql.ErrNoRows) {
+			return node, cand, "", "", err
+		}
 	}
 	acts, err := input.actions(ctx, h)
 	if err != nil {

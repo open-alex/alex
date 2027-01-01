@@ -27,10 +27,18 @@ func askedAgain(ev protocol.NodeEventParams) string {
 // noteAskedAgain is for a page opened in the middle of it. Whatever else a turn does
 // shows that the model was heard.
 func noteAskedAgain(h *Hub, ev protocol.NodeEventParams) {
+	text, now := askedAgain(ev), h.now()
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	if text := askedAgain(ev); text != "" {
-		h.askedAgain[ev.SessionID] = text
+	if text != "" {
+		var p struct{ Text string }
+		_ = json.Unmarshal(ev.Payload, &p)
+		w, waits := h.askedAgain[ev.SessionID]
+		if !waits {
+			w.since = now
+		}
+		w.text, w.times = text, p.Text
+		h.askedAgain[ev.SessionID] = w
 	} else {
 		delete(h.askedAgain, ev.SessionID)
 	}
@@ -42,5 +50,5 @@ func askingAgain(h *Hub, sess *domain.Session) string {
 	}
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	return h.askedAgain[sess.ID]
+	return h.askedAgain[sess.ID].text
 }

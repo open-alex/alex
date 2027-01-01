@@ -81,7 +81,7 @@ type Hub struct {
 	alerts               []string
 	ending               endings // turns being settled right now, see underWay
 	turnPrompt           map[domain.SessionID]turnInput
-	askedAgain           map[domain.SessionID]string
+	askedAgain           map[domain.SessionID]waitsForModel
 	feishuClient         feishu.Client
 	feishuMgr            feishuManager
 	feishuLive           *feishuLiveManager
@@ -128,7 +128,7 @@ func New(st *store.Store, vault *store.Vault, cfg Config) *Hub {
 		cfg:                 cfg,
 		activeWorkdirs:      make(map[string]map[domain.SessionID]struct{}),
 		turnPrompt:          make(map[domain.SessionID]turnInput),
-		askedAgain:          make(map[domain.SessionID]string),
+		askedAgain:          make(map[domain.SessionID]waitsForModel),
 		ending:              endings{now: map[domain.ThreadID]int{}},
 		pairExchangeLimiter: newRateLimiter(),
 		pairBootLimiter:     newRateLimiter(),
@@ -332,7 +332,8 @@ type turnInput struct {
 	controlNotice  string
 	onlyTool       string
 	asked          time.Time
-	unopened       bool // handed a native conversation that has not opened yet
+	unanswered     string // Alex breaks it off for this, see leaveUnanswered
+	unopened       bool   // handed a native conversation that has not opened yet
 	begun
 }
 

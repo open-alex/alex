@@ -270,8 +270,8 @@ func TestAnswersDoNotRunTogether(t *testing.T) {
 		mac.says(cmd, "1", "手册改好了。")
 		mac.says(cmd, "2", "测试跑完，共")
 		mac.event(cmd.SessionID, protocol.EventAssistantMessage, ending(cmd, map[string]any{"text": "手册改好了。"}))
-		mac.fails(cmd, domain.ErrAPI5xx, "503")
-		wantWords(t, h, tid, "我：讲讲南京", "答：手册改好了。", "半截：测试跑完，共", "告知：[error: api_5xx] 503")
+		mac.fails(cmd, domain.ErrNotRun, "exit 1")
+		wantWords(t, h, tid, "我：讲讲南京", "答：手册改好了。", "半截：测试跑完，共", "告知：[error: not_run] exit 1")
 	})
 	t.Run("设备回来得晚，带着完整的回答", func(t *testing.T) {
 		h, mac, tid, cmd := setup(t)
@@ -301,11 +301,11 @@ func TestAnswersDoNotRunTogether(t *testing.T) {
 	})
 	t.Run("收尾后才送到几个字，总台又重启", func(t *testing.T) {
 		h, mac, tid, cmd := setup(t)
-		mac.fails(cmd, domain.ErrAPI5xx, "503")
+		mac.fails(cmd, domain.ErrNotRun, "exit 1")
 		mac.says(cmd, "1", "南京古称")
 		mac.drop()
 		h = restarted(t, h)
-		wantWords(t, h, tid, "我：讲讲南京", "告知：[error: api_5xx] 503", "半截：南京古称")
+		wantWords(t, h, tid, "我：讲讲南京", "告知：[error: not_run] exit 1", "半截：南京古称")
 	})
 	t.Run("一步报了两次", func(t *testing.T) {
 		h, mac, tid, cmd := setup(t)

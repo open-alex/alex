@@ -723,8 +723,22 @@ var turnEnds = map[domain.SessionStatus]string{
 	domain.SessionRunning:        "还在原来的会话里进行，不要重复做",
 }
 
-func limitReason(ctx context.Context, h *Hub, from domain.Session, to domain.Node, harness domain.HarnessKind) string {
-	why := say.T(" %s（%s）被限流或额度用完了，改由 %s（%s）接着做", feishu.FriendlyHarnessName(string(from.Harness)), nameOfDevice(ctx, h, from.NodeID), feishu.FriendlyHarnessName(string(harness)), to.Name)
+func limitReason(ctx context.Context, h *Hub, from domain.Session, to domain.Node, harness domain.HarnessKind, class domain.ErrorClass) string {
+	was, on, now := feishu.FriendlyHarnessName(string(from.Harness)), nameOfDevice(ctx, h, from.NodeID), feishu.FriendlyHarnessName(string(harness))
+	var why string
+	switch {
+	case class.Limited():
+		why = say.T(" %s（%s）被限流或额度用完了，改由 %s（%s）接着做", was, on, now, to.Name)
+	case class == domain.ErrAuthInvalid:
+		why = say.T(" %s（%s）的登录失效了，改由 %s（%s）接着做", was, on, now, to.Name)
+	case class == domain.ErrModel:
+		why = say.T(" %s（%s）用不了所选的模型，改由 %s（%s）接着做", was, on, now, to.Name)
+	default:
+		why = say.T(" %s（%s）连不上模型，改由 %s（%s）接着做", was, on, now, to.Name)
+	}
+	if from.Tier == "" {
+		why += say.T("，想用回 %s 随时可以再选它", was)
+	}
 	if harness == domain.HarnessAgy && from.PermissionMode == domain.PermAuto {
 		why += say.T("，它改文件、跑命令都会直接做，拦不拦由它自己定")
 	}
