@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"strconv"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -109,6 +110,15 @@ func (b *EventBus) Publish(evType string, payload any) {
 			}
 		}
 	}
+}
+
+// stamped has every answer say how recent it is at least: the revision is taken before anything
+// is read for it, so a change during the read counts as missed.
+func (b *EventBus) stamped(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("X-Alex-Revision", strconv.FormatUint(b.revision.Load(), 10))
+		next.ServeHTTP(w, r)
+	})
 }
 
 func (b *EventBus) ServeSSE(w http.ResponseWriter, r *http.Request) {

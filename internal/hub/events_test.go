@@ -203,3 +203,27 @@ func TestPagesComeAndGoWhileNewsIsSent(t *testing.T) {
 		t.Fatal("已经停了")
 	}
 }
+
+// A page compares what its answers bear with where the Hub is once it is connected. An answer
+// that was begun before a change must not look as if it held it.
+func TestAnAnswerSaysHowRecentItIs(t *testing.T) {
+	b := NewEventBus()
+	read := func(during func()) uint64 {
+		w := httptest.NewRecorder()
+		b.stamped(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			during()
+			w.WriteHeader(http.StatusOK)
+		})).ServeHTTP(w, httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/api/v1/threads", nil))
+		rev, err := strconv.ParseUint(w.Result().Header.Get("X-Alex-Revision"), 10, 64)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return rev
+	}
+	if got := read(func() { b.Publish(protocol.EventAssistantDelta, nil) }); got != b.revision.Load() {
+		t.Errorf("nothing changed, yet the answer bears %d and the Hub is at %d", got, b.revision.Load())
+	}
+	if got := read(func() { b.Publish("thread.updated", nil) }); got >= b.revision.Load() {
+		t.Errorf("a change during the read: the answer bears %d, the Hub is at %d", got, b.revision.Load())
+	}
+}

@@ -1,6 +1,7 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { Route, Switch } from "wouter";
 import { Panes } from "@/components/shell/PaneStage";
+import { onOwnerPage } from "@/api/webAccess";
 import { Shell } from "@/shell/Shell";
 import { AutomationsPage } from "@/pages/AutomationsPage";
 import { ChannelsPage } from "@/pages/ChannelsPage";
@@ -24,7 +25,8 @@ import { TelemetryPage } from "@/pages/TelemetryPage";
 
 const queryClient = new QueryClient({
   defaultOptions: {
-    queries: { staleTime: 2000, retry: 1 },
+    // 网络回来时，本人的页面由 useHubEvents 看漏没漏过变化再决定读什么。
+    queries: { staleTime: 2000, retry: 1, refetchOnReconnect: () => !onOwnerPage() },
     // 断网时马上报错。默认会先攒着，等网络恢复再执行，那时页面上已经是别的对话。
     mutations: { networkMode: "always" },
   },

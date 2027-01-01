@@ -1,7 +1,8 @@
 import { useEffect, useRef } from "react";
-import { useQueryClient, type InfiniteData } from "@tanstack/react-query";
-import type { ThreadPage } from "./client";
+import { useQueryClient } from "@tanstack/react-query";
+import type { api } from "./client";
 import { monitorPage } from "./pageTiming";
+import { ifOlder } from "./revision";
 import { forgetWaits } from "./waits";
 import { checkLogin, loginExpired, onLoggedIn, useOwnerPage } from "./webAccess";
 
@@ -56,6 +57,7 @@ const EVENT_QUERY_KEYS: Record<string, string[]> = {
 
 const STREAM_EVENTS = new Set(["ready", "send.waiting", "assistant.delta", "tool.started", "tool.completed", "session.activity", "assistant.message", "session.completed", "session.error", "session.reconciled"]);
 const EVENT_NAMES = new Set([...Object.keys(EVENT_QUERY_KEYS), ...STREAM_EVENTS, "ping"]);
+type Detail = Awaited<ReturnType<typeof api.threadDetail>>;
 type StreamHandler = (type: string, payload: Record<string, unknown>) => void;
 const subscribers = new Set<StreamHandler>();
 
@@ -70,6 +72,8 @@ export let reconnectIfCut = () => {};
 /** 读到的这条对话提到另一条没有：从哪条分出来的、同一件事、分工、交接。还没读到的不知道，当作提到。说过的话和步骤不算。 */
 const refersTo = (read: unknown, id: string) =>
   !read || JSON.stringify(read, (key, value) => (key === "messages" || key === "tool_runs" ? undefined : value)).includes(id);
+/** 读到的是一条在做的对话。同一条底下还记着别的，没有 thread。 */
+const atWork = (read?: Partial<Detail>) => [read?.thread?.Status, read?.session?.Status].some(s => ["starting", "queued", "running", "waiting_approval"].includes(s ?? ""));
 const INVALIDATE_DEBOUNCE_MS = 180;
 // 设备结束一轮时常紧接着发来数条更新。合并这一小批，当前会话的三处状态一起读。
 const TURN_ENDED_MS = 32;
@@ -109,7 +113,7 @@ export function useHubEvents(): void {
     let delay = RETRY_MIN_MS;
     let hiddenAt = 0;
     let missed = false;
-    let live = false; // 这条连接说过 ready 了
+    let at: number | undefined; // 到这一刻为止的变化都听到了
     // 两张表都按要读的东西记：一类清单是它的名字，一条对话是 thread/编号，互不顶替。
     const refreshes = new Map<string, { timer: number; due: number }>();
     const reading = new Map<string, "clean" | "changed" | "urgent">();
@@ -172,43 +176,59 @@ export function useHubEvents(): void {
       else void qc.invalidateQueries({ queryKey: key.split("/"), refetchType: "none" });
     };
 
+    const tell: StreamHandler = (type, payload) => { for (const fn of subscribers) fn(type, payload); };
+
+    /** 没有漏过变化，正在说的那几个字还是可能漏了：在做的那条补读一次。 */
+    const catchPieces = async () => {
+      const open = qc.getQueryCache().findAll({ queryKey: ["thread"], type: "active" });
+      await Promise.all(open.filter(q => !q.state.data).map(q => qc.refetchQueries({ queryKey: q.queryKey, exact: true }, { cancelRefetch: false })));
+      if (!suspended && open.some(q => atWork(q.state.data as Detail | undefined))) tell("ready", {});
+    };
+
+    /** 接上了，Hub 变到了 revision。中间没有变化的，读过的就还是对的。 */
+    const ready = (revision: number) => {
+      const heardAll = at !== undefined && at >= revision;
+      const first = !missed && at === undefined;
+      missed = false;
+      at = revision;
+      if (heardAll) {
+        // 断着的时候没读成的，和还挂在旧连接上的，再读一次。
+        void qc.refetchQueries({ type: "active", predicate: q => q.state.status === "error" || q.state.fetchStatus !== "idle" || q.state.isInvalidated });
+        void catchPieces();
+      } else if (first) {
+        // 首次读取和订阅之间，另一入口可能已经把一件事从下发做到结束，这时第一份进度里甚至没有它。
+        // 与接上后同时来的事件合并补读一次。群列表首读会在后台补齐群名，更新可能早于订阅，也在内。
+        ifOlder(revision, () => {
+          if (suspended) return;
+          for (const key of ["progress", "groups", "publishing", ...EVENT_QUERY_KEYS["session.completed"]!]) {
+            if (key === "thread") talks().forEach(one => changed(one));
+            else changed(key);
+          }
+        });
+        void catchPieces();
+      } else {
+        // 断线时漏过变化，或者连着却读得太慢，Hub 那边丢掉过。
+        forgetWaits();
+        void readAgain();
+        tell("ready", {});
+      }
+    };
+
     const onEvent = (event: Event) => {
       if (suspended) return;
       const name = event.type;
       if (name !== "ready" && name !== "ping") timing.current?.receive((event as MessageEvent).lastEventId);
       heard();
-      if (name === "ready") {
-        // 连着却又说一次 ready，是读得太慢，Hub 那边漏掉过一件变化。
-        if (missed || live) {
-          forgetWaits();
-          void readAgain();
-        }
-        // 首次读取和订阅之间，另一入口可能已经把一件事从下发做到结束。
-        // 这时第一份进度里甚至没有它。与接上后同时来的事件合并补读一次。
-        else {
-          let revision: number | undefined;
-          try { revision = JSON.parse((event as MessageEvent<string>).data)?.revision; }
-          catch { /* Older streams may only say they are ready. */ }
-          const lists = qc.getQueriesData<InfiniteData<ThreadPage>>({ queryKey: ["threads", "pages"], type: "active" });
-          // 左栏最多有两百条。订阅和首次查询之间没变化，就不重读整份清单。
-          const current = revision !== undefined && lists.length > 0 && lists.every(([, q]) => q?.pages[0]?.revision === revision);
-          // 群列表首读会在后台补齐群名，更新可能早于订阅。沿用同一次补读，
-          // 无人查看群列表时不发请求。
-          for (const key of ["progress", "groups", "publishing", ...EVENT_QUERY_KEYS["session.completed"]!]) {
-            if (key === "thread") talks().forEach(one => changed(one));
-            else if (key !== "threads" || !current) changed(key);
-          }
-        }
-        missed = false;
-        live = true;
-      }
+      let payload: Record<string, unknown> | undefined;
+      try { payload = JSON.parse((event as MessageEvent<string>).data); }
+      catch { /* Still refresh the usual queries for an older stream. */ }
+      if (name === "ready") return ready(Number(payload?.revision));
+      // 正在说的那几个字漏了，下一段接不上时会自己补读，不算变化。ping 带的是前一件的编号，可能就是那几个字的。
+      if (name !== "ping" && name !== "assistant.delta" && name !== "session.activity") at = Math.max(at ?? 0, Number((event as MessageEvent).lastEventId));
       // 刚接上就断的不算恢复，撑到第一次 ping 才把间隔调回最短，不然会一直每秒重读一遍。
       if (name === "ping") delay = RETRY_MIN_MS;
       if (name === "message.recalled") forgetWaits();
       const keys = EVENT_QUERY_KEYS[name];
-      let payload: Record<string, unknown> | undefined;
-      try { payload = JSON.parse((event as MessageEvent<string>).data); }
-      catch { /* Still refresh the usual queries for an older stream. */ }
       // 一条回答后面还可能接着做。只在 Hub 结束这一轮后提前回读，其他对话仍限频。
       // 同一个 session 可能已接手下一轮，不能用迟到的事件直接把它标成完成。
       const ended = name === "session.completed" || name === "session.error" || name === "session.detached" ||
@@ -228,10 +248,7 @@ export function useHubEvents(): void {
       // 改动看不到多半是因为设备不在线，它一进一出就重问一次。
       if (name === "node.updated") void qc.invalidateQueries({ queryKey: ["worktree-diff"], predicate: q => q.state.status === "error" });
       if (name !== "reply.seen" && name !== "thread.pinned" && name !== "thread.filed" && keys?.some(k => ["missions", "threads", "approvals", "triggers"].includes(k))) scheduleKey("progress", here);
-      if (!STREAM_EVENTS.has(name) || !subscribers.size) return;
-      if (payload && typeof payload === "object") {
-        for (const fn of subscribers) fn(name, payload);
-      }
+      if (STREAM_EVENTS.has(name) && payload && typeof payload === "object") tell(name, payload);
     };
 
     const heard = () => {
@@ -263,7 +280,6 @@ export function useHubEvents(): void {
           return lost();
         }
       }
-      live = false;
       es = new EventSource("/api/v1/events");
       for (const name of EVENT_NAMES) es.addEventListener(name, onEvent);
       es.onerror = lost;
@@ -290,6 +306,7 @@ export function useHubEvents(): void {
     const suspend = () => {
       window.clearTimeout(resumeTimer);
       suspended = true;
+      at = undefined; // 记着要读的都扔了，回来得整份再读
       close();
       for (const { timer } of refreshes.values()) window.clearTimeout(timer);
       refreshes.clear();
@@ -321,7 +338,10 @@ export function useHubEvents(): void {
     window.addEventListener("online", reconnect);
     window.addEventListener("offline", offline);
     reconnectIfCut = () => { if (es?.readyState !== EventSource.OPEN) reconnect(); };
-    const forget = onLoggedIn(reconnect);
+    const forget = onLoggedIn(() => {
+      at = undefined;
+      reconnect();
+    });
     return () => {
       suspend();
       forget();
