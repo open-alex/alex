@@ -234,8 +234,24 @@ func (s *Store) Talks(ctx context.Context, ids []domain.ThreadID) (map[domain.Th
 	return out, s.talkTurns(ctx, string(list), out)
 }
 
+// cameOf is, in SQL, the message that a turn came of, given the one it was asked with.
+// A turn that goes on at another device is asked there with the same words once more,
+// as "handoff". Nobody is shown those, so all that is told of it goes by the first.
+func cameOf(input string) string {
+	return `coalesce((SELECT f.id FROM messages again JOIN messages f ON f.thread_id=again.thread_id AND f.rowid<again.rowid AND f.sender_id<>'handoff' AND f.sender_type<>'assistant'
+ WHERE again.id=` + input + ` AND again.sender_type='user' AND again.sender_id='handoff'
+ AND EXISTS(SELECT 1 FROM sessions own JOIN instructions o ON o.session_id=own.id WHERE own.thread_id=again.thread_id AND json_extract(o.item,'$.input_message_id')=f.id)
+ ORDER BY f.rowid DESC LIMIT 1),` + input + `)`
+}
+
+// CameOf is the message that a turn came of, given the one it was asked with.
+func (s *Store) CameOf(ctx context.Context, input domain.MessageID) domain.MessageID {
+	_ = s.reader.QueryRowContext(ctx, `SELECT `+cameOf("?1"), input).Scan(&input)
+	return input
+}
+
 func (s *Store) talkTurns(ctx context.Context, list string, out map[domain.ThreadID]*Talk) error {
-	rows, err := s.reader.QueryContext(ctx, `SELECT i.id,i.session_id,s.thread_id,coalesce(json_extract(i.item,'$.input_message_id'),''),coalesce(json_extract(i.item,'$.reply_message_id'),''),coalesce(json_extract(i.item,'$.last_answer'),0),i.delivery,i.updated_at,coalesce(json_extract(i.item,'$.started_at'),''),i.files,coalesce(json_extract(i.item,'$.from_chat_page'),0),
+	rows, err := s.reader.QueryContext(ctx, `SELECT i.id,i.session_id,s.thread_id,coalesce(`+cameOf("json_extract(i.item,'$.input_message_id')")+`,''),coalesce(json_extract(i.item,'$.reply_message_id'),''),coalesce(json_extract(i.item,'$.last_answer'),0),i.delivery,i.updated_at,coalesce(json_extract(i.item,'$.started_at'),''),i.files,coalesce(json_extract(i.item,'$.from_chat_page'),0),
  EXISTS(SELECT 1 FROM system_state WHERE key='`+deskWorkKey+`'||i.id)
  FROM sessions s JOIN instructions i ON i.session_id=s.id WHERE s.thread_id IN (SELECT value FROM json_each(?)) ORDER BY i.rowid`, list)
 	if err != nil {
@@ -456,7 +472,7 @@ func (s *Store) StepsFor(ctx context.Context, in Stretch, most int) ([]domain.To
 }
 
 func attributeReplies(ctx context.Context, db instructionReader, tid domain.ThreadID, w *ThreadWindow) error {
-	rows, err := db.QueryContext(ctx, `SELECT json_extract(i.item,'$.input_message_id'),coalesce(json_extract(i.item,'$.reply_message_id'),'')
+	rows, err := db.QueryContext(ctx, `SELECT `+cameOf("json_extract(i.item,'$.input_message_id')")+`,coalesce(json_extract(i.item,'$.reply_message_id'),'')
  FROM sessions s JOIN instructions i ON i.session_id=s.id
  WHERE s.thread_id=? AND i.delivery<>'' AND json_extract(i.item,'$.input_message_id')<>'' ORDER BY i.rowid DESC`, tid)
 	if err != nil {
@@ -498,7 +514,7 @@ func attributeReplies(ctx context.Context, db instructionReader, tid domain.Thre
 	if err != nil {
 		return err
 	}
-	said, err := db.QueryContext(ctx, `WITH asked AS MATERIALIZED (SELECT DISTINCT q.rowid AS at,q.id FROM sessions s JOIN instructions i ON i.session_id=s.id
+	said, err := db.QueryContext(ctx, `WITH asked AS MATERIALIZED (SELECT DISTINCT q.rowid AS at,`+cameOf("q.id")+` AS id FROM sessions s JOIN instructions i ON i.session_id=s.id
  JOIN messages q ON q.id=json_extract(i.item,'$.input_message_id') WHERE s.thread_id=?1 AND q.thread_id=?1 AND i.delivery<>'')
  SELECT m.id,(SELECT id FROM asked WHERE at<m.rowid ORDER BY at DESC LIMIT 1) AS input FROM messages m
  WHERE m.id IN (SELECT value FROM json_each(?2)) AND input IS NOT NULL`, tid, string(list))
