@@ -2285,8 +2285,6 @@
 :where(.look) .app:not([data-tier=mobile]) .tabs .strip{align-items:stretch;gap:0;max-height:none;flex-wrap:nowrap;mask:none;-webkit-mask:none}
 :where(.look) .app:not([data-tier=mobile]) .tabs[data-more] .strip{box-shadow:inset -1px 0 var(--line)}
 :where(.look) .app:not([data-tier=mobile]) .tabs .strip>.tab{flex:0 1 auto;min-width:106px;max-width:220px;height:auto;border-radius:0;box-shadow:inset -1px 0 var(--line),inset 0 -1px var(--line)}
-:where(.look) .app:not([data-tier=mobile]) .tabs .strip>.tab[data-tid=home]{min-width:84px;flex-shrink:0;position:sticky;left:0;z-index:2}
-:where(.look) .app:not([data-tier=mobile]) .tabs .strip>.tab[data-tid=home]:not([aria-selected=true]){background:var(--sidebar,var(--bg))}
 :where(.look) .app:not([data-tier=mobile]) .tabs .strip>.tab[aria-selected=true]{flex-shrink:0;background:var(--stage-fill);box-shadow:inset -1px 0 var(--line),inset 0 1px var(--text)}
 :where(.look) .app:not([data-tier=mobile]) .tabs .strip>.tab:after{display:none}
 :where(.look) .app:not([data-tier=mobile]) .tabs .tab-content{border-radius:0;padding-inline:12px 14px}

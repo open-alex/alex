@@ -2,6 +2,7 @@ import { followLanguage } from "@/i18n";
 import { t } from "@lingui/core/macro";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
+import { PanelLeft } from "lucide-react";
 import { useLocation } from "wouter";
 import { api } from "@/api/client";
 import { readProgress } from "@/api/waits";
@@ -9,14 +10,15 @@ import { reconnectIfCut, useHubEvents } from "@/api/useEvents";
 import { FilePreview } from "@/components/preview/FilePreview";
 import { usePreviews, closePreview } from "@/components/preview/opened";
 import { LEFT_WIDTH, RIGHT_WIDTH, Seats, usePhone, useSeat } from "@/components/look/Look";
-import { Frame } from "@/components/shell/Frame";
+import { Frame, handOver } from "@/components/shell/Frame";
 import { TreeFilter } from "@/components/shell/Tree";
 import type { Filter } from "@/components/shell/twigs";
 import { Phone } from "@/components/shell/Phone";
 import { useDeskId } from "@/components/home/Desk";
 import { dropPanes } from "@/components/shell/panes";
-import { HOME, threadAt } from "@/components/shell/pages";
+import { HOME, placeOf, threadAt } from "@/components/shell/pages";
 import { toast } from "@/components/shell/Toast";
+import { IconButton } from "@/components/kit/button";
 import { setTheme, useDark } from "@/lib/appearance";
 import { decisions } from "@/lib/workStatus";
 import { RemoteAccess } from "./RemoteAccess";
@@ -143,11 +145,12 @@ export function Shell({ children }: { children: ReactNode }) {
     <Seats value={seats}>
     <TreeFilter value={treeFilter}>
     <div data-lost={lost || undefined} style={room} className="relative flex h-dvh w-full overflow-hidden bg-[var(--canvas)] text-[var(--ink)]">
-      {!phone && <Frame left={left} right={right} onLeft={turnLeft} owner={ownerCount} lost={lost} onSlots={onSlots} />}
+      {!phone && <Frame left={left} right={right} onLeft={turnLeft} owner={ownerCount} lost={lost} onSlots={onSlots} onNext={nextConversation} />}
       {/* 页面不在外壳那层样式里面，照外壳留出来的那一块摆着。手机上它就是整个窗口。 */}
-      <main className={"flex min-w-0 flex-col overflow-hidden bg-[var(--surface)] " + (phone ? "sh-page flex-1" : "sh-main")}>
-        <RemoteAccess toolbar={slots.bar} trouble={lost ? { lost, readAt: statusQ.dataUpdatedAt, told: pathname === "/" } : stale ? { lost, readAt: progress.dataUpdatedAt } : undefined} />
+      <main className={"flex min-w-0 flex-col overflow-hidden bg-[var(--surface)] " + (phone ? "sh-page flex-1" : "sh-main")} data-place={phone ? undefined : placeOf(pathname)}>
+        <RemoteAccess trouble={lost ? { lost, readAt: statusQ.dataUpdatedAt, told: pathname === "/" } : stale ? { lost, readAt: progress.dataUpdatedAt } : undefined} />
         <div className="fp-room"><div className="fp-beside">{!atDesk && children}</div><FilePreview /></div>
+        {!phone && !left && placeOf(pathname) === "page" && <IconButton variant="secondary" className="sh-open" hooks={{ "data-act": "toggle-left" }} pressed={false} title={t`打开左侧栏 (⌘B)`} label={ownerCount > 0 ? t`打开左侧栏，等你 ${ownerCount} 件` : t`打开左侧栏`} icon={<PanelLeft />} onClick={() => handOver(turnLeft)} />}
       </main>
 
       {phone && <Phone owner={ownerCount} />}

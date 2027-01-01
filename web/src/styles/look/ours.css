@@ -62,17 +62,15 @@
   /* With the side column away, how many wait for him is on the button that brings it back. */
   .look .hm-lt > .hm-count { position: absolute; top: -3px; right: -5px; }
 
-  /* The tabs work like the ones in Chrome. The prototype draws square cells as wide as their names. Here each is a pill of the same width, the one he looks at is filled, and the cross is always there while there is room. The tab itself keeps the whole height, so the pointer finds it at the very top of the window. */
+  /* The tabs work like the ones in Chrome: all as wide as each other, the cross there while there is room. What they look like is in shell/navigation.css. */
   .look .app:not([data-tier=mobile]) .tabs { gap: 2px; padding-left: 8px; }
   .look .app:not([data-tier=mobile]) .tabs .strip { flex: 0 1 auto; box-shadow: none; }
   .look .app[data-left=off]:not([data-tier=mobile]) .hm-lt { margin: 0 2px 0 0; }
   .look .hm-tab-btn { flex: none; align-self: center; width: 28px; height: 28px; border-radius: 9px; }
   .look .hm-tab-btn[data-act=find-tab] .i { rotate: 90deg; }
   .look .app:not([data-tier=mobile]) .tabs .strip > .tab.tab { flex: 0 1 auto; width: var(--tab-w, 220px); min-width: 106px; max-width: none; border-radius: 11px; background: none; box-shadow: none; transform: none; }
-  .look .app:not([data-tier=mobile]) .tabs .strip > .tab.tab:not([data-tid=home]) { container: tab / inline-size; }
-  .look .app:not([data-tier=mobile]) .tabs .strip > .tab.tab[data-tid=home] { width: auto; min-width: 84px; border-radius: 0; background: var(--sidebar, var(--bg)); box-shadow: inset 0 -1px var(--line); }
+  .look .app:not([data-tier=mobile]) .tabs .strip > .tab.tab { container: tab / inline-size; }
   .look .app:not([data-tier=mobile]) .tabs .strip .tab .tab-content { flex: 1; max-width: none; margin: 6px 2px; padding: 0 6px 0 10px; border-radius: 10px; transition: background var(--motion-feedback) var(--ease-standard); }
-  .look .app:not([data-tier=mobile]) .tabs .strip .tab[data-tid=home] .tab-content { padding-right: 12px; }
   .look .app:not([data-tier=mobile]) .tabs .strip .tab[aria-selected=true] .tab-content { background: light-dark(var(--raised), color-mix(in oklab, var(--text) 14%, var(--sidebar, var(--bg)))); box-shadow: 0 0 0 1px light-dark(var(--line), transparent); }
   @media (hover: hover) { .look .app:not([data-tier=mobile]) .tabs .strip .tab:not([aria-selected=true]):hover .tab-content { background: color-mix(in oklab, var(--text) 6%, var(--sidebar, var(--bg))); } }
   /* Names that are too long fade out, they do not end in dots. */
@@ -83,17 +81,14 @@
   @container tab (max-width: 139px) {
     .look .app:not([data-tier=mobile]) .tabs .strip .tab:not([aria-selected=true], :hover, :focus-within) .x.x { display: none; }
   }
-  /* A line between two that are not filled. */
-  .look .app:not([data-tier=mobile]) .tabs .strip > .tab.tab:not(:last-child)::after { content: ""; display: block; visibility: visible; position: absolute; top: 14px; right: 0; bottom: 14px; width: 1px; background: var(--line); }
-  .look .app:not([data-tier=mobile]) .tabs .strip > .tab.tab:is([aria-selected=true], :hover, :has(+ .tab:is([aria-selected=true], :hover)))::after, .look .app:not([data-tier=mobile]) .tabs .strip[data-sorting] > .tab.tab::after { visibility: hidden; }
   /* One he only glances at leans until he keeps it. */
   .look .tabs .strip .tab[data-glance] .tt { font-style: italic; }
   .look .st[data-s=fresh] { --st-c: var(--status-accepted); }
   .look .tabs .strip .tab .amark { --b: 9px; }
   /* Tabs of one project stand behind its name, on a line of its colour. What is put away goes to no width and stays, so it comes back the way it went. */
-  .look .app:not([data-tier=mobile]) .tabs .strip > .tab.tab:not([data-tid=home]) { overflow: clip; transition: width .2s cubic-bezier(.22, 1, .36, 1), min-width .2s cubic-bezier(.22, 1, .36, 1), opacity .16s ease-out, visibility .2s; }
+  .look .app:not([data-tier=mobile]) .tabs .strip > .tab.tab { overflow: clip; transition: width .2s cubic-bezier(.22, 1, .36, 1), min-width .2s cubic-bezier(.22, 1, .36, 1), opacity .16s ease-out, visibility .2s; }
   .look.sh-frame .app:not([data-tier=mobile]) .tabs .strip > .tab.tab[data-folded][data-group] { width: 0; min-width: 0; opacity: 0; visibility: hidden; }
-  .look .app:not([data-tier=mobile]) .tabs .strip[data-grows] > .tab.tab:not([data-tid=home]) {
+  .look .app:not([data-tier=mobile]) .tabs .strip[data-grows] > .tab.tab {
     @starting-style { width: 0; min-width: 0; opacity: 0; }
   }
   .look .tabs .strip > .tab-group { position: relative; flex: none; align-self: stretch; display: flex; align-items: center; gap: 6px; max-width: 148px; padding: 0 8px 0 10px; border: 0; background: none; color: var(--secondary); font: inherit; font-size: var(--text-caption); cursor: default; transition: color var(--motion-feedback) var(--ease-standard); }
@@ -102,9 +97,6 @@
   .look .tabs .strip > .tab-group > .st { width: 10px; height: 10px; }
   @media (hover: hover) { .look .tabs .strip > .tab-group:hover { color: var(--text); } }
   .look .tabs .strip > .tab-group:focus-visible { outline: 2px solid var(--focus); outline-offset: -3px; border-radius: 10px; }
-  .look .app:not([data-tier=mobile]) .tabs .strip > :is(.tab-group, .tab[data-group])::before { content: ""; position: absolute; inset: auto 0 0; height: 2px; background: color-mix(in oklab, var(--group) 70%, transparent); pointer-events: none; }
-  .look .app:not([data-tier=mobile]) .tabs .strip > .tab-group::before { left: 8px; }
-  .look .app:not([data-tier=mobile]) .tabs .strip > .tab.tab[data-group] { border-radius: 11px 11px 0 0; }
   /* While he closes one after another the widths hold still at once. They only glide when he is done. */
   .look .app:not([data-tier=mobile]) .tabs .strip[data-held] > .tab.tab.tab { transition: none; }
   .look .app:not([data-tier=mobile]) .tabs .strip[data-sorting] > .tab.tab.tab, .look .tabs .strip[data-sorting] > .tab-group { transition: transform .18s ease-out; }
@@ -583,7 +575,6 @@
 
 /* Where the frame leaves room for the page. Over the frame, under its menus. */
 .sh-main { position: absolute; z-index: 2; top: 44px; right: var(--sh-r); bottom: 0; left: var(--sh-l); }
-@media (pointer: coarse) { .sh-main { top: 52px; } }
 
 /* A terminal on the page. It is dark in every look, as the programs in it expect. */
 .look .hm-term { position: relative; display: flex; flex: 1; flex-direction: column; min-width: 0; min-height: 0; background: #17181c; color: #d8dae0; }

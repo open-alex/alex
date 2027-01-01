@@ -8,7 +8,7 @@ import { Icon } from "@/components/look/Icon";
 import { LookPortal } from "@/components/look/Look";
 import { Item, Line, Menu, Sheet, useFocus, useKeys, useOutside } from "@/components/look/Menu";
 import { Slides } from "./motion";
-import { arranged, BAR, CUT, cut, HOME, menuOf, pageOf, same, usual, type Page } from "./pages";
+import { arranged, BAR, CUT, cut, HOME, listed, menuOf, pageOf, relisted, same, TALKS, usual, type Page } from "./pages";
 import { toast } from "./Toast";
 import { useLayout } from "./useLayout";
 import { flipped, moved, slots, useSorting } from "./useSorting";
@@ -16,13 +16,13 @@ import { flipped, moved, slots, useSorting } from "./useSorting";
 /** 左栏上面的菜单。能拖着排，能收进「更多」；排成什么样存在 Alex 那里，换一个浏览器也是这样。 */
 export function Nav({ at, owner }: { at: Page; owner: number }) {
   const { layout, save } = useLayout();
-  const kept = arranged(layout.menu), opened = !!layout.menu?.open;
+  const whole = arranged(layout.menu), kept = listed(whole), opened = !!layout.menu?.open;
   const box = useRef<HTMLElement>(null), row = useRef<HTMLElement>(null);
   const [said, setSaid] = useState("");
   const [menu, setMenu] = useState({ open: false, path: HOME });
   const [setting, setSetting] = useState(false);
 
-  const store = (list: string[], open: boolean) => save({ menu: menuOf(list, open) });
+  const store = (list: string[], open: boolean) => save({ menu: menuOf(relisted(list, whole), open) });
   const put = (list: string[] | undefined, path?: string) => {
     if (!list) return;
     store(list, opened);
@@ -76,7 +76,7 @@ export function Nav({ at, owner }: { at: Page; owner: number }) {
           setMenu({ open: true, path });
         }}>
         <span className="act-ic"><Icon name={icon} className="" /></span><span className="act-t">{name}</span>
-        {path === HOME && <OwnerCount n={owner} />}
+        {path === "/missions" && <OwnerCount n={owner} />}
       </Link>
     );
   };
@@ -185,9 +185,10 @@ export function NavSheet({ list, put, ...sheet }: Setting) {
 }
 
 function Usual({ list, put, onDone }: Pick<Setting, "list" | "put"> & { onDone?: () => void }) {
+  const base = list.includes(TALKS) ? usual : listed(usual);
   return (
-    <Button variant="ghost" size="sm" className="btn xs ghost" disabled={same(list, usual)} onClick={() => {
-      put(usual);
+    <Button variant="ghost" size="sm" className="btn xs ghost" disabled={same(list, base)} onClick={() => {
+      put(base);
       toast(t`菜单恢复成默认的样子`, { act: { name: t`撤销`, run: () => put(list) } });
       onDone?.();
     }}>{t`恢复默认`}</Button>

@@ -228,3 +228,9 @@ export function when(at: number) {
   if (days <= 0) return day.toLocaleTimeString(locale, { hour: "2-digit", minute: "2-digit" });
   return days === 1 ? t`昨天` : day.toLocaleDateString(locale, { month: "short", day: "numeric" });
 }
+
+/** 一天以内写过了多久，再早写日子。 */
+export function ago(at: number) {
+  const minutes = Math.floor((Date.now() - at) / 6e4);
+  return minutes < 1 ? t`刚刚` : minutes < 60 ? t`${minutes} 分` : minutes < 1440 ? t`${Math.floor(minutes / 60)} 时` : when(at);
+}

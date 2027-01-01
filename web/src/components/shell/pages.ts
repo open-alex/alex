@@ -13,23 +13,25 @@ export interface Page {
 }
 
 export const HOME = "/";
+/** 对话就是左栏下半截那份清单，所以桌面的菜单里不另列；手机底栏有它。 */
+export const TALKS = "/c";
 const SETTINGS = "/settings", RUN = "/health";
 export const dailyPage: Page = { path: "/health?view=day", name: t`每日反馈`, icon: "calendarClock", under: RUN };
 
 /** 能打开的页面就这一份名单。左栏的菜单、标签、搜索都照它写。 */
 export const PAGES: Page[] = [
   { path: HOME, name: t`总台`, icon: "home" },
-  { path: "/c", name: t`对话`, icon: "chat" },
-  { path: "/missions", name: t`事项`, icon: "spec", words: [t`全部事项`, t`目标`, t`推进记录`] },
-  { path: "/results", name: t`成果`, icon: "file", words: [t`全部事项`, t`交付物`] },
+  { path: TALKS, name: t`对话`, icon: "chat" },
+  { path: "/missions", name: t`事项`, icon: "spec", words: [t`全部事项`, t`目标`, t`推进记录`, t`成果`, t`交付物`, t`全部进度`, t`正在做`, t`等你`, t`刚完成`] },
   { path: "/projects", name: t`项目`, icon: "folder" },
-  { path: "/nodes", name: t({ message: "设备", context: "导航" }), icon: "monitor" },
-  { path: "/progress", name: t`全部进度`, icon: "target", words: [t`事项 · 进度概览`, t`正在做`, t`等你`, t`等条件`, t`需要我`, t`刚完成`] },
   { path: "/knowledge", name: t`知识库`, icon: "context", words: [t`长期记忆`, t`文档`, t`归档`, t`回收区`] },
+  { path: "/nodes", name: t({ message: "设备", context: "导航" }), icon: "monitor" },
   { path: "/automations", name: t`自动化`, icon: "calendarClock" },
-  { path: "/repositories", name: t`仓库`, icon: "branch" },
   { path: RUN, name: t({ message: "运行", context: "导航" }), icon: "bolt", words: [t`运行状况`, t`告警`, t`延迟`, t`巡检`] },
   { path: SETTINGS, name: t`设置`, icon: "gear", words: [t`偏好`, t`人格`, t`记忆`, t`称呼`] },
+  { path: "/results", name: t`成果`, icon: "file", words: [t`全部事项`, t`交付物`], under: "/missions" },
+  { path: "/progress", name: t`全部进度`, icon: "target", words: [t`事项 · 进度概览`, t`正在做`, t`等你`, t`等条件`, t`需要我`, t`刚完成`], under: "/missions" },
+  { path: "/repositories", name: t`仓库`, icon: "branch", under: "/nodes" },
   { path: "/channels", name: t`渠道`, icon: "globe", under: SETTINGS },
   { path: "/profiles", name: t({ message: "机器人档案", context: "导航" }), icon: "user", words: [t`飞书机器人`], under: SETTINGS },
   { path: "/models", name: t({ message: "模型", context: "导航" }), icon: "sparkles", full: t`模型与执行器`, under: SETTINGS },
@@ -53,6 +55,9 @@ export function pageAt(pathname: string): Page {
 /** 对话的地址里写着是哪一条。 */
 export const threadAt = (pathname: string) => /^\/c\/([^/]+)/.exec(pathname)?.[1];
 
+/** 外壳顶上放什么：总台、对话，还是自己有页头的页。 */
+export const placeOf = (pathname: string) => pageAt(pathname).path === HOME ? "home" : pageAt(pathname).path === TALKS ? "talk" : "page";
+
 /** 菜单就是一份排好的名单，这一格后面的都收在「更多」里。 */
 export const CUT = "|";
 export const usual = [...IN_MENU.slice(0, SHOWN), CUT, ...IN_MENU.slice(SHOWN)];
@@ -62,12 +67,22 @@ export function cut(list: string[]) {
   return [list.slice(0, at), list.slice(at + 1)] as const;
 }
 
+/** 并进别的页的那些，他排过的位置留给并成的那一页。 */
+const JOINED: Record<string, string> = { "/progress": "/missions", "/results": "/missions", "/repositories": "/nodes" };
+
 /** 照他存下来的排。现在没有的页去掉，后来新加的接在最后，总台不会收起来。 */
 export function arranged(menu?: { order: string[]; more: string[] }): string[] {
   if (!menu?.order?.length) return usual;
-  const known = (list: string[]) => list.filter((path) => IN_MENU.includes(path));
+  const known = (list: string[]) => list.map((path) => JOINED[path] ?? path).filter((path) => IN_MENU.includes(path));
   const list = [...new Set([...known(menu.order), CUT, ...known(menu.more ?? []), ...IN_MENU])];
   return allowed(list) ? list : [HOME, ...list.filter((path) => path !== HOME)];
+}
+
+/** 桌面的菜单不列对话。挪完以后它还跟在原来那一项后面，手机上的顺序不变。 */
+export const listed = (list: string[]) => list.filter((path) => path !== TALKS);
+export function relisted(next: string[], was: string[]) {
+  const after = was[was.indexOf(TALKS) - 1];
+  return next.flatMap((path) => (path === after ? [path, TALKS] : [path]));
 }
 
 /** 总台一直留在菜单里。 */
