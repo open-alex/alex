@@ -10,9 +10,7 @@ import { useRefreshWork } from "@/components/MissionActions";
 
 export function RepositoryScanDialog({ nodes, state, close }: { nodes: NodeInfo[]; state: RepositoryMapData["State"]; close: (done?: boolean) => void }) {
   const qc = useQueryClient(), refresh = useRefreshWork();
-  const [chosen, select] = useState(() => state.Nodes?.length
-    ? state.Nodes.map((n) => n.Node).filter((id) => nodes.some((n) => n.ID === id))
-    : nodes.filter((n) => n.Status === "online").map((n) => n.ID));
+  const [chosen, select] = useState(() => nodes.filter((n) => n.Status === "online").map((n) => n.ID));
   const [automatic, setAuto] = useState(state.Automatic), [sessions, setSessions] = useState(state.UseSessions), [once, setOnce] = useState(false);
   const scan = useMutation({
     mutationFn: () => api.changeRepositoryMap({ Action: "scan", Revision: state.Revision, Nodes: chosen, UseSessions: sessions, DiscoveryOnce: sessions && once && !automatic, Automatic: automatic }),
