@@ -1,5 +1,6 @@
 import { t } from "@lingui/core/macro";
 import type { DraftCuts, ToolRunSummary } from "@/api/client";
+import { compareTime } from "@/lib/compareTime";
 
 export function isFailedStatus(status?: string): boolean {
   const s = (status ?? "").toLowerCase();
@@ -103,15 +104,6 @@ export function separateRuns(steps: ToolRunSummary[], markers: { id: string; at:
     }
   }
   return { before, tail };
-}
-
-// Date.parse rounds to milliseconds, but two events can arrive in the same ms.
-export function compareTime(a?: string, b?: string) {
-  if (!a || !b) return 0;
-  const ms = Date.parse(a) - Date.parse(b);
-  if (ms !== 0) return ms;
-  const ns = (s: string) => Number((s.match(/\.(\d+)/)?.[1] ?? "").padEnd(9, "0"));
-  return ns(a) - ns(b);
 }
 
 // The same public paragraph can span more than one send. Slice by code
