@@ -56,6 +56,8 @@ func (s *Store) IssueDeskRefs(ctx context.Context, tid domain.ThreadID, turn str
 	return tx.Commit()
 }
 
+const doneMark = "! "
+
 const rootOf = `coalesce(g.root,d.id)`
 
 // comparedNow marks a row as settled for automatic merging. Rows marked 1
@@ -94,6 +96,10 @@ func (s *Store) RecordWrap(ctx context.Context, tid domain.ThreadID, turn Spoken
 			if err != nil && !errors.Is(err, sql.ErrNoRows) {
 				return err
 			}
+		}
+		// The mark for done also counts where a space got before it, or on a note that had no number yet.
+		if said, done := strings.CutPrefix(item.Title, doneMark); done && item.Kind == "pending" && strings.TrimSpace(said) != "" {
+			item.Kind, item.Title = "review", strings.TrimSpace(said)
 		}
 		id := "rem_" + domain.ComputeHash(turn.Command, item.Title)[:26]
 		res, err := tx.ExecContext(ctx, `INSERT OR IGNORE INTO desk_remainders(id,thread_id,input,turn,kind,title,created_at)

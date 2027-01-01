@@ -836,6 +836,8 @@ export interface ThreadInfo {
   pinned_at?: string;
   /** 上次本人发言。空串表示只有自动活动。 */
   last_owner_at?: string;
+  /** 谁开的：他自己、Alex、定时任务，或 other（命令行和别的 Agent）。 */
+  begun_by?: string;
 }
 
 /** 改归属之前在哪个项目、谁归的。 */

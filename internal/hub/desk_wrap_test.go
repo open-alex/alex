@@ -374,6 +374,31 @@ func TestDeskWrapIssuedReferences(t *testing.T) {
 	}
 }
 
+// Two turns wrote "#ref ! done" and "! done", and what they had done stood under 没做完.
+func TestDeskWrapDoneMarkWithASpace(t *testing.T) {
+	h := newTestHub(t)
+	mac := newStopDevice(t, h, "mac")
+	chat(t, h, "看板上线", nil)
+	first := mac.dispatched(1)
+	mac.works(first, "work")
+	asks(t, h, first, map[string]any{"action": "wrap", "pending": []string{"上线后核对版本", "! 已查清原因"}})
+	mac.answers(first, "在排队。")
+	rows := wrapRows(t, h)
+	if rows["已查清原因"].State != "replied" || rows["上线后核对版本"].State != resultFailed {
+		t.Fatalf("a new note that is done: %+v", rows)
+	}
+	ref := "#" + rows["上线后核对版本"].ID[4:12]
+	chat(t, h, "上线没有", map[string]string{"thread_id": string(first.ThreadID)})
+	second := mac.dispatched(2)
+	mac.works(second, "work")
+	asks(t, h, second, map[string]any{"action": "wrap", "pending": []string{ref + " ! 已上线，版本核对过"}})
+	mac.answers(second, "已上线。")
+	done := wrapRows(t, h)["已上线，版本核对过"]
+	if done.State != "replied" || done.ID != rows["上线后核对版本"].ID {
+		t.Fatalf("a space before the mark: %+v", done)
+	}
+}
+
 func TestDeskWrapReconcile(t *testing.T) {
 	h := newTestHub(t)
 	mac := newStopDevice(t, h, "mac")
