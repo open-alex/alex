@@ -3,6 +3,7 @@ package hub
 import (
 	"encoding/json"
 	"net/http"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -80,6 +81,66 @@ func TestDeskOpenWithoutExecutor(t *testing.T) {
 		if got := homeRows(t, h)[string(id)]; got.State != resultFailed {
 			t.Errorf("new request: %+v", got)
 		}
+	}
+}
+
+// What broke off and was put aside is in one list, with or without a desk. What
+// he calls done, what still asks him and what he goes on with are not.
+func TestShelvedConversations(t *testing.T) {
+	h := newTestHub(t)
+	ctx := t.Context()
+	say := func(id domain.ThreadID, kind string) domain.MessageID {
+		t.Helper()
+		th := mustThread(t, h, id) //nolint:contextcheck // it reads with the context of the test
+		msg, err := h.store.AppendMessage(ctx, domain.Message{ThreadID: id, ChatID: th.ChatID, SenderType: kind, SenderID: "web", Content: "整理手册"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return msg.ID
+	}
+	settle := func(id domain.ThreadID, how string) {
+		t.Helper()
+		if w := webCall(t, h, "PATCH", "/api/v1/threads/"+string(id), map[string]any{"settle": how, "input": say(id, "user")}, viaLocal); w.Code != 200 {
+			t.Fatalf("%d %s", w.Code, w.Body)
+		}
+	}
+	broke, done, open, answered := newConversation(t, h, "放下的", "failed"), newConversation(t, h, "算做完的", "failed"), newConversation(t, h, "没表态的", "interrupted"), newConversation(t, h, "答过的", "completed")
+	settle(broke, "shelve")
+	settle(done, "complete")
+	say(open, "user")
+	say(answered, "user")
+	say(answered, "assistant")
+	shelved := func() []domain.ThreadID {
+		t.Helper()
+		var p Progress
+		w := webCall(t, h, http.MethodGet, "/api/v1/progress", nil, viaLocal)
+		if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &p) != nil {
+			t.Fatalf("%d %s", w.Code, w.Body)
+		}
+		ids := []domain.ThreadID{}
+		for _, it := range p.Shelved {
+			if it.Title == "" || it.Detail == "" {
+				t.Errorf("says nothing: %+v", it)
+			}
+			ids = append(ids, it.Thread)
+		}
+		slices.Sort(ids)
+		return ids
+	}
+	both := []domain.ThreadID{broke, open}
+	slices.Sort(both)
+	if got := shelved(); !slices.Equal(got, both) {
+		t.Errorf("without a desk: %v", got)
+	}
+	if err := writeDesk(ctx, h, frontDesk{On: true}); err != nil {
+		t.Fatal(err)
+	}
+	if got := shelved(); !slices.Equal(got, []domain.ThreadID{broke}) {
+		t.Errorf("the desk still asks about the other: %v", got)
+	}
+	say(broke, "user")
+	if got := shelved(); len(got) != 0 {
+		t.Errorf("he went on with it: %v", got)
 	}
 }
 

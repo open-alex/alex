@@ -42,6 +42,8 @@ export interface Item {
   quiet?: boolean;
   /** It came to an end, and he has not said that it is done. */
   unsaid?: boolean;
+  /** A conversation that broke off and was put aside. It can go on from there. */
+  broke?: ProgressItem;
   /** Only here because its address was opened. No list has it, so it is not counted in one. */
   apart?: boolean;
   thread?: string;
@@ -99,6 +101,7 @@ function stateOf(it: Item): ItemState {
   // What runs or asks after the end of it still counts. That something was made, or is missing, does not.
   if (ended) return now && now !== "review" && now !== "todo" && !(it.desk && now === "stuck") ? now : ended;
   if (now) return now;
+  if (it.broke) return "off";
   const made = it.results.map(resultState);
   return FIRST.find((state) => made.includes(state)) ?? (it.mission?.Status === "paused" ? "wait" : "todo");
 }
@@ -145,6 +148,13 @@ export function gather({ progress, results = [], missions = [], missionTitle = (
     it.thread ??= r.thread_id;
   }
 
+  for (const item of progress?.shelved ?? []) {
+    if (by.has(item.thread_id!)) continue;
+    const it = put(item.title, item.thread_id);
+    it.broke = item;
+    it.thread = item.thread_id;
+  }
+
   for (const lane of LANES) for (const item of progress?.[lane] ?? []) {
     const op = { lane, item };
     let it = item.mission_id ? by.get(item.mission_id) : undefined;
@@ -157,6 +167,7 @@ export function gather({ progress, results = [], missions = [], missionTitle = (
     if (!it) {
       if (desk) continue; // it has been dealt with, or belongs to a matter that is listed
       if (item.recorded) continue;
+      if ((lane === "done" || lane === "replied" || lane === "idle") && !item.mission_id && by.get(item.thread_id!)?.broke) continue;
       // What was made says more than that there was a reply.
       if ((lane === "done" || lane === "replied") && !item.mission_id && results.some((r) => r.threads.some((x) => x.id === item.thread_id))) continue;
       it = by.get(item.mission_id || own(item)) ?? put(item.title, item.mission_id || own(item));
@@ -170,7 +181,7 @@ export function gather({ progress, results = [], missions = [], missionTitle = (
     it.state = stateOf(it);
     it.quiet = it.desk?.state === "answer_only" || undefined;
     it.unsaid = it.state === "done" && !it.quiet && it.mission?.Status !== "completed" && !it.results.some((r) => r.closed === "done") || undefined;
-    it.at = latest(it.desk?.since, ...it.ops.map((op) => op.item.since), ...it.results.map((r) => r.changed_at || r.at), it.desk || it.ops.length || it.results.length ? undefined : it.mission?.UpdatedAt) || it.mission?.UpdatedAt || "";
+    it.at = latest(it.desk?.since, it.broke?.since, ...it.ops.map((op) => op.item.since), ...it.results.map((r) => r.changed_at || r.at), it.desk || it.broke || it.ops.length || it.results.length ? undefined : it.mission?.UpdatedAt) || it.mission?.UpdatedAt || "";
   }
   return list.sort((a, b) => time(b.at) - time(a.at) || (a.id < b.id ? 1 : -1));
 }

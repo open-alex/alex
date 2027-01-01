@@ -1354,6 +1354,8 @@ export interface ProgressSnapshot {
   replied?: ProgressItem[];
   idle?: ProgressItem[];
   interrupted?: ProgressItem[];
+  /** Broke off, and nobody waits for it any more. It can still go on. */
+  shelved?: ProgressItem[];
   doing: ProgressItem[];
   owner: ProgressItem[];
   waiting: ProgressItem[];

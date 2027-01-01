@@ -54,6 +54,15 @@ test("made for a goal, it stands with the goal while that waits and after it has
   // What does not name the goal is not taken for it, whatever its conversation is at.
   assert.equal(gather({ progress: progress({ waiting: [waits] }), results: [made({ mission_id: undefined, state: "doing", detail: waits.detail })] }).length, 2);
 });
+test("what broke off and was put aside is off, and nobody has to do anything about it", () => {
+  const shelved = [op({ thread_id: "thr_1", title: "the handbook", phase: "failed", detail: "ran out of quota" })];
+  for (const more of [{}, { desk: [] }, { done: [op({ thread_id: "thr_1", phase: "replied" })] }]) {
+    const items = gather({ progress: progress({ shelved, ...more }) });
+    assert.deepEqual(states(items), { thr_1: "off" });
+    assert.equal(items[0].broke.detail, "ran out of quota");
+    assert.ok(!VIEWS.mine.includes(items[0].state));
+  }
+});
 test("the desk says what state its matters are in", () => {
   const desk = ["owner", "failed", "undelivered", "delivered", "replied", "unverified", "doing", "waiting", "idle", "answer_only"].map((state) => matter(state, state));
   const items = gather({ progress: progress({ desk }) });
