@@ -46,7 +46,7 @@ export function NodesPage() {
   });
   return (
     <Page pane name={t({ message: "设备", context: "导航" })} view={view} onView={(to) => navigate(to === "repo" ? "/nodes?view=repo" : "/nodes")}
-      views={[{ id: "devices", name: t`设备`, n: nodesQ.data?.length }, { id: "repo", name: t`仓库`, n: repos.length }]}
+      views={[{ id: "devices", name: t({ message: "设备", context: "导航" }), n: nodesQ.data?.length }, { id: "repo", name: t`仓库`, n: repos.length }]}
       act={view === "devices"
         ? <Button variant="ghost" icon={<Plus />} onClick={() => setPairOpen(true)}>{t`配对设备`}</Button>
         : <Button variant="ghost" icon={<ScanLine />} disabled={!inventory.data || !nodesQ.data} onClick={() => show("scan")}>{t`扫描仓库`}</Button>}

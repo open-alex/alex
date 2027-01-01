@@ -16345,7 +16345,6 @@ msgstr "设为默认档位"
 #: src/pages/health/Use.tsx
 #: src/pages/ModelsPage.tsx
 #: src/pages/NewDirectory.tsx
-#: src/pages/NodesPage.tsx
 #: src/pages/ProjectPlaces.tsx
 #: src/pages/settings/skills.tsx
 msgid "设备"
