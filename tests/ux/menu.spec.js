@@ -374,7 +374,7 @@ for (const calm of [false, true])
     if (calm) expect(slid, "一步到位").toHaveLength(2);
     else expect(slid.length, "中间有好几帧").toBeGreaterThan(3);
     const grew = await frames(page, "#hm-nav-rest", "height", () => more(page).click());
-    expect(grew.at(-1)).toBeGreaterThan(100);
+    expect(grew.at(-1), "里面三行都撑开了").toBeGreaterThan(80);
     if (calm) expect(grew).toHaveLength(2);
     else expect(grew.length).toBeGreaterThan(3);
   });

@@ -126,6 +126,7 @@ test("项目的小圆点各不相同，能换，键盘也能换，存在 Alex �
   expect(await hue(page, "没归项目"), "没归项目的不上色").toBeNull();
   const before = await seen(page);
   await project(page, "账本").hover();
+  await still(page); // 按钮滑出来了再点
   await project(page, "账本").locator("[data-more]").click();
   await expect(page.getByRole("menuitemradio")).toHaveCount(8);
   await expect(page.getByRole("menuitemradio", { checked: true })).toHaveCount(1);
