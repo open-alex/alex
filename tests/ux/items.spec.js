@@ -119,6 +119,15 @@ for (const width of [1440, 390])
       await page.keyboard.type("附录");
       await expect(search).toHaveValue("值班手册第九版附录");
       await capture(page, "none-found-" + width);
+
+      // 刚打完、还没去总台搜的那一下，清单就已经按打的字筛了。时钟停住，就一直是那一下。
+      await search.fill("");
+      await expect(itemRow(page)).toHaveCount(2);
+      await page.clock.install();
+      await page.clock.pauseAt(Date.now() + 1000);
+      await search.fill("值班");
+      await expect(itemRow(page)).toHaveCount(1);
+      await expect(itemRow(page)).toContainText("整理值班手册");
     });
 
     test(width + "px 数据还没到就点开筛选，到了以后还开着，哪怕一件都没有", async ({ page }) => {
