@@ -8405,10 +8405,6 @@ msgstr "已更新默认模型"
 msgid "已替代"
 msgstr "已替代"
 
-#: src/pages/settings/assistant.tsx
-msgid "已有对话和任务保留原权限"
-msgstr "已有对话和任务保留原权限"
-
 #: src/pages/ProjectForm.tsx
 msgid "已有的"
 msgstr "已有的"
@@ -14943,6 +14939,10 @@ msgstr "用专门的检查"
 #: src/pages/knowledge/Sources.tsx
 msgid "用了多少"
 msgstr "用了多少"
+
+#: src/pages/settings/assistant.tsx
+msgid "用于你在网页、已绑定的飞书私聊中新开的对话，以及你新建的任务。已有对话保留原权限。"
+msgstr "用于你在网页、已绑定的飞书私聊中新开的对话，以及你新建的任务。已有对话保留原权限。"
 
 #: src/pages/settings/system.tsx
 #: src/pages/SettingsPage.tsx
