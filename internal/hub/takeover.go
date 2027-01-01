@@ -15,6 +15,7 @@ import (
 type begun struct {
 	parts  []quotaPart      // in order, including this session
 	words  []domain.Message // as they stand in the conversation
+	said   domain.MessageID // the one a page knows the turn by
 	assets []string
 	mark   int64 // the last step its session took before
 	goesOn bool  // it was taken over with something done already, which only that note tells
@@ -72,10 +73,14 @@ func noteBegun(ctx context.Context, h *Hub, sess domain.Session, req SendRequest
 	} else {
 		parts = append(parts, quotaPart{Session: id, Mark: mark, kind: sess.Harness})
 	}
+	var said domain.MessageID
+	if n := len(words); n > 0 {
+		said = h.store.CameOf(ctx, words[n-1].ID)
+	}
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	turn := h.turnPrompt[id]
-	turn.begun = begun{parts: parts, words: words, assets: req.AssetIDs, mark: mark, goesOn: goesOn}
+	turn.begun = begun{parts: parts, words: words, said: said, assets: req.AssetIDs, mark: mark, goesOn: goesOn}
 	if req.taken != nil {
 		turn.proposalKey = req.taken.proposalKey
 	}

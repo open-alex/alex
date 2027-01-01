@@ -462,7 +462,7 @@ func (h *Hub) DetachSession(ctx context.Context, sessionID domain.SessionID, rea
 		}
 	}
 	for _, d := range turns {
-		_ = h.store.MarkTold(ctx, d.Item.InputID, say.T("已转交终端"))
+		_ = h.store.MarkTold(ctx, h.store.CameOf(ctx, d.Item.InputID), say.T("已转交终端"))
 	}
 	for _, turn := range h.slots.withdraw(sess.NodeID, sess.ID) {
 		notBegun(ctx, h, turn, store.ErrTakenOver)

@@ -146,7 +146,7 @@ export function Talk({ detail, readAt, reply, flowLabel, taskRuns, older: turned
     }
     return { placements: byLine, joined };
   }, [detail.flows, id, msgs]);
-  const lastQuestion = placements.size ? msgs.filter(m => m.SenderType === "user").at(-1)?.ID : undefined;
+  const lastQuestion = placements.size ? msgs.filter(m => m.SenderType === "user" && m.SenderID !== "handoff").at(-1)?.ID : undefined;
   const found = turned ? "" : reply;
   const place = usePlace(() => {}, useRef({ follow: !reply, places: [] }).current);
   const { pane, toEnd, toLine, look } = place;
@@ -182,7 +182,8 @@ export function Talk({ detail, readAt, reply, flowLabel, taskRuns, older: turned
   const taskTitle = assignment?.title || thread.Title || notice?.task.slice(0, 40) || "";
   const reference = (m: MessageInfo) => m.ID === notice?.id ? taskTitle : m.Content;
   const current = msgs.find((m) => m.ID === detail.current_input);
-  const laterQuestion = (m: MessageInfo) => m.SenderType === "user" || m.ID === notice?.id || (m.SenderType === "pending" && waiting.get(m.ID)?.status !== "apart");
+  // 换了设备接着做，原话会再交代一遍。那不是他又问了一句。
+  const laterQuestion = (m: MessageInfo) => m.SenderType === "user" && m.SenderID !== "handoff" || m.ID === notice?.id || (m.SenderType === "pending" && waiting.get(m.ID)?.status !== "apart");
   const latest = msgs.filter(laterQuestion).at(-1);
   const crossesAnswer = (input: MessageInfo, end: number) => msgs.slice(msgs.indexOf(input) + 1, end).some(
     (m) => laterQuestion(m) || m.SenderType === "assistant" && detail.reply_inputs?.[m.ID] && detail.reply_inputs[m.ID] !== input.ID,

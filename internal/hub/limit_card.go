@@ -64,7 +64,7 @@ func overOnCard(ctx context.Context, h *Hub, w limitWait, state feishu.TurnState
 func cardOfTurn(ctx context.Context, h *Hub, tid domain.ThreadID, turn domain.MessageID) (row domain.OutboxEntry, p OutboxPayload, err error) {
 	var at string
 	if err = h.store.Reader().QueryRowContext(ctx, `SELECT id, payload_json, created_at FROM outbox WHERE channel='feishu' AND status='sent' AND thread_id=?
- AND json_extract(payload_json,'$.shown.turn') IN (?,?) ORDER BY created_at DESC LIMIT 1`, tid, turn, ledTo(ctx, h, turn)).Scan(&row.ID, &row.PayloadJSON, &at); err != nil {
+ AND json_extract(payload_json,'$.shown.turn') IN (?,?) ORDER BY created_at DESC LIMIT 1`, tid, turn, h.store.CameOf(ctx, turn)).Scan(&row.ID, &row.PayloadJSON, &at); err != nil {
 		return row, p, err
 	}
 	row.CreatedAt, _ = time.Parse(time.RFC3339Nano, at)

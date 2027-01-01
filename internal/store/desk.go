@@ -142,7 +142,7 @@ const deskWorkKey = "desk-work:"
 func (s *Store) MarkDeskWork(ctx context.Context, sid domain.SessionID, command string, editing bool) (bool, error) {
 	res, err := s.writer.ExecContext(ctx, `INSERT OR REPLACE INTO system_state(key,value)
  SELECT '`+deskWorkKey+`'||i.id,'1' FROM instructions i
- JOIN messages m ON m.id=json_extract(i.item,'$.input_message_id')
+ JOIN messages m ON m.id=`+cameOf("json_extract(i.item,'$.input_message_id')")+`
  JOIN desk_events e ON e.key='said:'||m.external_msg_id
  WHERE i.session_id=?1 AND i.delivery='sent' AND i.status='in_flight' AND (i.id=?2 OR ?2='')
  AND (?3 OR coalesce(json_extract(i.item,'$.reply_message_id'),'')='')
@@ -233,6 +233,15 @@ func (s *Store) deskEvents(ctx context.Context, where string, args ...any) ([]De
 	return out, rows.Err()
 }
 
+// KeepDeskEvents leaves a turn what the one before it was told and did not settle, where
+// both are about the same sentence: it went on at another device or with somebody else.
+func (s *Store) KeepDeskEvents(ctx context.Context, turn string) error {
+	_, err := s.writer.ExecContext(ctx, `UPDATE desk_events SET turn=?1 WHERE state IN ('open','todo') AND turn IN (
+ SELECT b.id FROM instructions i JOIN sessions s ON s.id=i.session_id JOIN sessions o ON o.thread_id=s.thread_id JOIN instructions b ON b.session_id=o.id AND b.rowid<i.rowid
+ WHERE i.id=?1 AND `+cameOf("json_extract(b.item,'$.input_message_id')")+`=`+cameOf("json_extract(i.item,'$.input_message_id')")+`)`, turn)
+	return err
+}
+
 // CarryDeskEvents notes which turn hears of these. woken counts for what was put off and
 // is brought up again by Alex.
 func (s *Store) CarryDeskEvents(ctx context.Context, turn string, ids []string, woken bool) error {
@@ -301,7 +310,7 @@ func (s *Store) EndDeskTurn(ctx context.Context, turn, how string) (left []DeskE
 		// reception to do it again, or settle unrelated inbox items.
 		`UPDATE desk_events SET state='settled',turn='' WHERE turn=?1 AND ?2='done' AND state='open' AND kind='said'
  AND EXISTS(SELECT 1 FROM system_state WHERE key='` + deskWorkKey + `'||?1)
- AND key=(SELECT 'said:'||m.external_msg_id FROM instructions i JOIN messages m ON m.id=json_extract(i.item,'$.input_message_id')
+ AND key=(SELECT 'said:'||m.external_msg_id FROM instructions i JOIN messages m ON m.id=` + cameOf("json_extract(i.item,'$.input_message_id')") + `
  JOIN messages reply ON reply.id=json_extract(i.item,'$.reply_message_id') WHERE i.id=?1 AND reply.unfinished=0 AND reply.recalled=0)`,
 		`UPDATE desk_events SET heard=heard+(?2='done'),broke=broke+(?2='broke') WHERE turn=?1 AND state='open'`,
 		`UPDATE desk_events SET woken=woken-1 WHERE turn=?1 AND ?2 NOT IN ('done','broke') AND state='todo' AND woken>0`, // it was not given the time
