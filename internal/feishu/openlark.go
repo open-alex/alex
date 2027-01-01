@@ -39,6 +39,7 @@ type ReplyTarget struct {
 	WebBaseURL      string
 	LinkOpenMode    string
 	Restricted      bool
+	There           []string // the messages of this answer that an earlier try got there, in order
 }
 
 // TurnCardSession abstracts an active streaming turn card (CardKit v1 or IM Patch fallback).
@@ -62,7 +63,7 @@ type RichClient interface {
 	PatchCard(ctx context.Context, target ReplyTarget, messageID string, card map[string]any) error
 	AddStatusReaction(ctx context.Context, messageID string, state ReactionState) (reactionID string, err error)
 	RemoveReaction(ctx context.Context, messageID, reactionID string) error
-	ReplyRichText(ctx context.Context, chatID, replyToMsgID, chatType, text, idemKey string) error
+	ReplyRichText(ctx context.Context, to ReplyTarget, text, idemKey string) error
 	GetBotOpenID(ctx context.Context) (string, error)
 }
 
@@ -601,21 +602,14 @@ func (c *OpenLarkClient) SearchMessages(_ context.Context, _ string, _ int) ([]M
 }
 
 func (c *OpenLarkClient) ReplyMessage(ctx context.Context, to ReplyTarget, text string) error {
-	return c.ReplyRichText(ctx, to.ChatID, to.OriginMessageID, to.ChatType, text, "")
+	return c.ReplyRichText(ctx, ReplyTarget{ChatID: to.ChatID, OriginMessageID: to.OriginMessageID, ChatType: to.ChatType}, text, "")
 }
 
 // ReplyRichText renders text as Schema 2.0 reply card(s) with non-p2p fail-closed scrubbing.
-func (c *OpenLarkClient) ReplyRichText(ctx context.Context, chatID, replyToMsgID, chatType, text, idemKey string) error {
-	ct := strings.ToLower(strings.TrimSpace(chatType))
-	restricted := ct != "p2p"
-	target := ReplyTarget{
-		ChatID:          chatID,
-		OriginMessageID: replyToMsgID,
-		ChatType:        ct,
-		WebBaseURL:      c.getWebBaseURL(),
-		LinkOpenMode:    LinkOpenSidebarSemi,
-		Restricted:      restricted,
-	}
+func (c *OpenLarkClient) ReplyRichText(ctx context.Context, target ReplyTarget, text, idemKey string) error {
+	ct := strings.ToLower(strings.TrimSpace(target.ChatType))
+	target.ChatType, target.Restricted = ct, ct != "p2p"
+	target.WebBaseURL, target.LinkOpenMode = c.getWebBaseURL(), LinkOpenSidebarSemi
 	cards := BuildReplyCards(ReplyCardInput{
 		Markdown: text,
 		ChatType: ct,
@@ -1087,6 +1081,11 @@ func (c *OpenLarkClient) SendReplyCards(ctx context.Context, target ReplyTarget,
 	cur := target
 	var lastMsgID string
 	for i, card := range cards {
+		if i < len(target.There) {
+			lastMsgID = target.There[i]
+			cur.ChainAnchorID = lastMsgID
+			continue
+		}
 		cardJSON, err := CardJSON(card)
 		if err != nil {
 			return lastMsgID, err

@@ -30,6 +30,7 @@ func replyTo(ctx context.Context, h *Hub, route OutboxPayload) *feishuReply {
 		WebBaseURL:      webBase(h),
 		LinkOpenMode:    feishu.LinkOpenSidebarSemi,
 		Restricted:      route.BotScope != "" && route.OwnerScope == "" || route.ChatType != "p2p",
+		There:           route.there,
 	}}
 }
 

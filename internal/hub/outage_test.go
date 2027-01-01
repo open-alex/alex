@@ -320,6 +320,198 @@ func TestALiveCardOutlastsAnOutage(t *testing.T) {
 	}
 }
 
+// inRow waits until the answer to one of his messages is left to the worker.
+func (r *outageRig) inRow(message string) domain.OutboxID {
+	r.Helper()
+	var row domain.OutboxEntry
+	waitForCondition(r.T, 5*time.Second, func() bool {
+		row, _ = r.h.store.OutboxByKey(r.Context(), "feishu-reply-"+message)
+		var p OutboxPayload
+		return json.Unmarshal([]byte(row.PayloadJSON), &p) == nil && p.Text != ""
+	}, "the answer in its row")
+	return row.ID
+}
+
+// topic has him write in a topic of his chat with the bot.
+func (r *outageRig) topic(message, text string) SendResult {
+	r.Helper()
+	res, err := r.h.HandleFeishuInbound(r.Context(), FeishuInboundEvent{MessageID: message, ChatID: "oc_owner", ChatType: "p2p", ThreadID: "omt_1", SenderID: "ou_owner", MsgType: "text", Text: text,
+		ownerBinding: feishuOwnerBinding(r.h.GetFeishuConfig(r.Context()))})
+	if err != nil {
+		r.Fatal(err)
+	}
+	return res
+}
+
+func (r *outageRig) says(res SendResult, text string) {
+	r.Helper()
+	r.device(res, protocol.EventAssistantMessage, map[string]any{"text": text})
+	r.device(res, protocol.EventSessionCompleted, map[string]any{})
+}
+
+// All messages of a topic reply to the one it began with. What else the bot said there
+// does not stand for an answer, which is then shown as failed and not as sent.
+func TestInATopicNothingElseStandsForAnAnswer(t *testing.T) {
+	for _, tc := range []struct {
+		name          string
+		there, others bool
+		want          int
+		status, mark  string
+	}{
+		{"没到过，话题里没有别的", false, false, 1, "sent", "DONE"},
+		{"没到过，话题里有别的", false, true, 0, "failed", "ERROR"},
+		{"到过", true, false, 1, "failed", "ERROR"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			r := newOutageRig(t)
+			r.mock.topicRoot, r.mock.keeps = "om_root", r.now
+			showProcess(t, r.h, false)
+			res := r.topic("om_first", "改一下导出")
+			r.line.after.Store(tc.there)
+			r.line.before.Store(!tc.there)
+			r.says(res, "导出改好了")
+			id := r.inRow("om_first")
+			if tc.others {
+				r.forward(time.Minute)
+				r.mock.keep("om_else", "om_second")
+			}
+			r.outlasts(2*time.Hour, false)
+			if got, _ := r.status(id); got != tc.status || timesTold(r.mock, "导出改好了") < tc.want || len(r.got()) != tc.want || r.mock.mark("om_first") != tc.mark {
+				t.Fatalf("%s with %q, and he has %q", got, r.mock.mark("om_first"), r.got())
+			}
+		})
+	}
+}
+
+// What is there of an answer is not sent again, and what is missing is.
+func TestALongAnswerGoesOnWhereItBroke(t *testing.T) {
+	for _, process := range []bool{false, true} {
+		for _, out := range []time.Duration{30 * time.Minute, 2 * time.Hour} {
+			t.Run(fmt.Sprint(process, out), func(t *testing.T) {
+				r := newOutageRig(t)
+				r.mock.keeps = r.now
+				showProcess(t, r.h, process)
+				res := r.dm("om_first", "写长一点")
+				want := []string{"om_first", "om_srv_1"} // it takes two cards
+				if process {
+					want = append(want, "om_srv_2")
+					waitForCondition(t, 3*time.Second, func() bool { return len(r.got()) == 1 }, "the card")
+					r.forward(time.Minute)
+				}
+				r.line.after.Store(true)
+				r.says(res, strings.Repeat("很长的一段话。\n\n", 1500))
+				id := r.inRow("om_first")
+				r.outlasts(out, false)
+				if got, _ := r.status(id); got != "sent" || !slices.Equal(r.got(), want) {
+					t.Fatalf("%s, and the messages are below %q, want %q", got, r.got(), want)
+				}
+			})
+		}
+	}
+}
+
+// An answer that turns out to be there ends like any other.
+func TestAnAnswerThatWasThereStillEnds(t *testing.T) {
+	r := newOutageRig(t)
+	r.mock.keeps = r.now
+	showProcess(t, r.h, false)
+	res := r.dm("om_first", "把报告发我")
+	r.line.after.Store(true)
+	r.says(res, "在这里：![报告](报告.pdf)")
+	id := r.inRow("om_first")
+	r.outlasts(2*time.Hour, false)
+	var files, answer string
+	if err := r.h.store.Reader().QueryRow(`SELECT coalesce((SELECT json_extract(payload_json,'$.files[0]') FROM outbox WHERE idempotency_key LIKE 'feishu-files-%'),''), coalesce(json_extract(payload_json,'$.shown.answer'),'') FROM outbox WHERE id=?`, id).Scan(&files, &answer); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := r.status(id); got != "sent" || timesTold(r.mock, "在这里") != 1 || files != "报告.pdf" || answer != "om_srv_1" || r.mock.mark("om_first") != "DONE" {
+		t.Fatalf("%s, told %d times, file %q, answer %q, mark %q", got, timesTold(r.mock, "在这里"), files, answer, r.mock.mark("om_first"))
+	}
+}
+
+// Feishu can be reached again, and nobody has told the worker when the next turn ends.
+func TestTheNextAnswerDoesNotOvertake(t *testing.T) {
+	r := newOutageRig(t)
+	showProcess(t, r.h, false)
+	first := r.dm("om_first", "改一下导出")
+	r.line.down.Store(true)
+	r.says(first, "导出改好了")
+	r.inRow("om_first")
+	r.passes(20 * time.Minute)
+	r.line.down.Store(false)
+	second := r.dm("om_second", "再加一个测试")
+	if first.ThreadID != second.ThreadID {
+		t.Fatal("not the same conversation")
+	}
+	r.says(second, "测试加好了")
+	waitForCondition(t, 5*time.Second, func() bool {
+		if _, err := r.h.DrainOutboxOnce(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		return len(r.got()) >= 2
+	}, "both, without the clock moving on")
+	if got := r.got(); !slices.Equal(got, []string{"om_first", "om_second"}) {
+		t.Fatalf("answered %q", got)
+	}
+	if got := r.mock.mark("om_second"); got != "DONE" {
+		t.Errorf("the second one is marked %q", got)
+	}
+}
+
+// hangingLine lets a request fail only once it is told to.
+type hangingLine struct{ asked, let chan struct{} }
+
+func (l hangingLine) RoundTrip(*http.Request) (*http.Response, error) {
+	l.asked <- struct{}{}
+	<-l.let
+	return nil, context.DeadlineExceeded
+}
+
+func TestAReconnectHurriesWhatIsOnItsWay(t *testing.T) {
+	r := newOutageRig(t)
+	r.line.down.Store(true)
+	id := r.owes("thr_a", "om_first", "改好了")
+	r.passes(20 * time.Minute)
+	r.forward(noticeMaxRetry)
+	old, web := hangingLine{make(chan struct{}, 9), make(chan struct{})}, r.h.feishuClient.(*feishu.OpenLarkClient).HTTPClient
+	web.Transport = old
+	done := make(chan struct{})
+	go func() { _, _ = r.h.DrainOutboxOnce(t.Context()); close(done) }()
+	<-old.asked
+	r.h.ensureOutboxWorker().Hurry()
+	close(old.let)
+	<-done
+	r.line.down.Store(false)
+	web.Transport = r.line
+	if _, err := r.h.DrainOutboxOnce(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := r.status(id); got != "sent" {
+		t.Fatalf("still %s, without the clock moving on", got)
+	}
+}
+
+// Without a bot an answer waits no longer than without a network.
+func TestAnAnswerDoesNotWaitForABotForever(t *testing.T) {
+	for _, tc := range []struct {
+		off  time.Duration
+		want string
+	}{{outageLimit - time.Hour, "sent"}, {outageLimit + time.Hour, "failed"}} {
+		r := newOutageRig(t)
+		w := r.h.ensureOutboxWorker()
+		bot := w.senderFn
+		w.senderFn = func(context.Context) feishu.Client { return nil }
+		id := r.owes("thr_a", "om_first", "改好了")
+		r.passes(10 * time.Second)
+		r.forward(tc.off)
+		w.senderFn = bot
+		r.passes(10 * time.Second)
+		if got, _ := r.status(id); got != tc.want {
+			t.Errorf("after %s it is %s", tc.off, got)
+		}
+	}
+}
+
 // lark-cli is signed in as somebody, and nobody asked Alex to speak as him.
 func TestWithoutFeishuNobodyElseIsUsed(t *testing.T) {
 	dir := t.TempDir()

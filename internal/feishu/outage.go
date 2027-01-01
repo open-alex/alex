@@ -21,6 +21,19 @@ type partly struct{ error }
 
 func (e partly) Unwrap() error { return e.error }
 
+// harmless is a failure of what may be done again at any time.
+type harmless struct{ error }
+
+func (e harmless) Unwrap() error { return e.error }
+
+// Harmless marks how changing a card failed: done twice it is the same card.
+func Harmless(err error) error {
+	if err == nil {
+		return nil
+	}
+	return harmless{err}
+}
+
 // Outage reports whether the same request may do later what it did not do now: Feishu
 // was not reached, had too much to do or was at fault itself. It has turned nothing down.
 func Outage(err error) bool {
@@ -39,6 +52,9 @@ func MayHaveArrived(err error) bool {
 	var dial *larkcore.DialFailedError
 	if errors.As(err, new(partly)) {
 		return true
+	}
+	if errors.As(err, new(harmless)) {
+		return false
 	}
 	if errors.As(err, &api) {
 		return api.StatusCode >= 500 || api.Code == 230049 // "the message is being sent"

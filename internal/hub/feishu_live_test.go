@@ -60,6 +60,8 @@ type mockFeishuOpenAPI struct {
 	cardSeqs          []int
 	elementSeqs       []int
 	listMessagesItems []map[string]any
+	keeps             func() time.Time // if set, the replies are in that list, sent at this time
+	topicRoot         string           // all in a topic, which begins with this message
 	noList            bool             // it may not read the chat
 	inbox             []string         // new messages that arrived, whether or not Alex knows
 	groups            []map[string]any // what the bot sees under im/v1/chats
@@ -355,6 +357,7 @@ func newMockFeishuOpenAPI(t *testing.T) *mockFeishuOpenAPI {
 				m.sentByUUID[reqBody.UUID] = id
 				m.mu.Unlock()
 			}
+			m.keep(id, targetID)
 			if hook != nil && strings.Contains(bodyStr, `"interactive"`) {
 				hook(id)
 			}
@@ -446,6 +449,16 @@ func newMockFeishuOpenAPI(t *testing.T) *mockFeishuOpenAPI {
 	}))
 	t.Cleanup(m.srv.Close)
 	return m
+}
+
+func (m *mockFeishuOpenAPI) keep(id, parent string) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.keeps == nil {
+		return
+	}
+	m.listMessagesItems = append([]map[string]any{{"message_id": id, "parent_id": cmp.Or(m.topicRoot, parent), "create_time": fmt.Sprint(m.keeps().UnixMilli()),
+		"sender": map[string]any{"id": "cli_test"}, "body": map[string]any{"content": "{}"}}}, m.listMessagesItems...)
 }
 
 func (m *mockFeishuOpenAPI) lookUp(id string) map[string]any {
