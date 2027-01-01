@@ -1,6 +1,6 @@
 import { t } from "@lingui/core/macro";
 import { SquareTerminal } from "lucide-react";
-import { useState, type ReactNode } from "react";
+import { memo, useState, type ReactNode } from "react";
 import type { ToolRunSummary } from "@/api/client";
 import { computeTurnDurationMs, computeWaitedMs, formatTurnDuration, humanizeToolRun } from "@/components/chat/chatUtils";
 import { TurnOf } from "@/components/chat/DeviceFile";
@@ -124,8 +124,8 @@ export function workedMs(steps: ToolRunSummary[], ended?: string) {
 /** 有没有能列出来的过程。只有个记号的思考不算。 */
 export const hasProcess = (steps: ToolRunSummary[]) => steps.some((step) => step.kind !== "thinking" || !!thought(step).trim());
 
-/** 这一轮怎么做的。做完是一行「已工作多久」，点开是说明和操作；正在做的时候摊开着。 */
-export function Process({ steps, active, atWork = false, unsure, writing, ended, open, itself, session, incomplete, source, mark, after, onOpen, onOpenDiff }: {
+/** 这一轮怎么做的。做完是一行「已工作多久」，点开是说明和操作；正在做的时候摊开着，下面每多写几个字，这几步不重画。 */
+export const Process = memo(function Process({ steps, active, atWork = false, unsure, writing, ended, open, itself, session, incomplete, source, mark, after, onOpen, onOpenDiff }: {
   steps: ToolRunSummary[];
   /** 这几步里有还没做完的。 */
   active: boolean;
@@ -184,4 +184,4 @@ export function Process({ steps, active, atWork = false, unsure, writing, ended,
       </Fold>
     </div>
   );
-}
+});

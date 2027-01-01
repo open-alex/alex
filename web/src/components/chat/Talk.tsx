@@ -18,14 +18,15 @@ import { DeskTask, deskNotice } from "./DeskTask";
 import { EditSaid } from "@/components/chat/EditSaid";
 import { HandoverCard } from "@/components/chat/HandoverCard";
 import { InReplyTo, RunPart } from "./RunPart";
-import { compareTime, cutWords, isRunningStatus, separateRuns, turnParts } from "@/components/chat/LiveExecutionTimeline";
+import { compareTime } from "@/lib/compareTime";
+import { cutWords, isRunningStatus, separateRuns, turnParts } from "@/components/chat/LiveExecutionTimeline";
 import { Matter } from "@/components/chat/Matter";
 import { MarkdownMessage } from "@/components/chat/MarkdownMessage";
 import { isModelRefused, ModelRefused } from "@/components/chat/ModelRefused";
 import { hasProcess, Process } from "@/components/chat/Process";
 import { scrollToMessage } from "@/components/chat/scrollToMessage";
 import { useAtWork } from "@/components/chat/useAtWork";
-import type { useChatStream } from "@/components/chat/useChatStream";
+import { everything, useDraftPlace, useLive, wordsFrom, type LiveTail } from "@/lib/liveTail";
 import { useWorkOpen } from "@/components/chat/useWorkOpen";
 import { Copy, SaidBubble, Tool } from "@/components/home/Bubble";
 import { Compacted } from "@/components/home/Compacted";
@@ -70,7 +71,7 @@ interface Props {
   /** 不是找到的，是往前翻到的。 */
   older?: boolean;
   words: string[];
-  live: ReturnType<typeof useChatStream>;
+  live: { stream: LiveTail };
   runs: ToolRunSummary[];
   stopNote?: string;
   canStop: boolean;
@@ -151,12 +152,13 @@ export function Talk({ detail, readAt, reply, flowLabel, taskRuns, older: turned
   const { pane, toEnd, toLine, look } = place;
   useImperativeHandle(handle, () => ({ toEnd: () => toEnd(true) }));
 
-  const { byMessage, loose, cut, bodies, draft } = useMemo(() => {
-    const cut = cutWords(detail.cuts, msgs.map((m) => m.ID));
+  const markers = useMemo(() => msgs.map((m) => ({ id: m.ID, at: m.CreatedAt })), [msgs]);
+  const draft = useDraftPlace(live.stream, detail.cuts, markers), writing = useLive(live.stream, (now) => !!now.liveDraft);
+  const { byMessage, loose, cut, bodies } = useMemo(() => {
+    const cut = cutWords(detail.cuts, markers.map((m) => m.id));
     const bodies = new Map<string, string>();
-    const draft = cut.remaining(live.draftId, live.liveDraft);
+    cut.remaining(draft.id, draft.before);
     const original = new Map<string, ToolRunSummary[]>(), byMessage = new Map<string, ToolRunSummary[]>();
-    const markers = msgs.map((m) => ({ id: m.ID, at: m.CreatedAt }));
     const loose = separateRuns(runs.filter((r) => !r.message_id).map(cut.step), markers);
     for (const run of runs) {
       if (!run.message_id) continue;
@@ -173,8 +175,8 @@ export function Talk({ detail, readAt, reply, flowLabel, taskRuns, older: turned
     for (const m of msgs) if (m.SenderType === "assistant") {
       bodies.set(m.ID, cut.remaining(m.ID, turnParts(original.get(m.ID) ?? [], m.Content, false).final));
     }
-    return { byMessage, loose, cut, bodies, draft };
-  }, [runs, msgs, detail.cuts, live.draftId, live.liveDraft]);
+    return { byMessage, loose, cut, bodies };
+  }, [runs, msgs, markers, detail.cuts, draft.id, draft.before]);
   const notice = useMemo(() => msgs.map(deskNotice).find(Boolean), [msgs]);
   const assignment = detail.desk_task?.message === notice?.id ? detail.desk_task : undefined;
   const taskTitle = assignment?.title || thread.Title || notice?.task.slice(0, 40) || "";
@@ -186,7 +188,6 @@ export function Talk({ detail, readAt, reply, flowLabel, taskRuns, older: turned
     (m) => laterQuestion(m) || m.SenderType === "assistant" && detail.reply_inputs?.[m.ID] && detail.reply_inputs[m.ID] !== input.ID,
   );
   const source = current && (current !== latest || crossesAnswer(current, msgs.length)) ? reference(current) : undefined;
-  const draftEnd = draft && draft === live.liveDraft && live.draftAt && msgs.find((m) => compareTime(live.draftAt, m.CreatedAt) < 0);
   const asked = (detail.approvals ?? []).filter((a) => a.Status === "pending");
   const where = detail.where, held = where && where.state !== "running" ? where.text : "";
   const running = sess?.Status === "running" || thread.Status === "running";
@@ -422,7 +423,7 @@ export function Talk({ detail, readAt, reply, flowLabel, taskRuns, older: turned
           <Fragment key={m.ID}>
             {settled.before.get(m.ID)?.map((c) => <div key={c.id} data-line={c.id} className="companion-vrow"><Ways of={c} /></div>)}
             <Day at={m.CreatedAt} before={msgs[i - 1]?.CreatedAt ?? (older ? undefined : detail.branch?.messages.at(-1)?.CreatedAt)} />
-            <RunPart turn={owner} boundary={m.ID} steps={before} session={before[0]?.session_id ?? sess?.ID ?? ""} text={cut.before.get(m.ID) ?? (draftEnd === m ? draft : "")}
+            <RunPart turn={owner} boundary={m.ID} steps={before} session={before[0]?.session_id ?? sess?.ID ?? ""} text={cut.before.get(m.ID)} live={draft.above === m.ID ? live.stream : undefined}
               source={quoted ? reference(quoted) : undefined} onOpenDiff={onOpenDiff} />
             <div id={"reply-" + m.ID} data-line={m.ID} data-part={(m.SenderType === "assistant" && (detail.reply_inputs?.[m.ID] || turn)) || undefined} className={"companion-vrow" + (m.ID === found ? " is-highlighted" : "")} data-alex-news={m.SenderID === "hub-news" ? "" : undefined} data-owner-receipt={m.SenderID === "hub-receipt" ? "" : undefined}>
               {task && <SessionDetails run={task} inline />}
@@ -445,11 +446,11 @@ export function Talk({ detail, readAt, reply, flowLabel, taskRuns, older: turned
           <div className="companion-stream-pager-rail"><button type="button" className="companion-stream-pager-pill" onClick={() => navigate("/c/" + id)}>{t`后面还有更新的消息，返回最新对话`}</button></div>
         </div>
       )}
-      {!past && (atWork || live.liveDraft || loose.tail.length > 0 || stuck) && (
+      {!past && (atWork || writing || loose.tail.length > 0 || stuck) && (
         <div data-line="doing" data-run-part="tail" data-turn={detail.current_input || turn} data-part={detail.current_input || turn || undefined} data-writing="" data-live-activity className="companion-vrow hm-run">
           {source && <InReplyTo text={source} />}
           <Doing turn={detail.current_input || turn || "doing " + id} watched={watched} session={sess?.ID ?? ""} source={sess?.Harness ? <div className="ax-trace-source"><Who {...named(sess.Harness)} /><RunsWith session={sess} nodes={nodes} /></div> : undefined} since={current?.CreatedAt ?? thread.UpdatedAt}
-            steps={loose.tail} live={{ ...live, liveDraft: draftEnd ? "" : draft }} atWork={atWork} held={delay || held} asking={asked.length > 0} stopNote={stopNote} onStop={canStop ? onStop : undefined} onAgain={onAgain} onOpenDiff={onOpenDiff} />
+            steps={loose.tail} live={live.stream} from={draft.from} atWork={atWork} held={delay || held} asking={asked.length > 0} stopNote={stopNote} onStop={canStop ? onStop : undefined} onAgain={onAgain} onOpenDiff={onOpenDiff} />
         </div>
       )}
       {!past && detail.handover && (
@@ -487,7 +488,7 @@ export function RunsWith({ session, nodes }: { session: SessionInfo; nodes: Node
 }
 
 /** 正在跑的这一轮：做过的一行行摊开着，后面是正写的字，最下面是现在在做什么、多久了，能停下。 */
-export function Doing({ turn, watched, session, source, since, steps, live, atWork, held, asking, stopNote, onStop, onAgain, onOpenDiff }: {
+export function Doing({ turn, watched, session, source, since, steps, live, from, atWork, held, asking, stopNote, onStop, onAgain, onOpenDiff }: {
   turn: string;
   watched: Set<string>;
   session: string;
@@ -495,7 +496,9 @@ export function Doing({ turn, watched, session, source, since, steps, live, atWo
   source?: ReactNode;
   since: string;
   steps: ToolRunSummary[];
-  live: Pick<Props["live"], "liveDraft" | "activity">;
+  live: LiveTail;
+  /** 正在写的那段话从第几个字起写在这里，前面的在他插的那句话上面。 */
+  from?: number;
   atWork: boolean;
   /** 没有在动，在等什么。 */
   held: string;
@@ -505,7 +508,7 @@ export function Doing({ turn, watched, session, source, since, steps, live, atWo
   onAgain?: () => void;
   onOpenDiff: (path?: string) => void;
 }) {
-  const { liveDraft, activity } = live;
+  const { liveDraft: written, activity } = useLive(live, everything), liveDraft = wordsFrom(from, written);
   useEffect(() => void watched.add(turn), [watched, turn]);
   const { open, pick } = useWorkOpen(turn, { going: true });
   const { doing, took, still } = useAtWork({ since, steps, answer: liveDraft, activity });
