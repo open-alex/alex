@@ -17,7 +17,7 @@ const REQUIRED = {
   "known.spec.js": 1,
   "preferences.spec.js": 3,
   "meet.spec.js": 12,
-  "repository-map.spec.js": 7,
+  "repository-map.spec.js": 9,
   "project-repositories.spec.js": 3,
   "skills.spec.js": 3,
   "connectors.spec.js": 2,

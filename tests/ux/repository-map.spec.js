@@ -1,5 +1,6 @@
 import { test, expect, settledPanel, capture, visit, wear } from "./fixture.js";
 import { inspectRepository, leaveRepository, repositoryMenu } from "./node-list.js";
+import { laptop } from "./device.js";
 import { execFileSync } from "node:child_process";
 import { join } from "node:path";
 import { readFile, rename, writeFile } from "node:fs/promises";
@@ -407,3 +408,42 @@ for (const width of [390, 1440]) {
     },
   );
 }
+
+test.describe("只扫其中一台", () => {
+  test.use({ entry: "domain" });
+  for (const width of [390, 1440]) {
+    test(width + "px 没勾的设备保留上次扫到的仓库，在线的默认都勾上", async ({ page, hubHome, request, site }) => {
+      await page.setViewportSize({ width, height: 880 });
+      execFileSync("git", ["init", "-q", "-b", "main", join(hubHome, "here")]);
+      let asked = 0;
+      const far = await laptop(request, site, { answers: { "hub.repository_map": () => {
+        asked++;
+        return { Roots: 1, Copies: [{ Path: "/work/far-away", Main: "/work/far-away", Branch: "main" }] };
+      } } });
+      try {
+        await page.goto("/nodes?view=repo");
+        const click = (name) => page.getByRole("button", { name, exact: true }).click(), dialog = page.getByRole("dialog");
+        const devices = page.getByRole("group", { name: "扫描哪些设备" }).getByRole("checkbox");
+        const both = async () => {
+          await expect(page.getByText("2 个仓库 · 2 个工作目录")).toBeVisible();
+          for (const name of ["here", "far-away"]) await expect(page.locator("[data-repository-row]").filter({ hasText: name })).toBeVisible();
+        };
+        await click("扫描仓库");
+        await expect(devices).toHaveCount(2);
+        for (const one of await devices.all()) await expect(one).toBeChecked();
+        await click("扫描并更新清单");
+        await expect(dialog).toHaveCount(0);
+        await both();
+        await click("扫描仓库");
+        await dialog.getByRole("checkbox", { name: /laptop/ }).uncheck();
+        await click("扫描并更新清单");
+        await expect(dialog).toHaveCount(0);
+        expect(asked, "没勾的不去问").toBe(1);
+        await both();
+        await page.reload();
+        await both();
+        await capture(page, "scanned-one");
+      } finally { far.leave(); }
+    });
+  }
+});
