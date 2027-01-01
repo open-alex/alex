@@ -1890,6 +1890,7 @@
   "目录不可用或超过 50 个目录限制": "The directory is unavailable, or there are more than 50",
   "目录不存在，请检查所选设备和路径": "The directory does not exist. Check the device and the path",
   "目录与选中仓库不再一致，请重新扫描": "The directory no longer matches the chosen repository. Scan again",
+  "这台设备的系统一直没有放行这个目录。macOS 会在它的屏幕上弹窗询问，允许后再试": "The system of this device has not let Alex open the directory. macOS asks on its screen. Allow it there and try again",
   "目录太大，没来得及读完，请选小一点的目录": "The directory is too large to read in time. Choose a smaller one",
   "目录存在未纳管的配置 %s，请先核对项目范围": "The directory has settings that are not managed: %s. Check the project’s scope first",
   "目录对应的设备已不存在": "The directory’s device no longer exists",
