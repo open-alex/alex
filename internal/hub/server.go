@@ -791,7 +791,7 @@ func (h *Hub) startTurn(ctx context.Context, req SendRequest) (_ SendResult, fai
 	}
 	fresh = cmp.Or(fresh, req.reading.first(priorSess))
 	if req.ThreadID == "" {
-		th, err = h.store.CreateThread(ctx, domain.Thread{
+		th, err = beginThread(ctx, h, domain.Thread{
 			ID: req.firing.NewThread(), ChatID: chat.ID, AgentID: ag.ID, PersonaID: per.ID, MissionID: req.MissionID, TargetNodeID: node.ID,
 			Title: initialTitle(req), Status: "open", SlotState: domain.SlotIdle,
 		}, originOf(ctx, h, req))

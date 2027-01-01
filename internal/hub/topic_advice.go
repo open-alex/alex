@@ -115,7 +115,7 @@ func considerTopic(ctx context.Context, h *Hub, id domain.ThreadID) {
 		score := now.Candidates[k].Topics
 		auto := c.TopicMode == "auto" && now.TopicMode == "auto" && score != nil && score.Passed() && v.Sure >= decide.AutoTopicConfidence
 		if err := h.store.FinishTopicReview(ctx, current, d, binding, ids, v.Sure, auto); err == nil {
-			h.bus.Publish("thread.updated", map[string]any{"thread_id": id})
+			h.bus.Publish("thread.updated", map[string]any{}) // it may have joined others, see answerRegrouped
 		}
 		return
 	}

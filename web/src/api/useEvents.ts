@@ -15,6 +15,7 @@ const EVENT_QUERY_KEYS: Record<string, string[]> = {
   "reply.seen": ["threads"],
   "thread.pinned": ["threads"],
   "thread.filed": ["threads", "thread", "filing"],
+  "topic.updated": ["thread"],
   "topic-notes.updated": ["topic-notes"],
   "thread.updated": ["desk", "topic-notes", "timeline", "threads", "thread", "status", "triggers"],
   "session.started": ["timeline", "threads", "thread", "status", "triggers", "meet"],
