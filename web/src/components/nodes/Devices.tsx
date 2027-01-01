@@ -90,11 +90,11 @@ export function Devices({ of: q, picked, alex, top, foot, onRemoved }: { of: Use
     return <Row key={it.ID} hooks={{ "data-node-row": it.Name, "data-device": it.ID, "data-p": it.ID, "data-drag": dragging === it.ID ? "" : undefined }} title={it.Name}
       current={tidying ? has : it.ID === n?.ID} onOpen={() => tidying ? turn([it], !has) : navigate(nodeAt(it.ID))}
       lead={tidying ? <Checkbox label={t`选择 ${it.Name}`} checked={has} onChange={(yes) => turn([it], yes)} /> : <Mark tone={concern ? "warn" : tone} />}
-      time={<>{owner && behind(it, alex) && <span data-behind className="mr-2 inline-flex items-center gap-1 align-bottom text-live"><CircleArrowUp className="size-3" aria-hidden="true" />{t`可升级`}</span>}{name}</>}
+      time={<>{owner && behind(it, alex) && <Text size="xs" tone="live" data-behind className="mr-2 inline-flex items-center gap-1 align-bottom"><CircleArrowUp className="size-3" aria-hidden="true" />{t`可升级`}</Text>}{name}</>}
       control={tidying ? [<IconButton key="grip" label={t`拖动「${it.Name}」排先后，也可以按上下键`} icon={<GripVertical />} className="cursor-grab touch-none text-faint" hooks={{ "data-grip": "" }} />] : undefined}
       note={<Stack className="gap-0.5">
         <Flex className="justify-between gap-3"><Text size="xs" tone={concern ? "warn" : "soft"} clip>{concern || engines}</Text>{on && it.SlotCap != null && <Text size="xs" tone="faint" className="shrink-0 tabular-nums">{it.ActiveSlots ?? 0} / {it.SlotCap}</Text>}</Flex>
-        {words.length > 0 && <Text size="xs" tone="faint" clip data-row-labels title={words.map((l) => l.word).join(" · ")}>{words.map((l, i) => <span key={l.id} className={l.own ? "text-muted-foreground" : undefined}>{i > 0 && " · "}{l.word}</span>)}</Text>}
+        {words.length > 0 && <Text size="xs" tone="faint" clip data-row-labels title={words.map((l) => l.word).join(" · ")}>{words.map((l, i) => <Text key={l.id} size="xs" tone={l.own ? "soft" : "faint"}>{i > 0 && " · "}{l.word}</Text>)}</Text>}
       </Stack>} />;
   };
   return (
