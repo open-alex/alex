@@ -13,19 +13,20 @@ const writing = (page) => page.locator("main [data-writing]");
 const sentences = (name, n) => Array.from({ length: n }, (_, i) => `${name}${i + 1}句写完。`);
 const gap = (page) => page.locator("[data-talk], [data-timeline]").evaluate((el) => el.scrollHeight - el.scrollTop - el.clientHeight);
 
-const ask = async (request, prompt, more) => {
-  const sent = await request.post("/api/v1/chat/send", { headers, data: { prompt, harness: "fake", ...more } });
+const ask = async (request, prompt, more, desk) => {
+  const sent = desk ? await request.post("/api/v1/intake/send", { headers, data: { prompt } })
+    : await request.post("/api/v1/chat/send", { headers, data: { prompt, harness: "fake", ...more } });
   expect(sent.ok(), await sent.text()).toBeTruthy();
   return (await sent.json()).thread_id;
 };
 const idle = (request, id) => expect.poll(async () => (await (await request.get("/api/v1/threads/" + id, { headers })).json()).thread.Status).toBe("completed");
 /** 开一条已经说过一轮的对话，再说一句，等执行器接手。 */
-async function begin(request, device, words = "整理值班手册") {
-  const first = device.turn(), id = await ask(request, words);
+async function begin(request, device, words = "整理值班手册", desk = false) {
+  const first = device.turn(), id = await ask(request, words, {}, desk);
   (await first).ends("以前的回答。");
   await idle(request, id);
   const next = device.turn();
-  await ask(request, "接着写长的一份", { thread_id: id });
+  expect(await ask(request, "接着写长的一份", { thread_id: id }, desk)).toBe(id);
   return { id, turn: await next };
 }
 
@@ -68,17 +69,22 @@ const write = async (page, turn, words, every = 30) => {
   }
 };
 
-test("写着的时候，已经说完的几行和做完的几步一次也不重画", async ({ page, request, site }) => {
+// 主会话在首页摊开着写；别的对话平时在首页只有一张卡，中间插过话才把过程也列出来。
+for (const where of ["对话页", "首页的主会话", "首页上插过话的一条"])
+test(`写着的时候，已经说完的几行和做完的几步一次也不重画：${where}`, async ({ page, request, site }) => {
   await countDraws(page);
-  const device = await laptop(request, site);
+  const desk = where === "首页的主会话", home = where !== "对话页";
+  if (desk) expect((await request.put("/api/v1/desk", { headers, data: { on: true } })).ok()).toBeTruthy();
+  const device = await laptop(request, site, { desk });
   try {
-    const { id, turn } = await begin(request, device);
+    const { id, turn } = await begin(request, device, undefined, desk);
+    if (home && !desk) await ask(request, "另外补一句", { thread_id: id });
     for (const step of ["a1", "a2", "a3"]) {
       turn.uses(step, "echo " + step);
       turn.used(step, "echo " + step, "ok");
     }
     turn.writes("开头。");
-    await page.goto("/c/" + id);
+    await page.goto(home ? "/" : "/c/" + id);
     await expect(writing(page)).toContainText("开头。");
     await expect(writing(page).locator("[data-steps]")).toBeVisible();
     await page.waitForTimeout(1500);
@@ -89,9 +95,9 @@ test("写着的时候，已经说完的几行和做完的几步一次也不重�
       await clearDraws(page);
       await write(page, turn, words, 20);
       await expect(writing(page)).toContainText(words.at(-1));
-      const { lines } = await draws(page);
-      expect(lines.doing, "正在写的那一段在画").toBeGreaterThan(20);
-      expect(Object.entries(lines).filter(([line]) => line.startsWith("msg_") || line === "steps")).toEqual([]);
+      const lines = Object.entries((await draws(page)).lines), at = (is) => lines.filter(([line]) => is.test(line));
+      expect(at(/^(doing|part)/).reduce((all, [, n]) => all + n, 0), "正在写的那一段在画").toBeGreaterThan(20);
+      expect(at(/^(msg_|steps$)/)).toEqual([]);
     }).toPass({ timeout: 15_000 });
   } finally { device.leave(); }
 });

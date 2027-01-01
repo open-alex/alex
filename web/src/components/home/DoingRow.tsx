@@ -1,6 +1,6 @@
 import { t } from "@lingui/core/macro";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useLayoutEffect, useMemo } from "react";
+import { useCallback, useLayoutEffect, useMemo } from "react";
 import { useLocation } from "wouter";
 import { useTurnDelay } from "@/lib/workStatus";
 import { RunPart } from "@/components/chat/RunPart";
@@ -75,19 +75,22 @@ export function DoingTurn({ row, onOwner, live, rest = live }: {
   const waits = pending.length > 0 || row.state === "owner";
   const now = stopNote || (waits ? t`等你批准` : held || (atWork ? doing : lastSaid(whole) || t`做完了`));
   const session = detail?.session;
+  // 每多写几个字这里都要画一次。交给过程的这两样不换新的，做完的那几步才不跟着重画。
+  const source = useMemo(() => session?.Harness ? <div className="ax-trace-source"><Who harness={session.Harness} label={harnessDisplayName(session.Harness)} /><RunsWith session={session} nodes={nodes ?? []} /></div> : undefined, [session, nodes]);
+  const openDiff = useCallback(() => main ? main("") : navigate(`/c/${thread}`), [main, navigate, thread]);
   return (
     <>
       {main ? <>
         {rest.wrote.map(({ message, steps }) => (
           <WrittenAt key={message.ID} value={message.CreatedAt}>
-            <Answer id={message.ID} ended={message.CreatedAt} text={message.Content} steps={steps} active={atWork} going session={message.SessionID} onOpenDiff={() => main("")} />
+            <Answer id={message.ID} ended={message.CreatedAt} text={message.Content} steps={steps} active={atWork} going session={message.SessionID} onOpenDiff={openDiff} />
           </WrittenAt>
         ))}
         <Doing turn={turn} watched={seen} session={session?.ID ?? ""} since={since ?? row.at} steps={rest.tail} live={live.stream} from={rest.from} atWork={atWork} held={held} asking={waits} stopNote={stopNote}
-          source={session?.Harness ? <div className="ax-trace-source"><Who harness={session.Harness} label={harnessDisplayName(session.Harness)} /><RunsWith session={session} nodes={nodes ?? []} /></div> : undefined}
-          onStop={atWork ? () => stop.mutate() : undefined} onOpenDiff={() => main("")} />
+          source={source}
+          onStop={atWork ? () => stop.mutate() : undefined} onOpenDiff={openDiff} />
       </> : <>
-        {rest !== live ? <RunPart turn={turn} steps={rest.tail} text={wordsFrom(rest.from, liveDraft)} session={session?.ID ?? ""} onOpenDiff={() => navigate(`/c/${thread}`)} />
+        {rest !== live ? <RunPart turn={turn} steps={rest.tail} text={wordsFrom(rest.from, liveDraft)} session={session?.ID ?? ""} onOpenDiff={openDiff} />
           : direct && <Reply><Words whole={whole} live={atWork} /></Reply>}
         {(atWork || steps > 0) && (
           <TaskCard thread={thread} title={row.thread.title} now={rest !== live && !stopNote && !waits && !held ? step : now} steps={steps} state={waits ? "wait" : held ? "held" : atWork ? "run" : "done"}
