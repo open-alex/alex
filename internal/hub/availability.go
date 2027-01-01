@@ -231,6 +231,7 @@ func effortOn(n domain.Node, kind domain.HarnessKind, model, raw string) string 
 	if implicitModel(kind, model) {
 		model = catalogDefault(n, kind)
 	}
+	model = nameOn(n, kind, model)
 	if kind == domain.HarnessCodex && slices.ContainsFunc(catalogOf(n, kind).Models, func(m domain.ModelOption) bool {
 		return strings.EqualFold(m.ID, strings.TrimSpace(model)) && slices.Contains(m.SupportedEfforts, effort)
 	}) {
@@ -247,9 +248,11 @@ func implicitModel(kind domain.HarnessKind, model string) bool {
 		kind == domain.HarnessPi && strings.EqualFold(model, "pi-default")
 }
 
-// model returns the exact choice to send. Once a model was excluded the CLI
-// cannot choose for itself: pin the reported default or ask for a model.
+// model returns the exact choice to send, by its name on that device. Once a model was
+// excluded the CLI cannot choose for itself: pin the reported default or ask for a model.
 func (a availability) model(n domain.Node, kind domain.HarnessKind, model string) (string, error) {
+	picked := strings.TrimSpace(model)
+	model = nameOn(n, kind, model)
 	if a.empty() {
 		return model, nil
 	}
@@ -267,7 +270,7 @@ func (a availability) model(n domain.Node, kind domain.HarnessKind, model string
 	}
 	for _, m := range a.Models {
 		removedDefault := useDefault && kind == domain.HarnessPi && strings.EqualFold(m.Model, "pi-default")
-		if m.Harness == id && (removedDefault || strings.EqualFold(m.Model, model)) {
+		if m.Harness == id && (removedDefault || strings.EqualFold(m.Model, model) || picked != "" && strings.EqualFold(m.Model, picked)) {
 			return "", feishu.RefusalError(say.T("已移除 %s 的模型 %s。请换一个模型，或在模型页恢复", feishu.FriendlyHarnessName(id), m.Model))
 		}
 	}

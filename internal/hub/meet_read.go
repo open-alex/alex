@@ -88,6 +88,7 @@ func readersOn(ctx context.Context, h *Hub, n domain.Node) (out []domain.ModelCa
 	}
 	for _, c := range list {
 		if holdsToOne(c.Harness) && IsHarnessReady(n, c.Harness) && available.allows(n, c) && !slices.ContainsFunc(out, func(o domain.ModelCandidate) bool { return o.Harness == c.Harness }) {
+			c.Model = nameOn(n, c.Harness, c.Model)
 			out = append(out, c)
 		}
 	}

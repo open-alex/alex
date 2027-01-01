@@ -265,6 +265,8 @@ export interface CreatePairingTokenResponse {
 
 export interface ModelOption {
   id: string;
+  /** 几台设备的清单合在一起时，它在各处的全部叫法。 */
+  names?: string[];
   label: string;
   description?: string;
   is_default?: boolean;

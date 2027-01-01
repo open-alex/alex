@@ -253,7 +253,8 @@ func whoAnswers(ctx context.Context, h *Hub, p domain.Profile, last domain.Sessi
 	for _, resting := range []bool{false, true} {
 		for _, c := range by {
 			for _, n := range nodes {
-				if !canAnswer(c, n) || h.circuit.IsBlocked(n.ID, c.Harness) != resting || slices.Contains(refusedModels(ctx, h, n.ID, c.Harness), c.Model) {
+				c := c
+				if c.Model = nameOn(n, c.Harness, c.Model); !canAnswer(c, n) || h.circuit.IsBlocked(n.ID, c.Harness) != resting || slices.Contains(refusedModels(ctx, h, n.ID, c.Harness), c.Model) {
 					continue
 				}
 				a := answerer{node: n, by: c}

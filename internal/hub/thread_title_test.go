@@ -105,7 +105,7 @@ func TestConversationIsNamedAfterItsFirstAnswer(t *testing.T) {
 			t.Errorf("%s, yet %d questions are on record", c.why, n)
 		}
 	}
-	const fails = "[FAKE:429]"
+	const fails = "[FAKE:503]" // not for want of an allowance, or nobody would be asked for a while
 	for _, c := range []struct {
 		why   string
 		words []string

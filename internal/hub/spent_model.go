@@ -66,7 +66,7 @@ func (s *spentModels) rests(key string, now time.Time) bool {
 func askSmall(ctx context.Context, h *Hub, node *domain.NodeID, c *ClassifierCandidate, purpose domain.SessionID, prompt string, patience time.Duration) (protocol.AskOnceResult, error) {
 	for {
 		got, err := askExecutor(ctx, h, *node, *c, purpose, prompt, patience)
-		if err == nil || !h.spent.rests(spentKey(*node, c.ModelCandidate), h.now()) {
+		if err == nil || !got.Class.Limited() {
 			return got, err
 		}
 		next, on, ok := titleCandidate(ctx, h)

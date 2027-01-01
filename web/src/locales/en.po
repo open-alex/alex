@@ -5708,6 +5708,10 @@ msgstr "What each executor does"
 msgid "各执行器自己最近一次报的。Codex 每轮都报，Claude Code 多在快用完时才报"
 msgstr "What each executor last said itself. Codex says so every turn, Claude Code mostly when little is left"
 
+#: src/components/models/TierSheet.tsx
+msgid "各设备上的叫法不同，派过去时自动换成那台的名字："
+msgstr "Devices name it differently. Each one gets its own name when work is sent there:"
+
 #: src/components/models/ExecSheet.tsx
 msgid "各设备安装与熔断状态"
 msgstr "What is installed on each device, and what is paused after failures"
@@ -5741,6 +5745,10 @@ msgstr "Merge project “{0}”"
 #: src/components/topics/TopicMenu.tsx
 msgid "合成一件了，叫《{0}》"
 msgstr "Now one topic, “{0}”"
+
+#: src/components/models/TierSheet.tsx
+msgid "合成一项"
+msgstr "Merge into one"
 
 #: src/components/telemetry/UsageByWork.tsx
 msgid "同一事项的对话合计，其余按对话列出。费用只统计执行器已上报的部分。"
@@ -5997,6 +6005,11 @@ msgstr "Unsuccessful commands {0}"
 #: src/components/nodes/DeviceWorkspace.tsx
 msgid "命令行"
 msgstr "Command line"
+
+#. placeholder {0}: twin + 1
+#: src/components/models/TierSheet.tsx
+msgid "和 #{0} 是同一个模型，名字会自动对应，不用分开写。"
+msgstr "Same model as #{0}. Names are matched automatically, so one entry is enough."
 
 #: src/components/nodes/NodeVersion.tsx
 msgid "和 Alex 不是同一版"
@@ -16448,6 +16461,10 @@ msgstr "Cost reported for {n}/{total} records"
 #: src/pages/ProfileEditor.tsx
 msgid "资料"
 msgstr "Material"
+
+#: src/components/models/TierSheet.tsx
+msgid "起标题和整理知识只问这一档里的 Claude Code。别的执行器每问一次都要多带上万字的说明，不划算。"
+msgstr "Titles and knowledge notes only use the Claude Code entries in this tier. Other executors send thousands of words of instructions with every question, which costs too much."
 
 #. placeholder {0}: harnessDisplayName(namer.harness)
 #. placeholder {1}: resolveCandidateModelLabel(namer, nodes)

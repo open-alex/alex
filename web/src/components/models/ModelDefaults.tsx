@@ -7,10 +7,11 @@ import { Card, CardContent } from "@/components/affect/card-clean";
 import { Dialog } from "@/components/affect/dialog-clean";
 import { TextField } from "@/components/affect/text-field-clean";
 import { ExecutorLogo } from "@/components/brand/ProductLogo";
-import { allDiscoveredHarnesses, effortShort, effortsForSelection, harnessDisplayName, inScope, modelSupport, resolveCatalog, supportText } from "./modelUtils";
+import { plainName } from "@/lib/modelNames";
+import { allDiscoveredHarnesses, effortShort, effortsForSelection, harnessDisplayName, inScope, listedAs, modelSupport, namesOn, resolveCatalog, supportText } from "./modelUtils";
 
 const label = (c: ModelCandidate) => c.model || t`随设备默认`;
-const same = (a: ModelCandidate, b: ModelCandidate) => a.harness === b.harness && a.model === b.model && a.follow === b.follow;
+const same = (a: ModelCandidate, b: ModelCandidate) => a.harness === b.harness && plainName(a.model ?? "") === plainName(b.model ?? "") && a.follow === b.follow;
 const describe = (c: ModelCandidate) => [harnessDisplayName(c.harness), label(c), c.effort && effortShort(c.effort)].filter(Boolean).join(" · ");
 
 export function useModelEditor() {
@@ -52,9 +53,9 @@ function ModelEditor({ original, light, nodes, pending, error, close, save }: {
     const cat = resolveCatalog(pool, "", harness);
     return (cat?.models ?? []).map(m => {
       const levels = effortsForSelection(cat, m.id);
-      return { harness, model: m.id, listed: true, effort: levels.includes(choice.effort || "") ? choice.effort : "" };
+      return { harness, model: m.id, names: m.names, listed: true, effort: levels.includes(choice.effort || "") ? choice.effort : "" };
     });
-  }).filter(c => (c.model + " " + harnessDisplayName(c.harness)).toLowerCase().includes(search.trim().toLowerCase()));
+  }).filter(c => [c.model, ...(c.names ?? []), harnessDisplayName(c.harness)].join(" ").toLowerCase().includes(search.trim().toLowerCase())).map(({ names: _, ...c }) => c);
   const levels = effortsForSelection(resolveCatalog(pool, "", choice.harness), choice.model || "");
   const submit = () => save(choice);
   return <Dialog open title={light ? t`轻量任务` : t`更换默认模型`} onOpenChange={open => { if (!open && !pending) close(); }}
@@ -90,6 +91,9 @@ export function ModelDefaults({ data, nodes, manage }: { data: TiersResponse; no
   const light = data.tiers.find(tier => tier.id === "fast")!;
   const shared = data.tiers.find(tier => tier.id === "workhorse")!;
   const first = main.daily ?? main.candidates[0]!, small = light.candidates[0]!;
+  // 设置里存的可能是某一台设备的叫法，这里写清单上的那个名字，各台的叫法在「查看设备」里。
+  const listed = (c: ModelCandidate) => ({ ...c, model: (c.model && listedAs(resolveCatalog(inScope(nodes, c), "", c.harness)?.models ?? [], c.model)?.id) || c.model });
+  const names = new Map(namesOn(nodes, first).map(n => [n.node, n.name]));
   const preview = data.preview?.[main.daily ? "default" : main.id];
   const tierName = (id?: string) => data.tiers.find(tier => tier.id === id)?.name ?? t`跟随默认模型`;
   const cli = data.cli_choice;
@@ -101,12 +105,12 @@ export function ModelDefaults({ data, nodes, manage }: { data: TiersResponse; no
       </div>
       <div className="flex items-center gap-3">
         <ExecutorLogo executor={first.harness} size="md" variant="tile" />
-        <div className="min-w-0"><strong className="break-all text-base">{label(first)}</strong>
+        <div className="min-w-0"><strong className="break-all text-base">{label(listed(first))}</strong>
           <div className="text-[var(--ink-2)]">{harnessDisplayName(first.harness)} · {t`思考强度`} {effortShort(first.effort)}</div>
         </div>
       </div>
       <details><summary className="cursor-pointer text-[var(--ink-2)]">{supportText(nodes, first)} · {t`查看设备`}</summary>
-        {inScope(nodes, first).map(n => <div className="mt-1 break-all" key={n.ID}>{n.Name} · {modelSupport(n, first) === "yes" ? t`报告支持` : modelSupport(n, first) === "unknown" ? t`待核实` : t`不支持`}{n.Status !== "online" && t`（离线）`}</div>)}
+        {inScope(nodes, first).map(n => <div className="mt-1 break-all" key={n.ID}>{n.Name} · {names.has(n.Name) && <><span className="font-mono">{names.get(n.Name)}</span> · </>}{modelSupport(n, first) === "yes" ? t`报告支持` : modelSupport(n, first) === "unknown" ? t`待核实` : t`不支持`}{n.Status !== "online" && t`（离线）`}</div>)}
       </details>
       {preview?.reason && <div className="break-words text-[var(--attention-fg)]">{preview.reason}</div>}
       {preview?.fallback && preview.candidate && <div className="text-[var(--attention-fg)]">{t`主选暂不可用，预计使用备用模型 ${describe(preview.candidate)}`}</div>}
@@ -116,13 +120,13 @@ export function ModelDefaults({ data, nodes, manage }: { data: TiersResponse; no
           <div>{t`本人私聊`} · {tierName(data.private_tier)}</div>
           <div>CLI · {cli && (cli.harness || cli.model || cli.effort) ? describe(cli) : t`跟随默认模型`}</div>
           {data.tiers.filter(tier => (!tier.is_default || tier.daily) && tier.candidates[0]?.follow !== "default").map(tier =>
-            <div key={tier.id}>{tier.name} · {describe(tier.candidates[0]!)}</div>)}
+            <div key={tier.id}>{tier.name} · {describe(listed(tier.candidates[0]!))}</div>)}
           <div>{t`保留原有选择和设备限制。分类器与独立审查使用各自的设置。`}</div>
         </div>
       </details>
       <div className="flex items-center justify-between gap-2 border-t border-[var(--hairline)] pt-3">
         <span>{t`轻量任务`}</span>
-        <span className="min-w-0 flex-1 break-all text-[var(--ink-2)]">{small.follow === "default" || (light.is_default && !light.daily) ? t`跟随默认模型` : describe(small)}</span>
+        <span className="min-w-0 flex-1 break-all text-[var(--ink-2)]">{small.follow === "default" || (light.is_default && !light.daily) ? t`跟随默认模型` : describe(listed(small))}</span>
         <Button variant="secondary" size="sm" aria-label={t`更换轻量任务模型`} onClick={() => editor.edit(light, true)}>{t`更换`}</Button>
       </div>
       <div className="flex items-center justify-between gap-2"><span>{t`备用模型`}</span>
@@ -157,7 +161,7 @@ export function ModelExceptions({ tiers, nodes }: { tiers: ModelTier[]; nodes: N
       <span className="w-28">{harnessDisplayName(h)}</span>
       <select className={input} value={models[h] || ""} onChange={e => change({ ...draft, executor_models: { ...draft?.executor_models, [h]: e.target.value } })}>
         <option value="">{t`随设备默认`}</option>
-        {[...new Set([models[h], ...(resolveCatalog(nodes, "", h)?.models ?? []).map(m => m.id)])].filter(Boolean).map(id => <option key={id} value={id}>{id}</option>)}
+        {[...new Set([models[h], ...(resolveCatalog(nodes, "", h)?.models ?? []).filter(m => !models[h] || plainName(m.id) !== plainName(models[h]!)).map(m => m.id)])].filter(Boolean).map(id => <option key={id} value={id}>{id}</option>)}
       </select>
     </label>)}
     {draft && <Button disabled={save.isPending} onClick={() => save.mutate()}>{t`保存例外`}</Button>}

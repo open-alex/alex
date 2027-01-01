@@ -517,6 +517,7 @@ func askCandidate(ctx context.Context, h *Hub, c ClassifierCandidate, q decide.Q
 // the executor did not tell of that is estimated.
 func askExecutor(ctx context.Context, h *Hub, node domain.NodeID, c ClassifierCandidate, purpose domain.SessionID, prompt string, patience time.Duration) (got protocol.AskOnceResult, err error) {
 	on, _ := h.store.GetNode(ctx, node)
+	c.Model = nameOn(on, c.Harness, c.Model)
 	seconds := 0
 	if patience > titlePatience { // it gives up before the wait here ends
 		seconds = int((patience - 5*time.Second).Seconds())
@@ -571,7 +572,8 @@ func questionDevice(ctx context.Context, h *Hub, c domain.ModelCandidate, title 
 		support = catalogSupport(nodes, []domain.ModelCandidate{c})[0]
 	}
 	nodes = slices.DeleteFunc(nodes, func(n domain.Node) bool {
-		if !allowed(c, n) || !available.allows(n, c) || h.circuit != nil && h.circuit.IsBlocked(n.ID, c.Harness) {
+		c := c
+		if c.Model = nameOn(n, c.Harness, c.Model); !allowed(c, n) || !available.allows(n, c) || h.circuit != nil && h.circuit.IsBlocked(n.ID, c.Harness) {
 			return true
 		}
 		if h.spent.rests(spentKey(n.ID, c), h.now()) {

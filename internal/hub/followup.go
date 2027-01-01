@@ -370,6 +370,7 @@ func asBefore(ctx context.Context, h *Hub, req SendRequest, last domain.Session)
 		next.NodeID = deviceCalled(ctx, h, name)
 	}
 	on, _ := h.store.GetNode(ctx, next.NodeID)
+	next.Model = nameOn(on, next.Harness, next.Model)
 	next.Effort = effortOn(on, next.Harness, next.Model, pick(req.Effort, last.Effort))
 	if !req.PickedNode && req.Tier == "" && len(req.Labels) == 0 && !req.ForceNewSession && whyOther(last, next) == "" {
 		req.NodeName, req.Harness, req.Model, req.Effort, req.CWD = "", "", "", "", ""

@@ -17,7 +17,7 @@ import { useKeyboard } from "@/components/chat/useKeyboard";
 import { usePhone } from "@/components/look/Look";
 import { Head, Item, Line, Menu, Note } from "@/components/look/Menu";
 import { useModelEditor } from "@/components/models/ModelDefaults";
-import { harnessUsable, modelSupport, supportText, effortShort, effortsForSelection, harnessDisplayName } from "@/components/models/modelUtils";
+import { harnessUsable, modelSupport, supportText, effortShort, effortsForSelection, harnessDisplayName, listedAs } from "@/components/models/modelUtils";
 import { EMPTY_OVERRIDE, goOn, type Offer, type Quoted } from "@/lib/choice";
 import { HostChoices } from "./HostChoices";
 import { drop, sendOnEnter } from "@/lib/composer";
@@ -600,8 +600,9 @@ function Model({ frame, models, refused, usual, value, onPick, blocked, noDefaul
   const phone = usePhone();
   const [search, setSearch] = useState("");
   const typed = search.trim();
-  const shown = models.filter((m) => `${m.id} ${m.label}`.toLowerCase().includes(typed.toLowerCase())).sort((a, b) => Number(refused.includes(a.id)) - Number(refused.includes(b.id)));
-  const own = [value, typed].filter((id, i, all) => id && !blocked(id) && all.indexOf(id) === i && !models.some((m) => m.id === id));
+  const chosen = value && listedAs(models, value)?.id || value;
+  const shown = models.filter((m) => [m.id, m.label, ...(m.names ?? [])].join(" ").toLowerCase().includes(typed.toLowerCase())).sort((a, b) => Number(refused.includes(a.id)) - Number(refused.includes(b.id)));
+  const own = [value, typed].filter((id, i, all) => id && !blocked(id) && all.indexOf(id) === i && !models.some((m) => m.id === id || m.names?.includes(id)) && (id !== value || chosen === value));
   const row = (id: string, name: string, description?: string): PickerModel => (refused.includes(id) ? { id, name, description: t`上次用不了`, warn: true } : { id, name, description });
   const rows = [
     ...(noDefault ? [] : [row("", t`默认 (${usual})`, t`由档位里排好的顺序决定`)]),
@@ -611,8 +612,8 @@ function Model({ frame, models, refused, usual, value, onPick, blocked, noDefaul
   const wrong = !!typed && blocked(typed);
   return (
     <Menu {...frame} title={t`模型和思考强度`} role="dialog" wide>
-      <ModelPicker models={rows} value={value} onPick={onPick} search={search} onSearch={setSearch}
-        suggested={wrong ? undefined : !typed ? value : shown.length === 1 ? shown[0]!.id : typed}
+      <ModelPicker models={rows} value={chosen} onPick={onPick} search={search} onSearch={setSearch}
+        suggested={wrong ? undefined : !typed ? chosen : shown.length === 1 ? shown[0]!.id : typed}
         notice={wrong ? t`这个模型已移除，请换一个或到模型页恢复。` : undefined}
         efforts={["", ...efforts].map((id) => ({ id, label: effortShort(id) }))} effort={effort} onEffort={onEffort}
         source={source} typeFirst={!phone}>

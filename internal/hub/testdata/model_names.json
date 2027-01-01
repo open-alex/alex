@@ -1,0 +1,25 @@
+{
+  "same": [
+    ["claude-opus-5-6", "px/claude/claude-opus-5-6"],
+    ["px/claude-opus-5-6", "px/claude/claude-opus-5-6"],
+    ["claude-opus-5.6", "vendor/claude-opus-5-6"],
+    ["glm_5_3_flash", "glm-5.3-flash"],
+    ["glm-5.4", "px/passthrough/glm-5.4"],
+    ["ark/Kimi-K3.1-Pro", "kimi-k3.1-pro"]
+  ],
+  "other": [
+    ["claude-opus-5-6", "claude-opus-5-5"],
+    ["claude-opus-5-6", "claude-sonnet-5-6"],
+    ["gpt-6.2-sol", "gpt-6.2-sol[1m]"],
+    ["gemini-4-neon-high", "gemini-4-neon-xhigh"],
+    ["claude-fable-5", "claude-fable-5-2"],
+    ["claude/x", "x/claude"]
+  ],
+  "listed": [
+    {"ids": ["claude-x", "px/claude-x", "px/claude/claude-x"], "usual": "px/claude-y", "pick": "claude-x", "name": "claude-x"},
+    {"ids": ["claude-x", "px/claude-x", "px/claude/claude-x"], "usual": "px/claude-y", "pick": "other/claude-x", "name": "px/claude-x"},
+    {"ids": ["px/claude/claude-x", "px/claude-x"], "usual": "", "pick": "claude-x", "name": "px/claude-x"},
+    {"ids": ["claude-x"], "usual": "claude-y", "pick": "px/claude/claude-x", "name": "claude-x"},
+    {"ids": ["claude-x"], "usual": "claude-y", "pick": "own/model", "name": ""}
+  ]
+}

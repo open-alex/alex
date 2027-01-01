@@ -80,7 +80,11 @@ func catalogSupport(nodes []domain.Node, candidates []domain.ModelCandidate) []m
 				state[n.ID] = unconfirmed
 				continue
 			}
-			at := slices.IndexFunc(cat.Models, func(m domain.ModelOption) bool { return strings.EqualFold(m.ID, c.Model) })
+			ids := make([]string, len(cat.Models))
+			for j, m := range cat.Models {
+				ids[j] = m.ID
+			}
+			at := nameAmong(ids, cat.DefaultModel, c.Model)
 			if at < 0 {
 				missing = append(missing, n.ID)
 				continue
@@ -157,7 +161,7 @@ func rememberModel(ctx context.Context, h *Hub, req SendRequest, prior *domain.S
 // owner picked another. Recheck after placement, including for queued words.
 func checkDefaultSwitch(ctx context.Context, h *Hub, req SendRequest, last *domain.Session, n domain.Node, runs domain.HarnessKind, model string) error {
 	main := primaryTier(h.GetModelTiers(ctx)).Candidates[0]
-	if last == nil || !followsDefault(ctx, h, last.ID) || main.Harness != runs || main.Model != model {
+	if last == nil || !followsDefault(ctx, h, last.ID) || main.Harness != runs || !sameModel(main.Model, model) {
 		return say.Errorf("默认模型或对话已变，请刷新后重新选择")
 	}
 	if (req.NodeName == "" && last.NodeID != n.ID) || (req.NodeName != "" && req.NodeName != n.Name && req.NodeName != string(n.ID)) || !allowed(main, n) {
@@ -167,7 +171,7 @@ func checkDefaultSwitch(ctx context.Context, h *Hub, req SendRequest, last *doma
 	if err != nil {
 		return err
 	}
-	if catalogSupport(nodes, []domain.ModelCandidate{main})[0][n.ID] == unsupported || slices.Contains(refusedModels(ctx, h, n.ID, runs), model) {
+	if catalogSupport(nodes, []domain.ModelCandidate{main})[0][n.ID] == unsupported || slices.Contains(refusedModels(ctx, h, n.ID, runs), nameOn(n, runs, model)) {
 		return say.Errorf("请先选择支持默认模型的设备")
 	}
 	return nil

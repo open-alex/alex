@@ -1,5 +1,6 @@
 import { locale } from "@/i18n";
 import { t } from "@lingui/core/macro";
+import { nameAmong, plainName } from "@/lib/modelNames";
 import type { HarnessCatalog, HarnessHealth, ModelOption, ModelCandidate, ModelTier, NodeHarness, NodeInfo, PermissionMode } from "@/api/client";
 
 export const EFFORT_LABELS: Record<string, string> = {
@@ -193,9 +194,12 @@ export function resolveCatalog(nodes: NodeInfo[], nodeRef: string, harness: stri
   const defaults = new Set(reports.map(r => r.default_model));
   const models = new Map<string, ModelOption>();
   const merge = (a?: string[], b?: string[]) => a || b ? [...new Set([...(a ?? []), ...(b ?? [])])] : undefined;
+  // 几台设备的清单合在一起时，同一个模型只列一行，用最短的那个名字。派出去时 Hub 换成那台设备上的叫法。
   for (const cat of reports) for (const m of cat.models ?? []) {
-    const prior = models.get(m.id);
-    models.set(m.id, { ...m, is_default: defaults.size === 1 && m.is_default,
+    const key = plainName(m.id), prior = models.get(key);
+    const shorter = !prior || (m.id.split("/").length - prior.id.split("/").length || m.id.length - prior.id.length) < 0;
+    models.set(key, { ...(shorter ? m : prior), names: [...new Set([...(prior?.names ?? []), m.id])],
+      is_default: !!prior?.is_default || defaults.size === 1 && m.is_default,
       supported_efforts: merge(prior?.supported_efforts, m.supported_efforts ?? cat.supported_efforts) });
   }
   return {
@@ -235,9 +239,23 @@ export function whoRuns(nodes: NodeInfo[], tiers: ModelTier[], tierId: string, p
   return { harness, limits };
 }
 
+/** 清单里的哪一行是这个模型。名字一样的优先，没有就找同一个模型的另一种叫法。 */
+export const listedAs = (models: ModelOption[], id: string, usual = ""): ModelOption | undefined => models[nameAmong(models.map((m) => m.id), usual, id)];
+
+/** 选中的模型在每台设备上叫什么。只列叫法不止一种的，都一样就不用说。 */
+export function namesOn(nodes: NodeInfo[], c: ModelCandidate): { node: string; name: string }[] {
+  if (!c.model) return [];
+  const rows = inScope(nodes, c).flatMap((n) => {
+    const cat = n.Harnesses?.find((h) => h.Harness === c.harness)?.Capabilities?.catalog;
+    const name = cat?.models && listedAs(cat.models, c.model!, cat.default_model)?.id;
+    return name ? [{ node: n.Name, name }] : [];
+  });
+  return rows.every((r) => r.name === c.model) ? [] : rows;
+}
+
 export function effortsForSelection(cat: HarnessCatalog | undefined, modelId: string): string[] {
   if (modelId && cat?.models) {
-    const found = cat.models.find((m) => m.id === modelId);
+    const found = listedAs(cat.models, modelId);
     if (found?.supported_efforts) return found.supported_efforts;
   }
   if (cat?.supported_efforts?.length) return cat.supported_efforts;
@@ -259,8 +277,8 @@ export function allDiscoveredHarnesses(nodes: NodeInfo[]): string[] {
 }
 
 export function resolveCandidateModelLabel(cand: ModelCandidate, nodes: NodeInfo[]): string {
-  if (cand.model) return cand.model;
   const cat = resolveCatalog(inScope(nodes, cand), "", cand.harness);
+  if (cand.model) return listedAs(cat?.models ?? [], cand.model)?.id ?? cand.model;
   if (cat?.default_model) return t`${cat.default_model}（默认）`;
   return t`CLI 默认`;
 }
@@ -282,14 +300,15 @@ export function inScope(nodes: NodeInfo[], c: ModelCandidate) {
 
 export function modelSupport(n: NodeInfo, c: ModelCandidate) {
   const h = n.Harnesses?.find(h => h.Harness === c.harness);
-  if (!h || !inScope([n], c).length || h.Capabilities?.refused_models?.includes(c.model || "")) return "no";
-  const cat = h.Capabilities?.catalog;
+  const cat = h?.Capabilities?.catalog;
+  const model = c.model ? listedAs(cat?.models ?? [], c.model, cat?.default_model) : undefined;
+  if (!h || !inScope([n], c).length || h.Capabilities?.refused_models?.includes(model?.id ?? (c.model || ""))) return "no";
   if (h.Status === "degraded" || !cat?.models?.length || cat.source?.includes("fallback")) return "unknown";
   const id = c.model || cat.default_model;
   if (!id) return "unknown";
-  const model = cat.models.find(m => m.id === id);
-  if (!model) return "no";
-  const levels = model.supported_efforts ?? cat.supported_efforts;
+  const listed = model ?? cat.models.find(m => m.id === id);
+  if (!listed) return "no";
+  const levels = listed.supported_efforts ?? cat.supported_efforts;
   return c.effort && levels?.length && !levels.includes(c.effort) ? "no" : "yes";
 }
 
@@ -301,7 +320,7 @@ export function supportText(nodes: NodeInfo[], c: ModelCandidate) {
 
 function candidateMatchesNodes(cand: ModelCandidate, nodes: NodeInfo[]) {
   const online = inScope(nodes, cand).filter(n => n.Status === "online");
-  const known = cand.listed || nodes.some(n => n.Harnesses?.some(h => h.Harness === cand.harness && h.Capabilities?.catalog?.models?.some(m => m.id === cand.model)));
+  const known = cand.listed || nodes.some(n => n.Harnesses?.some(h => h.Harness === cand.harness && cand.model && listedAs(h.Capabilities?.catalog?.models ?? [], cand.model)));
   const matches: Array<{ node: NodeInfo; harness: NodeHarness }> = [];
   for (const n of online) {
     if (known && modelSupport(n, cand) === "no") continue;

@@ -5708,6 +5708,10 @@ msgstr "各执行器会怎么做"
 msgid "各执行器自己最近一次报的。Codex 每轮都报，Claude Code 多在快用完时才报"
 msgstr "各执行器自己最近一次报的。Codex 每轮都报，Claude Code 多在快用完时才报"
 
+#: src/components/models/TierSheet.tsx
+msgid "各设备上的叫法不同，派过去时自动换成那台的名字："
+msgstr "各设备上的叫法不同，派过去时自动换成那台的名字："
+
 #: src/components/models/ExecSheet.tsx
 msgid "各设备安装与熔断状态"
 msgstr "各设备安装与熔断状态"
@@ -5741,6 +5745,10 @@ msgstr "合并项目「{0}」"
 #: src/components/topics/TopicMenu.tsx
 msgid "合成一件了，叫《{0}》"
 msgstr "合成一件了，叫《{0}》"
+
+#: src/components/models/TierSheet.tsx
+msgid "合成一项"
+msgstr "合成一项"
 
 #: src/components/telemetry/UsageByWork.tsx
 msgid "同一事项的对话合计，其余按对话列出。费用只统计执行器已上报的部分。"
@@ -5997,6 +6005,11 @@ msgstr "命令未成功 {0} 次"
 #: src/components/nodes/DeviceWorkspace.tsx
 msgid "命令行"
 msgstr "命令行"
+
+#. placeholder {0}: twin + 1
+#: src/components/models/TierSheet.tsx
+msgid "和 #{0} 是同一个模型，名字会自动对应，不用分开写。"
+msgstr "和 #{0} 是同一个模型，名字会自动对应，不用分开写。"
 
 #: src/components/nodes/NodeVersion.tsx
 msgid "和 Alex 不是同一版"
@@ -16448,6 +16461,10 @@ msgstr "费用已报 {n}/{total} 条"
 #: src/pages/ProfileEditor.tsx
 msgid "资料"
 msgstr "资料"
+
+#: src/components/models/TierSheet.tsx
+msgid "起标题和整理知识只问这一档里的 Claude Code。别的执行器每问一次都要多带上万字的说明，不划算。"
+msgstr "起标题和整理知识只问这一档里的 Claude Code。别的执行器每问一次都要多带上万字的说明，不划算。"
 
 #. placeholder {0}: harnessDisplayName(namer.harness)
 #. placeholder {1}: resolveCandidateModelLabel(namer, nodes)

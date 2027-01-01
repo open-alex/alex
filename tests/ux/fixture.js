@@ -308,7 +308,11 @@ export async function visit(page, name) {
 export const searchBox = (page) => page.getByPlaceholder(/^(搜一件事、一页，或者你说过的话|Find a task, a page, or something you said)$/);
 export async function openSearch(page) {
   if (page.viewportSize().width < 768) await (await openMore(page)).getByRole("menuitem", { name: "搜索", exact: true }).click();
-  else await page.keyboard.press("ControlOrMeta+k");
+  else {
+    // 页面还没画出来时按的键没有人收，之后等多久都打不开。
+    await expect(page.locator("main").first()).toBeVisible();
+    await page.keyboard.press("ControlOrMeta+k");
+  }
   await expect(searchBox(page)).toBeFocused();
   return searchBox(page);
 }
