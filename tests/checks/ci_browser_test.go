@@ -142,6 +142,8 @@ assert plan([one])[0] == {"sample"}
 assert plan([one, "docs/design/prototypes/managed.html"])[0] == {"sample", "managed-preview"}
 for path in ("fixture.js", "device.js", "required.js", "playwright.config.js"):
     assert plan([one, "tests/ux/" + path])[0] == f["CI"] | {"sample"}
+for path in ("internal/protocol/product.go", "internal/mcpshim/shim.go"):
+    assert "TestBuiltinListsGolden" in plan([path])[1]["./internal/adapter"], path
 `
 	if out, code := bash(t, repo, "python3 -c '"+mixed+"'"); code != 0 {
 		t.Fatal(out)
