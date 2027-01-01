@@ -557,6 +557,21 @@
   min-width: 0;
   overflow-wrap: anywhere;
 }
+.dw-tags .dw-tags-edit.ui-buttonc {
+  height: 24px;
+  padding: 0 6px;
+  margin-inline-start: -6px;
+  font-size: 12px;
+  color: var(--ink-2);
+}
+.dw-tags .dw-tags-edit.ui-buttonc:hover {
+  color: var(--ink);
+}
+@media (pointer: coarse) {
+  .dw-tags .dw-tags-edit.ui-buttonc {
+    min-height: 42px;
+  }
+}
 .dw-maintain .dw-version {
   font-size: 12px;
   line-height: 20px;
