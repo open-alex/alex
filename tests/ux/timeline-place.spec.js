@@ -1,7 +1,6 @@
 import { laptop } from "./device.js";
 import { test, expect, capture, visit } from "./fixture.js";
 import { anew, answers, count, fits, here, inPanel, mine, openBar, panel, place, settled, shutBar, talked, tally, tools, unfoldHere, within } from "./home.js";
-import { knownGap } from "./known.js";
 import { inGroup } from "./items.js";
 
 // 首页那条线上，他正看着的东西不动、不没、不闪；到底就到底；断了的、离开时发生的，回来看得到。
@@ -334,11 +333,9 @@ for (const [entry, width] of [["domain", 1440], ["local", 390]])
 
       await openBar(page);
       await expect(here(page)).toHaveCount(3);
-      const left = await inPanel(page, "doing").locator("[data-item]").count();
-      await knownGap("在做的时候打开过的一件断了，还列在「在做」里，关上再打开也一样", () => expect(left).toBe(0));
-      await expect((await unfoldHere(page, "登录页上线")).getByRole("link", { name: "看这件事的全部" })).toHaveAttribute("href", "/missions/" + mission.ID);
       await expect(inPanel(page, "stuck").locator("[data-item]")).toHaveCount(3);
       await expect(count(page, "doing")).toHaveCount(0);
+      await expect((await unfoldHere(page, "登录页上线")).getByRole("link", { name: "看这件事的全部" })).toHaveAttribute("href", "/missions/" + mission.ID);
       await fits(page);
       const patrol = await unfoldHere(page, "每日巡检");
       await expect(button(patrol, "先放着")).toBeEnabled();
@@ -347,6 +344,7 @@ for (const [entry, width] of [["domain", 1440], ["local", 390]])
       await expect(patrol).toContainText("已收起");
       await expect(count(page, "needs")).toHaveText(tally("要你处理", 2));
       const report = await unfoldHere(page, "生成压测报表");
+      await expect(here(page), "看过结果的那件收走了，清单不再挪").toHaveCount(2);
       await expect(button(report, "接着做")).toBeEnabled();
       await button(report, "接着做").click();
       await shutBar(page);

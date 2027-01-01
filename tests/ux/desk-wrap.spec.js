@@ -3,7 +3,6 @@ import { count, fits, here, inPanel, matter, nothing, openBar, panel, tally, unf
 import { asks } from "./tools.js";
 import { counts, only } from "./sidebar.js";
 import { batch, group, inGroup, more, nextStep, openItem, part } from "./items.js";
-import { knownGap } from "./known.js";
 
 test.use({ entry: "domain", sealed: true });
 
@@ -59,14 +58,7 @@ for (const width of [1440, 390]) {
     await nothing(page);
     await openItem(page, "核对回执", { view: "going", state: "wait" });
     await more(page, "放下");
-    const refused = nextStep(page).getByRole("alert").filter({ hasText: /./ }), off = page.locator("[data-item-page][data-state=off]");
-    await expect(refused.or(off)).toBeVisible();
-    const why = await refused.count();
-    await knownGap("总台没开时，在等的事放不下", () => expect(why).toBe(0));
-    expect((await request.put("/api/v1/desk", { data: { on: true } })).ok()).toBeTruthy();
-    await page.reload();
-    await more(page, "放下");
-    await expect(off).toBeVisible();
+    await expect(page.locator("[data-item-page][data-state=off]")).toBeVisible();
     await page.goto("/missions?view=going");
     await expect(page.getByRole("tab", { name: /^进行中/, selected: true })).toBeVisible();
     await expect(group(page, "wait")).toHaveCount(0);
@@ -117,8 +109,7 @@ for (const width of [1440, 390]) {
       await capture(page, "busy-" + width);
       // 一行里写不下的标题，点开那一件看得到全文，不靠指着看。
       const wide = await unfoldHere(page, long);
-      const title = await wide.evaluate((el, long) => [...el.querySelectorAll("*")].some((one) => one.textContent === long && one.scrollWidth <= one.clientWidth + 1), long);
-      await knownGap("写不下的标题点开看全文", () => expect(title).toBe(true));
+      await expect.poll(() => wide.evaluate((el, long) => [...el.querySelectorAll("*")].some((one) => one.textContent === long && one.scrollWidth <= one.clientWidth + 1), long)).toBe(true);
       await button(inPanel(page, "stuck"), "另外 2 件").click();
       await expect(rows("stuck")).toHaveCount(5);
       await fits(page);

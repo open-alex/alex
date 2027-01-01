@@ -5,7 +5,6 @@ import { join } from "node:path";
 import { test as base, expect, capture, settledPanel } from "./fixture.js";
 import { here, inPanel, openBar, panel, unfoldHere } from "./home.js";
 import { batch, group, inGroup, itemRow, more, nextStep, noteOf, openedItem, part, view } from "./items.js";
-import { knownGap } from "./known.js";
 
 const test = base.extend({
   // 不放在 Alex 自己的数据目录里，那里的文件设备不交出来。
@@ -404,9 +403,8 @@ test("390px 再看一些没读到时，看到的那些还在，重试接着看",
   await cut();
   await rows.last().scrollIntoViewIfNeeded();
   await expect(lost).toBeVisible({ timeout: 15_000 });
-  const kept = await rows.count();
+  await expect(rows).toHaveCount(FIRST);
   await capture(page, "results-more-lost");
-  await knownGap("更早的没读到时，前面已经看到的也没了，只剩最近几件", () => expect(kept).toBe(FIRST));
   await again();
   await expect(rows).toHaveCount(45);
   await expect(lost).toHaveCount(0);

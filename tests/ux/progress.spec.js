@@ -5,7 +5,6 @@ import { asks } from "./tools.js";
 import { openFixtureDatabase } from "./fixture-db.js";
 import { join } from "node:path";
 import { anew, answers, count, here, openBar, panel, enter, goesTo, halted, lineShut, mine, place, tally, threadOf } from "./home.js";
-import { knownGap } from "./known.js";
 import { arrange, inGroup, openTree, showAll } from "./sidebar.js";
 import { group, inGroup as listed, itemRow, more as act, nextStep, noteOf, openedItem, openItem, view } from "./items.js";
 async function settle(dialog) {
@@ -884,9 +883,7 @@ for (const width of [1440, 390])
       const laptop = await connect(site.hub, "laptop", token, { seq: before.seq() });
       await expect(broken).toHaveText([/生成压测报表[^]*没做完/, /整理发布说明[^]*没做完/]);
       await expect(count(page, "needs"), "没做完的算在等他的里面").toHaveText(tally("要你处理", 2));
-      const none = (n) => () => expect(n, "没有在做的").toBe(0);
-      if (width < 768) await expect(count(page, "doing")).toHaveCount(0);
-      else await knownGap("开着首页时断掉的一件，自己摊开了却还列在「在做」里", none(await count(page, "doing").count()));
+      await expect(count(page, "doing"), "没有在做的").toHaveCount(0);
       await expect(page.locator("[data-doing]")).toHaveCount(0);
       await fits(page);
       await capture(page, "broken-home");
@@ -1173,9 +1170,10 @@ for (const width of [390, 1440])
     await page.setViewportSize({ width, height: 900 });
     const [slip, junk, open] = [await create(request, "按错的一件"), await create(request, "测试残留"), await create(request, "点开再删")];
     const status = async (id) => (await (await request.get("/api/v1/missions/" + id, { headers })).json()).mission.Status;
-    // 首页只写还有几件没开始，点过去就是它们。手机上只剩它们时那张会自己关（inbox.spec.js 记着），直接去事项页。
-    await page.goto(width < 768 ? "/missions?view=going" : "/");
-    if (width >= 768) await panel(page).getByRole("link", { name: "还有 3 件在等条件或没开始" }).click();
+    // 首页只写还有几件没开始，点过去就是它们。
+    await page.goto("/");
+    await openBar(page);
+    await panel(page).getByRole("link", { name: "还有 3 件在等条件或没开始" }).click();
     await expect(listed(page, "todo")).toHaveCount(3);
     await openItem(page, "按错的一件", { view: "going", state: "todo" });
     await nextStep(page).getByRole("button", { name: "放下" }).click();

@@ -144,10 +144,10 @@ export async function mode(page) {
 export const goes = (page) => page.locator("[data-auto-route-toggle], [data-chosen=dest] > span");
 /** 这一句现在会归到哪件。桌面写在按钮上，手机点开加号看。 */
 export async function goesTo(page, words) {
-  const chip = page.locator("[data-auto-route-toggle]");
-  await expect(chip.or(page.getByRole("button", { name: "附件、引用和其他选项" })).first()).toBeVisible();
+  const chip = page.locator("[data-auto-route-toggle]"), plus = page.getByRole("button", { name: "附件、引用和其他选项" });
+  await expect(chip.or(plus).first()).toBeVisible();
   if (await chip.count()) return expect(chip).toHaveText(words);
-  await page.getByRole("button", { name: "附件、引用和其他选项" }).click();
+  await plus.click();
   await expect(page.getByRole("menuitem", { name: /^归到哪件/ })).toContainText(words);
   await page.keyboard.press("Escape");
 }

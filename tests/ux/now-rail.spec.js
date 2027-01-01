@@ -1,7 +1,6 @@
 import { test, expect, capture, settledPanel } from "./fixture.js";
 import { count, here, inPanel, matter, openBar, panel, tally, tooSmall, unfoldHere } from "./home.js";
 import { openItem, part } from "./items.js";
-import { knownGap } from "./known.js";
 import { publish } from "./publishing.js";
 
 test.use({ entry: "domain", sealed: true });
@@ -69,9 +68,7 @@ for (const width of [1440, 390]) test.describe("要你处理 " + width, () => {
       await expect(rows.last()).toBeInViewport({ ratio: 1 });
       await expect(list.locator("[data-workspaces]")).toBeInViewport({ ratio: 1 });
     } else {
-      const small = await tooSmall(list), acts = await tooSmall(list.locator("[data-next] [data-slot=card-footer]"));
-      expect(acts, "要按的几样").toEqual([]);
-      await knownGap("手机上右栏的触摸高度", () => expect(small).toEqual([]));
+      expect(await tooSmall(list), "手指点得准").toEqual([]);
     }
 
     await button(review, "另外 41 件").click();
@@ -128,8 +125,7 @@ test("手机上什么都没有时，按顶上的「要你处理」也看得到�
   await page.goto("/");
   await button(page.locator(".hm-mtop"), "要你处理").click();
   await page.waitForTimeout(800); // 开了又自己关上的，要过一会儿才知道
-  const shown = await panel(page).locator("[data-nothing]").count();
-  await knownGap("手机上没有事时抽屉一开就自己关", () => expect(shown).toBe(1));
+  await expect(panel(page).locator("[data-nothing]")).toBeInViewport();
 });
 
 test("同组跨版本分开，无分组逐条保留，最近上线支持减少动态效果", async ({ page, hubHome }) => {

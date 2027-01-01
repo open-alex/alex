@@ -4,7 +4,6 @@ import { test, expect, capture } from "./fixture.js";
 import { decider, useDecider } from "./decider.js";
 import { mine, answers, place, openBar, unfoldHere, here, inPanel, panel, shutBar } from "./home.js";
 import { seek, showAll } from "./sidebar.js";
-import { knownGap } from "./known.js";
 import { choose, inGroup, nextStep, openItem } from "./items.js";
 
 // 空闲时总台接着听下一句，派出去的会回来，内部处置留在收件箱。忙时换接待的场景见 busy-followups。
@@ -208,8 +207,7 @@ for (const [entry, width] of [["local", 1440], ["domain", 390]]) {
       const deciding = await unfoldHere(page, "对三月账单");
       await expect(deciding.getByRole("radio", { name: /^停掉《对三月账单》/ })).toBeVisible();
       await expect(deciding.getByRole("button", { name: "停下", exact: true }), "停不停只问这一处").toHaveCount(0);
-      const listed = await deciding.evaluate((el) => el.closest("[data-item-group]").dataset.itemGroup);
-      await knownGap("开着首页时，在做的一件转来问他，自己摊开了却还列在「在做」里", () => expect(listed).toBe("you"));
+      await expect(inPanel(page, "you"), "在做的转来问他，就换到等他的里").toContainText("对三月账单");
       await expect(inPanel(page, "doing")).toContainText("写值班手册");
       await capture(page, "confirm-stop");
       await shutBar(page);
