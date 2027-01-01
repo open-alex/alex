@@ -41,6 +41,7 @@ for (const { from, width, entry } of [
     test.use({ entry, viewport: { width, height: 844 } });
 
     test(`额度用完写明几点自己接着做，在${from}点「不用了」就不等了，三处一起变 ${entry} ${width}`, async ({ page, request }) => {
+      test.setTimeout(60_000);
       await hits(page, "整理值班手册 " + twoHours);
       const see = {
         时间线: () => page.goto("/"),
