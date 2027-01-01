@@ -109,7 +109,7 @@ func askCommitTitle(ctx context.Context, h *Hub, u store.Uncommitted, tid domain
 	}
 	again, way := "", hisWay(ctx, h, tid)
 	for range 2 {
-		got, err := askExecutor(ctx, h, node, c, titleKey, commitPrompt(said, answer, u.Files, recent.Recent, way, again), titlePatience)
+		got, err := askSmall(ctx, h, &node, &c, titleKey, commitPrompt(said, answer, u.Files, recent.Recent, way, again), titlePatience)
 		title := titleLine(titleIn(got.Text))
 		if err != nil || title == "" {
 			return ""

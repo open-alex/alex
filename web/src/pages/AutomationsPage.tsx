@@ -383,7 +383,7 @@ export function AutomationsPage() {
                   )}
                 </CardContent>
               </Card>
-              <WaitHistory conditions={progress.data?.conditions ?? []} />
+              <WaitHistory data={progress.data} />
               {progress.isError && <p role="alert">{t`事项等待暂时无法读取，请刷新重试。`}</p>}
             </>
           ) : (

@@ -150,7 +150,7 @@ func judged(ctx context.Context, h *Hub, q decide.Question) (a decide.Answer, as
 	if !ok {
 		return a, sorts || mayNameLater(ctx, h), errNobodyThere
 	}
-	got, err := askExecutor(ctx, h, node, c, classifierKey, decide.Prompt(q), titlePatience)
+	got, err := askSmall(ctx, h, &node, &c, classifierKey, decide.Prompt(q), titlePatience)
 	if err == nil {
 		a, err = decide.Read(q, got.Text)
 	}

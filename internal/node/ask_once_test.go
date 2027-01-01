@@ -36,8 +36,8 @@ func TestAskOnce(t *testing.T) {
 	if got, err := ask("[FAKE:PICK:say_T1:0.9]"); err != nil || got.Text != `{"choice":"say_T1","sure":0.9}` || got.Input == 0 || got.CostUSD == nil || *got.CostUSD != 0.001 {
 		t.Fatalf("got %+v %v", got, err)
 	}
-	if got, err := ask("[FAKE:429]"); err == nil || !strings.Contains(err.Error(), "429") || got.CostUSD != nil {
-		t.Fatalf("got %v", err)
+	if got, err := ask("[FAKE:429]"); err == nil || !strings.Contains(err.Error(), "429") || got.CostUSD != nil || !got.Class.Limited() {
+		t.Fatalf("got %+v %v", got, err)
 	}
 	if _, err := ask("[FAKE:APPROVAL]"); err == nil || !strings.Contains(err.Error(), "想用工具") {
 		t.Fatalf("got %v", err)

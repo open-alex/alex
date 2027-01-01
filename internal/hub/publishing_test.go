@@ -197,7 +197,7 @@ func TestOpenPagesHearOfAnotherReleaseFile(t *testing.T) {
 	h.cfg.HomeDir = t.TempDir()
 	events, stop := h.bus.Subscribe()
 	defer stop()
-	go watchPublishing(t.Context(), h)
+	go watchPublishing(t.Context(), h, nil)
 	time.Sleep(100 * time.Millisecond) // it has looked once by then
 	if err := os.WriteFile(boardAt(t, h, "site"), []byte(`{"items":[]}`), 0o600); err != nil {
 		t.Fatal(err)

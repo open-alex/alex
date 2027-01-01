@@ -14,6 +14,7 @@ import { Search } from "lucide-react";
 import { WaitContext } from "@/components/WaitContext";
 import {
   useWorkStatus,
+  useWorkStatusOf,
   waitLine,
   waitTime,
   clockTime,
@@ -231,7 +232,7 @@ export function MissionsPage() {
     </div>
   );
   const id = missionId;
-  const initialWait = status?.conditions
+  const initialWait = useWorkStatusOf({ mission: missionId })?.conditions
     ?.filter((w) => w.mission_id === id)
     .at(-1);
   const detail = useQuery({
@@ -350,7 +351,7 @@ export function MissionsPage() {
                     </CardContent>
                   </Card>
                 )}
-                <Made threads={detail.data.threads} open={editing || attention(detail.data)}>
+                <Made mission={detail.data.mission.ID} open={editing || attention(detail.data)}>
                 <Work
                   key={id}
                   data={detail.data}
@@ -414,8 +415,8 @@ export function MissionsPage() {
 const attention = ({ mailbox, mission, revisions }: MissionDetail) => mission.Status === "active" && (!!revisions?.at(-1)?.Milestones?.length || !!mission.Ledger.last_error || !!mailbox?.some((it) => it.status === "needs_review") || isRepair(mailbox?.at(-1)));
 
 /** 这里的对话做出了东西，就先看东西；目标、等待和验收收在下面。 */
-function Made({ threads, open, children }: { threads: MissionDetail["threads"]; open: boolean; children: ReactNode }) {
-  const made = useResults().data?.filter((r) => r.products.length > 0 && r.threads.some((x) => threads.some((th) => th.ID === x.id))) ?? [];
+function Made({ mission, open, children }: { mission: string; open: boolean; children: ReactNode }) {
+  const made = useResults({ mission }).data?.results ?? [];
   if (!made.length) return <>{children}</>;
   return (
     <>
@@ -519,7 +520,7 @@ function Work({
   const chats = useQuery({ queryKey: ["threads"], queryFn: api.threads });
   const project = projects.data?.find((p) => p.id === w.project_id);
   const history = [...(data.mailbox || [])].reverse();
-  const progress = useWorkStatus().data;
+  const progress = useWorkStatusOf({ mission: m.ID });
   const { title, label, state, wait } = missionDisplay(m, progress);
   const goal = originalInstruction(
     data.revisions?.at(-1)?.Goal || m.Ledger.objective || "",

@@ -14,7 +14,7 @@ import "./workspace.css";
 type View = "overview" | "list" | "detail";
 /** 桌面和标题在同一行，手机上在页面最上面占满宽，好按。 */
 function Views({ view }: { view: View }) {
-  const total = useQuery({ queryKey: ["results"], queryFn: api.results }).data?.length;
+  const total = useQuery({ queryKey: ["results", "count"], queryFn: api.resultCount }).data;
   return (
     <nav aria-label={t`事项视图`} className="ws-views">
       <Link

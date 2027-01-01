@@ -37,7 +37,7 @@ func pauseTriggers(ctx context.Context, h *Hub, pause bool) error {
 		value = h.now().UTC().Format("2006-01-02T15:04:05Z")
 	} else {
 		// They are still held here. If this breaks off, the next try goes on with it.
-		list, err := h.store.ListTriggers(ctx)
+		list, err := h.store.ListSchedules(ctx)
 		if err != nil {
 			return err
 		}

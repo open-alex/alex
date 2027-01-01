@@ -123,7 +123,7 @@ func TestAResultWithNothingMadeFollowsItsMission(t *testing.T) {
 	}
 	listed := func() []Result {
 		t.Helper()
-		list, err := s.Results(ctx, "")
+		list, err := s.ResultOutlines(ctx)
 		if err != nil {
 			t.Fatal(err)
 		}

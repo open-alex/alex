@@ -77,8 +77,11 @@ export async function unfold(page) {
 /** 输入框边上的一个选项。桌面上各有一个按钮，手机上收在加号里。 */
 export async function option(page, name) {
   const button = page.locator(".composer .chip").filter({ visible: true }).and(page.getByRole("button", { name: new RegExp("^" + name) }));
+  const more = page.getByRole("button", { name: "附件、引用和其他选项" });
+  // 数个数不会等。先等输入框边上的按钮画出来，再看是哪一种。
+  await expect(button.or(more).first()).toBeVisible();
   if (await button.count()) return button.click();
-  await page.getByRole("button", { name: "附件、引用和其他选项" }).click();
+  await more.click();
   await page.getByRole("menuitem", { name: new RegExp("^" + name) }).click();
 }
 /** 谁来做、在哪台设备上、想多久。首页和点开的对话是同一套选单，选一样关一次。 */

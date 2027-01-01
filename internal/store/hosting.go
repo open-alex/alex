@@ -341,14 +341,15 @@ func (op ControlChange) Listeners() []domain.ThreadID {
 // IntervenedWaits distinguishes an owner's replacement command from an
 // automatic wake. Before wait_id was introduced the two timestamps were
 // written from the same instant, sometimes in different time zones.
-func (s *Store) IntervenedWaits(ctx context.Context) (map[domain.TriggerID]bool, error) {
+func (s *Store) IntervenedWaits(ctx context.Context, among ...domain.TriggerID) (map[domain.TriggerID]bool, error) {
 	rows, err := s.reader.QueryContext(ctx, `SELECT t.id, t.last_run_at,
 		coalesce(json_extract(i.item,'$.wait_id'),''), json_extract(i.item,'$.enqueued_at')
 		FROM triggers t JOIN instructions i ON i.mission_id=t.mission_id
 		WHERE t.kind='condition' AND t.enabled=0 AND t.last_run_at IS NOT NULL
 		AND i.source='mission' AND json_extract(i.item,'$.control_revision')>0
 		AND json_extract(i.item,'$.author_id')='owner'
-		AND (json_extract(i.item,'$.wait_id')=t.id OR json_extract(i.item,'$.wait_id') IS NULL)`)
+		AND (json_extract(i.item,'$.wait_id')=t.id OR json_extract(i.item,'$.wait_id') IS NULL)
+		AND t.id IN (SELECT value FROM json_each(?))`, jsonList(among))
 	if err != nil {
 		return nil, err
 	}

@@ -9,7 +9,6 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"github.com/open-alex/alex/internal/domain"
 	"github.com/open-alex/alex/internal/protocol"
 	"github.com/open-alex/alex/internal/store"
 )
@@ -190,6 +189,9 @@ func askWriter(ctx context.Context, h *Hub, prompt string) (string, error) {
 	if err := spendCall(ctx, h, learningConfig(ctx, h).Limit); err != nil {
 		return "", err
 	}
-	got, err := askExecutor(ctx, h, node, c, domain.SessionID(writingKey), prompt, writingTime)
+	got, err := askSmall(ctx, h, &node, &c, writingKey, prompt, writingTime)
+	if _, _, ok := titleCandidate(ctx, h); err != nil && !ok {
+		return "", errNobodyWrites
+	}
 	return got.Text, err
 }

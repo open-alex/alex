@@ -23,7 +23,7 @@ const (
 // reads in Feishu. Of a task that ran again while nothing got through, only the
 // last answer is news.
 func taskAnswers(ctx context.Context, h *Hub, since time.Time) (out []notice, err error) {
-	list, err := h.store.ListTriggers(ctx)
+	list, err := h.store.ListSchedules(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -95,7 +95,7 @@ func sendFinding(ctx context.Context, h *Hub, client *feishu.OpenLarkClient, tar
 // missedRuns lists tasks that did not run when they should have. No conversation
 // says so. Several times in a row are one case, however long it lasts.
 func missedRuns(ctx context.Context, h *Hub, since time.Time) (out []notice, err error) {
-	list, err := h.store.ListTriggers(ctx)
+	list, err := h.store.ListSchedules(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -154,7 +154,7 @@ func whatNow(ctx context.Context, h *Hub, tr domain.Trigger) (hung domain.Thread
 // missedItems are the same tasks for the page that lists what waits for the
 // owner. One that was turned off after its runs failed is there with its last run.
 func missedItems(ctx context.Context, h *Hub) (out []ProgressItem, err error) {
-	list, err := h.store.ListTriggers(ctx)
+	list, err := h.store.ListSchedules(ctx)
 	for _, tr := range list {
 		f := tr.State.Fault
 		if f == nil || f.Ran || h.now().Sub(f.At) >= missedShown {

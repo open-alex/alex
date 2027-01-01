@@ -3,7 +3,7 @@ import "./preferences.css";
 import { t } from "@lingui/core/macro";
 import { ResultRow } from "@/components/results/ResultRow";
 import { DeskProgress } from "./DeskProgress";
-import { useResults } from "./ResultsPage";
+import { useProgressResults } from "./ResultsPage";
 import { PhoneViews, WorkHeader } from "./WorkHeader";
 import { OwnerAsk } from "@/components/OwnerAsk";
 import { linkClass, OwnerList, OwnerReceipt, ProgressCard, Rows } from "@/components/OwnerList";
@@ -60,13 +60,13 @@ export function ProgressPage() {
   const param = new URLSearchParams(useSearch()).get("show");
   const target = useRef<HTMLElement>(null);
   const loaded = !!data;
-  const results = useResults().data ?? [];
+  const list = useProgressResults().data ?? { results: [], made: 0 }, { results } = list;
   const notes = data?.home?.filter(it => it.remainder || it.classified) ?? [];
   const classified = new Set(notes.filter(it => it.classified && !it.remainder).map(it => it.id));
   const groups = data && !data.desk ? workGroups({
     ...data, done: data.done.filter(it => !it.recorded && !classified.has(it.matter ?? "")),
   }, now, titleOf) : undefined;
-  const made = groups ? results.filter((r) => (r.state === "done" || r.state === "failed") && r.products.length > 0) : [];
+  const made = groups && list.made ? results : [];
   if (groups) { // 做出了东西的，看东西那一行就够了
     const shown = new Set(made.flatMap((r) => r.threads.map((x) => x.id)));
     groups.done = groups.done.filter((row) => !shown.has(row.item.thread_id ?? ""));
@@ -172,9 +172,9 @@ export function ProgressPage() {
                 )}
                 {made.length > 0 && (
                   <section aria-label={t`做出来的`} data-progress-group="made" className="ws-lane min-w-0">
-                    <GroupHead name={t`做出来的`} icon={PackageCheck} color="var(--success-fg)" count={made.length} />
+                    <GroupHead name={t`做出来的`} icon={PackageCheck} color="var(--success-fg)" count={list.made} />
                     {made.slice(0, 6).map((r) => <ResultRow key={r.id} result={r} />)}
-                    {made.length > 6 && <Link className={linkClass + " mt-2 px-1"} href="/results">{t`查看全部 · ${made.length}`}</Link>}
+                    {list.made > 6 && <Link className={linkClass + " mt-2 px-1"} href="/results">{t`查看全部 · ${list.made}`}</Link>}
                   </section>
                 )}
                 {done.length > 0 && (

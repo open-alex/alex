@@ -265,6 +265,8 @@ export interface CreatePairingTokenResponse {
 
 export interface ModelOption {
   id: string;
+  /** 几台设备的清单合在一起时，它在各处的全部叫法。 */
+  names?: string[];
   label: string;
   description?: string;
   is_default?: boolean;
@@ -1118,8 +1120,11 @@ export interface ReviewNote {
   unchecked_note?: string;
 }
 
+/** What a list shows of a product. The rest is on the page of its result. */
+export type ListedProduct = Pick<Product, "kind" | "title" | "note" | "commit" | "added" | "removed" | "asset_id" | "before_asset_id" | "content_type" | "state">;
+
 /** One thing he wanted and can check off, with what was made for it. */
-export interface WorkResult extends ReviewNote {
+export interface WorkResult<P = Product> extends ReviewNote {
   id: string;
   title: string;
   summary?: string;
@@ -1134,13 +1139,28 @@ export interface WorkResult extends ReviewNote {
   at: string;
   changed_at: string;
   threads: { id: string; title: string }[];
-  products: Product[];
+  products: P[];
   state: "owner" | "doing" | "failed" | "idle" | "done" | (string & {});
   /** What it waits for, or what its conversation is at. */
   detail?: string;
   /** Other results of the same conversations. Only on its own page. */
   beside?: { id: string; title: string }[];
+  /** The ones next to it in the list. Only on its own page. */
+  before?: { id: string; title: string };
+  after?: { id: string; title: string };
 }
+export type ListedResult = WorkResult<ListedProduct>;
+
+export interface ResultList {
+  /** The latest first. */
+  results: ListedResult[];
+  /** How many fit, in the order he reads them, also when not all are in here. */
+  groups: { state: string; count: number }[];
+  /** How many have come to an end with something to look at. Only for the progress page. */
+  made: number;
+}
+/** Which ones a page needs. Without anything it is all of them. */
+export type ResultAsk = { q?: string; limit?: string; mission?: string; for?: "progress" };
 
 export interface CommitFacts { files?: { path: string; added?: number; removed?: number }[]; count: number; added: number; removed: number; diff?: string }
 
@@ -1323,6 +1343,9 @@ export interface ProgressSnapshot {
   home?: DeskMatter[];
   desk?: DeskMatter[];
   conditions?: WaitInfo[];
+  /** 记着多少条已经结束的等待。conditions 里只有最近的，再早的还有没有看 older_waits，见 waits.ts。 */
+  ended_waits?: number;
+  older_waits?: boolean;
   replied?: ProgressItem[];
   idle?: ProgressItem[];
   interrupted?: ProgressItem[];
@@ -2166,7 +2189,8 @@ export const api = {
   publishing: () => reqJSON<{ items: PublishingItem[] }>("/api/v1/publishing", { headers: webHeaders, cache: "no-store" }),
   progress: () =>
     reqJSON<ProgressSnapshot>("/api/v1/progress", { headers: webHeaders, cache: "no-store" }).then((p) => ({ ...p, owner: inTurn(p.owner) })),
-  results: () => reqJSON<{ results: WorkResult[] }>("/api/v1/results", { headers: webHeaders, cache: "no-store" }).then((r) => r.results),
+  results: (ask: ResultAsk) => reqJSON<ResultList>(`/api/v1/results?${new URLSearchParams(ask)}`, { headers: webHeaders, cache: "no-store" }),
+  resultCount: () => reqJSON<{ count: number }>("/api/v1/results/count", { headers: webHeaders, cache: "no-store" }).then((r) => r.count),
   result: (id: string) => reqJSON<WorkResult>(`/api/v1/results/${encodeURIComponent(id)}`, { headers: webHeaders, cache: "no-store" }),
   changeResult: (id: string, change: { title?: string; closed?: "" | "done" | "dropped" }) =>
     reqJSON<unknown>(`/api/v1/results/${encodeURIComponent(id)}`, { method: "POST", headers: webHeaders, body: JSON.stringify(change), ...soon() }),

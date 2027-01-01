@@ -101,6 +101,7 @@ func (d *Daemon) askOnce(ctx context.Context, q protocol.AskOnceParams) (out pro
 			case !ok:
 				return out, say.Errorf("没回答就退出了")
 			case ev.Kind == "error":
+				out.Class, out.ResetsAt = ev.ErrorClass, ev.ResetsAt
 				return out, say.Errorf("执行器报错：%.200s", protocol.ScrubReport(ev.ErrorMessage))
 			case ev.Kind == "tool_started" || ev.Kind == "approval":
 				return out, say.Errorf("没有直接回答，想用工具")

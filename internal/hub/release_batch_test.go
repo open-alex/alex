@@ -105,15 +105,15 @@ func TestDeskReleaseBatch(t *testing.T) {
 	check(b)
 	want(undelivered)
 	b = board(batch)
-	timed, err := h.store.Results(ctx, "")
-	if err != nil || len(timed) != 1 {
-		t.Fatalf("%+v %v", timed, err)
+	timed := everyResult(t, h)
+	if len(timed) != 1 {
+		t.Fatalf("%+v", timed)
 	}
 	check(b)
 	want(delivered)
-	result, err := resultViews(ctx, h, "")
-	if err != nil || len(result) != 1 || len(result[0].Products) != 1 {
-		t.Fatalf("%+v %v", result, err)
+	result := everyResult(t, h)
+	if len(result) != 1 || len(result[0].Products) != 1 {
+		t.Fatalf("%+v", result)
 	}
 	// Learning what went out with a batch is not news of the matter.
 	if !result[0].Changed.Equal(timed[0].Changed) || !result[0].Products[0].Changed.Equal(timed[0].Products[0].Changed) {

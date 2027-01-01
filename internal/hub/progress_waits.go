@@ -42,6 +42,7 @@ type WaitInfo struct {
 	Way       string           `json:"way,omitempty"`   // how that gets done after all
 	Early     bool             `json:"early,omitempty"` // it begins once other work is done, without his word on that
 	published string           // see releaseOf
+	ended     bool             // it is over, whichever way
 	board     string           // owner desk reads the same board as the wake
 	work      bool             // it waits for other work
 	goesOn    bool             // and that is under way
@@ -115,6 +116,15 @@ func waitAction(m domain.Mission, tr domain.Trigger, q waitRequest) (title, acti
 	return plainLabel(title, 90), plainLabel(action, 130)
 }
 
+// titleOf is the name of a mission. The first one it got may be the words that woke it, or
+// have the address of a commit in it, and then what it waited for last knows a better one.
+func titleOf(m domain.Mission, last WaitInfo) string {
+	if m.CurrentRevisionNo == 1 && last.Title != "" && (strings.HasPrefix(m.Title, legacyWakeLead) || last.Commit != "" && strings.Contains(m.Title, last.Commit)) {
+		return last.Title
+	}
+	return m.Title
+}
+
 // projectNames says which project each mission belongs to.
 func projectNames(ctx context.Context, h *Hub) (map[domain.MissionID]string, error) {
 	projects, err := h.store.ListProjects(ctx)
@@ -127,47 +137,90 @@ func projectNames(ctx context.Context, h *Hub) (map[domain.MissionID]string, err
 	return names, err
 }
 
-func (h *Hub) waitInfo(ctx context.Context, missions []domain.Mission, controls map[domain.MissionID]store.MissionControl, names map[domain.MissionID]string) ([]WaitInfo, error) {
-	triggers, e := h.store.ListTriggers(ctx)
-	if e != nil {
-		return nil, e
+// waitFacts is what the words of some waits need to know. It is read for all of them in one
+// go, however many they are.
+type waitFacts struct {
+	missions map[domain.MissionID]domain.Mission
+	threads  map[domain.ThreadID]domain.Thread
+	states   map[string]string
+	replaced map[domain.TriggerID]bool // he said what to do instead
+}
+
+func readWaitFacts(ctx context.Context, h *Hub, list []domain.Trigger, asked []waitRequest, known []domain.Mission) (f waitFacts, err error) {
+	f = waitFacts{missions: map[domain.MissionID]domain.Mission{}, threads: map[domain.ThreadID]domain.Thread{}}
+	for _, m := range known {
+		f.missions[m.ID] = m
 	}
-	all := map[domain.MissionID]domain.Mission{}
-	for _, m := range missions {
-		all[m.ID] = m
-	}
-	find := func(id domain.MissionID) domain.Mission {
-		if m, ok := all[id]; ok {
-			return m
+	var missions []domain.MissionID
+	var threads []domain.ThreadID
+	var keys []string
+	var ids []domain.TriggerID
+	for i, q := range asked {
+		for _, id := range []domain.MissionID{list[i].MissionID, q.Mission} {
+			if _, ok := f.missions[id]; id != "" && !ok {
+				missions = append(missions, id)
+			}
 		}
-		m, _, _ := h.store.GetMission(ctx, id)
-		all[id] = m
-		return m
+		if q.After != "" {
+			threads = append(threads, q.After)
+		}
+		keys = append(keys, waitReleaseKey(list[i].ID), waitSubjectKey(list[i].ID))
+		ids = append(ids, list[i].ID)
 	}
-	manual, e := h.store.IntervenedWaits(ctx)
-	if e != nil {
-		return nil, e
+	if len(missions) > 0 {
+		more, err := h.store.MissionsNamed(ctx, missions)
+		if err != nil {
+			return f, err
+		}
+		for _, m := range more {
+			f.missions[m.ID] = m
+		}
+	}
+	if len(threads) > 0 {
+		named, err := h.store.ThreadsNamed(ctx, threads)
+		if err != nil {
+			return f, err
+		}
+		for _, th := range named {
+			f.threads[th.ID] = th
+		}
+	}
+	if f.states, err = h.store.StatesNamed(ctx, keys); err != nil {
+		return f, err
+	}
+	f.replaced, err = h.store.IntervenedWaits(ctx, ids...)
+	return f, err
+}
+
+// describeWaits says of each of these triggers what it waits for and how that stands. Whoever
+// asks picks them, as those that ended stay on record: see Store.OpenWaits.
+func describeWaits(ctx context.Context, h *Hub, list []domain.Trigger, missions []domain.Mission, controls map[domain.MissionID]store.MissionControl, names map[domain.MissionID]string) ([]WaitInfo, error) {
+	out := []WaitInfo{}
+	if len(list) == 0 {
+		return out, nil
+	}
+	asked := make([]waitRequest, len(list))
+	for i, tr := range list {
+		if json.Unmarshal([]byte(tr.ScheduleExpr), &asked[i]) != nil {
+			asked[i] = waitRequest{}
+		}
+	}
+	facts, err := readWaitFacts(ctx, h, list, asked, missions)
+	if err != nil {
+		return nil, err
 	}
 	boards := readBoards(h.cfg.HomeDir)
-	out := []WaitInfo{}
-	for i := len(triggers) - 1; i >= 0; i-- {
-		tr := triggers[i]
-		if tr.Kind != "condition" {
-			continue
-		}
-		var q waitRequest
-		if json.Unmarshal([]byte(tr.ScheduleExpr), &q) != nil {
-			q = waitRequest{}
-		}
-		m := find(tr.MissionID)
+	for i, tr := range list {
+		q, m := asked[i], facts.missions[tr.MissionID]
 		control := controls[tr.MissionID]
-		x := WaitInfo{ID: tr.ID, Mission: tr.MissionID, Project: names[tr.MissionID], Kind: q.Kind, Thread: q.Thread, Count: tr.RunCount, Last: tr.LastRunAt, work: q.forWork(), Early: q.early(), board: q.Board, published: releaseOf(ctx, h, tr.ID, q, boards)}
+		x := WaitInfo{ID: tr.ID, Mission: tr.MissionID, Project: names[tr.MissionID], Kind: q.Kind, Thread: q.Thread, Count: tr.RunCount, Last: tr.LastRunAt, work: q.forWork(), Early: q.early(), board: q.Board,
+			published: releaseOf(facts.states[waitReleaseKey(tr.ID)], q, boards), ended: tr.LastRunAt != nil || !tr.Enabled && !tr.PausedByRestore}
 		x.Title, x.Action = waitAction(m, tr, q)
 		if n := q.count(); n != "" {
 			x.Action += " · " + n
 		}
 		switch {
-		case manual[tr.ID]:
+		case facts.replaced[tr.ID]:
 			x.State = "intervened"
 			x.Count = 0
 		case tr.RunCount > 0:
@@ -189,7 +242,7 @@ func (h *Hub) waitInfo(ctx context.Context, missions []domain.Mission, controls 
 		default:
 			x.State = "inactive"
 		}
-		h.describeWait(ctx, &x, q, tr.Prompt, find)
+		describeWait(h, &x, q, tr.Prompt, facts)
 		if x.State == "waiting" && (q.Kind == "git" || q.Kind == waitRelease) {
 			x.Plain, x.Short = onItsWay(q)
 			if x.liveBeforeWake() {
@@ -253,11 +306,11 @@ func whyStuck(it ProgressItem, name string) string {
 	return say.T("「%s」在等你处理", name)
 }
 
-func (h *Hub) describeWait(ctx context.Context, x *WaitInfo, q waitRequest, prompt string, find func(domain.MissionID) domain.Mission) {
+func describeWait(h *Hub, x *WaitInfo, q waitRequest, prompt string, facts waitFacts) {
 	switch q.Kind {
 	case waitThread:
 		name := say.T("没有名字的那条")
-		if th, err := h.store.GetThread(ctx, q.After); err == nil {
+		if th, ok := facts.threads[q.After]; ok {
 			name, x.After = cmp.Or(plainLabel(feishu.CleanThreadTitle(th.Title), 60), name), th.ID
 		}
 		if q.After != "" {
@@ -266,7 +319,7 @@ func (h *Hub) describeWait(ctx context.Context, x *WaitInfo, q waitRequest, prom
 		}
 		x.Target = q.target(name)
 	case "mission":
-		dep := find(q.Mission)
+		dep := facts.missions[q.Mission]
 		target := plainLabel(dep.Title, 60)
 		if target == "" {
 			target = say.T("前置事项")
@@ -284,7 +337,7 @@ func (h *Hub) describeWait(ctx context.Context, x *WaitInfo, q waitRequest, prom
 		x.Branch = branchLabel(q.Branch)
 		subject := strings.TrimSpace(q.Subject)
 		if subject == "" {
-			subject, _ = h.store.GetSystemState(ctx, waitSubjectKey(x.ID))
+			subject = facts.states[waitSubjectKey(x.ID)]
 		}
 		if subject == "" {
 			subject = say.T("目标代码变更")
@@ -344,9 +397,10 @@ func (h *Hub) legacyWaitNotice(ctx context.Context, it store.MissionMailboxItem)
 	if err != nil || json.Unmarshal([]byte(raw), &q) != nil || q.Thread != it.ThreadID || q.Thread == "" {
 		return ""
 	}
-	h.describeWait(ctx, &w, q, it.Instruction, func(id domain.MissionID) domain.Mission {
-		m, _, _ := h.store.GetMission(ctx, id)
-		return m
-	})
+	facts, err := readWaitFacts(ctx, h, []domain.Trigger{{ID: w.ID}}, []waitRequest{q}, nil)
+	if err != nil {
+		return ""
+	}
+	describeWait(h, &w, q, it.Instruction, facts)
 	return say.T("条件已满足，继续执行。%s", w.Target)
 }

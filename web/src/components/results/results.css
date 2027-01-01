@@ -142,3 +142,6 @@ span.res-step { color: var(--ink-3); opacity: 0.4; }
 .results-page .res-view { border-radius: 10px; }
 .results-page .res-word { flex-wrap: wrap; }
 .results-page .res-more { color: var(--working-fg); }
+/* Rows of the words before, until the ones for these are read. */
+.res-found { transition: opacity .15s; }
+.res-found[data-behind] { opacity: .5; transition-delay: .25s; }

@@ -102,6 +102,9 @@ AREAS = {
     r"trigger|schedule|automation": {"automations"},
     r"project": {"projects"},
     r"access|login|auth": {"owner-https"},
+    r"/webui/embed[.]go|/loadlater[.]tsx|web/(?:vite[.]config[.]ts|index[.]html)": {"old-tab", "light"},
+    # Who loads a part on demand: the command line, the picture of who did what, a file.
+    r"/(?:chatpage|flowdialog|preview/(?:filepreview|shown|pdf))[.]tsx": {"old-tab"},
 }
 
 
@@ -244,6 +247,7 @@ def plan(paths):
                 "TestReleaseQuicklyOnFocusedChecks", "TestReleaseBadVersionStaysAndTheFixFollows", "TestReleaseKeepsTasksRunning",
                 "TestTheKeptDatabaseIsWholeAndItsOwn", "TestSnapshotsThatCanGoAreOnlyListed",
             })
+            packages.setdefault("./tests/checks", set()).add("TestShipNeedsTheProgramsOfEveryPlatform")
         if path in ("internal/adapter/claude_usage.go", "internal/adapter/pi.go"):
             packages.setdefault("./internal/adapter", set()).update({"TestNativeCostPresence", "TestClaudeZeroInputUsage"})
         if path.endswith(".go"):
@@ -350,6 +354,10 @@ def failed_from(source):
         raise ValueError(f"{plan_path} 缺少页面清单")
     timing = source / "timings.json"
     timings = json.loads(timing.read_text()) if timing.is_file() else None
+    # A retry takes the program that is there and builds no other. A page that
+    # failed next to this must not explain it away.
+    if (timings or {}).get("platforms", {}).get("exit"):
+        raise ValueError(f"其他平台的程序没有编成，复验补不上，改好后从头再跑。看 {source / 'platforms.log'}")
     retry_ci = False
     if previous.get("ci_check"):
         retry_ci = timings is None or timings["ci_check"]["exit"] != 0
@@ -620,18 +628,20 @@ def platforms(root, out):
     return 0
 
 
-def browser(specs, out, binary, expected=(), required_ids=(), exact=False):
+def browser(specs, out, binary, expected, required_ids, exact, timed):
     # Leaving the pool waits for the other platforms, before their sources are removed.
     with tempfile.TemporaryDirectory(prefix="alex-quick-") as temp, ThreadPoolExecutor(max_workers=1) as aside:
-        root, others = Path(temp), None
+        root = Path(temp)
         if not binary:
-            if run(["bash", HERE / "build.sh", root, "--quick-web"], out / "build.log", ALEX_KEEP_TEST_BUILD="0"):
+            # A kept program can go live as it is, so it is built as for a release. Only the other platforms come later.
+            if run(["bash", HERE / "build.sh", root, "--quick-web"], out / "build.log", ALEX_KEEP_TEST_BUILD="0",
+                   ALEX_SQUEEZE_WEB=os.environ.get("ALEX_KEEP_TEST_BUILD", "0")):
                 return 1
             binary = root / "bin/alex"
             if os.environ.get("ALEX_KEEP_TEST_BUILD") == "1" and out.parent == ROOT / ".alex-test":
                 shutil.copyfile(binary, out / "alex")
                 (out / "alex").chmod(0o700)
-                others = aside.submit(platforms, root, out)
+                aside.submit(timed, "platforms", platforms, root, out)
         ux = root / "ux"
         copy_browser_sources(ux)
         pw = "./node_modules/.bin/playwright"
@@ -679,7 +689,7 @@ def browser(specs, out, binary, expected=(), required_ids=(), exact=False):
             if flow["failed"] or any(row["attempts"] != ["passed"] for row in rows):
                 print("UX_FAILED 并非全部一次通过", report)
                 return 1
-            return int(bool(status or others and others.result()))
+            return int(bool(status))
         except (OSError, ValueError, TypeError, KeyError) as err:
             print("UX_MISSING 浏览器回执无效", report, err)
             return 1
@@ -798,6 +808,7 @@ def main():
 
     def timed(name, check, *args):
         start = time.monotonic()
+        timings[name] = {"seconds": 0, "exit": 1}  # what breaks off has not passed
         result = check(*args)
         timings[name] = {"seconds": round(time.monotonic() - start, 3), "exit": result}
         return result
@@ -810,8 +821,10 @@ def main():
         if packages:
             checks.append(pool.submit(timed, "go", check_go, packages, out, source, package_exits))
         if specs:
-            checks.append(pool.submit(timed, "browser", browser, specs, out, binary, expected, required_ids, exact))
-        outcomes = [check.result() for check in checks]
+            checks.append(pool.submit(timed, "browser", browser, specs, out, binary, expected, required_ids, exact, timed))
+        for check in checks:
+            check.result()
+    outcomes = [timing["exit"] for timing in timings.values()]
     if package_exits:
         timings["go"]["packages"] = package_exits
     timings["seconds"] = round(time.monotonic() - start, 3)
@@ -839,7 +852,8 @@ def check_hub(tests, log, workers, *vet):
         if code := run(["go", "test", "-race", "-c", *vet, "-o", work / "hub.test", HUB], log):
             return code
         # Small ones: a process starts in a tenth of a second, and the last of them is what everyone waits for.
-        batches = names["balance"](tests, min(len(tests), 10 * workers), names["weights"]())
+        # What is tried again stays in one, so that tests which fail together do not pass for being apart.
+        batches = names["balance"](tests, min(len(tests), 10 * workers) if workers > 1 else 1, names["weights"]())
         (work / "groups").write_text("\n".join(map("|".join, batches)) + "\n")
         print(f"hub 的 {len(tests)} 个用例分成 {len(batches)} 份，同时跑 {workers} 份", flush=True)
         code = names["run_batches"](work, MODULE + HUB[1:], workers, ROOT / HUB)

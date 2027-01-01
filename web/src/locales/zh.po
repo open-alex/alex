@@ -4615,6 +4615,7 @@ msgstr "到点自动继续"
 msgid "到设备上找目录"
 msgstr "到设备上找目录"
 
+#: src/components/LoadLater.tsx
 #: src/components/telemetry/DailyFeedback.tsx
 #: src/components/topics/TopicNotes.tsx
 #: src/pages/health/HealthPage.tsx
@@ -5707,6 +5708,10 @@ msgstr "各执行器会怎么做"
 msgid "各执行器自己最近一次报的。Codex 每轮都报，Claude Code 多在快用完时才报"
 msgstr "各执行器自己最近一次报的。Codex 每轮都报，Claude Code 多在快用完时才报"
 
+#: src/components/models/TierSheet.tsx
+msgid "各设备上的叫法不同，派过去时自动换成那台的名字："
+msgstr "各设备上的叫法不同，派过去时自动换成那台的名字："
+
 #: src/components/models/ExecSheet.tsx
 msgid "各设备安装与熔断状态"
 msgstr "各设备安装与熔断状态"
@@ -5740,6 +5745,10 @@ msgstr "合并项目「{0}」"
 #: src/components/topics/TopicMenu.tsx
 msgid "合成一件了，叫《{0}》"
 msgstr "合成一件了，叫《{0}》"
+
+#: src/components/models/TierSheet.tsx
+msgid "合成一项"
+msgstr "合成一项"
 
 #: src/components/telemetry/UsageByWork.tsx
 msgid "同一事项的对话合计，其余按对话列出。费用只统计执行器已上报的部分。"
@@ -5996,6 +6005,11 @@ msgstr "命令未成功 {0} 次"
 #: src/components/nodes/DeviceWorkspace.tsx
 msgid "命令行"
 msgstr "命令行"
+
+#. placeholder {0}: twin + 1
+#: src/components/models/TierSheet.tsx
+msgid "和 #{0} 是同一个模型，名字会自动对应，不用分开写。"
+msgstr "和 #{0} 是同一个模型，名字会自动对应，不用分开写。"
 
 #: src/components/nodes/NodeVersion.tsx
 msgid "和 Alex 不是同一版"
@@ -7915,7 +7929,7 @@ msgstr "已经有这个目录，里面有内容。直接用它不会改动里面
 msgid "已经有这台设备。要替换就勾上，不替换就换个名字"
 msgstr "已经有这台设备。要替换就勾上，不替换就换个名字"
 
-#. placeholder {0}: ended.length
+#. placeholder {0}: ended.length + rest
 #: src/components/WaitContext.tsx
 msgid "已结束的等待 · {0}"
 msgstr "已结束的等待 · {0}"
@@ -10812,6 +10826,10 @@ msgstr "新标签"
 msgid "新版本 · {0}"
 msgstr "新版本 · {0}"
 
+#: src/components/LoadLater.tsx
+msgid "新版本已上线，刷新后可以继续用这里"
+msgstr "新版本已上线，刷新后可以继续用这里"
+
 #: src/pages/MissionsPage.tsx
 msgid "新目标"
 msgstr "新目标"
@@ -11210,6 +11228,7 @@ msgid "更新预览"
 msgstr "更新预览"
 
 #: src/components/shell/Tree.tsx
+#: src/components/WaitContext.tsx
 msgid "更早的 {rest} 条"
 msgstr "更早的 {rest} 条"
 
@@ -11864,7 +11883,7 @@ msgstr "查看例外"
 
 #. placeholder {0}: all.length
 #. placeholder {0}: idle.length
-#. placeholder {0}: made.length
+#. placeholder {0}: list.made
 #: src/components/home/Side.tsx
 #: src/components/home/TaskPane.tsx
 #: src/pages/DeskProgress.tsx
@@ -12479,6 +12498,7 @@ msgid "正在执行 {step}"
 msgstr "正在执行 {step}"
 
 #: src/components/chat/MentionList.tsx
+#: src/pages/ResultsPage.tsx
 msgid "正在找…"
 msgstr "正在找…"
 
@@ -15342,6 +15362,10 @@ msgstr "缺少配置"
 msgid "网关会过滤未订阅的事件，序号差不能换算成缺失消息数。"
 msgstr "网关会过滤未订阅的事件，序号差不能换算成缺失消息数。"
 
+#: src/components/LoadLater.tsx
+msgid "网络断了，连上以后刷新，就可以继续用这里"
+msgstr "网络断了，连上以后刷新，就可以继续用这里"
+
 #: src/components/chat/chatUtils.ts
 msgid "网络检索"
 msgstr "网络检索"
@@ -16438,6 +16462,10 @@ msgstr "费用已报 {n}/{total} 条"
 msgid "资料"
 msgstr "资料"
 
+#: src/components/models/TierSheet.tsx
+msgid "起标题和整理知识只问这一档里的 Claude Code。别的执行器每问一次都要多带上万字的说明，不划算。"
+msgstr "起标题和整理知识只问这一档里的 Claude Code。别的执行器每问一次都要多带上万字的说明，不划算。"
+
 #. placeholder {0}: harnessDisplayName(namer.harness)
 #. placeholder {1}: resolveCandidateModelLabel(namer, nodes)
 #: src/pages/ModelsPage.tsx
@@ -17103,7 +17131,6 @@ msgid "这个文件改了什么没有列出来。"
 msgstr "这个文件改了什么没有列出来。"
 
 #: src/components/preview/FilePreview.tsx
-#: src/components/preview/Shown.tsx
 msgid "这个文件画不出来，可能坏了，也可能是浏览器不认识的格式。可以下载下来打开。"
 msgstr "这个文件画不出来，可能坏了，也可能是浏览器不认识的格式。可以下载下来打开。"
 

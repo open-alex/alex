@@ -17,8 +17,11 @@ import {
   effortLabel, inScope, supportText,
   effortsForSelection,
   harnessDisplayName,
+  listedAs,
+  namesOn,
   resolveCatalog,
 } from "./modelUtils";
+import { plainName } from "@/lib/modelNames";
 
 interface Props {
   tier: ModelTier | null;
@@ -100,6 +103,14 @@ export function TierSheet({ tier, onClose, nodes: devices, onSaved }: Props) {
     if (candidates.length <= 1) return;
     setCandidates((prev) => prev.filter((_, i) => i !== idx));
     setExpandedIdx(0);
+  };
+
+  /** 同一个模型为各设备分开写的两项合成前一项，能用它的设备是两项加起来的。 */
+  const join = (first: number, second: number) => {
+    const [a, b] = [candidates[first]!.allowed_node_ids, candidates[second]!.allowed_node_ids];
+    const on = a?.length && b?.length ? [...new Set([...a, ...b])] : undefined;
+    setCandidates((prev) => prev.flatMap((c, i) => (i === second ? [] : [i === first ? { ...c, allowed_node_ids: on } : c])));
+    setExpandedIdx(first);
   };
 
   const addBackup = () => {
@@ -197,6 +208,12 @@ export function TierSheet({ tier, onClose, nodes: devices, onSaved }: Props) {
               >{t`添加备用`}</Button>
             </div>
 
+            {tier.id === "fast" && (
+              <div className={`text-[11.5px] ${candidates.some((c) => c.harness === "cc") ? "text-[var(--ink-3)]" : "text-[var(--attention-fg)]"}`}>
+                {t`起标题和整理知识只问这一档里的 Claude Code。别的执行器每问一次都要多带上万字的说明，不划算。`}
+              </div>
+            )}
+
             {candidates.map((cand, idx) => {
               const expanded = expandedIdx === idx;
               const cat = resolveCatalog(inScope(nodes, cand), "", cand.harness);
@@ -204,10 +221,13 @@ export function TierSheet({ tier, onClose, nodes: devices, onSaved }: Props) {
               const q = (modelSearch[idx] ?? "").trim().toLowerCase();
               const filteredModels = q
                 ? allModels.filter(
-                    (m) => m.id.toLowerCase().includes(q) || m.label.toLowerCase().includes(q),
+                    (m) => [m.id, m.label, ...(m.names ?? [])].some((name) => name.toLowerCase().includes(q)),
                   )
                 : allModels;
               const efforts = effortsForSelection(cat, cand.model ?? "");
+              const picked = cand.model ? listedAs(allModels, cand.model)?.id : undefined;
+              const names = namesOn(nodes, cand);
+              const twin = cand.model && !cand.follow ? candidates.findIndex((c) => !c.follow && c.harness === cand.harness && !!c.model && plainName(c.model) === plainName(cand.model!)) : -1;
               const autoNode = !cand.allowed_node_ids || cand.allowed_node_ids.length === 0;
               const displayModel = cand.follow === "default" ? t`跟随默认模型` : cand.follow === "executor" ? t`跟随执行器默认型号` : cand.model || (cat?.default_model ? t`跟随 CLI 默认 (${cat.default_model})` : t`跟随 CLI 默认`);
 
@@ -228,7 +248,7 @@ export function TierSheet({ tier, onClose, nodes: devices, onSaved }: Props) {
                       </Badge>
                       <ExecutorLogo executor={cand.harness} size="xs" variant="glyph" />
                       <span className="truncate text-[12px] text-[var(--ink)]">
-                        {harnessDisplayName(cand.harness)} · <span className="font-mono">{cand.model || t`默认`}</span> · {cand.effort || t`默认`}
+                        {harnessDisplayName(cand.harness)} · <span className="font-mono" title={cand.model}>{picked ?? (cand.model || t`默认`)}</span> · {cand.effort || t`默认`}
                       </span>
                     </button>
                     <div className="flex shrink-0 items-center gap-0.5">
@@ -262,6 +282,12 @@ export function TierSheet({ tier, onClose, nodes: devices, onSaved }: Props) {
                     </div>
                   </div>
 
+                  {twin >= 0 && twin < idx && (
+                    <div className="flex items-center justify-between gap-2 px-3 pb-2 text-[12px] text-[var(--ink-3)]" data-same-model={twin}>
+                      <span>{t`和 #${twin + 1} 是同一个模型，名字会自动对应，不用分开写。`}</span>
+                      <Button variant="secondary" size="sm" onClick={() => join(twin, idx)}>{t`合成一项`}</Button>
+                    </div>
+                  )}
                   {blocked(cand) && <p role="alert" className="m-0 px-3 pb-2 text-[12px] text-[var(--attention-fg)]">{t`此候选已移除或默认模型不可用。请换一个候选，或到模型页恢复。`}</p>}
                   {expanded && (
                     <div className="flex flex-col gap-3 border-t border-[var(--hairline)] bg-[var(--card)] px-3.5 py-3">
@@ -328,7 +354,7 @@ export function TierSheet({ tier, onClose, nodes: devices, onSaved }: Props) {
                             {!cand.model && !cand.follow && <Badge size="sm" tone="info">{t`当前`}</Badge>}
                           </button>
                           {(modelSearch[idx] ?? "").trim() &&
-                            !blocked({ ...cand, model: q }) && !allModels.some((m) => m.id === (modelSearch[idx] ?? "").trim()) && (
+                            !blocked({ ...cand, model: q }) && !allModels.some((m) => [m.id, ...(m.names ?? [])].includes((modelSearch[idx] ?? "").trim())) && (
                               <button
                                 type="button"
                                 onClick={() => {
@@ -351,7 +377,7 @@ export function TierSheet({ tier, onClose, nodes: devices, onSaved }: Props) {
                                 updateCand(idx, { model: m.id, listed: true, effort: keepEff });
                               }}
                               className={`flex w-full items-center justify-between gap-2 rounded-md px-2 py-1.5 text-left text-[12px] ${
-                                cand.model === m.id ? "bg-[var(--fill-strong)] font-medium text-[var(--ink)]" : "text-[var(--ink-2)] hover:bg-[var(--fill)]"
+                                picked === m.id ? "bg-[var(--fill-strong)] font-medium text-[var(--ink)]" : "text-[var(--ink-2)] hover:bg-[var(--fill)]"
                               }`}
                             >
                               <span className="truncate font-mono text-[11.5px]">{m.id}</span>
@@ -359,6 +385,12 @@ export function TierSheet({ tier, onClose, nodes: devices, onSaved }: Props) {
                             </button>
                           ))}
                         </div>
+                        {names.length > 0 && (
+                          <div className="text-[11.5px] text-[var(--ink-3)]" data-model-names>
+                            <div>{t`各设备上的叫法不同，派过去时自动换成那台的名字：`}</div>
+                            {names.map((n) => <div key={n.node} className="flex justify-between gap-3 pt-0.5"><span className="shrink-0">{n.node}</span><span className="truncate font-mono text-[var(--ink-2)]" title={n.name}>{n.name}</span></div>)}
+                          </div>
+                        )}
                       </div>
 
                       <div className="flex flex-col gap-2 rounded-lg border border-[var(--border)] bg-[var(--surface)] px-3 py-2.5">

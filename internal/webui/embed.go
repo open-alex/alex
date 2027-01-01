@@ -3,8 +3,10 @@ package webui
 import (
 	"embed"
 	"io/fs"
+	"mime"
 	"net/http"
 	"path"
+	"strconv"
 	"strings"
 )
 
@@ -18,32 +20,43 @@ func Handler() http.Handler {
 	if err != nil {
 		return http.NotFoundHandler()
 	}
-	fileServer := http.FileServer(http.FS(sub))
+	return pages(sub)
+}
+
+func pages(built fs.FS) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		p := path.Clean(r.URL.Path)
-		if p == "/" || p == "." {
-			serveIndex(w, sub)
+		name := strings.TrimPrefix(p, "/")
+		if stat, err := fs.Stat(built, name); err == nil && !stat.IsDir() {
+			send(w, r, built, name)
 			return
 		}
-		trimmed := strings.TrimPrefix(p, "/")
-		if f, err := sub.Open(trimmed); err == nil {
-			stat, sErr := f.Stat()
-			_ = f.Close()
-			if sErr == nil && !stat.IsDir() {
-				if strings.HasPrefix(trimmed, "assets/") { // named by what is in it
-					w.Header().Set("Cache-Control", "private, max-age=31536000, immutable")
-				}
-				fileServer.ServeHTTP(w, r)
-				return
-			}
-		}
-		// Never swallow API/WS/MCP/health paths as SPA fallback.
-		if strings.HasPrefix(p, "/api/") || strings.HasPrefix(p, "/ws/") || p == "/mcp" || strings.HasPrefix(p, "/mcp/") || p == "/healthz" {
+		// Never swallow API/WS/MCP/health paths as SPA fallback. Nor a part of the page: one that
+		// was opened before a release asks for parts by names that are gone, and has to hear that.
+		if strings.HasPrefix(p, "/api/") || strings.HasPrefix(p, "/ws/") || p == "/mcp" || strings.HasPrefix(p, "/mcp/") || p == "/healthz" || strings.HasPrefix(p, "/assets/") {
 			http.NotFound(w, r)
 			return
 		}
-		serveIndex(w, sub)
+		serveIndex(w, built)
 	})
+}
+
+// send answers with one built file. What is under assets/ is named by what is in it and may be
+// kept. A release has the files of the first load next to themselves, compressed as far as they go.
+func send(w http.ResponseWriter, r *http.Request, built fs.FS, name string) {
+	if strings.HasPrefix(name, "assets/") {
+		w.Header().Set("Cache-Control", "private, max-age=31536000, immutable")
+	}
+	if strings.Contains(r.Header.Get("Accept-Encoding"), "br") {
+		if small, err := fs.ReadFile(built, name+".br"); err == nil {
+			w.Header().Set("Content-Type", mime.TypeByExtension(path.Ext(name)))
+			w.Header().Set("Content-Encoding", "br")
+			w.Header().Set("Content-Length", strconv.Itoa(len(small)))
+			_, _ = w.Write(small)
+			return
+		}
+	}
+	http.ServeFileFS(w, r, built, name)
 }
 
 func serveIndex(w http.ResponseWriter, fsys fs.FS) {
@@ -68,5 +81,5 @@ func Review(w http.ResponseWriter, r *http.Request, name string) {
 		http.NotFound(w, r)
 		return
 	}
-	http.ServeFileFS(w, r, sub, name)
+	send(w, r, sub, name)
 }

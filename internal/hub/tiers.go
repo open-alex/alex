@@ -348,7 +348,7 @@ func (h *Hub) resolveTierCandidateExcluding(
 	for pass := range passes {
 		for idx, cand := range candidates {
 			wantHarness := cand.Harness
-			if pass == 0 && (wantHarness != stay.Harness || cand.Model != stay.Model) {
+			if pass == 0 && (wantHarness != stay.Harness || !sameModel(cand.Model, stay.Model)) {
 				continue
 			}
 			eligible := make([]domain.Node, 0, len(nodes))
@@ -369,7 +369,7 @@ func (h *Hub) resolveTierCandidateExcluding(
 				if fits != nil && !fits(cand, n) {
 					continue
 				}
-				refused := pass < 3 && slices.Contains(refusedModels(ctx, h, n.ID, wantHarness), cand.Model)
+				refused := pass < 3 && slices.Contains(refusedModels(ctx, h, n.ID, wantHarness), nameOn(n, wantHarness, cand.Model))
 				switch {
 				case refused,
 					pass == 0 && (n.ID != stay.NodeID || effortOn(n, wantHarness, cand.Model, cand.Effort) != stay.Effort || stay.Status == domain.SessionFailed && unlisted(n, wantHarness)),
@@ -384,6 +384,9 @@ func (h *Hub) resolveTierCandidateExcluding(
 			}
 			n, err := SelectNodeForTask(eligible, h.nodes.IsOnline, SelectionRequest{PreferredNode: domain.NodeID(overrideNode), Harness: wantHarness, Labels: reqLabels, Among: among})
 			if err == nil {
+				if cand.Model = nameOn(n, wantHarness, cand.Model); pass == 0 {
+					cand.Model = stay.Model // there may be more than one way to it
+				}
 				return n, cand, idx > 0, nil
 			}
 		}
