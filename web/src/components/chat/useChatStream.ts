@@ -3,6 +3,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import type { api, ToolRunSummary } from "@/api/client";
 import { subscribeToStream } from "@/api/useEvents";
+import { useLive, type LiveNow, type LiveTail } from "@/lib/liveTail";
 
 type Detail = Awaited<ReturnType<typeof api.threadDetail>>;
 type Paragraph = { id: string; at?: string; revision: number; text: string; input?: string };
@@ -23,6 +24,21 @@ type Stream = {
 type View = { thread?: string; now: Stream; kept?: { stream: Stream; at: number } };
 
 const empty = (): Stream => ({ tools: {} });
+const silent = empty();
+
+/** Each place that shows a conversation has its own, and keeps it when it turns to another one. */
+function streamView() {
+  let view: View = { now: silent };
+  const listeners = new Set<() => void>();
+  return {
+    get: () => view,
+    set: (next: View) => {
+      view = next;
+      for (const changed of listeners) changed();
+    },
+    subscribe: (changed: () => void) => (listeners.add(changed), () => void listeners.delete(changed)),
+  };
+}
 
 function snapshot(detail?: Detail): Paragraph {
   return {
@@ -88,11 +104,11 @@ export function useChatStream(thread: string | undefined, detail: Detail | undef
   const qc = useQueryClient();
   const latest = useRef({ detail, readAt });
   latest.current = { detail, readAt };
-  const [view, setView] = useState<View>({ now: empty() });
+  const [view] = useState(streamView);
   useEffect(() => {
     let stream = empty();
     let kept: View["kept"];
-    setView({ thread, now: stream });
+    view.set({ thread, now: stream });
     if (!thread) return;
     let frame = 0;
     let recovery: { reason: "gap" | "saved"; again: boolean } | undefined;
@@ -100,7 +116,7 @@ export function useChatStream(thread: string | undefined, detail: Detail | undef
     const show = () => {
       cancelAnimationFrame(frame);
       frame = 0;
-      setView({ thread, now: { ...stream }, kept });
+      view.set({ thread, now: { ...stream }, kept });
     };
     const paint = () => {
       frame ||= requestAnimationFrame(show);
@@ -255,20 +271,40 @@ export function useChatStream(thread: string | undefined, detail: Detail | undef
       unsubscribe();
       cancelAnimationFrame(frame);
     };
-  }, [thread, qc]);
+  }, [thread, qc, view]);
 
+  const tail = useMemo((): LiveTail => {
+    let at: View | undefined, now: LiveNow;
+    return {
+      subscribe: view.subscribe,
+      now: () => {
+        if (at !== view.get()) now = heard((at = view.get()), thread, detail, readAt);
+        return now;
+      },
+    };
+  }, [view, thread, detail, readAt]);
+  const tools = useLive(tail, (now) => now.tools), read = detail?.tool_runs;
+  const liveTools = useMemo(() => Object.fromEntries(Object.entries(tools).map(([id, live]) => [id, over(live, read?.find((r) => r.id === id))])), [tools, read]);
+  return { liveTools, stream: tail };
+}
+
+/** What was heard, as far as what was read does not already say it. */
+function heard(view: View, thread: string | undefined, detail: Detail | undefined, readAt: number): LiveNow {
   const kept = view.kept && view.kept.at >= readAt ? view.kept.stream : undefined;
   const saved = snapshot(detail);
-  const active = view.thread === thread ? (kept && !savedReply(kept, detail, saved) ? kept : view.now) : empty();
-  const tools = active.tools, read = detail?.tool_runs;
-  const liveTools = useMemo(() => Object.fromEntries(Object.entries(tools).map(([id, live]) => [id, over(live, read?.find((r) => r.id === id))])), [tools, read]);
+  const active = view.thread === thread ? (kept && !savedReply(kept, detail, saved) ? kept : view.now) : silent;
   const p = newer(savedReply(active, detail, saved) ? undefined : active.paragraph, saved);
   // Before anything came on this page, what the Hub knows of the turn.
   const known = detail?.where?.last;
-  const now = {
-    kind: (active.session ? active.kind : known?.kind) ?? "",
-    note: active.note ?? known?.text ?? detail?.asking_again ?? "",
-    heard: Math.max(active.heard ?? 0, known ? Date.parse(known.at) : 0),
+  return {
+    tools: active.tools,
+    draftId: p.id,
+    draftAt: p.id === saved.id ? saved.at ?? p.at : p.at,
+    liveDraft: p.text,
+    activity: {
+      kind: (active.session ? active.kind : known?.kind) ?? "",
+      note: active.note ?? known?.text ?? detail?.asking_again ?? "",
+      heard: Math.max(active.heard ?? 0, known ? Date.parse(known.at) : 0),
+    },
   };
-  return { draftId: p.id, draftAt: p.id === saved.id ? saved.at ?? p.at : p.at, liveDraft: p.text, liveTools, activity: now };
 }

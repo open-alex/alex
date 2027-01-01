@@ -35,6 +35,7 @@ FEATURE_FLOWS = {
     r"flow-?dialog|agent-(?:tree|fleet)|/parallel(?:_test)?[.]go|/(?:talktop|talk|chatpage)[.]tsx|/hub/(?:threads_http|origin)[.]go": {"work-flow"},
     r"/(?:usechatstream|useevents)[.]ts$": {"stream", "rereads"},
     r"/(?:usagecost[.]ts|health/(?:use|csv)[.]|kit/(?:chart|plot)[.]|(?:contextusagering|execsheet|settings/executors)[.]tsx)": {"usage", "usage-work"},
+    r"/(?:usechatstream|livetail|talk|process|runpart|doingrow|usedeskparts)[.]tsx?$": {"live-tail"},
     r"/(?:store_telemetry|usage_work|claude_usage|budget|hub/(?:rsi|budget_rsi_litestream|intake)|adapter/pi|protocol/adapter|node/(?:daemon|ask_once|outsider))(?:_test)?[.]go": {"usage", "usage-work"},
     r"/(?:hub/(?:missions_http|timeline)|store/(?:store_mission|mission_run|timeline))(?:_test)?[.]go|/(?:taskoutcome|missionreply|markdownmessage|answer|answerrow|resultrow|words|talk|tablereader)[.]tsx": {"partial-table"},
     r"/(?:chat|lib)/composer[.]tsx|/chatpage[.]tsx": {"composer", "composer-hints"},
