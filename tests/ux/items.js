@@ -63,3 +63,9 @@ export async function instruct(page, words, { send = true } = {}) {
   await expect(dialog).toHaveCount(0);
   return run;
 }
+/** 一段里的字超出多宽。清单的底色有意向两边各伸出 12px，落在这一栏的留白里，不算；看字有没有出它那一行，外面能不能横着滚。 */
+export const spill = (section) => section.evaluate((el) => {
+  const over = [...el.querySelectorAll("*")].filter((x) => x.clientWidth && getComputedStyle(x).overflowX === "visible" && x.closest(".k-rows") && !x.matches(".k-rows")).map((x) => x.scrollWidth - x.clientWidth);
+  for (let up = el.parentElement; up; up = up.parentElement) if (getComputedStyle(up).overflowX !== "visible" || up === document.documentElement) over.push(up.scrollWidth - up.clientWidth);
+  return Math.max(...over);
+});
