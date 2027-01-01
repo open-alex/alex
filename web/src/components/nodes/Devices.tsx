@@ -27,7 +27,7 @@ const any = () => true;
 export function Devices({ of: q, picked, alex, top, foot, onRemoved }: { of: UseQueryResult<NodeInfo[]>; picked?: string; alex?: VersionInfo; top: ReactNode; foot: ReactNode; onRemoved: (id: string) => void }) {
   const [, navigate] = useLocation(), qc = useQueryClient(), owner = useOwnerPage();
   const [filter, setFilter] = useState<keyof typeof IS>("all"), [label, setLabel] = useState(""), [ticked, tick] = useState<string[] | null>(null), [labelling, setLabelling] = useState<NodeInfo[]>();
-  const list = useRef<HTMLDivElement>(null), stood = useRef(""), follow = useRef<{ id: string; grip: boolean }>(undefined);
+  const list = useRef<HTMLElement>(null), stood = useRef(""), follow = useRef<{ id: string; grip: boolean }>(undefined);
   const { sorted: nodes, put } = useDeviceOrder(q.data ?? []), tidying = ticked !== null, refused = nodes.find((n) => n.Refused);
 
   // 每个标签有几台，多的在前。只有一种的分不出谁是谁，不列。
@@ -110,7 +110,7 @@ export function Devices({ of: q, picked, alex, top, foot, onRemoved }: { of: Use
             : !nodes.length ? <Empty icon={<Monitor />} title={t`尚未配对设备`} note={t`点上面的「配对设备」，把第一台接进来。`} />
             : !shown.length ? <Text block tone="soft" className="px-2 py-6 text-center">{by ? t`没有符合这两个条件的设备` : filter === "offline" ? t`没有离线的设备` : t`没有在线的设备`}</Text>
             : <Slides of={ids.join() + !!dragging} ms={210} find={() => slots(list.current!)}>
-              <div ref={list} className="relative flex flex-col" onKeyDown={onKeyDown} onPointerDown={onPointerDown} role="list" aria-label={t`设备清单`}>{rows.map(row)}</div>
+              <Stack ref={list} className="relative" onKeyDown={onKeyDown} onPointerDown={onPointerDown} role="list" aria-label={t`设备清单`}>{rows.map(row)}</Stack>
             </Slides>}
           {!!nodes.length && <Flex className="k-head mt-3 px-2">{foot}</Flex>}
         </>}
