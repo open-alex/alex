@@ -376,7 +376,7 @@ test("定时任务几种时间、选档、运行、启停、删除及刷新", as
   await page.goto("/automations");
   for (const [every, shown] of [["每隔多久", "每隔 30 分钟"], ["只跑一次", "，一次"], ["每天", "每天 09:00"]]) {
     const name = "回归-" + every;
-    await button(page, "新建定时任务").click();
+    await button(page, "新建定时任务").first().click();
     await page.getByLabel("任务名称").fill(name);
     await select(page, "什么时候跑", every);
     await select(page, "执行档位", /日常主力/);
@@ -384,16 +384,19 @@ test("定时任务几种时间、选档、运行、启停、删除及刷新", as
     await button(page, "创建").click();
     const row = page.locator('[data-trigger-row="' + name + '"]');
     await expect(row).toContainText(shown);
-    await expect(row).toContainText("档位 日常主力");
-    await button(row, "停用").click();
-    await button(row, "启用").click();
-    await expect(button(row, "停用")).toBeVisible();
+    await expect(row).toContainText("日常主力");
+    const on = row.getByRole("switch", { name: "启用 " + name });
+    await on.click();
+    await expect(on).not.toBeChecked();
+    await on.click();
+    await expect(on).toBeChecked();
     if (every === "每天") {
       await button(row, "现在跑一次").click();
       await expect(row).toContainText("已运行 1 次");
       await capture(page, "trigger");
     }
-    await button(row, "删除 " + name).click();
+    await button(row, name + "，更多操作").click();
+    await page.getByRole("menuitem", { name: "删掉", exact: true }).click();
     await button(page.getByRole("alertdialog"), "删掉").click();
     await expect(row).toHaveCount(0);
   }
@@ -466,10 +469,11 @@ test.describe("浏览器在纽约", () => {
     });
 });
 
-test("自动化页的飞书一栏能跳到渠道管理", async ({ page }) => {
+test("结果要发到飞书而飞书没接通时，新建里能跳到渠道管理", async ({ page }) => {
   await page.goto("/automations");
-  await tab(page, "飞书").click();
-  await page.getByRole("link", { name: "去「渠道」页" }).click();
+  await button(page, "新建定时任务").click();
+  await select(page, "做完后", "发到飞书私聊");
+  await page.getByRole("link", { name: "「渠道」页" }).click();
   await expect(page).toHaveURL("/channels");
 });
 
@@ -653,7 +657,7 @@ test("建完一个再建，时间从默认的每天九点开始", async ({ page 
   await page.goto("/automations");
   await button(page, "新建定时任务").click();
   await select(page, "什么时候跑", "每隔多久");
-  await page.getByLabel("隔多久").fill("15");
+  await page.getByRole("textbox", { name: "隔多久", exact: true }).fill("15");
   await page.getByPlaceholder(/到点后交给 Alex/).fill("间隔检查");
   await button(page, "创建").click();
   await expect(page.locator("[data-trigger-row]")).toContainText("每隔 15 分钟");

@@ -1,4 +1,5 @@
 import { test, expect, corner, settingsSection, searchBox, openSearch, signOut } from "./fixture.js";
+import { body, list, note, open, source } from "./knowledge.js";
 
 // Start signed out. The access token is typed into the page, so keep it out of
 // recordings.
@@ -15,23 +16,18 @@ for (const width of [390, 1440]) {
     await page.getByLabel("访问令牌").fill(token);
     await click("登录");
     await expect(page).toHaveURL(origin + "/knowledge");
-    await click("新建页面");
-    await page.getByRole("textbox", { name: "标题" }).fill("示例知识");
-    await page
-      .getByRole("textbox", { name: "知识内容" })
-      .fill("周一验证公网访问");
-    await click("保存记忆");
-    if(width===390)await click("目录");
+    await note(page, "示例知识", "周一验证公网访问");
+    await list(page);
     await expect(
       page.getByRole("button", { name: /示例知识/ }),
     ).toBeVisible();
     await page.reload();
-    if(width===390)await click("目录");
-    await page.getByRole("button", { name: /示例知识/ }).click();
+    await open(page, /示例知识/);
     await expect(
-      page.getByText("周一验证公网访问", { exact: true }),
+      body(page).getByText("周一验证公网访问", { exact: true }),
     ).toBeVisible();
-    await expect(page.getByText("维护记录", { exact: true })).toBeVisible();
+    await source(page, "日常检查");
+    await expect(page.getByRole("button", { name: "立即检查" })).toBeVisible();
     await expect(corner(page), "登录正常，顶上没有登录那一条").toHaveCount(0);
     await page.screenshot({
       path: info.outputPath("private-knowledge.png"),

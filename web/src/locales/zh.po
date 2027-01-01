@@ -74,7 +74,9 @@ msgstr "，缺：{missing}"
 #: src/components/OwnerList.tsx
 #: src/pages/health/Board.tsx
 #: src/pages/ProjectPlaces.tsx
-#: src/pages/ProjectWhere.tsx
+#: src/pages/settings/market.tsx
+#: src/pages/settings/skills.tsx
+#: src/pages/settings/system.tsx
 msgid "、"
 msgstr "、"
 
@@ -91,7 +93,7 @@ msgid "（有改动）"
 msgstr "（有改动）"
 
 #: src/components/models/ModelDefaults.tsx
-#: src/pages/DeviceSelect.tsx
+#: src/pages/NewDirectory.tsx
 msgid "（离线）"
 msgstr "（离线）"
 
@@ -103,6 +105,13 @@ msgstr "（离线）"
 #: src/pages/health/Use.tsx
 msgid "{0} · {1} token（缓存 {2}）· {3} 条记录{4}"
 msgstr "{0} · {1} token（缓存 {2}）· {3} 条记录{4}"
+
+#. placeholder {0}: seen.Project
+#. placeholder {1}: seen.Count
+#. placeholder {2}: seen.Characters
+#: src/pages/knowledge/dialogs.tsx
+msgid "{0} · {1} 条消息，共 {2} 字"
+msgstr "{0} · {1} 条消息，共 {2} 字"
 
 #. placeholder {0}: many(total(row))
 #. placeholder {1}: row.runs
@@ -120,6 +129,13 @@ msgstr "{0} · {catCount} 模型"
 msgid "{0} · {n} 项授权"
 msgstr "{0} · {n} 项授权"
 
+#. placeholder {0}: own.what
+#. placeholder {1}: own.on
+#. placeholder {2}: own.more
+#: src/pages/settings/capability.tsx
+msgid "{0} · 内置 · {1}。{2}"
+msgstr "{0} · 内置 · {1}。{2}"
+
 #. placeholder {0}: labels[i]
 #. placeholder {1}: format(tops[i]!)
 #: src/components/kit/plot.tsx
@@ -136,18 +152,6 @@ msgstr "{0} · 已唤醒 {1} 次"
 #: src/components/WaitContext.tsx
 msgid "{0} · 已按新指令接手，原条件没有触发"
 msgstr "{0} · 已按新指令接手，原条件没有触发"
-
-#. placeholder {0}: data.meter.day || t`还没检查过`
-#. placeholder {1}: data.meter.used
-#. placeholder {2}: data.meter.pending
-#: src/pages/KnowledgePatrol.tsx
-msgid "{0} · 已用 {1} 次 · 待处理 {2} 条"
-msgstr "{0} · 已用 {1} 次 · 待处理 {2} 条"
-
-#. placeholder {0}: d.title
-#: src/pages/KnowledgePatrol.tsx
-msgid "{0} · 查看来源"
-msgstr "{0} · 查看来源"
 
 #. placeholder {0}: ask.by
 #. placeholder {1}: ask.group
@@ -242,10 +246,10 @@ msgstr "{0} 个项目共享"
 msgid "{0} 仍无进展就问你"
 msgstr "{0} 仍无进展就问你"
 
-#. placeholder {0}: data.waiting
-#: src/pages/KnowledgePatrol.tsx
-msgid "{0} 件办完的事等着写"
-msgstr "{0} 件办完的事等着写"
+#. placeholder {0}: v.waiting
+#: src/pages/knowledge/Sources.tsx
+msgid "{0} 件"
+msgstr "{0} 件"
 
 #. placeholder {0}: Math.floor(seconds / 60)
 #. placeholder {1}: seconds % 60
@@ -375,7 +379,7 @@ msgstr "{0} 报的累计用量变小过 {1} 次，已从能对上的那次接着
 
 #. placeholder {0}: new Date(n.receipt.at).toLocaleString(locale)
 #. placeholder {1}: n.receipt.harness
-#. placeholder {2}: n.receipt.names.join("、") || t`无自定义技能`
+#. placeholder {2}: n.receipt.names.join(t`、`) || t`无自定义技能`
 #: src/pages/settings/skills.tsx
 msgid "{0} 放好 · {1} · {2}"
 msgstr "{0} 放好 · {1} · {2}"
@@ -394,16 +398,15 @@ msgstr "{0} 条"
 msgid "{0} 条对话"
 msgstr "{0} 条对话"
 
+#. placeholder {0}: s.threads.length
+#: src/pages/projects/Suggest.tsx
+msgid "{0} 条对话像是同一个项目"
+msgstr "{0} 条对话像是同一个项目"
+
 #. placeholder {0}: f.mute
 #: src/components/shell/filed.ts
 msgid "{0} 条没判断出来，留在原处"
 msgstr "{0} 条没判断出来，留在原处"
-
-#. placeholder {0}: preview.Count
-#. placeholder {1}: preview.Characters
-#: src/pages/ConversationKnowledge.tsx
-msgid "{0} 条消息，共 {1} 字"
-msgstr "{0} 条消息，共 {1} 字"
 
 #. placeholder {0}: u.runs.toLocaleString(locale)
 #: src/pages/health/Use.tsx
@@ -500,10 +503,15 @@ msgstr "{0} 私聊机器人，账号 <0>{1}</0>"
 msgid "{0} 秒"
 msgstr "{0} 秒"
 
-#. placeholder {0}: conflicts.length
-#: src/pages/KnowledgePatrol.tsx
-msgid "{0} 组待核实"
-msgstr "{0} 组待核实"
+#. placeholder {0}: clockTime(d.updated)
+#: src/pages/knowledge/Wishes.tsx
+msgid "{0} 记的"
+msgstr "{0} 记的"
+
+#. placeholder {0}: clockTime(d.updated)
+#: src/pages/knowledge/Wishes.tsx
+msgid "{0} 记的，现在用这条"
+msgstr "{0} 记的，现在用这条"
 
 #. placeholder {0}: time(a.trace! * 60)
 #: src/pages/health/Board.tsx
@@ -669,6 +677,10 @@ msgstr "{answered} 次"
 msgid "{answered} 次 · {0} token"
 msgstr "{answered} 次 · {0} token"
 
+#: src/pages/knowledge/Sources.tsx
+msgid "{archived} 条"
+msgstr "{archived} 条"
+
 #: src/pages/settings/profile.tsx
 msgid "{at} 以前"
 msgstr "{at} 以前"
@@ -806,6 +818,10 @@ msgstr "{from} 00:00 至 {through}，按 Hub 当地时间"
 msgid "{granted} 个已授权"
 msgstr "{granted} 个已授权"
 
+#: src/pages/knowledge/Sources.tsx
+msgid "{groups} 组待核实"
+msgstr "{groups} 组待核实"
+
 #: src/components/nodes/PairNodeDialog.tsx
 msgid "{host} (局域网)"
 msgstr "{host} (局域网)"
@@ -856,6 +872,10 @@ msgstr "{n} 个服务等你同意"
 msgid "{n} 个资源文件"
 msgstr "{n} 个资源文件"
 
+#: src/pages/ProjectsPage.tsx
+msgid "{n} 件要处理"
+msgstr "{n} 件要处理"
+
 #: src/review/main.tsx
 msgid "{n} 天"
 msgstr "{n} 天"
@@ -863,6 +883,10 @@ msgstr "{n} 天"
 #: src/components/shell/Tree.tsx
 msgid "{n} 条"
 msgstr "{n} 条"
+
+#: src/pages/knowledge/Sources.tsx
+msgid "{n} 次"
+msgstr "{n} 次"
 
 #: src/components/shell/Nav.tsx
 #: src/pages/settings/look.tsx
@@ -874,11 +898,11 @@ msgstr "{name} 上移"
 msgid "{name} 下移"
 msgstr "{name} 下移"
 
-#: src/pages/ProjectCheck.tsx
+#: src/pages/projects/Setup.tsx
 msgid "{name} 不在线，连上以后才能改。"
 msgstr "{name} 不在线，连上以后才能改。"
 
-#: src/pages/ProjectCheck.tsx
+#: src/pages/projects/Setup.tsx
 msgid "{name} 只登记了这一种检查。要填自己的命令，把那台设备 workspace-grant.json 里的 verification 改成 command，再重启那台设备上的 Alex。"
 msgstr "{name} 只登记了这一种检查。要填自己的命令，把那台设备 workspace-grant.json 里的 verification 改成 command，再重启那台设备上的 Alex。"
 
@@ -891,7 +915,7 @@ msgstr "{name} 无法应用"
 msgid "{name} 无法应用 · {0}"
 msgstr "{name} 无法应用 · {0}"
 
-#: src/pages/ProjectCheck.tsx
+#: src/pages/projects/Setup.tsx
 msgid "{name} 没有登记这个目录，不能自动检查。登记写在那台设备的 workspace-grant.json 里，会同时限定 Alex 在那台设备上能用哪些目录。"
 msgstr "{name} 没有登记这个目录，不能自动检查。登记写在那台设备的 workspace-grant.json 里，会同时限定 Alex 在那台设备上能用哪些目录。"
 
@@ -1006,10 +1030,6 @@ msgstr "{refused} 次不允许"
 msgid "{restored} 个定时任务是从备份恢复的，先停着"
 msgstr "{restored} 个定时任务是从备份恢复的，先停着"
 
-#: src/pages/ConversationKnowledge.tsx
-msgid "{review} 条待确认"
-msgstr "{review} 条待确认"
-
 #: src/components/models/ClassifierPanel.tsx
 msgid "{score}，停任务前先问你"
 msgstr "{score}，停任务前先问你"
@@ -1027,6 +1047,10 @@ msgstr "{seconds} 秒"
 #: src/pages/settings/extensions.tsx
 msgid "{seen} 的表达式"
 msgstr "{seen} 的表达式"
+
+#: src/pages/ProjectsPage.tsx
+msgid "{some} 件事"
+msgstr "{some} 件事"
 
 #. placeholder {0}: rows.filter(Boolean).length
 #: src/pages/health/Board.tsx
@@ -1148,11 +1172,11 @@ msgstr "「{0}」不再列在这里"
 msgid "「{0}」哪里不对，直接说"
 msgstr "「{0}」哪里不对，直接说"
 
-#. placeholder {0}: saved.name
-#. placeholder {1}: saved.home
-#: src/pages/ProjectSpares.tsx
-msgid "「{0}」在 {1} 上。选中的设备会留一份代码。"
-msgstr "「{0}」在 {1} 上。选中的设备会留一份代码。"
+#. placeholder {0}: now.name
+#. placeholder {1}: now.home
+#: src/pages/projects/Place.tsx
+msgid "「{0}」在 {1} 上"
+msgstr "「{0}」在 {1} 上"
 
 #. placeholder {0}: regResult?.display_name || t`Alex 助理`
 #: src/pages/ChannelsPage.tsx
@@ -1160,7 +1184,7 @@ msgid "「{0}」已创建并接入"
 msgstr "「{0}」已创建并接入"
 
 #. placeholder {0}: project.name
-#. placeholder {1}: to.name
+#. placeholder {1}: into!.name
 #: src/components/MergeProject.tsx
 msgid "「{0}」并进「{1}」了"
 msgstr "「{0}」并进「{1}」了"
@@ -1169,11 +1193,6 @@ msgstr "「{0}」并进「{1}」了"
 #: src/components/nodes/DeviceSessions.tsx
 msgid "「{0}」归到哪个项目"
 msgstr "「{0}」归到哪个项目"
-
-#. placeholder {0}: project.name
-#: src/components/MergeProject.tsx
-msgid "「{0}」的名称、说明和颜色不保留。合并以后不能一键拆开。"
-msgstr "「{0}」的名称、说明和颜色不保留。合并以后不能一键拆开。"
 
 #. placeholder {0}: g.name
 #: src/components/shell/Tree.tsx
@@ -1184,11 +1203,6 @@ msgstr "「{0}」的更多操作"
 #: src/components/shell/useProjectTalk.ts
 msgid "「{0}」的目录现在都连不上，这条先不带目录。"
 msgstr "「{0}」的目录现在都连不上，这条先不带目录。"
-
-#. placeholder {0}: project.name
-#: src/components/MergeProject.tsx
-msgid "「{0}」的自动检查会停，还没提交的改动留在目录里。"
-msgstr "「{0}」的自动检查会停，还没提交的改动留在目录里。"
 
 #. placeholder {0}: pending.name
 #: src/components/nodes/PendingPairLine.tsx
@@ -1207,6 +1221,16 @@ msgstr "「{0}」认下来了，正在等它连上"
 msgid "「{0}」里的「{1}」要改：{2}"
 msgstr "「{0}」里的「{1}」要改：{2}"
 
+#. placeholder {0}: p.Project
+#: src/pages/knowledge/records.ts
+msgid "「{0}」里的对话"
+msgstr "「{0}」里的对话"
+
+#. placeholder {0}: p.Project
+#: src/pages/knowledge/Wishes.tsx
+msgid "「{0}」里的相关对话都会带上这一条。"
+msgstr "「{0}」里的相关对话都会带上这一条。"
+
 #: src/components/shell/Tree.tsx
 msgid "「{name}」的更多操作"
 msgstr "「{name}」的更多操作"
@@ -1222,6 +1246,14 @@ msgstr "「{node}」现在不在线，连上后才能在网页里打开。"
 #: src/components/chat/TakeOver.tsx
 msgid "「{node}」限定了工作目录，没有开放网页终端。"
 msgstr "「{node}」限定了工作目录，没有开放网页终端。"
+
+#: src/pages/projects/Place.tsx
+msgid "「{project}」不再关联这个仓库，在各台设备上的目录一起移除。"
+msgstr "「{project}」不再关联这个仓库，在各台设备上的目录一起移除。"
+
+#: src/pages/projects/Place.tsx
+msgid "「{project}」不再在这里做事。"
+msgstr "「{project}」不再在这里做事。"
 
 #: src/components/OwnerAsk.tsx
 msgid "「{there}」刚才已经交到了，没有再说一遍。"
@@ -1285,7 +1317,7 @@ msgstr "# 2. 确认无误后再执行（仅透传只读引导令牌）"
 msgid "# 在已有同系统同架构{label}的 Alex 主机上执行："
 msgstr "# 在已有同系统同架构{label}的 Alex 主机上执行："
 
-#: src/pages/KnowledgePage.tsx
+#: src/pages/knowledge/dialogs.tsx
 msgid "## 发布前\n"
 "\n"
 "- 完成回归测试\n"
@@ -1331,6 +1363,10 @@ msgstr "0 表示不限额"
 msgid "14 天没有新记录，含你让 Alex 先记下的"
 msgstr "14 天没有新记录，含你让 Alex 先记下的"
 
+#: src/pages/knowledge/Library.tsx
+msgid "24 小时内能恢复，之后自动清掉"
+msgstr "24 小时内能恢复，之后自动清掉"
+
 #: src/pages/settings/LookSample.tsx
 msgid "25 项通过，没有失败"
 msgstr "25 项通过，没有失败"
@@ -1366,14 +1402,6 @@ msgstr "Alex 助理"
 #: src/pages/health/Board.tsx
 msgid "Alex 在这台"
 msgstr "Alex 在这台"
-
-#: src/pages/ProjectCheck.tsx
-msgid "Alex 在项目目录里改完文件后，另拿一份干净的副本跑一遍检查，不通过就接着修。"
-msgstr "Alex 在项目目录里改完文件后，另拿一份干净的副本跑一遍检查，不通过就接着修。"
-
-#: src/pages/KnowledgePage.tsx
-msgid "Alex 想把这一条设为可对外。同意以后，群里的同事问到时，它可以拿这段内容回答。现在只有你查得到。"
-msgstr "Alex 想把这一条设为可对外。同意以后，群里的同事问到时，它可以拿这段内容回答。现在只有你查得到。"
 
 #. placeholder {0}: now.name
 #: src/components/topics/TopicMenu.tsx
@@ -1413,17 +1441,13 @@ msgstr "Alex 的名字和头像"
 msgid "Alex 自己"
 msgstr "Alex 自己"
 
-#: src/pages/ProjectForm.tsx
-msgid "Alex 靠它把相关的对话归进来。"
-msgstr "Alex 靠它把相关的对话归进来。"
+#: src/pages/projects/Setup.tsx
+msgid "Alex 靠说明把相关的对话归进来"
+msgstr "Alex 靠说明把相关的对话归进来"
 
 #: src/pages/ChannelsPage.tsx
 msgid "Alex 飞书机器人"
 msgstr "Alex 飞书机器人"
-
-#: src/pages/KnowledgePage.tsx
-msgid "Alex 马上不再用它，下一轮也不带着旧内容。旧版本一起忘记。原对话记录保留，24 小时内可以撤销，之后自动清掉。"
-msgstr "Alex 马上不再用它，下一轮也不带着旧内容。旧版本一起忘记。原对话记录保留，24 小时内可以撤销，之后自动清掉。"
 
 #: src/components/home/Reply.tsx
 msgid "Alex，{at}"
@@ -1450,6 +1474,10 @@ msgstr "CLI 默认"
 #: src/components/models/TierSheet.tsx
 msgid "CLI 默认: {0}"
 msgstr "CLI 默认: {0}"
+
+#: src/pages/settings/capability.tsx
+msgid "Codex、Claude Code"
+msgstr "Codex、Claude Code"
 
 #: src/components/ProjectDirectoryBrowser.tsx
 msgid "Git 仓库"
@@ -1591,10 +1619,6 @@ msgstr "一共能同时做 {0} 件，正在做 {1} 件"
 msgid "一分钟内没等到设备重新连上"
 msgstr "一分钟内没等到设备重新连上"
 
-#: src/pages/ConversationKnowledge.tsx
-msgid "一并忘记关联版本，原对话保留。"
-msgstr "一并忘记关联版本，原对话保留。"
-
 #: src/pages/PrivateNoticesSwitch.tsx
 msgid "一批任务的处理结果"
 msgstr "一批任务的处理结果"
@@ -1618,6 +1642,10 @@ msgstr "一行更新"
 #: src/pages/ChannelsPage.tsx
 msgid "一键扫码接入"
 msgstr "一键扫码接入"
+
+#: src/pages/knowledge/Wishes.tsx
+msgid "七天后再问你"
+msgstr "七天后再问你"
 
 #: src/lib/schedule.ts
 msgid "三"
@@ -1683,8 +1711,10 @@ msgstr "上传中…"
 msgid "上传失败"
 msgstr "上传失败"
 
+#. placeholder {0}: clockTime(last.at)
 #. placeholder {0}: formatDayTime(last.at, now)
 #: src/pages/AutomationsPage.tsx
+#: src/pages/knowledge/Sources.tsx
 msgid "上次 {0}"
 msgstr "上次 {0}"
 
@@ -1705,7 +1735,7 @@ msgstr "上次同步 {0}"
 msgid "上次告警"
 msgstr "上次告警"
 
-#: src/pages/ConversationKnowledge.tsx
+#: src/pages/knowledge/Library.tsx
 msgid "上次引用"
 msgstr "上次引用"
 
@@ -1727,6 +1757,10 @@ msgstr "上次检查 {0} · 新增 {1} 个"
 #: src/components/nodes/NodeVersion.tsx
 msgid "上次没有重启成"
 msgstr "上次没有重启成"
+
+#: src/pages/knowledge/Sources.tsx
+msgid "上次没检查完"
+msgstr "上次没检查完"
 
 #: src/lib/workStatus.ts
 msgid "上次独立检查未通过。请核对修复结果和最新验收记录。"
@@ -1803,10 +1837,6 @@ msgstr "下一轮起不再带它，已有对话记录保留。"
 #: src/components/ProjectDirectoryBrowser.tsx
 msgid "下一页"
 msgstr "下一页"
-
-#: src/pages/KnowledgePatrol.tsx
-msgid "下列同名记忆内容不同，现在以最新的一条为准。请核对后纠正或忘记旧记录，再检查一次。"
-msgstr "下列同名记忆内容不同，现在以最新的一条为准。请核对后纠正或忘记旧记录，再检查一次。"
 
 #: src/components/chat/chatUtils.ts
 msgid "下发事项指令"
@@ -1940,10 +1970,6 @@ msgstr "不到 1 秒"
 msgid "不发了"
 msgstr "不发了"
 
-#: src/pages/KnowledgePage.tsx
-msgid "不可撤销。这一条和它的旧版本都会清掉，之后也搜不到。原对话和已有备份里可能还有。"
-msgstr "不可撤销。这一条和它的旧版本都会清掉，之后也搜不到。原对话和已有备份里可能还有。"
-
 #: src/components/models/modelUtils.ts
 #: src/pages/health/model.ts
 msgid "不可用"
@@ -1957,7 +1983,7 @@ msgstr "不回"
 msgid "不回了"
 msgstr "不回了"
 
-#: src/pages/ProjectSpares.tsx
+#: src/pages/projects/Place.tsx
 msgid "不在线"
 msgstr "不在线"
 
@@ -1981,6 +2007,10 @@ msgstr "不归项目"
 #: src/components/TriggerDrawer.tsx
 msgid "不指定"
 msgstr "不指定"
+
+#: src/pages/projects/Setup.tsx
+msgid "不提交，改动留在目录里。"
+msgstr "不提交，改动留在目录里。"
 
 #: src/components/models/ModelDefaults.tsx
 msgid "不支持"
@@ -2054,6 +2084,14 @@ msgstr "不绑定目录"
 msgid "不能中途问你，碰到要批准的步骤按它自己的规则处理。"
 msgstr "不能中途问你，碰到要批准的步骤按它自己的规则处理。"
 
+#: src/pages/projects/Place.tsx
+msgid "不能接"
+msgstr "不能接"
+
+#: src/pages/knowledge/dialogs.tsx
+msgid "不能撤销。这一条和旧版本都会清掉，之后也搜不到。原对话和已有备份里可能还有。"
+msgstr "不能撤销。这一条和旧版本都会清掉，之后也搜不到。原对话和已有备份里可能还有。"
+
 #: src/components/Products.tsx
 #: src/components/results/ResultDetail.tsx
 #: src/components/results/ResultRow.tsx
@@ -2063,6 +2101,10 @@ msgstr "不要了"
 #: src/pages/ProfileEditor.tsx
 msgid "不讲"
 msgstr "不讲"
+
+#: src/pages/knowledge/Sources.tsx
+msgid "不识别"
+msgstr "不识别"
 
 #: src/pages/health/Patrol.tsx
 msgid "不调用模型"
@@ -2102,9 +2144,13 @@ msgstr "个人档案"
 msgid "个人档案共用已关闭。可以在这里查阅记录，不会自动带入对话。"
 msgstr "个人档案共用已关闭。可以在这里查阅记录，不会自动带入对话。"
 
-#: src/pages/ConversationKnowledge.tsx
-msgid "个人档案已关闭"
-msgstr "个人档案已关闭"
+#: src/pages/knowledge/dialogs.tsx
+msgid "个人档案关着，打开「对我生效」才能提取。"
+msgstr "个人档案关着，打开「对我生效」才能提取。"
+
+#: src/pages/knowledge/Sources.tsx
+msgid "个人档案关着，没在提取"
+msgstr "个人档案关着，没在提取"
 
 #: src/components/chat/FlowDialog.tsx
 msgid "个人画像"
@@ -2153,10 +2199,6 @@ msgstr "中断"
 #: src/pages/health/Use.tsx
 msgid "中断 {0}"
 msgstr "中断 {0}"
-
-#: src/pages/ProjectsPage.tsx
-msgid "临时对话和独立事项无需选择项目。"
-msgstr "临时对话和独立事项无需选择项目。"
 
 #: src/components/home/SaidRow.tsx
 msgid "为什么到这里"
@@ -2262,14 +2304,14 @@ msgstr "事件"
 msgid "事件映射"
 msgstr "事件映射"
 
-#: src/pages/ConversationKnowledge.tsx
+#: src/pages/knowledge/records.ts
 msgid "事实"
 msgstr "事实"
 
 #: src/components/shell/pages.ts
 #: src/pages/health/Use.tsx
 #: src/pages/MissionsPage.tsx
-#: src/pages/ProjectsPage.tsx
+#: src/pages/projects/Work.tsx
 #: src/pages/ResultsPage.tsx
 msgid "事项"
 msgstr "事项"
@@ -2291,13 +2333,13 @@ msgstr "事项加载失败，请检查链接或选择其他事项。"
 msgid "事项名称"
 msgstr "事项名称"
 
+#: src/pages/ProjectsPage.tsx
+msgid "事项和对话"
+msgstr "事项和对话"
+
 #: src/pages/MissionsPage.tsx
 msgid "事项已结束"
 msgstr "事项已结束"
-
-#: src/pages/KnowledgePage.tsx
-msgid "事项归档"
-msgstr "事项归档"
 
 #: src/components/MissionActions.tsx
 msgid "事项标题"
@@ -2317,10 +2359,6 @@ msgstr "事项等我确认完成"
 #: src/components/OwnerList.tsx
 msgid "事项详情"
 msgstr "事项详情"
-
-#: src/pages/DeleteProject.tsx
-msgid "事项都留着，不再属于哪个项目。建项目时自动带的「启动」事项没用过的话，一起删掉。"
-msgstr "事项都留着，不再属于哪个项目。建项目时自动带的「启动」事项没用过的话，一起删掉。"
 
 #: src/lib/schedule.ts
 msgid "二"
@@ -2444,14 +2482,6 @@ msgstr "仅本人和当前对话的 Agent 可见"
 msgid "仅本人和获授权的网页 Agent 可读"
 msgstr "仅本人和获授权的网页 Agent 可读"
 
-#: src/pages/PersonalFeishu.tsx
-msgid "仅本人和获授权的网页 Agent 可读。来源撤回、修改或过期后，同步到的变更会让关联知识失效。"
-msgstr "仅本人和获授权的网页 Agent 可读。来源撤回、修改或过期后，同步到的变更会让关联知识失效。"
-
-#: src/pages/ConversationKnowledge.tsx
-msgid "仅本话题"
-msgstr "仅本话题"
-
 #: src/pages/settings/capability.tsx
 msgid "仅查看"
 msgstr "仅查看"
@@ -2481,7 +2511,6 @@ msgid "仅资料关联"
 msgstr "仅资料关联"
 
 #: src/pages/ProjectPlaces.tsx
-#: src/pages/ProjectWhere.tsx
 msgid "仅资料关联，还不能在那里做"
 msgstr "仅资料关联，还不能在那里做"
 
@@ -2513,16 +2542,20 @@ msgid "今天有新的话涉及先前的决定，原决定仍在生效"
 msgstr "今天有新的话涉及先前的决定，原决定仍在生效"
 
 #. placeholder {0}: v.Calls
-#. placeholder {1}: v.Tokens
-#. placeholder {2}: v.Done
-#. placeholder {3}: v.Excluded
-#. placeholder {4}: v.Pending
-#. placeholder {5}: v.Failed
-#: src/pages/ConversationKnowledge.tsx
-msgid "今日调用 {0} 次，累计 {1} token。已处理 {2} 条，已排除 {3} 条，待处理 {4} 条，其中 {5} 条将重试。"
-msgstr "今日调用 {0} 次，累计 {1} token。已处理 {2} 条，已排除 {3} 条，待处理 {4} 条，其中 {5} 条将重试。"
+#. placeholder {1}: v.Limit
+#: src/pages/knowledge/Sources.tsx
+msgid "今天用了 {0} 次，上限 {1}"
+msgstr "今天用了 {0} 次，上限 {1}"
 
-#: src/pages/KnowledgePage.tsx
+#. placeholder {0}: meter.used
+#. placeholder {1}: meter.pending
+#. placeholder {2}: meter.input
+#. placeholder {3}: meter.output
+#: src/pages/knowledge/Sources.tsx
+msgid "今天用了 {0} 次，还有 {1} 条没看。读了 {2} token，写了 {3} token，都在本机，不花钱。"
+msgstr "今天用了 {0} 次，还有 {1} 条没看。读了 {2} token，写了 {3} token，都在本机，不花钱。"
+
+#: src/pages/knowledge/Wishes.tsx
 msgid "仍是私密，只有你查得到"
 msgstr "仍是私密，只有你查得到"
 
@@ -2591,9 +2624,14 @@ msgstr "从原话添加"
 msgid "从另一条对话分出来问的，关掉就收起来"
 msgstr "从另一条对话分出来问的，关掉就收起来"
 
-#: src/pages/ProjectSpares.tsx
+#: src/pages/projects/Place.tsx
 msgid "从哪个分支开始"
 msgstr "从哪个分支开始"
+
+#: src/pages/knowledge/Library.tsx
+#: src/pages/ProjectForm.tsx
+msgid "从哪来"
+msgstr "从哪来"
 
 #: src/pages/settings/skills.tsx
 msgid "从哪里来"
@@ -2611,13 +2649,28 @@ msgstr "从域名登录着，就是你本人"
 msgid "从对话中关联"
 msgstr "从对话中关联"
 
-#: src/pages/ConversationKnowledge.tsx
+#: src/pages/knowledge/dialogs.tsx
+msgid "从对话和成果里写成的每一条，采用的、忽略的都在。"
+msgstr "从对话和成果里写成的每一条，采用的、忽略的都在。"
+
+#: src/pages/knowledge/Library.tsx
+#: src/pages/knowledge/records.ts
+#: src/pages/knowledge/Sources.tsx
 msgid "从对话提取"
 msgstr "从对话提取"
+
+#: src/pages/knowledge/Wishes.tsx
+msgid "从对话里提取的、要给别人看的、说法对不上的，都会先在这里问你。"
+msgstr "从对话里提取的、要给别人看的、说法对不上的，都会先在这里问你。"
 
 #: src/components/nodes/PairNodeDialog.tsx
 msgid "从已有主机拷贝"
 msgstr "从已有主机拷贝"
+
+#: src/pages/knowledge/Library.tsx
+#: src/pages/knowledge/records.ts
+msgid "从成果提取"
+msgstr "从成果提取"
 
 #: src/components/OwnerAsk.tsx
 msgid "从现在开始计算。期间如果条件满足，会自动继续。"
@@ -2625,12 +2678,13 @@ msgstr "从现在开始计算。期间如果条件满足，会自动继续。"
 
 #: src/components/nodes/RepositoryImport.tsx
 #: src/pages/NodesPage.tsx
+#: src/pages/ProjectsPage.tsx
 msgid "从目录批量建项目"
 msgstr "从目录批量建项目"
 
-#: src/pages/ProjectSessions.tsx
-msgid "从设备上导入的，点开看内容、改归类，不能在这里接着聊。"
-msgstr "从设备上导入的，点开看内容、改归类，不能在这里接着聊。"
+#: src/pages/projects/Work.tsx
+msgid "从设备上导入的，只能看"
+msgstr "从设备上导入的，只能看"
 
 #: src/pages/settings/skills.tsx
 #: src/pages/SettingsPage.tsx
@@ -2662,16 +2716,15 @@ msgstr "从连接后开始同步，已归档的内容进入 Hub 的加密存储�
 msgid "仓库"
 msgstr "仓库"
 
+#: src/pages/ProjectsPage.tsx
+msgid "仓库与目录"
+msgstr "仓库与目录"
+
 #: src/components/nodes/RepositoryView.tsx
 msgid "仓库分组"
 msgstr "仓库分组"
 
-#. placeholder {0}: g?.Name ?? r.name ?? name
-#: src/pages/ProjectPlaces.tsx
-msgid "仓库别名 {0}"
-msgstr "仓库别名 {0}"
-
-#: src/pages/ProjectSpares.tsx
+#: src/pages/projects/Place.tsx
 msgid "仓库的默认分支"
 msgstr "仓库的默认分支"
 
@@ -2684,7 +2737,7 @@ msgstr "代码"
 msgid "代码和命令输出"
 msgstr "代码和命令输出"
 
-#: src/pages/ProjectSpares.tsx
+#: src/pages/projects/Place.tsx
 msgid "代码备好了"
 msgstr "代码备好了"
 
@@ -2697,6 +2750,10 @@ msgstr "代码字体"
 #: src/components/chat/WorktreeDrawer.tsx
 msgid "代码改动"
 msgstr "代码改动"
+
+#: src/pages/projects/Place.tsx
+msgid "代码本来就在这里"
+msgstr "代码本来就在这里"
 
 #: src/pages/ProfileEditor.tsx
 msgid "代码细节"
@@ -2715,6 +2772,10 @@ msgstr "以前的版本"
 #: src/pages/AutomationsPage.tsx
 msgid "以后不再运行。它跑过的对话都还在。"
 msgstr "以后不再运行。它跑过的对话都还在。"
+
+#: src/pages/projects/Place.tsx
+msgid "以后默认在「{name}」里做"
+msgstr "以后默认在「{name}」里做"
 
 #: src/components/OwnerAsk.tsx
 msgid "以机器人的名义发在他那句下面。你定的不再检查，只拦密钥和口令。"
@@ -2795,6 +2856,10 @@ msgstr "会在那边重新说一遍，因它在这里开始的事会停下。"
 msgid "会带上什么"
 msgstr "会带上什么"
 
+#: src/pages/projects/Suggest.tsx
+msgid "会归进来的对话"
+msgstr "会归进来的对话"
+
 #: src/components/nodes/PairNodeDialog.tsx
 msgid "会接着用它原来的记录，以前给它的凭据作废"
 msgstr "会接着用它原来的记录，以前给它的凭据作废"
@@ -2815,9 +2880,17 @@ msgstr "会改东西，群里不能用"
 msgid "会没了：{l}"
 msgstr "会没了：{l}"
 
+#: src/pages/knowledge/Wishes.tsx
+msgid "会给出去的内容"
+msgstr "会给出去的内容"
+
 #: src/components/nodes/PairNodeDialog.tsx
 msgid "会装成后台服务，关掉终端也照常运行。在同一台设备上可以重复运行。"
 msgstr "会装成后台服务，关掉终端也照常运行。在同一台设备上可以重复运行。"
+
+#: src/pages/knowledge/Wishes.tsx
+msgid "会记下的内容"
+msgstr "会记下的内容"
 
 #: src/components/chat/MentionList.tsx
 #: src/components/nodes/RepositoryView.tsx
@@ -3000,9 +3073,17 @@ msgstr "你明说过"
 msgid "你是 Alex，协助用户把事情办成。先给结论和依据，核实执行结果，说明尚未验证的部分。遇到错误前提要指出原因。涉及删除、花费或对外发送时先确认授权。"
 msgstr "你是 Alex，协助用户把事情办成。先给结论和依据，核实执行结果，说明尚未验证的部分。遇到错误前提要指出原因。涉及删除、花费或对外发送时先确认授权。"
 
+#: src/pages/knowledge/Wishes.tsx
+msgid "你是这么说的"
+msgstr "你是这么说的"
+
 #: src/pages/settings/system.tsx
 msgid "你本人"
 msgstr "你本人"
+
+#: src/pages/knowledge/Sources.tsx
+msgid "你核对过原文、收录下来的飞书内容。原文撤回、修改或过期以后，这里的也会失效。"
+msgstr "你核对过原文、收录下来的飞书内容。原文撤回、修改或过期以后，这里的也会失效。"
 
 #: src/lib/routes.ts
 msgid "你没发"
@@ -3019,6 +3100,10 @@ msgstr "你没批准，没有执行"
 #: src/components/OwnerList.tsx
 msgid "你登录用的邮箱"
 msgstr "你登录用的邮箱"
+
+#: src/pages/knowledge/Library.tsx
+msgid "你的所有 Agent 都查得到"
+msgstr "你的所有 Agent 都查得到"
 
 #: src/components/chat/WorktreeDrawer.tsx
 msgid "你的目录里也改了同一处，会换成这条对话处理好的版本："
@@ -3074,9 +3159,23 @@ msgstr "你离开的 {0}：{counts}"
 msgid "你自己的 Alex 不在这里：称呼和沟通偏好在<0>设置</0>里写，它的飞书机器人在<1>渠道</1>里连。"
 msgstr "你自己的 Alex 不在这里：称呼和沟通偏好在<0>设置</0>里写，它的飞书机器人在<1>渠道</1>里连。"
 
+#: src/pages/knowledge/Wishes.tsx
+msgid "你自己的对话，和 Alex 所在的群"
+msgstr "你自己的对话，和 Alex 所在的群"
+
+#: src/pages/knowledge/Wishes.tsx
+msgid "你自己的对话都会带上这一条。"
+msgstr "你自己的对话都会带上这一条。"
+
 #: src/pages/settings/extensions.tsx
 msgid "你自己的对话里生效，网页和飞书私聊都算。独立进程限时 2 秒。仅处理指定文本，不能联网、读写文件或代替审批。"
 msgstr "你自己的对话里生效，网页和飞书私聊都算。独立进程限时 2 秒。仅处理指定文本，不能联网、读写文件或代替审批。"
+
+#: src/pages/knowledge/Library.tsx
+#: src/pages/knowledge/records.ts
+#: src/pages/knowledge/Wishes.tsx
+msgid "你自己的所有对话"
+msgstr "你自己的所有对话"
 
 #: src/components/models/modelUtils.ts
 msgid "你许可了「完全放开」：选这一档时，它不受目录限制。"
@@ -3147,7 +3246,7 @@ msgstr "使用范围"
 msgid "例如 main 或 origin/main"
 msgstr "例如 main 或 origin/main"
 
-#: src/pages/ProjectCheck.tsx
+#: src/pages/projects/Setup.tsx
 msgid "例如 npm ci && npm test"
 msgstr "例如 npm ci && npm test"
 
@@ -3158,10 +3257,6 @@ msgstr "例如，个人学习"
 #: src/pages/settings/assistant.tsx
 msgid "例如，使用中文。交付时列出验证证据和未完成项。"
 msgstr "例如，使用中文。交付时列出验证证据和未完成项。"
-
-#: src/pages/ProjectsPage.tsx
-msgid "例如，创建「Alex」，把跨设备测试和版本发布放在一起。每个事项都能找到原对话，也可以为不同设备指定工作目录。"
-msgstr "例如，创建「Alex」，把跨设备测试和版本发布放在一起。每个事项都能找到原对话，也可以为不同设备指定工作目录。"
 
 #: src/pages/MissionsPage.tsx
 msgid "例如，复测上次失败的一步，给出结果和证据。"
@@ -3187,6 +3282,10 @@ msgstr "例如：Mac mini 或 devbox-gpu"
 msgid "例如：mbp、笔记本"
 msgstr "例如：mbp、笔记本"
 
+#: src/pages/knowledge/dialogs.tsx
+msgid "例如：发布前要核对版本号"
+msgstr "例如：发布前要核对版本号"
+
 #: src/components/models/TierSheet.tsx
 msgid "例如：日常主力"
 msgstr "例如：日常主力"
@@ -3200,10 +3299,6 @@ msgstr "例如：每日工程晨报"
 msgid "依据"
 msgstr "依据"
 
-#: src/pages/ConversationKnowledge.tsx
-msgid "依据的原话"
-msgstr "依据的原话"
-
 #: src/pages/AutomationsPage.tsx
 msgid "便宜快速"
 msgstr "便宜快速"
@@ -3215,8 +3310,9 @@ msgstr "便宜快速"
 #: src/components/results/ResultDetail.tsx
 #: src/components/TriggerDrawer.tsx
 #: src/pages/health/Use.tsx
+#: src/pages/knowledge/dialogs.tsx
 #: src/pages/ProfileEditor.tsx
-#: src/pages/ProjectSpares.tsx
+#: src/pages/projects/Place.tsx
 msgid "保存"
 msgstr "保存"
 
@@ -3233,6 +3329,10 @@ msgstr "保存以后，在这里扫码建机器人。"
 #: src/pages/ProfileEditor.tsx
 msgid "保存以后和「{0}」用同一份，改哪边两边都变。"
 msgstr "保存以后和「{0}」用同一份，改哪边两边都变。"
+
+#: src/pages/knowledge/dialogs.tsx
+msgid "保存以后就按改过的采用。"
+msgstr "保存以后就按改过的采用。"
 
 #: src/components/models/ModelDefaults.tsx
 msgid "保存例外"
@@ -3256,6 +3356,7 @@ msgid "保存并恢复"
 msgstr "保存并恢复"
 
 #: src/pages/MissionsPage.tsx
+#: src/pages/projects/Work.tsx
 msgid "保存归属"
 msgstr "保存归属"
 
@@ -3287,7 +3388,7 @@ msgstr "保存标签"
 msgid "保存档位"
 msgstr "保存档位"
 
-#: src/pages/ProjectCheck.tsx
+#: src/pages/projects/Setup.tsx
 msgid "保存检查"
 msgstr "保存检查"
 
@@ -3295,8 +3396,7 @@ msgstr "保存检查"
 msgid "保存画像"
 msgstr "保存画像"
 
-#: src/pages/ConversationKnowledge.tsx
-#: src/pages/KnowledgePage.tsx
+#: src/pages/knowledge/dialogs.tsx
 msgid "保存纠正"
 msgstr "保存纠正"
 
@@ -3307,10 +3407,6 @@ msgstr "保存网段"
 #: src/components/topics/TopicNotes.tsx
 msgid "保存记录"
 msgstr "保存记录"
-
-#: src/pages/KnowledgePage.tsx
-msgid "保存记忆"
-msgstr "保存记忆"
 
 #: src/pages/ChannelsPage.tsx
 #: src/pages/settings/profile.tsx
@@ -3325,11 +3421,7 @@ msgstr "保存连接草稿"
 msgid "保存项目"
 msgstr "保存项目"
 
-#: src/pages/KnowledgePage.tsx
-msgid "保存项目约定、日常流程或参考资料。你的称呼和偏好在个人档案中单独管理。"
-msgstr "保存项目约定、日常流程或参考资料。你的称呼和偏好在个人档案中单独管理。"
-
-#: src/pages/KnowledgePage.tsx
+#: src/pages/knowledge/Wishes.tsx
 msgid "保持私密"
 msgstr "保持私密"
 
@@ -3354,9 +3446,10 @@ msgstr "保留原目标和约束。保存新版本后需要重新确认验收条
 msgid "保留天数"
 msgstr "保留天数"
 
-#: src/pages/KnowledgePage.tsx
-msgid "保留旧版本供追溯。原有可见范围不变。"
-msgstr "保留旧版本供追溯。原有可见范围不变。"
+#: src/pages/knowledge/dialogs.tsx
+#: src/pages/knowledge/Wishes.tsx
+msgid "保留新的"
+msgstr "保留新的"
 
 #: src/pages/ChannelsPage.tsx
 msgid "保留用于本地开发或 G23–G28 Mock 沙箱；可在手动配置页切换接入模式。"
@@ -3449,11 +3542,6 @@ msgstr "偏好"
 msgid "偏好候选和记忆在知识库里确认、修改和忘记"
 msgstr "偏好候选和记忆在知识库里确认、修改和忘记"
 
-#. placeholder {0}: data.meter.limit ? t`每天最多 ${data.meter.limit} 次` : t`已关闭`
-#: src/pages/KnowledgePatrol.tsx
-msgid "偏好识别 · {0}"
-msgstr "偏好识别 · {0}"
-
 #: src/components/chat/WorktreeDrawer.tsx
 #: src/components/results/ResultDetail.tsx
 msgid "做出了什么"
@@ -3503,7 +3591,16 @@ msgstr "做完告诉你"
 msgid "做完就自动开始"
 msgstr "做完就自动开始"
 
-#: src/pages/ConversationKnowledge.tsx
+#: src/pages/knowledge/records.ts
+#: src/pages/knowledge/Sources.tsx
+msgid "做完的事"
+msgstr "做完的事"
+
+#: src/pages/knowledge/Library.tsx
+msgid "做完的事留下的 {done} 条不列在这里"
+msgstr "做完的事留下的 {done} 条不列在这里"
+
+#: src/pages/knowledge/records.ts
 msgid "做法"
 msgstr "做法"
 
@@ -3584,10 +3681,6 @@ msgstr "停止监听或解绑以后，其他档案绑定的机器人也一起断
 #: src/components/Continuation.tsx
 msgid "停止自动推进"
 msgstr "停止自动推进"
-
-#: src/pages/KnowledgePatrol.tsx
-msgid "停止识别"
-msgstr "停止识别"
 
 #. placeholder {0}: turning.name
 #: src/pages/settings/capability.tsx
@@ -3676,7 +3769,7 @@ msgstr "先停着"
 msgid "先列最近的 {FIRST} 件，别的在上面搜"
 msgstr "先列最近的 {FIRST} 件，别的在上面搜"
 
-#: src/pages/ProjectRecognition.tsx
+#: src/pages/projects/Recognize.tsx
 msgid "先到「仓库」页扫描设备"
 msgstr "先到「仓库」页扫描设备"
 
@@ -3714,6 +3807,14 @@ msgstr "先点「交还给 Alex」，再在这里说"
 msgid "先点下面的「启动监听」。"
 msgstr "先点下面的「启动监听」。"
 
+#: src/pages/knowledge/dialogs.tsx
+msgid "先看数量，确认导入后才调用模型。只看还没读过的本人消息，每批最多 200 条。"
+msgstr "先看数量，确认导入后才调用模型。只看还没读过的本人消息，每批最多 200 条。"
+
+#: src/pages/knowledge/Sources.tsx
+msgid "先看数量和字数，再确认导入"
+msgstr "先看数量和字数，再确认导入"
+
 #: src/components/nodes/PairNodeDialog.tsx
 msgid "先看脚本再运行"
 msgstr "先看脚本再运行"
@@ -3726,10 +3827,6 @@ msgstr "先花几分钟认识一下：怎么称呼你，你喜欢怎么合作。
 msgid "先退出别处终端里的程序，两边同时写会乱"
 msgstr "先退出别处终端里的程序，两边同时写会乱"
 
-#: src/components/MergeProject.tsx
-msgid "先选合并到哪个项目"
-msgstr "先选合并到哪个项目"
-
 #: src/pages/PrivateNoticesSwitch.tsx
 msgid "免打扰时区"
 msgstr "免打扰时区"
@@ -3738,7 +3835,7 @@ msgstr "免打扰时区"
 msgid "免打扰时段"
 msgstr "免打扰时段"
 
-#: src/pages/ConversationKnowledge.tsx
+#: src/pages/knowledge/records.ts
 msgid "全局偏好"
 msgstr "全局偏好"
 
@@ -3767,9 +3864,8 @@ msgstr "全选可导入仓库"
 #: src/components/models/CapabilitiesMatrixCard.tsx
 #: src/components/nodes/RepositoryView.tsx
 #: src/components/shell/Tree.tsx
-#: src/pages/KnowledgePage.tsx
 #: src/pages/NodesPage.tsx
-#: src/pages/ProjectsPage.tsx
+#: src/pages/projects/Work.tsx
 msgid "全部"
 msgstr "全部"
 
@@ -3825,6 +3921,10 @@ msgstr "全部展开"
 msgid "全部恢复"
 msgstr "全部恢复"
 
+#: src/pages/knowledge/Sources.tsx
+msgid "全部提取记录"
+msgstr "全部提取记录"
+
 #: src/components/shell/Tree.tsx
 msgid "全部收起"
 msgstr "全部收起"
@@ -3837,6 +3937,11 @@ msgstr "全部暂停"
 msgid "全部来源"
 msgstr "全部来源"
 
+#: src/pages/knowledge/Sources.tsx
+msgid "全部核对通过"
+msgstr "全部核对通过"
+
+#: src/pages/knowledge/dialogs.tsx
 #: src/pages/MissionsPage.tsx
 #: src/pages/settings/capability.tsx
 msgid "全部状态"
@@ -3846,13 +3951,19 @@ msgstr "全部状态"
 msgid "全部目录"
 msgstr "全部目录"
 
+#: src/pages/knowledge/Library.tsx
+#: src/pages/KnowledgePage.tsx
+msgid "全部知识"
+msgstr "全部知识"
+
+#: src/pages/knowledge/dialogs.tsx
+#: src/pages/knowledge/Library.tsx
+msgid "全部类型"
+msgstr "全部类型"
+
 #: src/pages/PersonalFeishu.tsx
 msgid "全部获准的会话"
 msgstr "全部获准的会话"
-
-#: src/pages/ConversationKnowledge.tsx
-msgid "全部记录"
-msgstr "全部记录"
 
 #: src/components/shell/Tree.tsx
 #: src/pages/settings/capability.tsx
@@ -3868,6 +3979,7 @@ msgstr "全部设备刷新"
 msgid "全部进度"
 msgstr "全部进度"
 
+#: src/pages/knowledge/Library.tsx
 #: src/pages/ProjectsPage.tsx
 msgid "全部项目"
 msgstr "全部项目"
@@ -3899,7 +4011,8 @@ msgstr "共 {0} 个模型"
 msgid "共 {0} 个目录"
 msgstr "共 {0} 个目录"
 
-#: src/pages/KnowledgePage.tsx
+#: src/pages/knowledge/Library.tsx
+#: src/pages/knowledge/records.ts
 #: src/pages/ProfileEditor.tsx
 msgid "共享"
 msgstr "共享"
@@ -3912,6 +4025,10 @@ msgstr "关了 {0} 个标签"
 #: src/pages/settings/profile.tsx
 msgid "关于你"
 msgstr "关于你"
+
+#: src/pages/knowledge/Sources.tsx
+msgid "关掉以后条目还在，只是不带进对话。"
+msgstr "关掉以后条目还在，只是不带进对话。"
 
 #: src/pages/settings/profile.tsx
 msgid "关掉后哪里都不带，已有记录保留。"
@@ -3950,11 +4067,6 @@ msgstr "关着的时候只讲用的人自己会碰到的：页面、命令、结
 msgid "关系图"
 msgstr "关系图"
 
-#. placeholder {0}: match.title
-#: src/pages/KnowledgePage.tsx
-msgid "关联 · {0}"
-msgstr "关联 · {0}"
-
 #: src/components/chat/TalkTop.tsx
 #: src/components/MissionActions.tsx
 msgid "关联事项"
@@ -3962,7 +4074,7 @@ msgstr "关联事项"
 
 #. placeholder {0}: r.reason
 #: src/pages/ProjectPlaces.tsx
-#: src/pages/ProjectWhere.tsx
+#: src/pages/projects/Place.tsx
 msgid "关联依据 · {0}"
 msgstr "关联依据 · {0}"
 
@@ -3971,7 +4083,7 @@ msgstr "关联依据 · {0}"
 msgid "关联对话 · {0}"
 msgstr "关联对话 · {0}"
 
-#: src/pages/ProjectsPage.tsx
+#: src/pages/projects/Work.tsx
 msgid "关联已有事项"
 msgstr "关联已有事项"
 
@@ -3979,13 +4091,9 @@ msgstr "关联已有事项"
 msgid "关联已有对话"
 msgstr "关联已有对话"
 
-#: src/pages/ConversationKnowledge.tsx
-msgid "关联条目"
-msgstr "关联条目"
-
 #: src/components/MergeProject.tsx
-msgid "关联的仓库和目录也过去，文件不动。原来的事项还在原来的目录里做。"
-msgstr "关联的仓库和目录也过去，文件不动。原来的事项还在原来的目录里做。"
+msgid "关联的仓库和目录也过去"
+msgstr "关联的仓库和目录也过去"
 
 #: src/pages/MissionsPage.tsx
 msgid "关联项目"
@@ -4015,9 +4123,9 @@ msgstr "关联项目"
 #: src/components/ui/dialog.tsx
 #: src/components/ui/sheet.tsx
 #: src/pages/ChannelsPage.tsx
-#: src/pages/KnowledgePage.tsx
 #: src/pages/ProfilePicks.tsx
-#: src/pages/ProjectRecognition.tsx
+#: src/pages/projects/Recognize.tsx
+#: src/pages/projects/Ship.tsx
 #: src/review/Document.tsx
 #: src/review/main.tsx
 msgid "关闭"
@@ -4082,7 +4190,7 @@ msgstr "关闭时：在哪儿说都接着你一天内最后说过的那条，没
 msgid "关闭目录浏览"
 msgstr "关闭目录浏览"
 
-#: src/pages/ProjectCheck.tsx
+#: src/pages/projects/Setup.tsx
 msgid "关闭自动检查"
 msgstr "关闭自动检查"
 
@@ -4105,12 +4213,16 @@ msgstr "其他"
 msgid "其他…"
 msgstr "其他…"
 
+#: src/pages/knowledge/Wishes.tsx
+msgid "其他处理"
+msgstr "其他处理"
+
 #: src/components/chat/FlowDialog.tsx
 msgid "其他子会话"
 msgstr "其他子会话"
 
 #: src/components/nodes/DeviceSessions.tsx
-#: src/pages/ProjectSessions.tsx
+#: src/pages/projects/Work.tsx
 msgid "其他工具里的会话"
 msgstr "其他工具里的会话"
 
@@ -4148,6 +4260,11 @@ msgstr "内存 {0}"
 msgid "内存紧张"
 msgstr "内存紧张"
 
+#: src/pages/knowledge/dialogs.tsx
+#: src/pages/knowledge/Wishes.tsx
+msgid "内容"
+msgstr "内容"
+
 #: src/pages/ProfileEditor.tsx
 msgid "内容变了，重新勾一次"
 msgstr "内容变了，重新勾一次"
@@ -4169,17 +4286,13 @@ msgstr "内容没变"
 msgid "内置"
 msgstr "内置"
 
-#: src/pages/KnowledgePage.tsx
+#: src/pages/knowledge/records.ts
 msgid "内部"
 msgstr "内部"
 
 #: src/components/chat/chatUtils.ts
 msgid "内部操作"
 msgstr "内部操作"
-
-#: src/pages/ProjectForm.tsx
-msgid "再加一个"
-msgstr "再加一个"
 
 #: src/components/home/Sending.tsx
 msgid "再发一次"
@@ -4203,10 +4316,6 @@ msgstr "再找更早的"
 msgid "再早一些"
 msgstr "再早一些"
 
-#: src/pages/KnowledgePatrol.tsx
-msgid "再次确认"
-msgstr "再次确认"
-
 #. placeholder {0}: list.length - FIRST
 #: src/pages/health/Daily.tsx
 msgid "再看 {0} 个"
@@ -4217,12 +4326,17 @@ msgstr "再看 {0} 个"
 msgid "再看 {0} 件"
 msgstr "再看 {0} 件"
 
-#. placeholder {0}: mine.length - first
-#. placeholder {0}: sessions.length - first
-#: src/pages/ProjectReleases.tsx
-#: src/pages/ProjectSessions.tsx
+#. placeholder {0}: Math.min(MORE, list.length - upTo)
+#. placeholder {0}: mine.length - FIRST
+#: src/pages/knowledge/dialogs.tsx
+#: src/pages/projects/Ship.tsx
 msgid "再看 {0} 条"
 msgstr "再看 {0} 条"
+
+#. placeholder {0}: reports.length - SHOWN
+#: src/pages/knowledge/Sources.tsx
+msgid "再看 {0} 次"
+msgstr "再看 {0} 次"
 
 #: src/pages/ResultsPage.tsx
 msgid "再看一些"
@@ -4239,7 +4353,7 @@ msgid "再试一次"
 msgstr "再试一次"
 
 #: src/components/shell/Tree.tsx
-#: src/pages/ProjectsPage.tsx
+#: src/pages/projects/Work.tsx
 msgid "再读一次"
 msgstr "再读一次"
 
@@ -4336,16 +4450,13 @@ msgid "最近的判断"
 msgstr "最近的判断"
 
 #: src/components/nodes/DeviceDetail.tsx
+#: src/pages/projects/Work.tsx
 msgid "最近的对话"
 msgstr "最近的对话"
 
 #: src/components/shell/filed.ts
 msgid "最近的对话都已经有着落，没有要归进来的"
 msgstr "最近的对话都已经有着落，没有要归进来的"
-
-#: src/pages/ProjectsPage.tsx
-msgid "最近的项目对话"
-msgstr "最近的项目对话"
 
 #. placeholder {0}: b.consecutive_usage_unknown
 #: src/components/BudgetNotice.tsx
@@ -4402,21 +4513,17 @@ msgstr "写出来的都在上面，按「继续」就接着做。"
 msgid "写到接口为止，以 /v1/systemone 或 /v1/chat/completions 结尾。Jev 是 {JEV}"
 msgstr "写到接口为止，以 /v1/systemone 或 /v1/chat/completions 结尾。Jev 是 {JEV}"
 
-#: src/pages/ConversationKnowledge.tsx
-msgid "写名字或症状，可以写几个词"
-msgstr "写名字或症状，可以写几个词"
-
 #: src/components/TriggerDrawer.tsx
 msgid "写在你定它的那条对话里"
 msgstr "写在你定它的那条对话里"
 
-#: src/pages/KnowledgePage.tsx
-msgid "写它的名字或症状，可以写几个词"
-msgstr "写它的名字或症状，可以写几个词"
-
 #: src/components/Meet.tsx
 msgid "写成草稿"
 msgstr "写成草稿"
+
+#: src/pages/knowledge/Library.tsx
+msgid "写成这一条所依据的那句回答"
+msgstr "写成这一条所依据的那句回答"
 
 #: src/review/main.tsx
 msgid "写评论"
@@ -4431,7 +4538,7 @@ msgstr "决定"
 msgid "决定与经验"
 msgstr "决定与经验"
 
-#: src/pages/ConversationKnowledge.tsx
+#: src/pages/knowledge/records.ts
 msgid "决策"
 msgstr "决策"
 
@@ -4445,6 +4552,7 @@ msgid "冷却中"
 msgstr "冷却中"
 
 #: src/components/chat/FlowDialog.tsx
+#: src/pages/projects/Place.tsx
 msgid "准备中"
 msgstr "准备中"
 
@@ -4615,17 +4723,13 @@ msgstr "创建"
 msgid "创建事项"
 msgstr "创建事项"
 
-#: src/pages/ProjectFiling.tsx
+#: src/pages/projects/Suggest.tsx
 msgid "创建并归入"
 msgstr "创建并归入"
 
 #: src/pages/ProjectsPage.tsx
 msgid "创建第一个项目"
 msgstr "创建第一个项目"
-
-#: src/pages/KnowledgePage.tsx
-msgid "创建第一篇知识页面"
-msgstr "创建第一篇知识页面"
 
 #: src/pages/ProjectForm.tsx
 msgid "创建项目"
@@ -4648,6 +4752,10 @@ msgstr "删掉"
 msgid "删掉「{0}」？"
 msgstr "删掉「{0}」？"
 
+#: src/pages/projects/Remove.tsx
+msgid "删掉以后"
+msgstr "删掉以后"
+
 #. placeholder {0}: plan.aside_files
 #: src/components/chat/WorktreeDrawer.tsx
 msgid "删掉和改掉的 {0} 个文件不会真的删除，现在的样子会留在设备上的 {aside} 里，按原来的路径放着。"
@@ -4662,12 +4770,13 @@ msgstr "删掉和改掉的 {aside_files} 个文件没有真的删除，撤销前
 msgid "删掉它的记录并作废它的凭据。要再接入就重新配对。"
 msgstr "删掉它的记录并作废它的凭据。要再接入就重新配对。"
 
-#: src/pages/DeleteProject.tsx
+#: src/pages/projects/Remove.tsx
 msgid "删掉的只是这个归类，里面的东西都不删。"
 msgstr "删掉的只是这个归类，里面的东西都不删。"
 
 #: src/components/home/SaidRow.tsx
 #: src/pages/ProfileEditor.tsx
+#: src/pages/projects/Setup.tsx
 #: src/pages/settings/market.tsx
 msgid "删除"
 msgstr "删除"
@@ -4701,12 +4810,14 @@ msgstr "删除市场"
 msgid "删除这份机器人档案"
 msgstr "删除这份机器人档案"
 
-#: src/pages/DeleteProject.tsx
+#: src/pages/projects/Remove.tsx
+#: src/pages/projects/Setup.tsx
+#: src/pages/ProjectsPage.tsx
 msgid "删除项目"
 msgstr "删除项目"
 
-#. placeholder {0}: project.name
-#: src/pages/DeleteProject.tsx
+#. placeholder {0}: p.name
+#: src/pages/projects/Remove.tsx
 msgid "删除项目「{0}」？"
 msgstr "删除项目「{0}」？"
 
@@ -4723,6 +4834,10 @@ msgstr "别名"
 msgid "别名 · {0}"
 msgstr "别名 · {0}"
 
+#: src/pages/projects/Place.tsx
+msgid "别的设备还不能接。在「调整」里选上，它们会留一份代码。"
+msgstr "别的设备还不能接。在「调整」里选上，它们会留一份代码。"
+
 #: src/components/nodes/PairNodeDialog.tsx
 msgid "别的设备连不上现在这个地址"
 msgstr "别的设备连不上现在这个地址"
@@ -4733,8 +4848,8 @@ msgid "到 {0} 接着做"
 msgstr "到 {0} 接着做"
 
 #: src/pages/ProjectPlaces.tsx
-msgid "到「仓库」页扫描设备 ↗"
-msgstr "到「仓库」页扫描设备 ↗"
+msgid "到「仓库」页扫描设备"
+msgstr "到「仓库」页扫描设备"
 
 #: src/pages/health/Use.tsx
 msgid "到了每日预算"
@@ -4743,6 +4858,10 @@ msgstr "到了每日预算"
 #: src/components/Continuation.tsx
 msgid "到原对话答复"
 msgstr "到原对话答复"
+
+#: src/pages/knowledge/Library.tsx
+msgid "到复核日期了，核对一下现在还是不是这样"
+msgstr "到复核日期了，核对一下现在还是不是这样"
 
 #: src/components/home/AnswerRow.tsx
 msgid "到对话里看过程"
@@ -4922,7 +5041,7 @@ msgstr "副本有改动"
 msgid "副本有未提交的改动"
 msgstr "副本有未提交的改动"
 
-#: src/pages/ProjectCheck.tsx
+#: src/pages/projects/Setup.tsx
 msgid "副本里只有仓库里的文件，要装依赖就写进命令。命令能联网，改不了你的目录，也不能推送。要登录的私有源用不了。"
 msgstr "副本里只有仓库里的文件，要装依赖就写进命令。命令能联网，改不了你的目录，也不能推送。要登录的私有源用不了。"
 
@@ -4938,6 +5057,10 @@ msgstr "剩 {left}%"
 #: src/components/RouteQuestions.tsx
 msgid "剩下的不发了"
 msgstr "剩下的不发了"
+
+#: src/pages/projects/Place.tsx
+msgid "剩下的第一个会变成默认。"
+msgstr "剩下的第一个会变成默认。"
 
 #: src/components/home/Reply.tsx
 msgid "办好了"
@@ -4959,9 +5082,10 @@ msgstr "加入项目"
 msgid "加入项目后，项目里的对话才能在这份代码上工作"
 msgstr "加入项目后，项目里的对话才能在这份代码上工作"
 
+#. placeholder {0}: value?.name ?? ""
 #: src/pages/ProjectForm.tsx
-msgid "加已有的"
-msgstr "加已有的"
+msgid "加到「{0}」。同一个仓库在几台设备上只算一次。"
+msgstr "加到「{0}」。同一个仓库在几台设备上只算一次。"
 
 #: src/components/chat/Composer.tsx
 #: src/components/home/DeskList.tsx
@@ -4970,8 +5094,7 @@ msgstr "加已有的"
 #: src/components/shell/Tree.tsx
 #: src/components/topics/TopicNotes.tsx
 #: src/components/Unread.tsx
-#: src/pages/ConversationKnowledge.tsx
-#: src/pages/ProjectsPage.tsx
+#: src/pages/projects/Work.tsx
 msgid "加载中…"
 msgstr "加载中…"
 
@@ -5096,9 +5219,9 @@ msgstr "卸载并删除插件文件、技能、连接和凭据？"
 msgid "卸载插件"
 msgstr "卸载插件"
 
-#: src/pages/ConversationKnowledge.tsx
-msgid "历史天数"
-msgstr "历史天数"
+#: src/pages/knowledge/Sources.tsx
+msgid "历史对话"
+msgstr "历史对话"
 
 #: src/pages/MissionsPage.tsx
 msgid "历史对话与执行记录会保留。"
@@ -5108,6 +5231,8 @@ msgstr "历史对话与执行记录会保留。"
 msgid "历史来源"
 msgstr "历史来源"
 
+#: src/pages/knowledge/dialogs.tsx
+#: src/pages/knowledge/Library.tsx
 #: src/pages/settings/skills.tsx
 msgid "历史版本"
 msgstr "历史版本"
@@ -5137,6 +5262,10 @@ msgstr "原会话"
 #: src/pages/health/Daily.tsx
 msgid "原决定"
 msgstr "原决定"
+
+#: src/pages/knowledge/Library.tsx
+msgid "原回复"
+msgstr "原回复"
 
 #: src/components/chat/MarkdownMessage.tsx
 msgid "原回复不完整，仅显示已收到的行，无法导出完整表格。"
@@ -5168,6 +5297,14 @@ msgstr "原条件"
 msgid "原来的「{0}」照旧保留"
 msgstr "原来的「{0}」照旧保留"
 
+#: src/pages/knowledge/Library.tsx
+msgid "原来的事项"
+msgstr "原来的事项"
+
+#: src/pages/knowledge/dialogs.tsx
+msgid "原来那一版还能对照。"
+msgstr "原来那一版还能对照。"
+
 #. placeholder {0}: current.revision ? stateOf(current, assistant) : t`尚未发布`
 #: src/pages/settings/assistant.tsx
 msgid "原版本 · {0}"
@@ -5197,9 +5334,10 @@ msgstr "原话已撤回"
 msgid "原话或记录已变，请取消后重新选择。"
 msgstr "原话或记录已变，请取消后重新选择。"
 
+#. placeholder {0}: value.description || t`无`
 #: src/pages/ProjectForm.tsx
-msgid "原说明"
-msgstr "原说明"
+msgid "原说明 · {0}"
+msgstr "原说明 · {0}"
 
 #: src/pages/ChatPage.tsx
 msgid "原问题"
@@ -5221,7 +5359,8 @@ msgstr "去安排"
 msgid "去开分类器"
 msgstr "去开分类器"
 
-#: src/pages/KnowledgePage.tsx
+#: src/pages/knowledge/Library.tsx
+#: src/pages/knowledge/Sources.tsx
 msgid "去打开"
 msgstr "去打开"
 
@@ -5255,10 +5394,17 @@ msgstr "去掉这一条"
 msgid "去模型与执行器"
 msgstr "去模型与执行器"
 
+#: src/pages/knowledge/Sources.tsx
+msgid "去模型页"
+msgstr "去模型页"
+
 #: src/components/Meet.tsx
-#: src/pages/KnowledgePage.tsx
 msgid "去看看"
 msgstr "去看看"
+
+#: src/pages/projects/Recognize.tsx
+msgid "去看这条对话"
+msgstr "去看这条对话"
 
 #: src/pages/settings/profile.tsx
 msgid "去知识库"
@@ -5271,6 +5417,10 @@ msgstr "去自动化"
 #: src/pages/health/Board.tsx
 msgid "去设备"
 msgstr "去设备"
+
+#: src/pages/knowledge/Sources.tsx
+msgid "去配一个"
+msgstr "去配一个"
 
 #: src/pages/health/model.ts
 msgid "去飞书设置"
@@ -5301,7 +5451,8 @@ msgid "发到飞书私聊"
 msgstr "发到飞书私聊"
 
 #: src/components/home/Publishing.tsx
-#: src/pages/ProjectReleases.tsx
+#: src/pages/projects/Ship.tsx
+#: src/pages/ProjectsPage.tsx
 msgid "发布"
 msgstr "发布"
 
@@ -5325,9 +5476,13 @@ msgstr "发布扣住了：{why}"
 msgid "发布新版本"
 msgstr "发布新版本"
 
-#: src/pages/KnowledgePage.tsx
+#: src/pages/knowledge/dialogs.tsx
 msgid "发布检查清单"
 msgstr "发布检查清单"
+
+#: src/pages/projects/Ship.tsx
+msgid "发布详情"
+msgstr "发布详情"
 
 #. placeholder {0}: paths.length
 #. placeholder {1}: possible.length
@@ -5377,7 +5532,6 @@ msgstr "取回了《{0}》"
 #: src/components/home/DeskControls.tsx
 #: src/components/kit/dialog.tsx
 #: src/components/MeetPortrait.tsx
-#: src/components/MergeProject.tsx
 #: src/components/MissionActions.tsx
 #: src/components/models/ClassifierPanel.tsx
 #: src/components/models/ModelDefaults.tsx
@@ -5390,19 +5544,19 @@ msgstr "取回了《{0}》"
 #: src/components/topics/TopicNotes.tsx
 #: src/components/TriggerDrawer.tsx
 #: src/pages/ChannelsPage.tsx
-#: src/pages/ConversationKnowledge.tsx
-#: src/pages/DeleteProject.tsx
 #: src/pages/FeishuScan.tsx
 #: src/pages/Groups.tsx
 #: src/pages/health/Patrol.tsx
 #: src/pages/health/Use.tsx
-#: src/pages/KnowledgePage.tsx
+#: src/pages/knowledge/dialogs.tsx
 #: src/pages/PersonalFeishu.tsx
 #: src/pages/ProfileBot.tsx
 #: src/pages/ProfileEditor.tsx
 #: src/pages/ProgressPage.tsx
 #: src/pages/ProjectForm.tsx
-#: src/pages/ProjectRecognition.tsx
+#: src/pages/projects/Place.tsx
+#: src/pages/projects/Recognize.tsx
+#: src/pages/projects/Work.tsx
 #: src/pages/settings/assistant.tsx
 #: src/pages/settings/connections.tsx
 #: src/pages/settings/extensions.tsx
@@ -5434,6 +5588,7 @@ msgstr "取消升级"
 msgid "取消后不会在条件满足时自动开始，已有工作和记录会保留。"
 msgstr "取消后不会在条件满足时自动开始，已有工作和记录会保留。"
 
+#: src/pages/knowledge/Sources.tsx
 #: src/pages/PersonalFeishu.tsx
 msgid "取消收录，保留原文"
 msgstr "取消收录，保留原文"
@@ -5509,7 +5664,7 @@ msgstr "另外问一句…"
 msgid "另导入最近 {0} 天的聊天记录，保留天数不能更短。"
 msgstr "另导入最近 {0} 天的聊天记录，保留天数不能更短。"
 
-#: src/pages/ProjectRecognition.tsx
+#: src/pages/projects/Recognize.tsx
 msgid "另开一条只读的对话来找。项目说明、仓库信息和依赖线索会交给当前模型服务，可能消耗订阅额度。"
 msgstr "另开一条只读的对话来找。项目说明、仓库信息和依赖线索会交给当前模型服务，可能消耗订阅额度。"
 
@@ -5545,10 +5700,6 @@ msgstr "另等你批准 {0}"
 msgid "另行允许本人网页 Agent 按会话在线查询"
 msgstr "另行允许本人网页 Agent 按会话在线查询"
 
-#: src/pages/ProjectRecognition.tsx
-msgid "只作资料关联，不会让对话进那些目录做事。拿不准的留给你确认。"
-msgstr "只作资料关联，不会让对话进那些目录做事。拿不准的留给你确认。"
-
 #: src/pages/settings/connections.tsx
 msgid "只保存名称、类型和配置摘要。保存草稿不会连接或执行。"
 msgstr "只保存名称、类型和配置摘要。保存草稿不会连接或执行。"
@@ -5565,14 +5716,18 @@ msgstr "只关现在列着的"
 msgid "只列出指定发言机器人的群。下一步核对内容，确认后才发送。"
 msgstr "只列出指定发言机器人的群。下一步核对内容，确认后才发送。"
 
-#: src/pages/ProjectsPage.tsx
-msgid "只列出未归类的事项，关联时不会自动执行。"
-msgstr "只列出未归类的事项，关联时不会自动执行。"
+#: src/pages/projects/Work.tsx
+msgid "只列没归类的事项，关联时不会自动执行。"
+msgstr "只列没归类的事项，关联时不会自动执行。"
 
 #. placeholder {0}: diff.worktree_path
 #: src/components/chat/WorktreeDrawer.tsx
 msgid "只删掉副本 <0>{0}</0>，你的目录不动。"
 msgstr "只删掉副本 <0>{0}</0>，你的目录不动。"
+
+#: src/pages/projects/Setup.tsx
+msgid "只去掉归类，文件和在跑的任务都保留"
+msgstr "只去掉归类，文件和在跑的任务都保留"
 
 #. placeholder {0}: new Date(until).toLocaleString(locale)
 #: src/components/Continuation.tsx
@@ -5583,6 +5738,15 @@ msgstr "只在 {0} 前安排下一轮。停止后，已写入的文件会保留�
 msgid "只在 Alex 所在的这台机器上判断，原话不出去。"
 msgstr "只在 Alex 所在的这台机器上判断，原话不出去。"
 
+#: src/pages/knowledge/dialogs.tsx
+#: src/pages/knowledge/records.ts
+msgid "只在原来那条对话"
+msgstr "只在原来那条对话"
+
+#: src/pages/knowledge/Wishes.tsx
+msgid "只在原来那条对话里用。"
+msgstr "只在原来那条对话里用。"
+
 #: src/pages/settings/capability.tsx
 msgid "只在支持的私有上下文请求中按需加载，不会读取个人 Hooks。"
 msgstr "只在支持的私有上下文请求中按需加载，不会读取个人 Hooks。"
@@ -5590,6 +5754,11 @@ msgstr "只在支持的私有上下文请求中按需加载，不会读取个人
 #: src/components/TriggerDrawer.tsx
 msgid "只在网页看"
 msgstr "只在网页看"
+
+#. placeholder {0}: repo.name || repo.alias
+#: src/pages/projects/Place.tsx
+msgid "只在这个项目里用。说这个名字，Alex 就知道是 {0}。"
+msgstr "只在这个项目里用。说这个名字，Alex 就知道是 {0}。"
 
 #: src/pages/PersonalFeishu.tsx
 msgid "只填写可以发给群成员的内容"
@@ -5627,6 +5796,10 @@ msgstr "只按文件读取。要允许发送只读文本，请撤销后重新启
 msgid "只换进程，通常几秒内重新连上。配对、设置和版本都不变。"
 msgstr "只换进程，通常几秒内重新连上。配对、设置和版本都不变。"
 
+#: src/pages/projects/Setup.tsx
+msgid "只提交，不推送。"
+msgstr "只提交，不推送。"
+
 #: src/pages/health/Use.tsx
 msgid "只提醒，不暂停"
 msgstr "只提醒，不暂停"
@@ -5639,6 +5812,10 @@ msgstr "只撤最后一轮。副本里更早几轮的改动不动。"
 msgid "只改主会话，发出下一句时生效"
 msgstr "只改主会话，发出下一句时生效"
 
+#: src/pages/projects/Work.tsx
+msgid "只改归类，不启动任务，也不改工作目录。"
+msgstr "只改归类，不启动任务，也不改工作目录。"
+
 #: src/pages/ProfileEditor.tsx
 msgid "只改这一份机器人档案，算一次新的改动，现在这版还能再退回来。"
 msgstr "只改这一份机器人档案，算一次新的改动，现在这版还能再退回来。"
@@ -5650,6 +5827,10 @@ msgstr "只改这条对话，发出下一句时生效。选得更宽，它的目
 #: src/pages/ChatPage.tsx
 msgid "只改这条新对话，直到你换回来"
 msgstr "只改这条新对话，直到你换回来"
+
+#: src/pages/knowledge/Wishes.tsx
+msgid "只是不放进画像，记忆还在"
+msgstr "只是不放进画像，记忆还在"
 
 #: src/lib/desk.ts
 msgid "只是问答"
@@ -5666,6 +5847,14 @@ msgstr "只更改轻量任务。备用顺序和设备范围保持不变。"
 #: src/components/chat/WorktreeDrawer.tsx
 msgid "只更新原目录里的文件，不合并分支，也不会提交、推送或上线。你原有的文件要是被换掉或删掉，会先在设备上留一份。"
 msgstr "只更新原目录里的文件，不合并分支，也不会提交、推送或上线。你原有的文件要是被换掉或删掉，会先在设备上留一份。"
+
+#: src/pages/knowledge/Wishes.tsx
+msgid "只有你"
+msgstr "只有你"
+
+#: src/pages/knowledge/Library.tsx
+msgid "只有你查得到"
+msgstr "只有你查得到"
 
 #: src/components/topics/TopicNotes.tsx
 msgid "只有同一话题的本人对话会参考生效中的记录，最多 8 条。原话撤回后不再沿用。"
@@ -5692,8 +5881,20 @@ msgid "只查指定会话和已授权的历史时段。结果不加入档案，�
 msgstr "只查指定会话和已授权的历史时段。结果不加入档案，也不触发规则。需要采集设备在线并配置只读 MCP。"
 
 #: src/pages/ProjectForm.tsx
-msgid "只用来归类对话和事项。每条对话的文件各放各的，互相看不到。要放在一起时，到项目页点「建目录」。"
-msgstr "只用来归类对话和事项。每条对话的文件各放各的，互相看不到。要放在一起时，到项目页点「建目录」。"
+msgid "只用来归类对话和事项。每条对话的文件各放各的，互相看不到。要放在一起时，到项目的「仓库与目录」里建。"
+msgstr "只用来归类对话和事项。每条对话的文件各放各的，互相看不到。要放在一起时，到项目的「仓库与目录」里建。"
+
+#: src/pages/knowledge/dialogs.tsx
+msgid "只留最新的一条？"
+msgstr "只留最新的一条？"
+
+#: src/pages/projects/Place.tsx
+msgid "只登记了资料，还不能在那里做"
+msgstr "只登记了资料，还不能在那里做"
+
+#: src/pages/projects/Recognize.tsx
+msgid "只登记资料，不会让对话进那些目录做事。拿不准的留给你确认。"
+msgstr "只登记资料，不会让对话进那些目录做事。拿不准的留给你确认。"
 
 #. placeholder {0}: topic.title
 #. placeholder {1}: topic.n
@@ -5742,6 +5943,10 @@ msgstr "只看这件事"
 msgid "只移除记录，保留原话。"
 msgstr "只移除记录，保留原话。"
 
+#: src/pages/projects/Place.tsx
+msgid "只移除这一个目录"
+msgstr "只移除这一个目录"
+
 #: src/pages/health/Use.tsx
 msgid "只算报了费用的"
 msgstr "只算报了费用的"
@@ -5749,6 +5954,10 @@ msgstr "只算报了费用的"
 #: src/pages/settings/assistant.tsx
 msgid "只管网页，飞书照旧"
 msgstr "只管网页，飞书照旧"
+
+#: src/pages/knowledge/Sources.tsx
+msgid "只给你自己的对话用"
+msgstr "只给你自己的对话用"
 
 #: src/pages/settings/skills.tsx
 msgid "只能用纯文字的技能"
@@ -5796,13 +6005,13 @@ msgstr "只跟进对消息 {0} 的直接回复"
 msgid "只跟进话题 {0}"
 msgstr "只跟进话题 {0}"
 
-#: src/pages/ConversationKnowledge.tsx
-msgid "只预览指定项目中尚未处理的本人消息，每批最多 200 条。确认导入后才会调用模型，提取结果需审核。"
-msgstr "只预览指定项目中尚未处理的本人消息，每批最多 200 条。确认导入后才会调用模型，提取结果需审核。"
+#: src/pages/projects/Place.tsx
+msgid "叫法"
+msgstr "叫法"
 
-#: src/pages/ProjectPlaces.tsx
-msgid "叫法和目录"
-msgstr "叫法和目录"
+#: src/pages/ProjectForm.tsx
+msgid "可以不写。Alex 靠它把相关的对话归进来。"
+msgstr "可以不写。Alex 靠它把相关的对话归进来。"
 
 #: src/pages/OverviewPage.tsx
 msgid "可以先写，连上再发"
@@ -5819,6 +6028,10 @@ msgstr "可以托管，还没有准备"
 #: src/components/Meet.tsx
 msgid "可以接着聊别的，看完我把草稿放在这里。想停哪一台，打开它点停止。"
 msgstr "可以接着聊别的，看完我把草稿放在这里。想停哪一台，打开它点停止。"
+
+#: src/pages/ProjectPlaces.tsx
+msgid "可以添加的仓库"
+msgstr "可以添加的仓库"
 
 #: src/components/Meet.tsx
 msgid "可以看"
@@ -5844,14 +6057,13 @@ msgstr "可关联对话"
 msgid "可在与总台相同的提交上运行 make build-releases，将匹配的程序放入总台的 releases 目录，再重新核对。"
 msgstr "可在与总台相同的提交上运行 make build-releases，将匹配的程序放入总台的 releases 目录，再重新核对。"
 
-#: src/pages/KnowledgePage.tsx
+#: src/pages/knowledge/records.ts
 msgid "可对外"
 msgstr "可对外"
 
-#. placeholder {0}: new Date(row.expires).toLocaleString(locale)
-#: src/pages/KnowledgePage.tsx
-msgid "可恢复至 {0}"
-msgstr "可恢复至 {0}"
+#: src/pages/knowledge/Library.tsx
+msgid "可恢复至"
+msgstr "可恢复至"
 
 #: src/pages/settings/skills.tsx
 msgid "可按只读文本读取"
@@ -5891,9 +6103,17 @@ msgstr "可直接改口"
 msgid "可继续说"
 msgstr "可继续说"
 
+#: src/pages/ProjectsPage.tsx
+msgid "可能已经删掉，或者并进了别的项目。"
+msgstr "可能已经删掉，或者并进了别的项目。"
+
 #: src/pages/OutsidePage.tsx
 msgid "可能已经在原设备上删掉了。"
 msgstr "可能已经在原设备上删掉了。"
+
+#: src/pages/knowledge/Library.tsx
+msgid "可能已经忘记或被替换。"
+msgstr "可能已经忘记或被替换。"
 
 #: src/pages/health/model.ts
 msgid "可能无法写入工作目录"
@@ -5916,7 +6136,6 @@ msgid "可访问，没有清单"
 msgstr "可访问，没有清单"
 
 #: src/components/MissionActions.tsx
-#: src/pages/ProjectForm.tsx
 msgid "可选"
 msgstr "可选"
 
@@ -5966,16 +6185,26 @@ msgid "各项目的约定"
 msgstr "各项目的约定"
 
 #: src/components/MergeProject.tsx
+#: src/pages/projects/Setup.tsx
 msgid "合并"
 msgstr "合并"
+
+#: src/components/MergeProject.tsx
+msgid "合并以后"
+msgstr "合并以后"
+
+#: src/components/MergeProject.tsx
+msgid "合并以后不能一键拆开。"
+msgstr "合并以后不能一键拆开。"
 
 #: src/components/MergeProject.tsx
 msgid "合并到"
 msgstr "合并到"
 
+#: src/pages/projects/Setup.tsx
 #: src/pages/ProjectsPage.tsx
-msgid "合并到…"
-msgstr "合并到…"
+msgid "合并到别的项目"
+msgstr "合并到别的项目"
 
 #: src/components/shell/Tree.tsx
 msgid "合并到别的项目…"
@@ -5998,6 +6227,10 @@ msgstr "合成一项"
 #: src/pages/health/Use.tsx
 msgid "合计"
 msgstr "合计"
+
+#: src/pages/knowledge/Wishes.tsx
+msgid "同一个名字记了不同的内容。没定之前，用最新的一条。"
+msgstr "同一个名字记了不同的内容。没定之前，用最新的一条。"
 
 #: src/pages/health/Use.tsx
 msgid "同一事项的对话算在一起"
@@ -6024,17 +6257,38 @@ msgstr "同事拉进去的"
 msgid "同名 {n} 条"
 msgstr "同名 {n} 条"
 
+#: src/pages/knowledge/Sources.tsx
+msgid "同名但内容不同"
+msgstr "同名但内容不同"
+
+#: src/pages/knowledge/records.ts
+msgid "同名内容冲突"
+msgstr "同名内容冲突"
+
 #: src/components/OwnerList.tsx
 msgid "同名的另外几条"
 msgstr "同名的另外几条"
+
+#: src/pages/knowledge/Wishes.tsx
+msgid "同意以后，群里的同事问到时 Alex 可以拿这段内容回答。现在只有你查得到。"
+msgstr "同意以后，群里的同事问到时 Alex 可以拿这段内容回答。现在只有你查得到。"
 
 #: src/pages/settings/market.tsx
 msgid "同意启动"
 msgstr "同意启动"
 
-#: src/pages/KnowledgePage.tsx
+#: src/pages/knowledge/dialogs.tsx
+#: src/pages/knowledge/Wishes.tsx
 msgid "同意对外"
 msgstr "同意对外"
+
+#: src/pages/knowledge/dialogs.tsx
+msgid "同意给群里的人看？"
+msgstr "同意给群里的人看？"
+
+#: src/pages/knowledge/Wishes.tsx
+msgid "同意给群里的人看吗？"
+msgstr "同意给群里的人看吗？"
 
 #: src/pages/settings/market.tsx
 msgid "同意连接"
@@ -6083,6 +6337,10 @@ msgstr "名字和身份"
 msgid "名称"
 msgstr "名称"
 
+#: src/components/MergeProject.tsx
+msgid "名称、说明和颜色不保留"
+msgstr "名称、说明和颜色不保留"
+
 #: src/pages/settings/capability.tsx
 msgid "名称冲突"
 msgstr "名称冲突"
@@ -6091,6 +6349,10 @@ msgstr "名称冲突"
 #: src/components/nodes/NodeForms.tsx
 msgid "名称和别名"
 msgstr "名称和别名"
+
+#: src/pages/projects/Setup.tsx
+msgid "名称和说明"
+msgstr "名称和说明"
 
 #: src/components/home/Steps.tsx
 msgid "后台运行"
@@ -6331,9 +6593,17 @@ msgstr "和哪件合成一件"
 msgid "和它是一件事的：《{0}》，{1} 条"
 msgstr "和它是一件事的：《{0}》，{1} 条"
 
+#: src/pages/knowledge/dialogs.tsx
+msgid "和它有关的版本一起忘记，不能撤销。原对话保留。"
+msgstr "和它有关的版本一起忘记，不能撤销。原对话保留。"
+
 #: src/pages/ProfileEditor.tsx
 msgid "和现在的内容一样。"
 msgstr "和现在的内容一样。"
+
+#: src/pages/knowledge/Wishes.tsx
+msgid "和记过的不一样，换成这条吗？"
+msgstr "和记过的不一样，换成这条吗？"
 
 #: src/components/chat/WorktreeDrawer.tsx
 msgid "和这一轮之前比"
@@ -6359,7 +6629,7 @@ msgstr "响应变慢"
 msgid "哪一天"
 msgstr "哪一天"
 
-#: src/pages/ProjectSpares.tsx
+#: src/pages/projects/Place.tsx
 msgid "哪些设备能接"
 msgstr "哪些设备能接"
 
@@ -6378,6 +6648,10 @@ msgstr "哪里要改"
 #: src/lib/schedule.ts
 msgid "四"
 msgstr "四"
+
+#: src/pages/projects/Remove.tsx
+msgid "回到「没归项目」，正在跑的接着跑。建项目时自动带的「启动」事项没用过的话，一起删掉。"
+msgstr "回到「没归项目」，正在跑的接着跑。建项目时自动带的「启动」事项没用过的话，一起删掉。"
 
 #: src/components/chat/FlowDialog.tsx
 msgid "回到主对话"
@@ -6443,9 +6717,14 @@ msgid "回报"
 msgstr "回报"
 
 #: src/components/shell/pages.ts
+#: src/pages/knowledge/Library.tsx
 #: src/pages/KnowledgePage.tsx
 msgid "回收区"
 msgstr "回收区"
+
+#: src/pages/knowledge/Library.tsx
+msgid "回收区是空的"
+msgstr "回收区是空的"
 
 #. placeholder {0}: item?.name ?? ""
 #: src/pages/settings/skills.tsx
@@ -6524,6 +6803,11 @@ msgstr "在{0}里"
 msgid "在「{0}」那台设备的终端里运行，会回到原来的目录接上这段对话，网页、飞书和定时任务从那时起不再往里写，直到你在这里点「交还给 Alex」。终端里不受 Alex 的目录授权限制。"
 msgstr "在「{0}」那台设备的终端里运行，会回到原来的目录接上这段对话，网页、飞书和定时任务从那时起不再往里写，直到你在这里点「交还给 Alex」。终端里不受 Alex 的目录授权限制。"
 
+#. placeholder {0}: p.Title
+#: src/pages/knowledge/Wishes.tsx
+msgid "在「{0}」里"
+msgstr "在「{0}」里"
+
 #. placeholder {0}: g.name
 #: src/components/shell/Tree.tsx
 msgid "在「{0}」里新建对话"
@@ -6533,12 +6817,18 @@ msgstr "在「{0}」里新建对话"
 msgid "在「{node}」的终端里运行。运行之前，这里照常能用。"
 msgstr "在「{node}」的终端里运行。运行之前，这里照常能用。"
 
+#: src/pages/ProjectsPage.tsx
+msgid "在「仓库」里扫一个目录，每个仓库建一个"
+msgstr "在「仓库」里扫一个目录，每个仓库建一个"
+
 #: src/pages/ChannelsPage.tsx
 msgid "在「权限管理 → 批量导入/导出」粘贴下方 JSON；在「事件与回调」选择<0>使用长连接接收事件</0>（无需填 Webhook URL），订阅 <1>im.message.receive_v1</1> 与 <2>im.message.recalled_v1</2>，最后<3>创建版本并发布</3>。"
 msgstr "在「权限管理 → 批量导入/导出」粘贴下方 JSON；在「事件与回调」选择<0>使用长连接接收事件</0>（无需填 Webhook URL），订阅 <1>im.message.receive_v1</1> 与 <2>im.message.recalled_v1</2>，最后<3>创建版本并发布</3>。"
 
 #: src/components/home/Side.tsx
 #: src/lib/desk.ts
+#: src/pages/projects/states.ts
+#: src/pages/projects/Work.tsx
 msgid "在做"
 msgstr "在做"
 
@@ -6557,6 +6847,10 @@ msgstr "在副本里改，原目录保持不变"
 #: src/pages/MissionsPage.tsx
 msgid "在原对话中执行"
 msgstr "在原对话中执行"
+
+#: src/pages/knowledge/Wishes.tsx
+msgid "在原来那条对话里"
+msgstr "在原来那条对话里"
 
 #: src/lib/stage.ts
 msgid "在发布里，状态不明"
@@ -6579,7 +6873,7 @@ msgid "在哪台设备上"
 msgstr "在哪台设备上"
 
 #: src/pages/ProjectForm.tsx
-#: src/pages/ProjectWhere.tsx
+#: src/pages/projects/Place.tsx
 msgid "在哪里做"
 msgstr "在哪里做"
 
@@ -6623,9 +6917,13 @@ msgstr "在更多里"
 msgid "在用"
 msgstr "在用"
 
-#: src/pages/ConversationKnowledge.tsx
+#: src/pages/knowledge/Sources.tsx
 msgid "在相关对话中引用"
 msgstr "在相关对话中引用"
+
+#: src/pages/projects/Know.tsx
+msgid "在知识库里看"
+msgstr "在知识库里看"
 
 #. placeholder {0}: wait.target
 #: src/lib/workStatus.ts
@@ -6758,9 +7056,21 @@ msgstr "在那台设备的终端里运行："
 msgid "在项目「{0}」里，改归别的"
 msgstr "在项目「{0}」里，改归别的"
 
+#: src/pages/projects/Know.tsx
+msgid "在项目的对话里说过的约定、决策和做法，Alex 会提取出来，拿不准的先等你确认。"
+msgstr "在项目的对话里说过的约定、决策和做法，Alex 会提取出来，拿不准的先等你确认。"
+
 #: src/pages/ProjectsPage.tsx
-msgid "在项目中对话"
-msgstr "在项目中对话"
+msgid "在项目里开对话"
+msgstr "在项目里开对话"
+
+#: src/pages/projects/Know.tsx
+msgid "在项目里开对话，说到相关的事时会带上"
+msgstr "在项目里开对话，说到相关的事时会带上"
+
+#: src/pages/knowledge/Sources.tsx
+msgid "在飞书设置里核对原文后收录，就会出现在这里。"
+msgstr "在飞书设置里核对原文后收录，就会出现在这里。"
 
 #: src/pages/FeishuScan.tsx
 msgid "在飞书里打开"
@@ -6809,10 +7119,6 @@ msgstr "填写复验指令"
 #: src/pages/settings/profile.tsx
 msgid "填写称呼"
 msgstr "填写称呼"
-
-#: src/pages/KnowledgePatrol.tsx
-msgid "增量检查"
-msgstr "增量检查"
 
 #: src/pages/PersonalFeishu.tsx
 msgid "处理记录"
@@ -7127,6 +7433,12 @@ msgstr "完全放开时，执行器可直接运行命令、读写账号能访问
 msgid "完成"
 msgstr "完成"
 
+#: src/pages/projects/states.ts
+#: src/pages/projects/Work.tsx
+msgctxt "事项状态"
+msgid "完成"
+msgstr "完成"
+
 #: src/pages/MissionsPage.tsx
 msgid "完成情况"
 msgstr "完成情况"
@@ -7154,6 +7466,14 @@ msgstr "完整表格"
 #: src/pages/settings/market.tsx
 msgid "官方市场"
 msgstr "官方市场"
+
+#: src/pages/knowledge/Wishes.tsx
+msgid "定之前对一眼，别记重了"
+msgstr "定之前对一眼，别记重了"
+
+#: src/pages/knowledge/Wishes.tsx
+msgid "定了以后"
+msgstr "定了以后"
 
 #. placeholder {0}: time(crossing.trace! * 60)
 #: src/pages/health/Board.tsx
@@ -7265,6 +7585,10 @@ msgstr "对比度"
 msgid "对话"
 msgstr "对话"
 
+#: src/pages/projects/Setup.tsx
+msgid "对话、事项和仓库都转过去，合并以后不能一键拆开"
+msgstr "对话、事项和仓库都转过去，合并以后不能一键拆开"
+
 #: src/pages/ChatPage.tsx
 msgid "对话加载失败，请检查链接或重试。"
 msgstr "对话加载失败，请检查链接或重试。"
@@ -7273,9 +7597,17 @@ msgstr "对话加载失败，请检查链接或重试。"
 msgid "对话名字"
 msgstr "对话名字"
 
+#: src/pages/ProjectsPage.tsx
+msgid "对话和事项归到一起，也能说好在哪台设备的哪个目录里做。临时对话不用选项目。"
+msgstr "对话和事项归到一起，也能说好在哪台设备的哪个目录里做。临时对话不用选项目。"
+
+#: src/pages/projects/Remove.tsx
+msgid "对话和事项都留着"
+msgstr "对话和事项都留着"
+
 #: src/components/MergeProject.tsx
-msgid "对话和事项都过去，正在跑的接着跑。"
-msgstr "对话和事项都过去，正在跑的接着跑。"
+msgid "对话和事项都过去"
+msgstr "对话和事项都过去"
 
 #: src/pages/settings/look.tsx
 #: src/pages/SettingsPage.tsx
@@ -7286,9 +7618,9 @@ msgstr "对话正文"
 msgid "对话记录"
 msgstr "对话记录"
 
-#: src/pages/DeleteProject.tsx
-msgid "对话都留着，回到「没归项目」。正在跑的接着跑。"
-msgstr "对话都留着，回到「没归项目」。正在跑的接着跑。"
+#: src/pages/knowledge/Library.tsx
+msgid "对话里已经不再用它。内容要恢复以后才看得到。"
+msgstr "对话里已经不再用它。内容要恢复以后才看得到。"
 
 #: src/components/chat/WorktreeDrawer.tsx
 msgid "对话附件与媒体"
@@ -7533,6 +7865,7 @@ msgstr "左右滑动查看更多"
 #: src/components/results/ResultRow.tsx
 #: src/lib/workStatus.ts
 #: src/pages/MissionsPage.tsx
+#: src/pages/projects/Ship.tsx
 msgid "已上线"
 msgstr "已上线"
 
@@ -7601,6 +7934,10 @@ msgstr "已保存，还没有用起来。打开后，网页和飞书私聊都会
 msgid "已保存到序号 {0}，网关最近报告到 {1}。"
 msgstr "已保存到序号 {0}，网关最近报告到 {1}。"
 
+#: src/pages/knowledge/dialogs.tsx
+msgid "已保留最新的一条"
+msgstr "已保留最新的一条"
+
 #: src/components/home/SaidRow.tsx
 msgid "已做的改动会保留，停下后先发这句"
 msgstr "已做的改动会保留，停下后先发这句"
@@ -7621,14 +7958,6 @@ msgstr "已停下"
 #: src/pages/health/model.ts
 msgid "已停止"
 msgstr "已停止"
-
-#: src/pages/KnowledgePage.tsx
-msgid "已停止引用"
-msgstr "已停止引用"
-
-#: src/pages/KnowledgePage.tsx
-msgid "已停止引用，24 小时内可撤销"
-msgstr "已停止引用，24 小时内可撤销"
 
 #: src/pages/ChannelsPage.tsx
 msgid "已停止监听。"
@@ -7658,10 +7987,6 @@ msgstr "已关掉，不再发新的私聊。等你的事只在网页上看。"
 msgid "已关联"
 msgstr "已关联"
 
-#: src/pages/KnowledgePatrol.tsx
-msgid "已关闭"
-msgstr "已关闭"
-
 #: src/pages/PrivateNoticesSwitch.tsx
 msgid "已关闭审批提醒。到期仍未批准，操作不会执行。"
 msgstr "已关闭审批提醒。到期仍未批准，操作不会执行。"
@@ -7690,10 +8015,6 @@ msgstr "已删掉「{0}」"
 #: src/components/DeleteMission.tsx
 msgid "已删除「{title}」"
 msgstr "已删除「{title}」"
-
-#: src/pages/KnowledgePatrol.tsx
-msgid "已到复核日期，请核对当前偏好"
-msgstr "已到复核日期，请核对当前偏好"
 
 #: src/pages/PersonalFeishu.tsx
 msgid "已到期"
@@ -7747,7 +8068,11 @@ msgstr "已取消升级，设备仍是原来的版本"
 msgid "已取消或拒绝创建"
 msgstr "已取消或拒绝创建"
 
-#: src/pages/ConversationKnowledge.tsx
+#: src/pages/knowledge/Sources.tsx
+msgid "已取消收录，原文还在"
+msgstr "已取消收录，原文还在"
+
+#: src/pages/knowledge/records.ts
 msgid "已合并"
 msgstr "已合并"
 
@@ -7851,7 +8176,6 @@ msgstr "已安装的插件"
 #: src/components/shell/twigs.ts
 #: src/lib/workStatus.ts
 #: src/pages/MissionsPage.tsx
-#: src/pages/ProjectsPage.tsx
 msgid "已完成"
 msgstr "已完成"
 
@@ -7863,22 +8187,22 @@ msgstr "已完成 {done}/{total}"
 msgid "已完成　{x}"
 msgstr "已完成　{x}"
 
-#: src/pages/KnowledgePage.tsx
-msgid "已完结"
-msgstr "已完结"
-
 #. placeholder {0}: result.added
 #: src/components/nodes/RepositoryImport.tsx
 msgid "已导入 {0} 个项目。已关联的仓库已跳过。"
 msgstr "已导入 {0} 个项目。已关联的仓库已跳过。"
+
+#: src/pages/knowledge/dialogs.tsx
+msgid "已导入，写好的会等你确认"
+msgstr "已导入，写好的会等你确认"
 
 #. placeholder {0}: lasted(took)
 #: src/components/chat/Process.tsx
 msgid "已工作 {0}"
 msgstr "已工作 {0}"
 
-#. placeholder {0}: stamp(next)
-#: src/pages/KnowledgePatrol.tsx
+#. placeholder {0}: clockTime(review.next)
+#: src/pages/knowledge/Library.tsx
 msgid "已延后至 {0}"
 msgstr "已延后至 {0}"
 
@@ -7899,32 +8223,41 @@ msgstr "已开启自动导入，只添加此后新发现的仓库。"
 msgid "已归档"
 msgstr "已归档"
 
-#: src/pages/ConversationKnowledge.tsx
+#: src/pages/knowledge/dialogs.tsx
+msgid "已彻底清理，旧版本也清掉了"
+msgstr "已彻底清理，旧版本也清掉了"
+
+#: src/pages/knowledge/dialogs.tsx
+msgid "已忘记"
+msgstr "已忘记"
+
+#: src/pages/knowledge/dialogs.tsx
+msgid "已忘记，24 小时内能撤销"
+msgstr "已忘记，24 小时内能撤销"
+
+#: src/pages/knowledge/records.ts
 msgid "已忽略"
 msgstr "已忽略"
+
+#: src/pages/knowledge/Wishes.tsx
+msgid "已忽略，提取记录里还能翻到"
+msgstr "已忽略，提取记录里还能翻到"
 
 #: src/pages/AutomationsPage.tsx
 msgid "已恢复"
 msgstr "已恢复"
 
-#: src/pages/KnowledgePage.tsx
-msgid "已恢复原记录"
-msgstr "已恢复原记录"
+#: src/pages/knowledge/Library.tsx
+msgid "已恢复，下一轮就能用"
+msgstr "已恢复，下一轮就能用"
 
 #: src/pages/health/Patrol.tsx
 msgid "已恢复提醒"
 msgstr "已恢复提醒"
 
-#. placeholder {0}: saved.check
-#: src/pages/ProjectCheck.tsx
-msgid "已打开：跑「{0}」，通过后不提交。"
-msgstr "已打开：跑「{0}」，通过后不提交。"
-
-#. placeholder {0}: saved.check
-#. placeholder {1}: saved.branch ?? ""
-#: src/pages/ProjectCheck.tsx
-msgid "已打开：跑「{0}」，通过后提交到 {1}。"
-msgstr "已打开：跑「{0}」，通过后提交到 {1}。"
+#: src/pages/projects/Setup.tsx
+msgid "已打开"
+msgstr "已打开"
 
 #: src/components/approvals/ApprovalRequest.tsx
 msgid "已批准"
@@ -8004,16 +8337,13 @@ msgstr "已提醒 {0} 次"
 msgid "已提醒「{0}」"
 msgstr "已提醒「{0}」"
 
-#: src/pages/KnowledgePatrol.tsx
-msgid "已撤销引用，原记忆保留"
-msgstr "已撤销引用，原记忆保留"
-
 #: src/components/home/TaskOutcome.tsx
 msgid "已收到回复，具体内容可展开查看。"
 msgstr "已收到回复，具体内容可展开查看。"
 
 #: src/components/OwnerList.tsx
 #: src/pages/health/Patrol.tsx
+#: src/pages/projects/states.ts
 msgid "已收起"
 msgstr "已收起"
 
@@ -8021,17 +8351,22 @@ msgstr "已收起"
 msgid "已改到另一条对话"
 msgstr "已改到另一条对话"
 
-#: src/pages/KnowledgePage.tsx
+#: src/pages/knowledge/Library.tsx
 msgid "已改回私密，只有你查得到"
 msgstr "已改回私密，只有你查得到"
 
-#: src/pages/KnowledgePage.tsx
-msgid "已放进我的画像，本人对话会带上它。"
-msgstr "已放进我的画像，本人对话会带上它。"
+#: src/pages/knowledge/dialogs.tsx
+msgid "已改成长期有效"
+msgstr "已改成长期有效"
 
-#: src/pages/KnowledgePage.tsx
-msgid "已放进我的画像。个人档案关着，打开「对我生效」才用得上。"
-msgstr "已放进我的画像。个人档案关着，打开「对我生效」才用得上。"
+#: src/pages/knowledge/Library.tsx
+#: src/pages/knowledge/Wishes.tsx
+msgid "已放进我的画像"
+msgstr "已放进我的画像"
+
+#: src/pages/knowledge/Library.tsx
+msgid "已放进画像，但个人档案关着。"
+msgstr "已放进画像，但个人档案关着。"
 
 #: src/components/nodes/NodeBatchUpgrade.tsx
 #: src/pages/settings/market.tsx
@@ -8040,8 +8375,8 @@ msgstr "已是最新版本"
 
 #: src/components/WaitContext.tsx
 #: src/lib/workStatus.ts
-#: src/pages/ConversationKnowledge.tsx
 #: src/pages/health/Use.tsx
+#: src/pages/knowledge/Sources.tsx
 msgid "已暂停"
 msgstr "已暂停"
 
@@ -8066,19 +8401,17 @@ msgstr "已更新轻量任务模型"
 msgid "已更新默认模型"
 msgstr "已更新默认模型"
 
-#: src/pages/ConversationKnowledge.tsx
+#: src/pages/knowledge/records.ts
 msgid "已替代"
 msgstr "已替代"
-
-#. placeholder {0}: source(d)
-#. placeholder {1}: new Date(d.updated).toLocaleString(locale)
-#: src/pages/KnowledgePage.tsx
-msgid "已替代 · {0} · {1}"
-msgstr "已替代 · {0} · {1}"
 
 #: src/pages/settings/assistant.tsx
 msgid "已有对话和任务保留原权限"
 msgstr "已有对话和任务保留原权限"
+
+#: src/pages/ProjectForm.tsx
+msgid "已有的"
+msgstr "已有的"
 
 #: src/pages/ChannelsPage.tsx
 msgid "已有自建应用，填写 App ID / App Secret"
@@ -8142,13 +8475,9 @@ msgid "已核对，收录为飞书私有知识"
 msgstr "已核对，收录为飞书私有知识"
 
 #. placeholder {0}: last.checked
-#: src/pages/KnowledgePatrol.tsx
+#: src/pages/knowledge/Sources.tsx
 msgid "已检查 {0} 条"
 msgstr "已检查 {0} 条"
-
-#: src/pages/KnowledgePage.tsx
-msgid "已清理回收区里的这一条和它的旧版本，也搜不到了。原对话和已有备份没有动。"
-msgstr "已清理回收区里的这一条和它的旧版本，也搜不到了。原对话和已有备份没有动。"
 
 #: src/components/nodes/RepositoryView.tsx
 msgid "已清除清单，现有项目保持不变。"
@@ -8178,6 +8507,10 @@ msgstr "已用 {0}，上限 {1}（{pct}%）"
 msgid "已由新安排接替"
 msgstr "已由新安排接替"
 
+#: src/pages/knowledge/Sources.tsx
+msgid "已留下 {archived} 条"
+msgstr "已留下 {archived} 条"
+
 #. placeholder {0}: access.id ?? ""
 #: src/shell/RemoteAccess.tsx
 msgid "已登录 · {0} · 可操作"
@@ -8192,8 +8525,8 @@ msgstr "已看过最近 {0} 件"
 msgid "已知仓库"
 msgstr "已知仓库"
 
-#. placeholder {0}: stamp(next)
-#: src/pages/KnowledgePatrol.tsx
+#. placeholder {0}: clockTime(review.next)
+#: src/pages/knowledge/Library.tsx
 msgid "已确认，下次复核 {0}"
 msgstr "已确认，下次复核 {0}"
 
@@ -8205,6 +8538,14 @@ msgstr "已确认做完"
 #: src/components/OwnerList.tsx
 msgid "已确认做完「{0}」"
 msgstr "已确认做完「{0}」"
+
+#: src/pages/knowledge/Library.tsx
+msgid "已移出，原记忆还在"
+msgstr "已移出，原记忆还在"
+
+#: src/pages/knowledge/Library.tsx
+msgid "已移出画像，记忆还在"
+msgstr "已移出画像，记忆还在"
 
 #: src/components/models/AvailabilityPanel.tsx
 msgid "已移除"
@@ -8223,9 +8564,13 @@ msgstr "已等 {0}"
 msgid "已等到"
 msgstr "已等到"
 
-#: src/pages/KnowledgePage.tsx
-msgid "已纠正，旧版仅供追溯"
-msgstr "已纠正，旧版仅供追溯"
+#: src/pages/knowledge/dialogs.tsx
+msgid "已纠正"
+msgstr "已纠正"
+
+#: src/pages/knowledge/dialogs.tsx
+msgid "已纠正，旧版本还能翻到"
+msgstr "已纠正，旧版本还能翻到"
 
 #: src/pages/ProfileEditor.tsx
 #: src/pages/ProfilePicks.tsx
@@ -8236,9 +8581,9 @@ msgstr "已经不在了"
 msgid "已经不能用了"
 msgstr "已经不能用了"
 
-#: src/pages/ProjectRecognition.tsx
-msgid "已经开始，去看这条对话"
-msgstr "已经开始，去看这条对话"
+#: src/pages/projects/Recognize.tsx
+msgid "已经开始了。找到的会写在那条对话里，要你确认的也在那里。"
+msgstr "已经开始了。找到的会写在那条对话里，要你确认的也在那里。"
 
 #: src/components/nodes/NodeUpgrade.tsx
 msgid "已经开始换程序，不能再取消。"
@@ -8259,6 +8604,10 @@ msgstr "已经有这个目录，里面有内容。直接用它不会改动里面
 #: src/components/nodes/PairNodeDialog.tsx
 msgid "已经有这台设备。要替换就勾上，不替换就换个名字"
 msgstr "已经有这台设备。要替换就勾上，不替换就换个名字"
+
+#: src/pages/knowledge/Sources.tsx
+msgid "已经留下的"
+msgstr "已经留下的"
 
 #: src/pages/AutomationsPage.tsx
 msgid "已经跑完"
@@ -8289,6 +8638,10 @@ msgstr "已自动归到《{title}》"
 msgid "已自动暂停：{0}"
 msgstr "已自动暂停：{0}"
 
+#: src/pages/knowledge/dialogs.tsx
+msgid "已被替换"
+msgstr "已被替换"
+
 #: src/review/main.tsx
 msgid "已解决"
 msgstr "已解决"
@@ -8305,6 +8658,10 @@ msgstr "已解锁新会话"
 msgid "已计入容器限制"
 msgstr "已计入容器限制"
 
+#: src/pages/knowledge/dialogs.tsx
+msgid "已记下"
+msgstr "已记下"
+
 #. placeholder {0}: c.GapCount
 #. placeholder {1}: c.GapFrom
 #. placeholder {2}: c.GapTo
@@ -8312,7 +8669,7 @@ msgstr "已计入容器限制"
 msgid "已记录 {0} 次缺口，最近一次为 {1} 至 {2}。"
 msgstr "已记录 {0} 次缺口，最近一次为 {1} 至 {2}。"
 
-#: src/pages/KnowledgePage.tsx
+#: src/pages/knowledge/dialogs.tsx
 msgid "已设为可对外，群里问到时 Alex 可以用它"
 msgstr "已设为可对外，群里问到时 Alex 可以用它"
 
@@ -8357,11 +8714,12 @@ msgstr "已跳过技能"
 msgid "已转交终端"
 msgstr "已转交终端"
 
-#: src/pages/ConversationKnowledge.tsx
-msgid "已达今日上限"
-msgstr "已达今日上限"
+#. placeholder {0}: v.Limit
+#: src/pages/knowledge/Sources.tsx
+msgid "已达今日上限 {0} 次"
+msgstr "已达今日上限 {0} 次"
 
-#: src/pages/KnowledgePage.tsx
+#: src/pages/knowledge/Library.tsx
 msgid "已过期"
 msgstr "已过期"
 
@@ -8389,6 +8747,10 @@ msgstr "已运行命令"
 #: src/pages/health/model.ts
 msgid "已连接"
 msgstr "已连接"
+
+#: src/pages/knowledge/dialogs.tsx
+msgid "已退回，原来那版也留着"
+msgstr "已退回，原来那版也留着"
 
 #: src/components/MissionReview.tsx
 msgid "已退回原对话，等待执行。"
@@ -8447,15 +8809,10 @@ msgstr "已配对 · 连接中"
 msgid "已配置"
 msgstr "已配置"
 
-#: src/pages/ConversationKnowledge.tsx
+#: src/pages/knowledge/records.ts
+#: src/pages/knowledge/Wishes.tsx
 msgid "已采用"
 msgstr "已采用"
-
-#. placeholder {0}: all.filter((p) => p.State === "active").length
-#. placeholder {1}: v.Pending
-#: src/pages/ConversationKnowledge.tsx
-msgid "已采用 {0} 条 · 待处理 {1} 条"
-msgstr "已采用 {0} 条 · 待处理 {1} 条"
 
 #: src/components/OwnerList.tsx
 msgid "已重新去答"
@@ -8469,9 +8826,10 @@ msgstr "已重新去答，答好会直接发到群里"
 msgid "已错过"
 msgstr "已错过"
 
-#: src/pages/KnowledgePatrol.tsx
-msgid "已驳回，原记忆保留"
-msgstr "已驳回，原记忆保留"
+#: src/pages/knowledge/Library.tsx
+#: src/pages/knowledge/Wishes.tsx
+msgid "已驳回，原记忆还在"
+msgstr "已驳回，原记忆还在"
 
 #: src/components/MissionReview.tsx
 msgid "已验收并完成"
@@ -8574,7 +8932,7 @@ msgstr "应用后会删除副本。"
 msgid "应用后保留副本"
 msgstr "应用后保留副本"
 
-#: src/pages/KnowledgePatrol.tsx
+#: src/pages/knowledge/Wishes.tsx
 msgid "延后七天"
 msgstr "延后七天"
 
@@ -8586,7 +8944,7 @@ msgstr "延迟"
 msgid "建机器人的二维码"
 msgstr "建机器人的二维码"
 
-#: src/pages/ProjectWhere.tsx
+#: src/pages/projects/Place.tsx
 msgid "建目录"
 msgstr "建目录"
 
@@ -8599,6 +8957,7 @@ msgid "建目录并创建项目"
 msgstr "建目录并创建项目"
 
 #: src/components/nodes/DeviceSessions.tsx
+#: src/pages/projects/Suggest.tsx
 msgid "建议"
 msgstr "建议"
 
@@ -8612,14 +8971,14 @@ msgid "建议归到「{0}」，点这里确认"
 msgstr "建议归到「{0}」，点这里确认"
 
 #: src/pages/ProjectsPage.tsx
-msgid "建议所对应的项目已不存在。"
-msgstr "建议所对应的项目已不存在。"
+msgid "建议所对应的项目已不存在"
+msgstr "建议所对应的项目已不存在"
 
 #: src/components/models/ClassifierPanel.tsx
 msgid "建议把同一件事的对话归到一起"
 msgstr "建议把同一件事的对话归到一起"
 
-#: src/pages/ProjectFiling.tsx
+#: src/pages/projects/Suggest.tsx
 msgid "建议新建项目"
 msgstr "建议新建项目"
 
@@ -8631,14 +8990,6 @@ msgstr "开一条旁支"
 #: src/components/models/ClassifierPanel.tsx
 msgid "开启分类器"
 msgstr "开启分类器"
-
-#: src/pages/KnowledgePatrol.tsx
-msgid "开启后，由本机模型逐条看你录入的短记忆，像是长期偏好的列为候选，放不放进画像由你定。预算暂停、次数用完或模型没答上来时，剩下的下次再看。不开也行：打开一条记忆，自己点「放进我的画像」。"
-msgstr "开启后，由本机模型逐条看你录入的短记忆，像是长期偏好的列为候选，放不放进画像由你定。预算暂停、次数用完或模型没答上来时，剩下的下次再看。不开也行：打开一条记忆，自己点「放进我的画像」。"
-
-#: src/pages/KnowledgePatrol.tsx
-msgid "开启后办完的事，由给对话起名的模型写成一条能单独看懂的知识，私密保存。没有以后用得上的就不写。关闭后保留已有的。"
-msgstr "开启后办完的事，由给对话起名的模型写成一条能单独看懂的知识，私密保存。没有以后用得上的就不写。关闭后保留已有的。"
 
 #: src/components/Meet.tsx
 #: src/components/nodes/OutsideTalk.tsx
@@ -8659,7 +9010,7 @@ msgstr "开始执行"
 msgid "开始扫描"
 msgstr "开始扫描"
 
-#: src/pages/ProjectRecognition.tsx
+#: src/pages/projects/Recognize.tsx
 msgid "开始找"
 msgstr "开始找"
 
@@ -8777,7 +9128,8 @@ msgstr "归到项目…"
 
 #: src/components/shell/pages.ts
 #: src/components/topics/TopicMenu.tsx
-#: src/pages/KnowledgePage.tsx
+#: src/pages/knowledge/Library.tsx
+#: src/pages/knowledge/records.ts
 #: src/pages/ProfileEditor.tsx
 msgid "归档"
 msgstr "归档"
@@ -8800,13 +9152,9 @@ msgstr "归档当前主会话？"
 msgid "归档当前主会话？收件箱会保留。"
 msgstr "归档当前主会话？收件箱会保留。"
 
-#: src/pages/KnowledgePatrol.tsx
+#: src/pages/knowledge/Sources.tsx
 msgid "归档新完成事项"
 msgstr "归档新完成事项"
-
-#: src/pages/ProjectRecognition.tsx
-msgid "归纳执行器"
-msgstr "归纳执行器"
 
 #. placeholder {0}: here.length
 #: src/components/shell/filed.ts
@@ -8868,14 +9216,6 @@ msgstr "当前执行器暂未上报模型目录。"
 msgid "当前档案"
 msgstr "当前档案"
 
-#: src/pages/ConversationKnowledge.tsx
-msgid "当前没有匹配的提取记录"
-msgstr "当前没有匹配的提取记录"
-
-#: src/pages/ProjectsPage.tsx
-msgid "当前没有可用的项目目录。"
-msgstr "当前没有可用的项目目录。"
-
 #: src/components/nodes/RepositoryView.tsx
 msgid "当前清单中没有此仓库。"
 msgstr "当前清单中没有此仓库。"
@@ -8887,12 +9227,6 @@ msgstr "当前清单未扫描到该仓库，已保存的关联仍然保留。"
 #: src/pages/ProjectPlaces.tsx
 msgid "当前清单里没有"
 msgstr "当前清单里没有"
-
-#. placeholder {0}: source(row)
-#. placeholder {1}: new Date(row.updated).toLocaleString(locale)
-#: src/pages/KnowledgePage.tsx
-msgid "当前版本 · {0} · {1}"
-msgstr "当前版本 · {0} · {1}"
 
 #. placeholder {0}: current.revision
 #. placeholder {1}: stateOf(current, assistant)
@@ -8918,13 +9252,15 @@ msgstr "影响主助理在你自己对话里的后续执行。仅使用已试运
 msgid "影响该服务已授权的工具和已同步知识，不会新增授权。"
 msgstr "影响该服务已授权的工具和已同步知识，不会新增授权。"
 
-#: src/pages/KnowledgePage.tsx
+#: src/pages/knowledge/dialogs.tsx
+#: src/pages/knowledge/Library.tsx
 msgid "彻底清理"
 msgstr "彻底清理"
 
-#: src/pages/KnowledgePage.tsx
-msgid "彻底清理回收区记录？"
-msgstr "彻底清理回收区记录？"
+#. placeholder {0}: ask.entry.title
+#: src/pages/knowledge/dialogs.tsx
+msgid "彻底清理「{0}」？"
+msgstr "彻底清理「{0}」？"
 
 #: src/components/nodes/RepositoryImport.tsx
 msgid "往授权目录里找五层，找到的每个仓库建一个项目。不下载代码。"
@@ -8935,6 +9271,11 @@ msgstr "往授权目录里找五层，找到的每个仓库建一个项目。不
 #: src/pages/ProgressPage.tsx
 msgid "待你看"
 msgstr "待你看"
+
+#: src/pages/knowledge/Wishes.tsx
+#: src/pages/KnowledgePage.tsx
+msgid "待你确认"
+msgstr "待你确认"
 
 #: src/components/Continuation.tsx
 msgid "待你验收"
@@ -8965,6 +9306,7 @@ msgstr "待导入"
 #: src/components/results/ResultRow.tsx
 #: src/lib/desk.ts
 #: src/lib/workStatus.ts
+#: src/pages/projects/states.ts
 #: src/pages/ResultsPage.tsx
 msgid "待开始"
 msgstr "待开始"
@@ -8981,12 +9323,7 @@ msgstr "待授权"
 msgid "待本人核对的验收条件"
 msgstr "待本人核对的验收条件"
 
-#: src/pages/KnowledgePatrol.tsx
-msgid "待本人确认"
-msgstr "待本人确认"
-
 #: src/components/models/ModelDefaults.tsx
-#: src/pages/KnowledgePage.tsx
 #: src/pages/ModelsPage.tsx
 msgid "待核实"
 msgstr "待核实"
@@ -9014,7 +9351,7 @@ msgstr "待核验"
 msgid "待检查工具"
 msgstr "待检查工具"
 
-#: src/pages/ConversationKnowledge.tsx
+#: src/pages/knowledge/records.ts
 msgid "待确认"
 msgstr "待确认"
 
@@ -9030,6 +9367,10 @@ msgstr "待认证"
 msgid "待选设备"
 msgstr "待选设备"
 
+#: src/pages/projects/states.ts
+msgid "待验收"
+msgstr "待验收"
+
 #: src/pages/settings/capability.tsx
 msgid "待验证"
 msgstr "待验证"
@@ -9042,26 +9383,45 @@ msgstr "待验证，请先试运行"
 msgid "心跳"
 msgstr "心跳"
 
-#: src/pages/ConversationKnowledge.tsx
-#: src/pages/KnowledgePage.tsx
+#: src/pages/knowledge/dialogs.tsx
+#: src/pages/knowledge/Library.tsx
+#: src/pages/knowledge/Wishes.tsx
 msgid "忘记"
 msgstr "忘记"
 
-#: src/pages/KnowledgePage.tsx
-msgid "忘记这条记录？"
-msgstr "忘记这条记录？"
+#. placeholder {0}: ask.entry.title
+#: src/pages/knowledge/dialogs.tsx
+msgid "忘记「{0}」？"
+msgstr "忘记「{0}」？"
+
+#. placeholder {0}: ask.older.length
+#: src/pages/knowledge/dialogs.tsx
+msgid "忘记另外 {0} 条旧的说法。24 小时内能撤销。"
+msgstr "忘记另外 {0} 条旧的说法。24 小时内能撤销。"
+
+#: src/pages/knowledge/Library.tsx
+msgid "忘记的知识在这里留 24 小时，之后自动清掉。"
+msgstr "忘记的知识在这里留 24 小时，之后自动清掉。"
+
+#: src/pages/knowledge/dialogs.tsx
+msgid "忘记这一条？"
+msgstr "忘记这一条？"
+
+#: src/pages/knowledge/Library.tsx
+msgid "快到期"
+msgstr "快到期"
 
 #: src/components/shell/Tree.tsx
 msgid "快速筛选"
 msgstr "快速筛选"
 
-#: src/pages/ProjectFiling.tsx
+#: src/pages/knowledge/Wishes.tsx
+msgid "忽略"
+msgstr "忽略"
+
+#: src/pages/projects/Suggest.tsx
 msgid "忽略建议"
 msgstr "忽略建议"
-
-#: src/pages/ConversationKnowledge.tsx
-msgid "忽略这条"
-msgstr "忽略这条"
 
 #: src/pages/settings/connections.tsx
 msgid "怎么填"
@@ -9200,6 +9560,10 @@ msgstr "恢复 {name}"
 msgid "恢复事项"
 msgstr "恢复事项"
 
+#: src/pages/knowledge/Library.tsx
+msgid "恢复以后"
+msgstr "恢复以后"
+
 #: src/pages/AutomationsPage.tsx
 msgid "恢复后会运行"
 msgstr "恢复后会运行"
@@ -9251,6 +9615,10 @@ msgstr "想推进什么任务？"
 msgid "想自己另开一条，在输入框的「归到哪件」里选「新开一件」。"
 msgstr "想自己另开一条，在输入框的「归到哪件」里选「新开一件」。"
 
+#: src/pages/knowledge/records.ts
+msgid "想设为可对外"
+msgstr "想设为可对外"
+
 #: src/review/main.tsx
 msgid "意见"
 msgstr "意见"
@@ -9264,6 +9632,10 @@ msgstr "成功"
 msgid "成果"
 msgstr "成果"
 
+#: src/pages/knowledge/Wishes.tsx
+msgid "成果里是这么写的"
+msgstr "成果里是这么写的"
+
 #: src/shell/CommandPalette.tsx
 msgid "我"
 msgstr "我"
@@ -9275,6 +9647,10 @@ msgstr "我们聊到一半，随时可以接着聊。"
 #: src/components/OwnerList.tsx
 msgid "我来回"
 msgstr "我来回"
+
+#: src/pages/knowledge/Library.tsx
+msgid "我的画像"
+msgstr "我的画像"
 
 #: src/pages/settings/profile.tsx
 #: src/pages/SettingsPage.tsx
@@ -9303,6 +9679,7 @@ msgstr "所属对话：{0}"
 
 #: src/components/MissionActions.tsx
 #: src/pages/MissionsPage.tsx
+#: src/pages/projects/Work.tsx
 msgid "所属项目"
 msgstr "所属项目"
 
@@ -9399,6 +9776,10 @@ msgstr "打开《{title}》"
 msgid "打开「对我生效」"
 msgstr "打开「对我生效」"
 
+#: src/pages/knowledge/Sources.tsx
+msgid "打开「对我生效」以后才会读新对话。"
+msgstr "打开「对我生效」以后才会读新对话。"
+
 #: src/components/OwnerList.tsx
 msgid "打开事项"
 msgstr "打开事项"
@@ -9413,6 +9794,10 @@ msgstr "打开事项 {0}"
 msgid "打开事项页"
 msgstr "打开事项页"
 
+#: src/pages/projects/Place.tsx
+msgid "打开仓库"
+msgstr "打开仓库"
+
 #: src/components/chat/TalkTop.tsx
 msgid "打开代码改动标签"
 msgstr "打开代码改动标签"
@@ -9420,6 +9805,10 @@ msgstr "打开代码改动标签"
 #: src/components/chat/TalkTop.tsx
 msgid "打开代码改动标签页"
 msgstr "打开代码改动标签页"
+
+#: src/pages/projects/Setup.tsx
+msgid "打开以后，Alex 在项目目录里改完文件就在一份干净的副本里跑一遍检查，没通过接着修。"
+msgstr "打开以后，Alex 在项目目录里改完文件就在一份干净的副本里跑一遍检查，没通过接着修。"
 
 #: src/components/Continuation.tsx
 msgid "打开原对话"
@@ -9439,7 +9828,7 @@ msgid "打开图片：{0}"
 msgstr "打开图片：{0}"
 
 #: src/components/home/Publishing.tsx
-#: src/pages/ProjectReleases.tsx
+#: src/pages/projects/Ship.tsx
 msgid "打开在等它的对话"
 msgstr "打开在等它的对话"
 
@@ -9483,6 +9872,10 @@ msgstr "打开的文件"
 msgid "打开着的"
 msgstr "打开着的"
 
+#: src/pages/projects/Know.tsx
+msgid "打开知识库"
+msgstr "打开知识库"
+
 #: src/pages/ChatPage.tsx
 msgid "打开终端"
 msgstr "打开终端"
@@ -9496,9 +9889,18 @@ msgstr "打开网页"
 msgid "打开自动化"
 msgstr "打开自动化"
 
+#: src/pages/projects/Setup.tsx
+msgid "打开自动检查"
+msgstr "打开自动检查"
+
 #: src/pages/settings/assistant.tsx
 msgid "打开这条对话"
 msgstr "打开这条对话"
+
+#. placeholder {0}: p.Project
+#: src/pages/knowledge/Library.tsx
+msgid "打开项目 {0}"
+msgstr "打开项目 {0}"
 
 #. placeholder {0}: project.name
 #: src/shell/CommandPalette.tsx
@@ -9534,6 +9936,7 @@ msgid "托管项目不会自动检查和交付，可以在对话里让它检查�
 msgstr "托管项目不会自动检查和交付，可以在对话里让它检查并提交。"
 
 #: src/components/home/Publishing.tsx
+#: src/pages/projects/Ship.tsx
 msgid "扣住了"
 msgstr "扣住了"
 
@@ -9809,13 +10212,13 @@ msgstr "批量处理"
 msgid "批量导入最小权限，事件订阅选「长连接接收」"
 msgstr "批量导入最小权限，事件订阅选「长连接接收」"
 
-#: src/pages/ProjectsPage.tsx
-msgid "找不到此项目，请选择其他项目。"
-msgstr "找不到此项目，请选择其他项目。"
-
 #: src/pages/NodesPage.tsx
 msgid "找不到设备 {picked}"
 msgstr "找不到设备 {picked}"
+
+#: src/pages/ProjectsPage.tsx
+msgid "找不到这个项目"
+msgstr "找不到这个项目"
 
 #: src/components/chat/Talk.tsx
 msgid "找到的这条"
@@ -9878,6 +10281,10 @@ msgstr "把 {0} 装成后台服务"
 #: src/pages/MissionsPage.tsx
 msgid "把一次讨论变成可跟进的事项"
 msgstr "把一次讨论变成可跟进的事项"
+
+#: src/pages/knowledge/Sources.tsx
+msgid "把以后还用得上的写成条目，没有就不写。暂停期间的先留着，恢复后接着读。"
+msgstr "把以后还用得上的写成条目，没有就不写。暂停期间的先留着，恢复后接着读。"
 
 #: src/components/nodes/DeleteNodeDialog.tsx
 msgid "把它上面的 Alex 也清干净"
@@ -9996,10 +10403,6 @@ msgstr "按住左边的点拖动。前 {BAR} 个放在底栏，其余在「更�
 #: src/components/chat/chatUtils.ts
 msgid "按你的要求登记"
 msgstr "按你的要求登记"
-
-#: src/pages/KnowledgePage.tsx
-msgid "按原可见范围恢复到知识库。"
-msgstr "按原可见范围恢复到知识库。"
 
 #: src/components/shell/TabStrip.tsx
 msgid "按名字找"
@@ -10138,6 +10541,10 @@ msgstr "换到另一条对话接着做"
 msgid "换回默认模型"
 msgstr "换回默认模型"
 
+#: src/pages/projects/Work.tsx
+msgid "换归属"
+msgstr "换归属"
+
 #. placeholder {0}: old.join("」「")
 #: src/components/Meet.tsx
 msgid "换掉「{0}」"
@@ -10210,6 +10617,7 @@ msgstr "排队上线，{0}"
 #: src/components/home/Publishing.tsx
 #: src/components/shell/twigs.ts
 #: src/lib/workStatus.ts
+#: src/pages/projects/Ship.tsx
 msgid "排队中"
 msgstr "排队中"
 
@@ -10353,6 +10761,10 @@ msgstr "描述任务，或拖入/粘贴图片与文件…"
 msgid "描述任务…"
 msgstr "描述任务…"
 
+#: src/pages/projects/Setup.tsx
+msgid "提交"
+msgstr "提交"
+
 #. placeholder {0}: w.commit
 #: src/components/WaitContext.tsx
 msgid "提交 {0} ·"
@@ -10361,6 +10773,10 @@ msgstr "提交 {0} ·"
 #: src/components/chat/WorktreeDrawer.tsx
 msgid "提交仍保留在分支 {saved} 上。"
 msgstr "提交仍保留在分支 {saved} 上。"
+
+#: src/pages/projects/Setup.tsx
+msgid "提交到 {branch}"
+msgstr "提交到 {branch}"
 
 #: src/review/main.tsx
 msgid "提交回复"
@@ -10382,9 +10798,9 @@ msgstr "提交评论"
 msgid "提交进入指定分支"
 msgstr "提交进入指定分支"
 
-#: src/pages/ConversationKnowledge.tsx
-msgid "提取设置与用量"
-msgstr "提取设置与用量"
+#: src/pages/knowledge/dialogs.tsx
+msgid "提取记录"
+msgstr "提取记录"
 
 #: src/pages/PersonalFeishu.tsx
 msgid "提炼和规则会把选中的消息交给指定设备的模型，可能产生费用。只生成私有草稿，不调用工具或发送消息。"
@@ -10430,10 +10846,6 @@ msgstr "搜一件事、一页，或者你说过的话"
 msgid "搜事项、产物，或者你说过的话"
 msgstr "搜事项、产物，或者你说过的话"
 
-#: src/pages/ProjectPlaces.tsx
-msgid "搜仓库，或粘贴目录路径"
-msgstr "搜仓库，或粘贴目录路径"
-
 #: src/components/nodes/RepositoryView.tsx
 msgid "搜仓库、项目、远端或设备"
 msgstr "搜仓库、项目、远端或设备"
@@ -10442,11 +10854,15 @@ msgstr "搜仓库、项目、远端或设备"
 msgid "搜仓库或粘贴路径"
 msgstr "搜仓库或粘贴路径"
 
+#: src/pages/knowledge/Library.tsx
+msgid "搜知识、项目或原话"
+msgstr "搜知识、项目或原话"
+
 #: src/components/shell/Frame.tsx
 #: src/components/shell/Phone.tsx
 #: src/components/topics/TopicNotes.tsx
+#: src/pages/knowledge/Sources.tsx
 #: src/pages/OverviewPage.tsx
-#: src/pages/PersonalFeishu.tsx
 #: src/pages/ProfilePicks.tsx
 #: src/shell/CommandPalette.tsx
 msgid "搜索"
@@ -10498,7 +10914,7 @@ msgstr "搜索对话"
 msgid "搜索探测到的模型或输入自定义模型 ID…"
 msgstr "搜索探测到的模型或输入自定义模型 ID…"
 
-#: src/pages/ConversationKnowledge.tsx
+#: src/pages/knowledge/Sources.tsx
 msgid "搜索提取记录"
 msgstr "搜索提取记录"
 
@@ -10518,20 +10934,11 @@ msgstr "搜索模型 ID、名称或说明…"
 msgid "搜索模型或输入自定义 ID…"
 msgstr "搜索模型或输入自定义 ID…"
 
-#: src/pages/KnowledgePage.tsx
-msgid "搜索知识"
-msgstr "搜索知识"
-
-#. placeholder {0}: row.words.join("、")
-#: src/pages/KnowledgePage.tsx
-msgid "搜索词 · {0}"
-msgstr "搜索词 · {0}"
-
 #: src/components/chat/chatUtils.ts
 msgid "搜索飞书消息"
 msgstr "搜索飞书消息"
 
-#: src/pages/PersonalFeishu.tsx
+#: src/pages/knowledge/Sources.tsx
 msgid "搜索飞书私有知识"
 msgstr "搜索飞书私有知识"
 
@@ -10539,12 +10946,24 @@ msgstr "搜索飞书私有知识"
 msgid "搜设置"
 msgstr "搜设置"
 
+#. placeholder {0}: d.words.join("、")
+#: src/pages/knowledge/Library.tsx
+msgid "搜这些词也找得到：{0}"
+msgstr "搜这些词也找得到：{0}"
+
+#: src/pages/ProjectsPage.tsx
+msgid "搜项目"
+msgstr "搜项目"
+
+#: src/pages/knowledge/dialogs.tsx
+msgid "搜项目、话题或原话"
+msgstr "搜项目、话题或原话"
+
 #: src/components/home/SaidRow.tsx
 #: src/components/shell/filed.ts
 #: src/components/shell/useFiling.ts
 #: src/components/topics/TopicMenu.tsx
 #: src/components/topics/useRegroup.ts
-#: src/pages/ProjectFiling.tsx
 msgid "撤回"
 msgstr "撤回"
 
@@ -10560,6 +10979,10 @@ msgstr "撤回了 {n} 条，以后不再自动归它们"
 #: src/components/topics/useRegroup.ts
 msgid "撤回了，和原来一样"
 msgstr "撤回了，和原来一样"
+
+#: src/pages/projects/Work.tsx
+msgid "撤回归类"
+msgstr "撤回归类"
 
 #: src/components/topics/TopicAdvice.tsx
 msgid "撤回自动归类"
@@ -10611,13 +11034,9 @@ msgstr "撤销最后一轮的改动？"
 msgid "撤销失败：{0}"
 msgstr "撤销失败：{0}"
 
-#: src/pages/KnowledgePage.tsx
+#: src/pages/knowledge/Library.tsx
 msgid "撤销忘记"
 msgstr "撤销忘记"
-
-#: src/pages/KnowledgePage.tsx
-msgid "撤销忘记？"
-msgstr "撤销忘记？"
 
 #: src/pages/settings/skills.tsx
 msgid "撤销授权"
@@ -10626,10 +11045,6 @@ msgstr "撤销授权"
 #: src/pages/settings/profile.tsx
 msgid "撤销更改"
 msgstr "撤销更改"
-
-#: src/pages/KnowledgePatrol.tsx
-msgid "撤销画像引用"
-msgstr "撤销画像引用"
 
 #: src/review/main.tsx
 msgid "撤销链接"
@@ -10646,10 +11061,6 @@ msgstr "操作"
 #: src/components/chat/chatUtils.ts
 msgid "操作文件"
 msgstr "操作文件"
-
-#: src/pages/ConversationKnowledge.tsx
-msgid "操作未完成，请刷新后再试。"
-msgstr "操作未完成，请刷新后再试。"
 
 #: src/review/main.tsx
 msgid "操作未完成，请刷新核对。"
@@ -10671,6 +11082,10 @@ msgstr "操作等我批准"
 #: src/pages/SettingsPage.tsx
 msgid "操作记录"
 msgstr "操作记录"
+
+#: src/pages/knowledge/dialogs.tsx
+msgid "支持 Markdown"
+msgstr "支持 Markdown"
 
 #: src/pages/settings/extensions.tsx
 msgid "支持单一 Alex JSON 清单、只含 alex-extension.json 的 ZIP、受限 .star 和 Claude 的 starlark 事件。原生命令不会执行。"
@@ -10806,9 +11221,13 @@ msgstr "改了再发"
 msgid "改了重发"
 msgstr "改了重发"
 
-#: src/pages/KnowledgePatrol.tsx
-msgid "改写原记忆"
-msgstr "改写原记忆"
+#: src/pages/knowledge/Wishes.tsx
+msgid "改写"
+msgstr "改写"
+
+#: src/pages/knowledge/Wishes.tsx
+msgid "改写成一条"
+msgstr "改写成一条"
 
 #: src/components/chat/Talk.tsx
 #: src/components/home/MoveMenu.tsx
@@ -10853,6 +11272,10 @@ msgstr "改动记录"
 msgid "改动还没保存"
 msgstr "改动还没保存"
 
+#: src/pages/projects/Place.tsx
+msgid "改叫法"
+msgstr "改叫法"
+
 #: src/components/results/ResultDetail.tsx
 #: src/components/topics/TopicMenu.tsx
 msgid "改名"
@@ -10870,7 +11293,7 @@ msgstr "改名…"
 msgid "改后"
 msgstr "改后"
 
-#: src/pages/KnowledgePage.tsx
+#: src/pages/knowledge/Library.tsx
 msgid "改回私密"
 msgstr "改回私密"
 
@@ -10887,7 +11310,19 @@ msgstr "改好了，等着上线，发布里没有它的记录"
 msgid "改好了，验证码能收到，输错五次会锁住。先看 `登录` 这一组检查的结果。"
 msgstr "改好了，验证码能收到，输错五次会锁住。先看 `登录` 这一组检查的结果。"
 
-#: src/pages/ProjectPlaces.tsx
+#: src/pages/knowledge/dialogs.tsx
+msgid "改好并采用"
+msgstr "改好并采用"
+
+#: src/pages/projects/Setup.tsx
+msgid "改完文件以后自动检查"
+msgstr "改完文件以后自动检查"
+
+#: src/pages/projects/Work.tsx
+msgid "改归类"
+msgstr "改归类"
+
+#: src/pages/projects/Place.tsx
 msgid "改成能在那里做"
 msgstr "改成能在那里做"
 
@@ -10906,6 +11341,10 @@ msgstr "改用 {other}"
 #: src/pages/ChannelsPage.tsx
 msgid "改用手动填写"
 msgstr "改用手动填写"
+
+#: src/pages/knowledge/Library.tsx
+msgid "改过 {old} 次，能对照也能退回"
+msgstr "改过 {old} 次，能对照也能退回"
 
 #. placeholder {0}: dropped.length
 #: src/components/MeetPortrait.tsx
@@ -10990,7 +11429,7 @@ msgstr "放着"
 msgid "放着 {later} 件"
 msgstr "放着 {later} 件"
 
-#: src/pages/KnowledgePage.tsx
+#: src/pages/knowledge/Library.tsx
 msgid "放进我的画像"
 msgstr "放进我的画像"
 
@@ -11010,9 +11449,18 @@ msgstr "数据库大小"
 msgid "数据库探测"
 msgstr "数据库探测"
 
+#. placeholder {0}: p.Project
+#: src/pages/knowledge/dialogs.tsx
+msgid "整个「{0}」项目"
+msgstr "整个「{0}」项目"
+
 #: src/components/chat/WorktreeDrawer.tsx
 msgid "整条对话"
 msgstr "整条对话"
+
+#: src/pages/projects/Setup.tsx
+msgid "整理"
+msgstr "整理"
 
 #: src/pages/OverviewPage.tsx
 msgid "整理一份文档"
@@ -11022,6 +11470,14 @@ msgstr "整理一份文档"
 #: src/pages/settings/skills.tsx
 msgid "文件"
 msgstr "文件"
+
+#: src/pages/projects/Place.tsx
+msgid "文件不动，别的项目里的关联也不变。"
+msgstr "文件不动，别的项目里的关联也不变。"
+
+#: src/components/MergeProject.tsx
+msgid "文件不动。"
+msgstr "文件不动。"
 
 #: src/pages/settings/skills.tsx
 msgid "文件太大，请只选择技能说明。"
@@ -11057,7 +11513,8 @@ msgid "文件预览"
 msgstr "文件预览"
 
 #: src/components/shell/pages.ts
-#: src/pages/KnowledgePage.tsx
+#: src/pages/knowledge/Library.tsx
+#: src/pages/knowledge/records.ts
 #: src/pages/ProfileEditor.tsx
 msgid "文档"
 msgstr "文档"
@@ -11128,11 +11585,12 @@ msgstr "新对话默认"
 
 #: src/pages/ProfileEditor.tsx
 #: src/pages/ProfilesPage.tsx
+#: src/pages/projects/Suggest.tsx
 msgid "新建"
 msgstr "新建"
 
 #: src/components/MissionActions.tsx
-#: src/pages/ProjectsPage.tsx
+#: src/pages/projects/Work.tsx
 #: src/pages/WorkHeader.tsx
 msgid "新建事项"
 msgstr "新建事项"
@@ -11163,10 +11621,6 @@ msgstr "新建机器人档案"
 #: src/pages/ProjectForm.tsx
 msgid "新建目录"
 msgstr "新建目录"
-
-#: src/pages/KnowledgePage.tsx
-msgid "新建页面"
-msgstr "新建页面"
 
 #: src/components/nodes/RepositoryView.tsx
 #: src/pages/ProjectForm.tsx
@@ -11336,13 +11790,25 @@ msgstr "无颜色"
 msgid "日"
 msgstr "日"
 
+#: src/pages/knowledge/Sources.tsx
+msgid "日常"
+msgstr "日常"
+
 #: src/pages/AutomationsPage.tsx
 msgid "日常主力"
 msgstr "日常主力"
 
+#: src/pages/knowledge/Sources.tsx
+msgid "日常检查"
+msgstr "日常检查"
+
 #: src/pages/PersonalFeishu.tsx
 msgid "日程"
 msgstr "日程"
+
+#: src/pages/knowledge/dialogs.tsx
+msgid "旧版本保留，谁能看不变。"
+msgstr "旧版本保留，谁能看不变。"
 
 #: src/components/Meet.tsx
 msgid "旧版没有保留这次草稿，仍可回看对话原文。"
@@ -11374,6 +11840,8 @@ msgid "时长"
 msgstr "时长"
 
 #: src/components/kit/chart.tsx
+#: src/pages/knowledge/dialogs.tsx
+#: src/pages/knowledge/Wishes.tsx
 msgid "时间"
 msgstr "时间"
 
@@ -11432,10 +11900,6 @@ msgstr "暂不支持此来源类型"
 msgid "暂停处理"
 msgstr "暂停处理"
 
-#: src/pages/ConversationKnowledge.tsx
-msgid "暂停期间保留待处理记录，恢复后继续。"
-msgstr "暂停期间保留待处理记录，恢复后继续。"
-
 #: src/pages/PersonalFeishu.tsx
 msgid "暂停采集并停止规则"
 msgstr "暂停采集并停止规则"
@@ -11443,10 +11907,6 @@ msgstr "暂停采集并停止规则"
 #: src/components/chat/WorktreeDrawer.tsx
 msgid "暂无关联会话。"
 msgstr "暂无关联会话。"
-
-#: src/pages/KnowledgePage.tsx
-msgid "暂无可恢复的记录"
-msgstr "暂无可恢复的记录"
 
 #: src/components/models/modelUtils.ts
 #: src/pages/ModelsPage.tsx
@@ -11492,10 +11952,6 @@ msgstr "暂时无法核对身份，请稍后重试。"
 #: src/components/Continuation.tsx
 msgid "暂时无法继续"
 msgstr "暂时无法继续"
-
-#: src/pages/ConversationKnowledge.tsx
-msgid "暂时无法读取"
-msgstr "暂时无法读取"
 
 #: src/components/nodes/NodeUpgrade.tsx
 msgid "暂时没有可验证的同平台安装包。"
@@ -11549,10 +12005,18 @@ msgstr "更改、来源与输出内容"
 msgid "更改项目"
 msgstr "更改项目"
 
+#: src/pages/knowledge/dialogs.tsx
+msgid "更新"
+msgstr "更新"
+
 #. placeholder {0}: start.Name
 #: src/pages/settings/extensions.tsx
 msgid "更新 {0}"
 msgstr "更新 {0}"
+
+#: src/pages/knowledge/Wishes.tsx
+msgid "更新以后"
+msgstr "更新以后"
 
 #: src/components/chat/chatUtils.ts
 msgid "更新任务进展"
@@ -11574,6 +12038,12 @@ msgstr "更新后须重新启用技能、同意启动并授权工具。"
 msgid "更新扩展"
 msgstr "更新扩展"
 
+#: src/pages/knowledge/dialogs.tsx
+#: src/pages/knowledge/Library.tsx
+#: src/pages/knowledge/Wishes.tsx
+msgid "更新有效期"
+msgstr "更新有效期"
+
 #. placeholder {0}: Math.max(0, total - ended.length)
 #: src/pages/AutomationsPage.tsx
 msgid "更早的 {0} 条"
@@ -11590,6 +12060,10 @@ msgstr "更早的在原对话里看"
 #: src/pages/MissionsPage.tsx
 msgid "更早的没读到"
 msgstr "更早的没读到"
+
+#: src/pages/knowledge/Wishes.tsx
+msgid "替代了哪一条"
+msgstr "替代了哪一条"
 
 #: src/components/nodes/PairNodeDialog.tsx
 msgid "替换已有的「{name}」"
@@ -11608,15 +12082,10 @@ msgstr "替换版本"
 msgid "有 {0} 件等你批准"
 msgstr "有 {0} 件等你批准"
 
-#. placeholder {0}: asking.length
-#: src/pages/KnowledgePage.tsx
-msgid "有 {0} 条 Alex 想设为可对外，等你确认。"
-msgstr "有 {0} 条 Alex 想设为可对外，等你确认。"
-
-#. placeholder {0}: data.missing_sources
-#: src/pages/KnowledgePatrol.tsx
-msgid "有 {0} 条记录缺少来源。"
-msgstr "有 {0} 条记录缺少来源。"
+#. placeholder {0}: data.noSource.length
+#: src/pages/knowledge/Wishes.tsx
+msgid "有 {0} 条缺少来源"
+msgstr "有 {0} 条缺少来源"
 
 #: src/components/RouteQuestions.tsx
 msgid "有 {folded} 句没听准"
@@ -11641,6 +12110,10 @@ msgstr "有 {suggested} 条归类建议"
 #: src/components/RouteQuestions.tsx
 msgid "有一句没听准：「{said}」"
 msgstr "有一句没听准：「{said}」"
+
+#: src/pages/knowledge/Wishes.tsx
+msgid "有一部分"
+msgstr "有一部分"
 
 #: src/pages/ProgressPage.tsx
 msgid "有一项需要你决定"
@@ -11675,7 +12148,7 @@ msgstr "有人问：「{0}」"
 msgid "有任务占用，尚未匹配到对话"
 msgstr "有任务占用，尚未匹配到对话"
 
-#: src/pages/ConversationKnowledge.tsx
+#: src/pages/knowledge/records.ts
 msgid "有冲突"
 msgstr "有冲突"
 
@@ -11705,17 +12178,22 @@ msgstr "有效期"
 msgid "有效期剩余：<0>{0}</0>"
 msgstr "有效期剩余：<0>{0}</0>"
 
-#: src/pages/KnowledgePage.tsx
-msgid "有效期已过，不再使用。请核实后更新"
-msgstr "有效期已过，不再使用。请核实后更新"
+#: src/pages/knowledge/records.ts
+msgid "有效期已过"
+msgstr "有效期已过"
 
-#: src/pages/KnowledgePage.tsx
+#: src/pages/knowledge/Wishes.tsx
+msgid "有效期已过，不再带进对话，内容还留着。"
+msgstr "有效期已过，不再带进对话，内容还留着。"
+
+#: src/pages/knowledge/dialogs.tsx
+msgid "有效期改到了 {until}"
+msgstr "有效期改到了 {until}"
+
+#: src/pages/knowledge/dialogs.tsx
+#: src/pages/knowledge/Library.tsx
 msgid "有效至"
 msgstr "有效至"
-
-#: src/pages/KnowledgePage.tsx
-msgid "有效至（留空为长期有效）"
-msgstr "有效至（留空为长期有效）"
 
 #: src/pages/AutomationsPage.tsx
 msgid "有新情况才告诉你"
@@ -11725,7 +12203,7 @@ msgstr "有新情况才告诉你"
 msgid "有新结果"
 msgstr "有新结果"
 
-#: src/pages/ProjectRecognition.tsx
+#: src/pages/projects/Recognize.tsx
 msgid "有明确依据的直接关联"
 msgstr "有明确依据的直接关联"
 
@@ -11810,7 +12288,7 @@ msgstr "未交付"
 msgid "未关联项目"
 msgstr "未关联项目"
 
-#: src/pages/ConversationKnowledge.tsx
+#: src/pages/knowledge/records.ts
 msgid "未决问题"
 msgstr "未决问题"
 
@@ -11884,10 +12362,6 @@ msgstr "未执行"
 msgid "未扫描到"
 msgstr "未扫描到"
 
-#: src/pages/KnowledgePage.tsx
-msgid "未找到匹配内容"
-msgstr "未找到匹配内容"
-
 #: src/pages/settings/connections.tsx
 msgid "未授权"
 msgstr "未授权"
@@ -11958,7 +12432,7 @@ msgstr "未能应用到原目录。{0}"
 msgid "未能确认进展"
 msgstr "未能确认进展"
 
-#: src/pages/KnowledgePage.tsx
+#: src/pages/knowledge/records.ts
 msgid "未记录来源"
 msgstr "未记录来源"
 
@@ -11981,10 +12455,6 @@ msgstr "未连接"
 #: src/pages/health/model.ts
 msgid "未送达"
 msgstr "未送达"
-
-#: src/pages/KnowledgePage.tsx
-msgid "未选择记录"
-msgstr "未选择记录"
 
 #: src/components/home/Steps.tsx
 msgid "未通过"
@@ -12025,15 +12495,11 @@ msgstr "本人"
 msgid "本人可在此预览。旁观时请到原对话查看这条回复。<0>定位回复 ↗</0>"
 msgstr "本人可在此预览。旁观时请到原对话查看这条回复。<0>定位回复 ↗</0>"
 
-#: src/pages/ConversationKnowledge.tsx
-msgid "本人对话"
-msgstr "本人对话"
-
-#: src/pages/KnowledgePage.tsx
+#: src/pages/knowledge/records.ts
 msgid "本人录入"
 msgstr "本人录入"
 
-#: src/pages/KnowledgePage.tsx
+#: src/pages/knowledge/records.ts
 msgid "本人确认"
 msgstr "本人确认"
 
@@ -12046,7 +12512,7 @@ msgid "本会话产物汇总"
 msgstr "本会话产物汇总"
 
 #: src/pages/ProjectPlaces.tsx
-#: src/pages/ProjectWhere.tsx
+#: src/pages/projects/Place.tsx
 msgid "本地仓库"
 msgstr "本地仓库"
 
@@ -12062,12 +12528,6 @@ msgstr "本地时间"
 #: src/components/nodes/HubDialog.tsx
 msgid "本机和你的域名"
 msgstr "本机和你的域名"
-
-#. placeholder {0}: data.classifier.model
-#. placeholder {1}: data.classifier.endpoint
-#: src/pages/KnowledgePatrol.tsx
-msgid "本机模型 · {0} · {1}"
-msgstr "本机模型 · {0} · {1}"
 
 #: src/components/models/ClassifierPanel.tsx
 msgid "本机模型一般不用填"
@@ -12162,6 +12622,11 @@ msgstr "条件满足后只唤醒一次"
 msgid "来源"
 msgstr "来源"
 
+#: src/pages/knowledge/Sources.tsx
+#: src/pages/KnowledgePage.tsx
+msgid "来源与维护"
+msgstr "来源与维护"
+
 #: src/pages/PersonalFeishu.tsx
 msgid "来源名称"
 msgstr "来源名称"
@@ -12169,10 +12634,6 @@ msgstr "来源名称"
 #: src/pages/settings/market.tsx
 msgid "来源地址或路径无效，或包含凭据"
 msgstr "来源地址或路径无效，或包含凭据"
-
-#: src/pages/ConversationKnowledge.tsx
-msgid "来源对话"
-msgstr "来源对话"
 
 #: src/pages/health/Use.tsx
 msgid "来源未知"
@@ -12183,6 +12644,8 @@ msgid "来源记录有缺口，自动处理已暂停。"
 msgstr "来源记录有缺口，自动处理已暂停。"
 
 #: src/components/nodes/OutsideTalk.tsx
+#: src/pages/knowledge/Library.tsx
+#: src/pages/knowledge/Wishes.tsx
 #: src/pages/settings/connections.tsx
 #: src/pages/settings/extensions.tsx
 #: src/pages/settings/skills.tsx
@@ -12276,7 +12739,7 @@ msgstr "查看全部 · {all}"
 msgid "查看全部 · {count}"
 msgstr "查看全部 · {count}"
 
-#: src/pages/ProjectsPage.tsx
+#: src/pages/projects/Work.tsx
 msgid "查看全部 · {n}"
 msgstr "查看全部 · {n}"
 
@@ -12292,14 +12755,13 @@ msgstr "查看关联事项"
 msgid "查看凭据清单"
 msgstr "查看凭据清单"
 
-#: src/pages/KnowledgePage.tsx
-msgid "查看原事项"
-msgstr "查看原事项"
+#: src/pages/knowledge/Library.tsx
+msgid "查看历史版本"
+msgstr "查看历史版本"
 
 #: src/components/chat/Talk.tsx
 #: src/components/home/TaskOutcome.tsx
 #: src/components/Subtasks.tsx
-#: src/pages/KnowledgePage.tsx
 msgid "查看原回复"
 msgstr "查看原回复"
 
@@ -12320,7 +12782,6 @@ msgid "查看原对话 ↗"
 msgstr "查看原对话 ↗"
 
 #: src/components/topics/TopicNotes.tsx
-#: src/pages/ConversationKnowledge.tsx
 msgid "查看原话"
 msgstr "查看原话"
 
@@ -12395,10 +12856,6 @@ msgstr "查看本人原话"
 msgid "查看本轮答复"
 msgstr "查看本轮答复"
 
-#: src/pages/KnowledgePage.tsx
-msgid "查看来源与变更历史"
-msgstr "查看来源与变更历史"
-
 #: src/components/chat/FlowDialog.tsx
 msgid "查看汇总回复"
 msgstr "查看汇总回复"
@@ -12472,19 +12929,23 @@ msgstr "标注选段"
 msgid "标签"
 msgstr "标签"
 
-#: src/pages/KnowledgePage.tsx
+#: src/pages/knowledge/dialogs.tsx
 msgid "标题"
 msgstr "标题"
+
+#: src/pages/knowledge/dialogs.tsx
+msgid "标题写成不看上下文也能懂的结论。只有你看得到，别写密码和密钥。"
+msgstr "标题写成不看上下文也能懂的结论。只有你看得到，别写密码和密钥。"
 
 #: src/components/nodes/NodeUpgrade.tsx
 msgid "校验并安装"
 msgstr "校验并安装"
 
-#: src/pages/KnowledgePatrol.tsx
-msgid "核对「{name}」"
-msgstr "核对「{name}」"
+#: src/pages/ProjectForm.tsx
+msgid "核对关联建议"
+msgstr "核对关联建议"
 
-#: src/pages/PersonalFeishu.tsx
+#: src/pages/knowledge/Sources.tsx
 msgid "核对原文片段"
 msgstr "核对原文片段"
 
@@ -12543,11 +13004,12 @@ msgstr "检查"
 #. placeholder {1}: r.changes
 #. placeholder {2}: r.archived
 #. placeholder {3}: r.conflicts
-#: src/pages/KnowledgePatrol.tsx
+#: src/pages/knowledge/Sources.tsx
 msgid "检查 {0} 条 · 变化 {1} 条 · 新归档 {2} 条 · 冲突 {3} 组"
 msgstr "检查 {0} 条 · 变化 {1} 条 · 新归档 {2} 条 · 冲突 {3} 组"
 
 #: src/components/home/Publishing.tsx
+#: src/pages/projects/Ship.tsx
 msgid "检查中"
 msgstr "检查中"
 
@@ -12555,17 +13017,21 @@ msgstr "检查中"
 msgid "检查原对话 ↗"
 msgstr "检查原对话 ↗"
 
-#: src/pages/ProjectCheck.tsx
+#: src/pages/projects/Setup.tsx
 msgid "检查命令"
 msgstr "检查命令"
 
-#: src/pages/ProjectCheck.tsx
+#: src/pages/projects/Setup.tsx
 msgid "检查哪个目录"
 msgstr "检查哪个目录"
 
 #: src/pages/health/model.ts
 msgid "检查失败、错过或逾期的任务"
 msgstr "检查失败、错过或逾期的任务"
+
+#: src/pages/knowledge/Sources.tsx
+msgid "检查完了"
+msgstr "检查完了"
 
 #: src/pages/settings/market.tsx
 msgid "检查时会以设备用户身份运行此命令。敏感配置由 Hub 加密保存，仅传给该进程。"
@@ -12575,17 +13041,13 @@ msgstr "检查时会以设备用户身份运行此命令。敏感配置由 Hub �
 msgid "检查更新"
 msgstr "检查更新"
 
-#: src/pages/KnowledgePatrol.tsx
-msgid "检查未完成"
-msgstr "检查未完成"
+#: src/pages/knowledge/Sources.tsx
+msgid "检查记录"
+msgstr "检查记录"
 
 #: src/pages/MissionsPage.tsx
 msgid "检查通过"
 msgstr "检查通过"
-
-#: src/pages/ProjectCheck.tsx
-msgid "检查通过后"
-msgstr "检查通过后"
 
 #: src/components/chat/chatUtils.ts
 msgid "检索"
@@ -12603,7 +13065,7 @@ msgstr "检索对话历史"
 msgid "检索知识库"
 msgstr "检索知识库"
 
-#: src/pages/ConversationKnowledge.tsx
+#: src/pages/knowledge/records.ts
 msgid "概念"
 msgstr "概念"
 
@@ -12658,10 +13120,9 @@ msgstr "模型和思考强度"
 msgid "模型地址"
 msgstr "模型地址"
 
-#. placeholder {0}: data.meter.input + data.meter.output
-#: src/pages/KnowledgePatrol.tsx
-msgid "模型用量 {0} token"
-msgstr "模型用量 {0} token"
+#: src/pages/knowledge/Sources.tsx
+msgid "模型换过了，重新选"
+msgstr "模型换过了，重新选"
 
 #: src/pages/NodesPage.tsx
 msgid "模型目录都刷新了"
@@ -12692,7 +13153,7 @@ msgstr "正在交出去"
 msgid "正在从设备上导入…"
 msgstr "正在从设备上导入…"
 
-#: src/pages/KnowledgePage.tsx
+#: src/pages/knowledge/Library.tsx
 msgid "正在使用"
 msgstr "正在使用"
 
@@ -12705,7 +13166,6 @@ msgstr "正在保存…"
 #: src/components/results/ResultRow.tsx
 #: src/components/shell/pages.ts
 #: src/lib/workStatus.ts
-#: src/pages/ProjectsPage.tsx
 #: src/shell/CommandPalette.tsx
 msgid "正在做"
 msgstr "正在做"
@@ -12750,7 +13210,7 @@ msgstr "正在写草稿，写好放在这里。"
 msgid "正在写草稿。"
 msgstr "正在写草稿。"
 
-#: src/pages/ProjectSpares.tsx
+#: src/pages/projects/Place.tsx
 msgid "正在准备代码…"
 msgstr "正在准备代码…"
 
@@ -12768,17 +13228,9 @@ msgstr "正在加载执行器能力矩阵…"
 msgid "正在加载改动…"
 msgstr "正在加载改动…"
 
-#: src/pages/KnowledgePage.tsx
-msgid "正在加载知识库…"
-msgstr "正在加载知识库…"
-
 #: src/pages/ModelsPage.tsx
 msgid "正在加载设备矩阵与多层模型配置…"
 msgstr "正在加载设备矩阵与多层模型配置…"
-
-#: src/pages/ProjectsPage.tsx
-msgid "正在加载项目…"
-msgstr "正在加载项目…"
 
 #: src/components/nodes/NodeBatchUpgrade.tsx
 #: src/components/nodes/NodeVersion.tsx
@@ -12819,9 +13271,21 @@ msgstr "正在工作"
 msgid "正在应用…"
 msgstr "正在应用…"
 
-#: src/pages/ProjectFiling.tsx
+#: src/pages/ProjectsPage.tsx
 msgid "正在归最近的对话"
 msgstr "正在归最近的对话"
+
+#. placeholder {0}: filing.seen
+#. placeholder {1}: filing.of
+#: src/pages/projects/Work.tsx
+msgid "正在归最近的对话，看过 {0}/{1} 条"
+msgstr "正在归最近的对话，看过 {0}/{1} 条"
+
+#. placeholder {0}: filing.seen
+#. placeholder {1}: filing.of
+#: src/pages/projects/Work.tsx
+msgid "正在归最近的对话，看过 {0}/{1} 条，归进来 {here} 条"
+msgstr "正在归最近的对话，看过 {0}/{1} 条，归进来 {here} 条"
 
 #: src/pages/PersonalFeishu.tsx
 msgid "正在恢复订阅"
@@ -12910,10 +13374,6 @@ msgstr "正在看你以前的对话"
 #: src/components/Meet.tsx
 msgid "正在看你以前的对话，看完写草稿。"
 msgstr "正在看你以前的对话，看完写草稿。"
-
-#: src/pages/ProjectFiling.tsx
-msgid "正在看最近的对话，和这个项目有关的归进来"
-msgstr "正在看最近的对话，和这个项目有关的归进来"
 
 #. placeholder {0}: filing.seen
 #. placeholder {1}: filing.of
@@ -13009,6 +13469,10 @@ msgstr "正在读取运行状况"
 msgid "正在读取进度…"
 msgstr "正在读取进度…"
 
+#: src/components/MergeProject.tsx
+msgid "正在跑的接着跑。原来的事项还在原来的目录里做。"
+msgstr "正在跑的接着跑。原来的事项还在原来的目录里做。"
+
 #: src/components/chat/DirectoryWait.tsx
 msgid "正在转到副本…"
 msgstr "正在转到副本…"
@@ -13084,7 +13548,7 @@ msgstr "每台设备上你用过的各个编程工具里的对话都会看，还
 msgid "每周几"
 msgstr "每周几"
 
-#: src/pages/KnowledgePatrol.tsx
+#: src/pages/knowledge/Sources.tsx
 msgid "每周复查"
 msgstr "每周复查"
 
@@ -13097,12 +13561,7 @@ msgstr "每周额度"
 msgid "每天"
 msgstr "每天"
 
-#. placeholder {0}: data.meter.limit
-#: src/pages/KnowledgePatrol.tsx
-msgid "每天最多 {0} 次"
-msgstr "每天最多 {0} 次"
-
-#: src/pages/KnowledgePatrol.tsx
+#: src/pages/knowledge/Sources.tsx
 msgid "每天最多 {n} 次"
 msgstr "每天最多 {n} 次"
 
@@ -13110,13 +13569,13 @@ msgstr "每天最多 {n} 次"
 msgid "每天定时提醒我"
 msgstr "每天定时提醒我"
 
-#: src/pages/KnowledgePatrol.tsx
-msgid "每天检查有没有变化，每周核对同名不同内容的记忆，每月全部重新核对一次。这些都不用模型。"
-msgstr "每天检查有没有变化，每周核对同名不同内容的记忆，每月全部重新核对一次。这些都不用模型。"
-
 #: src/pages/health/Use.tsx
 msgid "每天用了多少"
 msgstr "每天用了多少"
+
+#: src/pages/knowledge/Sources.tsx
+msgid "每天看有没有变化，每周核对同名，每月全部核对一遍。不用模型。"
+msgstr "每天看有没有变化，每周核对同名，每月全部核对一遍。不用模型。"
 
 #: src/pages/PersonalFeishu.tsx
 msgid "每小时上限"
@@ -13145,7 +13604,7 @@ msgstr "每小时检查一次。仅导入开启后新增的仓库，现有仓库
 msgid "每日反馈"
 msgstr "每日反馈"
 
-#: src/pages/ConversationKnowledge.tsx
+#: src/pages/knowledge/Sources.tsx
 msgid "每日调用上限"
 msgstr "每日调用上限"
 
@@ -13156,6 +13615,10 @@ msgstr "每日费用上限（美元）"
 #: src/pages/health/Use.tsx
 msgid "每日预算"
 msgstr "每日预算"
+
+#: src/pages/projects/Place.tsx
+msgid "每条对话的文件各放各的，互相看不到。建一个目录，或者选一个已有的，就能放在一起。"
+msgstr "每条对话的文件各放各的，互相看不到。建一个目录，或者选一个已有的，就能放在一起。"
 
 #: src/pages/health/Board.tsx
 msgid "每核负载"
@@ -13173,6 +13636,10 @@ msgstr "每核负载是 5 分钟平均负载除以逻辑核数。"
 #: src/pages/settings/extensions.tsx
 msgid "每次变更后需重新试运行和授权。"
 msgstr "每次变更后需重新试运行和授权。"
+
+#: src/pages/knowledge/Library.tsx
+msgid "每次开对话都会带上"
+msgstr "每次开对话都会带上"
 
 #: src/pages/settings/profile.tsx
 msgid "每次改动前的样子，留最近 5 版。退回以后，现在这一版也留着。"
@@ -13236,6 +13703,7 @@ msgstr "没保存成功：{0}"
 #: src/lib/workStatus.ts
 #: src/pages/DeskProgress.tsx
 #: src/pages/ProgressPage.tsx
+#: src/pages/projects/states.ts
 #: src/shell/CommandPalette.tsx
 msgid "没做完"
 msgstr "没做完"
@@ -13306,6 +13774,7 @@ msgstr "没处理 {lying} 件"
 #: src/components/nodes/OutsideTalk.tsx
 #: src/components/shell/Tree.tsx
 #: src/components/shell/twigs.ts
+#: src/pages/projects/Work.tsx
 msgid "没归项目"
 msgstr "没归项目"
 
@@ -13419,8 +13888,11 @@ msgstr "没有别的仓库了。"
 msgid "没有别的对话了"
 msgstr "没有别的对话了"
 
+#: src/pages/projects/Place.tsx
+msgid "没有别的设备。到「设备」里接一台，就能选它。"
+msgstr "没有别的设备。到「设备」里接一台，就能选它。"
+
 #: src/pages/MissionsPage.tsx
-#: src/pages/ProjectsPage.tsx
 #: src/pages/ResultsPage.tsx
 msgid "没有匹配的事项。"
 msgstr "没有匹配的事项。"
@@ -13443,9 +13915,9 @@ msgstr "没有匹配的子目录"
 msgid "没有匹配的对话"
 msgstr "没有匹配的对话"
 
-#: src/pages/PersonalFeishu.tsx
-msgid "没有匹配的已审核知识。可在渠道页核对原文后收录。"
-msgstr "没有匹配的已审核知识。可在渠道页核对原文后收录。"
+#: src/pages/knowledge/dialogs.tsx
+msgid "没有匹配的提取记录"
+msgstr "没有匹配的提取记录"
 
 #: src/pages/settings/market.tsx
 msgid "没有匹配的插件"
@@ -13467,6 +13939,10 @@ msgstr "没有匹配的设置"
 msgid "没有匹配的配置。"
 msgstr "没有匹配的配置。"
 
+#: src/pages/projects/Ship.tsx
+msgid "没有发布记录"
+msgstr "没有发布记录"
+
 #: src/pages/health/Patrol.tsx
 msgid "没有发现要处理的。"
 msgstr "没有发现要处理的。"
@@ -13480,7 +13956,7 @@ msgstr "没有取完，请再试一次。"
 msgid "没有取消成：{0}"
 msgstr "没有取消成：{0}"
 
-#: src/pages/ProjectsPage.tsx
+#: src/pages/projects/Work.tsx
 msgid "没有可关联的独立事项"
 msgstr "没有可关联的独立事项"
 
@@ -13532,6 +14008,10 @@ msgstr "没有完成。"
 msgid "没有对得上的"
 msgstr "没有对得上的"
 
+#: src/pages/knowledge/Sources.tsx
+msgid "没有开"
+msgstr "没有开"
+
 #: src/pages/health/Board.tsx
 msgid "没有异常的设备"
 msgstr "没有异常的设备"
@@ -13545,13 +14025,13 @@ msgstr "没有归成：{0}"
 msgid "没有归档的对话"
 msgstr "没有归档的对话"
 
-#: src/pages/KnowledgePage.tsx
-msgid "没有待核实的记录"
-msgstr "没有待核实的记录"
+#: src/pages/knowledge/Library.tsx
+msgid "没有忘记的"
+msgstr "没有忘记的"
 
-#: src/pages/ProjectCheck.tsx
-msgid "没有打开。"
-msgstr "没有打开。"
+#: src/pages/projects/Setup.tsx
+msgid "没有打开"
+msgstr "没有打开"
 
 #: src/pages/health/Board.tsx
 msgid "没有执行中的任务"
@@ -13563,8 +14043,14 @@ msgid "没有执行器"
 msgstr "没有执行器"
 
 #: src/components/chat/MentionList.tsx
+#: src/pages/knowledge/Sources.tsx
 msgid "没有找到"
 msgstr "没有找到"
+
+#: src/pages/knowledge/Library.tsx
+#: src/pages/ProjectsPage.tsx
+msgid "没有找到，换个词试试"
+msgstr "没有找到，换个词试试"
 
 #: src/shell/CommandPalette.tsx
 msgid "没有找到。换个词试试。"
@@ -13614,7 +14100,7 @@ msgstr "没有未读对话"
 #: src/components/nodes/OutsideTalk.tsx
 #: src/components/results/ResultDetail.tsx
 #: src/components/shell/useOutside.ts
-#: src/pages/ProjectSessions.tsx
+#: src/pages/projects/Work.tsx
 msgid "没有标题"
 msgstr "没有标题"
 
@@ -13641,6 +14127,10 @@ msgstr "没有登记在跑的任务，设备刚做完手上的。"
 #: src/pages/OutsidePage.tsx
 msgid "没有登记这条会话"
 msgstr "没有登记这条会话"
+
+#: src/pages/ProjectForm.tsx
+msgid "没有目录也能用，对话和事项照样归类。"
+msgstr "没有目录也能用，对话和事项照样归类。"
 
 #: src/components/MissionReview.tsx
 msgid "没有确认送达，请先查看执行记录。"
@@ -13674,9 +14164,9 @@ msgstr "没有等你的事，也没有在做的"
 msgid "没有置顶成：{0}"
 msgstr "没有置顶成：{0}"
 
-#: src/pages/ConversationKnowledge.tsx
-msgid "没有能写条目的模型。请在模型页给「便宜快速」配一个可用的。"
-msgstr "没有能写条目的模型。请在模型页给「便宜快速」配一个可用的。"
+#: src/pages/knowledge/Sources.tsx
+msgid "没有能写条目的模型"
+msgstr "没有能写条目的模型"
 
 #: src/components/results/ProductView.tsx
 msgid "没有能按行看的改动"
@@ -13693,6 +14183,10 @@ msgstr "没有落后"
 #: src/components/home/DeskSummary.tsx
 msgid "没有要你定的，也没有在做的"
 msgstr "没有要你定的，也没有在做的"
+
+#: src/pages/knowledge/Wishes.tsx
+msgid "没有要你确认的"
+msgstr "没有要你确认的"
 
 #: src/components/Meet.tsx
 msgid "没有要改的"
@@ -13721,6 +14215,10 @@ msgstr "没有还没导入的"
 #: src/components/shell/TabStrip.tsx
 msgid "没有这个名字的标签"
 msgstr "没有这个名字的标签"
+
+#: src/pages/projects/Work.tsx
+msgid "没有这样的事项"
+msgstr "没有这样的事项"
 
 #: src/components/nodes/RepositoryView.tsx
 msgid "没有远端"
@@ -13802,6 +14300,10 @@ msgstr "没试成：{0}"
 msgid "没说原因"
 msgstr "没说原因"
 
+#: src/pages/projects/Place.tsx
+msgid "没说在哪做时，用标着默认的那个。"
+msgstr "没说在哪做时，用标着默认的那个。"
+
 #: src/lib/routes.ts
 msgid "没说是哪件"
 msgstr "没说是哪件"
@@ -13811,9 +14313,13 @@ msgstr "没说是哪件"
 #: src/components/home/Steps.tsx
 #: src/components/shell/Tree.tsx
 #: src/components/Unread.tsx
-#: src/pages/ProjectsPage.tsx
+#: src/pages/projects/Work.tsx
 msgid "没读到"
 msgstr "没读到"
+
+#: src/pages/ProjectsPage.tsx
+msgid "没读到关联建议"
+msgstr "没读到关联建议"
 
 #: src/components/models/modelUtils.ts
 msgid "没读到它的模型列表，照样能用。Alex 会自己再试，也可以点「刷新目录」现在就试。"
@@ -13832,6 +14338,10 @@ msgstr "没读到群列表：{0}"
 msgid "没读到运行状况"
 msgstr "没读到运行状况"
 
+#: src/pages/projects/Setup.tsx
+msgid "没读到这个目录"
+msgstr "没读到这个目录"
+
 #: src/pages/AutomationsPage.tsx
 msgid "没读到飞书状态"
 msgstr "没读到飞书状态"
@@ -13846,6 +14356,7 @@ msgid "没跑成：{0}"
 msgstr "没跑成：{0}"
 
 #: src/components/home/Publishing.tsx
+#: src/pages/projects/Ship.tsx
 msgid "没过"
 msgstr "没过"
 
@@ -14004,14 +14515,25 @@ msgid "深色主题"
 msgstr "深色主题"
 
 #: src/components/kit/form.tsx
+#: src/pages/ProjectForm.tsx
 #: src/pages/ProjectPlaces.tsx
 #: src/pages/settings/market.tsx
 msgid "添加"
 msgstr "添加"
 
+#. placeholder {0}: g.Name
+#: src/pages/ProjectPlaces.tsx
+msgid "添加 {0}"
+msgstr "添加 {0}"
+
 #: src/components/kit/form.tsx
 msgid "添加{name}"
 msgstr "添加{name}"
+
+#: src/pages/ProjectForm.tsx
+#: src/pages/projects/Place.tsx
+msgid "添加仓库或目录"
+msgstr "添加仓库或目录"
 
 #: src/components/models/TierSheet.tsx
 msgid "添加备用"
@@ -14062,7 +14584,6 @@ msgid "清空"
 msgstr "清空"
 
 #: src/pages/MissionsPage.tsx
-#: src/pages/ProjectsPage.tsx
 #: src/pages/settings/capability.tsx
 msgid "清空筛选"
 msgstr "清空筛选"
@@ -14090,7 +14611,6 @@ msgstr "清除提示？"
 #: src/components/chat/Composer.tsx
 #: src/components/look/Menu.tsx
 #: src/components/shell/Tree.tsx
-#: src/pages/KnowledgePage.tsx
 #: src/pages/MissionsPage.tsx
 #: src/pages/ResultsPage.tsx
 msgid "清除搜索"
@@ -14202,6 +14722,7 @@ msgstr "照这个发"
 #: src/components/nodes/DeviceDetail.tsx
 #: src/pages/health/Board.tsx
 #: src/pages/health/model.ts
+#: src/pages/knowledge/Library.tsx
 #: src/pages/settings/extensions.tsx
 #: src/pages/settings/market.tsx
 #: src/pages/settings/skills.tsx
@@ -14209,9 +14730,7 @@ msgstr "照这个发"
 msgid "版本"
 msgstr "版本"
 
-#. placeholder {0}: historyOf(row, data).length + 1
 #. placeholder {0}: v.revision
-#: src/pages/KnowledgePage.tsx
 #: src/pages/settings/assistant.tsx
 msgid "版本 {0}"
 msgstr "版本 {0}"
@@ -14248,6 +14767,7 @@ msgstr "状况"
 
 #: src/components/chat/FlowDialog.tsx
 #: src/components/chat/WorktreeDrawer.tsx
+#: src/pages/knowledge/dialogs.tsx
 #: src/pages/settings/capability.tsx
 #: src/pages/settings/extensions.tsx
 #: src/pages/settings/skills.tsx
@@ -14255,6 +14775,7 @@ msgid "状态"
 msgstr "状态"
 
 #: src/components/home/Publishing.tsx
+#: src/pages/projects/Ship.tsx
 msgid "状态不明"
 msgstr "状态不明"
 
@@ -14273,6 +14794,7 @@ msgstr "状态未知"
 
 #: src/components/MissionActions.tsx
 #: src/pages/MissionsPage.tsx
+#: src/pages/projects/Work.tsx
 msgid "独立事项"
 msgstr "独立事项"
 
@@ -14299,6 +14821,10 @@ msgstr "独立检查通过 {0} / {1} 项"
 #: src/components/OwnerAsk.tsx
 msgid "现在"
 msgstr "现在"
+
+#: src/pages/knowledge/Library.tsx
+msgid "现在不用它"
+msgstr "现在不用它"
 
 #: src/components/nodes/NodeUpgrade.tsx
 msgid "现在升级（打断后自动接着做）"
@@ -14341,6 +14867,10 @@ msgstr "现在没有能坐总台的设备"
 msgid "现在没法派活。把其中一台打开，或者配对一台新的。"
 msgstr "现在没法派活。把其中一台打开，或者配对一台新的。"
 
+#: src/pages/knowledge/dialogs.tsx
+msgid "现在用的"
+msgstr "现在用的"
+
 #: src/components/nodes/NodeRestart.tsx
 msgid "现在的总台地址是明文 HTTP，勾了也不起作用，要换成 HTTPS 地址。"
 msgstr "现在的总台地址是明文 HTTP，勾了也不起作用，要换成 HTTPS 地址。"
@@ -14362,9 +14892,17 @@ msgstr "现在看不到改动"
 msgid "现在离开，这些改动就没了。"
 msgstr "现在离开，这些改动就没了。"
 
+#: src/pages/projects/Place.tsx
+msgid "现在能在「{name}」里做了"
+msgstr "现在能在「{name}」里做了"
+
 #: src/pages/ProfileBot.tsx
 msgid "现在能私聊它，但它认不出你：不带你的记忆，只能看，不能替你改东西。到「渠道」页把主机器人接成长连接，并填上你的飞书账号，它就认得你了。"
 msgstr "现在能私聊它，但它认不出你：不带你的记忆，只能看，不能替你改东西。到「渠道」页把主机器人接成长连接，并填上你的飞书账号，它就认得你了。"
+
+#: src/pages/knowledge/Wishes.tsx
+msgid "现在记着的"
+msgstr "现在记着的"
 
 #: src/pages/AutomationsPage.tsx
 msgid "现在跑一次"
@@ -14398,6 +14936,14 @@ msgstr "生成配对命令"
 msgid "生成链接"
 msgstr "生成链接"
 
+#: src/pages/projects/Setup.tsx
+msgid "用专门的检查"
+msgstr "用专门的检查"
+
+#: src/pages/knowledge/Sources.tsx
+msgid "用了多少"
+msgstr "用了多少"
+
 #: src/pages/settings/system.tsx
 #: src/pages/SettingsPage.tsx
 msgid "用令牌登录"
@@ -14414,6 +14960,21 @@ msgstr "用你自己的飞书扫码确认。机器人不换，群也不用重拉
 #: src/pages/settings/assistant.tsx
 msgid "用名字的头一个字"
 msgstr "用名字的头一个字"
+
+#: src/pages/projects/Recognize.tsx
+msgid "用哪个执行器"
+msgstr "用哪个执行器"
+
+#. placeholder {0}: reach(p)
+#: src/pages/knowledge/dialogs.tsx
+msgid "用在{0}"
+msgstr "用在{0}"
+
+#: src/pages/knowledge/dialogs.tsx
+#: src/pages/knowledge/Library.tsx
+#: src/pages/knowledge/Wishes.tsx
+msgid "用在哪"
+msgstr "用在哪"
 
 #: src/pages/settings/assistant.tsx
 #: src/pages/settings/skills.tsx
@@ -14443,7 +15004,15 @@ msgstr "用时从派发算到结束，含等待。缺少起止时间的只计次
 msgid "用时未记录"
 msgstr "用时未记录"
 
-#: src/pages/KnowledgePage.tsx
+#: src/pages/knowledge/Sources.tsx
+msgid "用本机模型看你记下的短记忆，像长期偏好的先问你。"
+msgstr "用本机模型看你记下的短记忆，像长期偏好的先问你。"
+
+#: src/pages/knowledge/dialogs.tsx
+msgid "用检查清单模板"
+msgstr "用检查清单模板"
+
+#: src/pages/knowledge/Library.tsx
 msgid "用检查清单模板开始"
 msgstr "用检查清单模板开始"
 
@@ -14487,9 +15056,10 @@ msgid "用量记录"
 msgstr "用量记录"
 
 #. placeholder {0}: v.Model
-#: src/pages/ConversationKnowledge.tsx
-msgid "由 {0} 书写，和给对话起名的是同一个。"
-msgstr "由 {0} 书写，和给对话起名的是同一个。"
+#. placeholder {1}: v.Tokens
+#: src/pages/knowledge/Sources.tsx
+msgid "由 {0} 来写，和给对话起名的是同一个。累计 {1} token。"
+msgstr "由 {0} 来写，和给对话起名的是同一个。累计 {1} token。"
 
 #: src/components/chat/Composer.tsx
 msgid "由它答，或者派出去再跟到底"
@@ -14503,7 +15073,7 @@ msgstr "由机器人发到群里"
 msgid "由档位里排好的顺序决定"
 msgstr "由档位里排好的顺序决定"
 
-#: src/pages/KnowledgePatrol.tsx
+#: src/pages/knowledge/records.ts
 msgid "画像候选"
 msgstr "画像候选"
 
@@ -14529,6 +15099,15 @@ msgstr "留下"
 msgid "留下这些文件，算做完"
 msgstr "留下这些文件，算做完"
 
+#. placeholder {0}: clockTime(d.expires)
+#: src/pages/knowledge/Library.tsx
+msgid "留到 {0}"
+msgstr "留到 {0}"
+
+#: src/pages/knowledge/Wishes.tsx
+msgid "留哪一条？"
+msgstr "留哪一条？"
+
 #: src/components/chat/HostChoices.tsx
 msgid "留在 {node} 并发送"
 msgstr "留在 {node} 并发送"
@@ -14537,6 +15116,14 @@ msgstr "留在 {node} 并发送"
 msgid "留空使用设备首个授权目录"
 msgstr "留空使用设备首个授权目录"
 
+#: src/pages/knowledge/dialogs.tsx
+msgid "留空就是长期有效。"
+msgstr "留空就是长期有效。"
+
+#: src/pages/knowledge/dialogs.tsx
+msgid "留空就是长期有效。过期以后不再带进对话。"
+msgstr "留空就是长期有效。过期以后不再带进对话。"
+
 #: src/pages/ProgressPage.tsx
 msgid "留空时从仓库读取提交说明"
 msgstr "留空时从仓库读取提交说明"
@@ -14544,6 +15131,10 @@ msgstr "留空时从仓库读取提交说明"
 #: src/components/MissionActions.tsx
 msgid "留空时取目标开头"
 msgstr "留空时取目标开头"
+
+#: src/pages/projects/Setup.tsx
+msgid "留给我看"
+msgstr "留给我看"
 
 #: src/review/main.tsx
 msgid "留言过多，请稍后再试。"
@@ -14604,7 +15195,6 @@ msgstr "目前没有可用设备。等设备上线后再发，或更换执行器
 msgid "目录"
 msgstr "目录"
 
-#: src/pages/KnowledgePage.tsx
 #: src/review/Document.tsx
 msgctxt "文章"
 msgid "目录"
@@ -14615,22 +15205,22 @@ msgctxt "模型"
 msgid "目录"
 msgstr "目录"
 
-#: src/pages/KnowledgePage.tsx
-msgid "目录中暂无页面"
-msgstr "目录中暂无页面"
-
 #: src/pages/NewDirectory.tsx
 msgid "目录名"
 msgstr "目录名"
 
-#: src/pages/DeleteProject.tsx
-msgid "目录和里面的文件不动。"
-msgstr "目录和里面的文件不动。"
+#: src/pages/projects/Remove.tsx
+msgid "目录和里面的文件不动"
+msgstr "目录和里面的文件不动"
 
 #. placeholder {0}: info.Outside
 #: src/components/nodes/RepositoryScanDialog.tsx
 msgid "目录外还有 {0} 个会话"
 msgstr "目录外还有 {0} 个会话"
+
+#: src/pages/ProjectsPage.tsx
+msgid "目录所在的设备都不在线。新开的对话先不带目录。"
+msgstr "目录所在的设备都不在线。新开的对话先不带目录。"
 
 #: src/pages/settings/skills.tsx
 msgid "目录超过文件或容量限制"
@@ -14640,6 +15230,10 @@ msgstr "目录超过文件或容量限制"
 #: src/components/shell/pages.ts
 msgid "目标"
 msgstr "目标"
+
+#: src/pages/knowledge/Library.tsx
+msgid "目标、经过和验收都在那里"
+msgstr "目标、经过和验收都在那里"
 
 #: src/components/MilestoneEvidence.tsx
 #: src/pages/ProgressPage.tsx
@@ -14674,10 +15268,18 @@ msgstr "直接改在你的目录里"
 msgid "直接用它"
 msgstr "直接用它"
 
+#: src/pages/knowledge/Library.tsx
+msgid "相关"
+msgstr "相关"
+
 #: src/components/chat/DeskTask.tsx
 #: src/pages/MissionsPage.tsx
 msgid "相关对话"
 msgstr "相关对话"
+
+#: src/pages/knowledge/Wishes.tsx
+msgid "相近的知识"
+msgstr "相近的知识"
 
 #. placeholder {0}: info.Roots
 #: src/components/nodes/RepositoryScanDialog.tsx
@@ -14703,10 +15305,6 @@ msgstr "看事项"
 msgid "看什么"
 msgstr "看什么"
 
-#: src/pages/ProjectWhere.tsx
-msgid "看仓库"
-msgstr "看仓库"
-
 #: src/components/home/AnswerRow.tsx
 #: src/components/home/Publishing.tsx
 #: src/components/home/ReportRow.tsx
@@ -14717,9 +15315,17 @@ msgstr "看全文"
 msgid "看全部"
 msgstr "看全部"
 
+#: src/pages/knowledge/Library.tsx
+msgid "看全部知识"
+msgstr "看全部知识"
+
 #: src/lib/routes.ts
 msgid "看全部进度"
 msgstr "看全部进度"
+
+#: src/pages/ProjectsPage.tsx
+msgid "看全部项目"
+msgstr "看全部项目"
 
 #: src/pages/health/Patrol.tsx
 msgid "看最近一次"
@@ -14728,6 +15334,12 @@ msgstr "看最近一次"
 #: src/components/home/Failed.tsx
 msgid "看原因"
 msgstr "看原因"
+
+#: src/pages/knowledge/dialogs.tsx
+#: src/pages/knowledge/Library.tsx
+#: src/pages/knowledge/Wishes.tsx
+msgid "看原话"
+msgstr "看原话"
 
 #: src/components/OwnerList.tsx
 msgid "看发布"
@@ -14767,6 +15379,10 @@ msgstr "看完了"
 msgid "看对话"
 msgstr "看对话"
 
+#: src/pages/knowledge/Library.tsx
+msgid "看归档"
+msgstr "看归档"
+
 #: src/components/chat/MarkdownMessage.tsx
 msgid "看整张"
 msgstr "看整张"
@@ -14796,18 +15412,6 @@ msgstr "看结果"
 msgid "看表格"
 msgstr "看表格"
 
-#. placeholder {0}: f.seen
-#. placeholder {1}: f.of
-#: src/pages/ProjectFiling.tsx
-msgid "看过 {0}/{1} 条"
-msgstr "看过 {0}/{1} 条"
-
-#. placeholder {0}: f.seen
-#. placeholder {1}: f.of
-#: src/pages/ProjectFiling.tsx
-msgid "看过 {0}/{1} 条，归进来 {here} 条"
-msgstr "看过 {0}/{1} 条，归进来 {here} 条"
-
 #: src/components/OwnerAsk.tsx
 msgid "看过以后再按一次，这句就交给现在这一版。"
 msgstr "看过以后再按一次，这句就交给现在这一版。"
@@ -14821,7 +15425,7 @@ msgstr "看过最近没归项目的 {0} 条，没有要归进来的"
 msgid "看过哪些设备"
 msgstr "看过哪些设备"
 
-#: src/pages/ProjectFiling.tsx
+#: src/pages/projects/Work.tsx
 msgid "看过的对话"
 msgstr "看过的对话"
 
@@ -14833,23 +15437,19 @@ msgstr "看运行状况"
 msgid "看这件事项"
 msgstr "看这件事项"
 
-#: src/pages/KnowledgePage.tsx
-msgid "知识内容"
-msgstr "知识内容"
+#: src/pages/ProjectsPage.tsx
+msgid "知识"
+msgstr "知识"
 
 #: src/components/shell/pages.ts
 #: src/pages/KnowledgePage.tsx
 msgid "知识库"
 msgstr "知识库"
 
-#: src/pages/KnowledgePage.tsx
-msgid "知识目录"
-msgstr "知识目录"
-
 #: src/components/topics/TopicNotes.tsx
 #: src/pages/health/Patrol.tsx
 #: src/pages/NodesPage.tsx
-#: src/pages/ProjectFiling.tsx
+#: src/pages/projects/Work.tsx
 msgid "知道了"
 msgstr "知道了"
 
@@ -14861,7 +15461,7 @@ msgstr "硬件"
 msgid "确认丢掉"
 msgstr "确认丢掉"
 
-#: src/pages/ConversationKnowledge.tsx
+#: src/pages/knowledge/Wishes.tsx
 msgid "确认为全局偏好"
 msgstr "确认为全局偏好"
 
@@ -14877,6 +15477,10 @@ msgstr "确认之后情况又变了，没有换程序，也没有打断任何任
 msgid "确认之后情况又变了，没有重启，也没有打断任何任务。请看过现在的情况再确认一次。"
 msgstr "确认之后情况又变了，没有重启，也没有打断任何任务。请看过现在的情况再确认一次。"
 
+#: src/pages/knowledge/Wishes.tsx
+msgid "确认以后，你自己的对话都会带上它。和你手填的档案不一样时，以手填的为准。"
+msgstr "确认以后，你自己的对话都会带上它。和你手填的档案不一样时，以手填的为准。"
+
 #: src/components/OwnerList.tsx
 msgid "确认做完"
 msgstr "确认做完"
@@ -14887,11 +15491,15 @@ msgstr "确认停用"
 
 #: src/components/MissionActions.tsx
 #: src/pages/MissionsPage.tsx
-#: src/pages/ProjectsPage.tsx
+#: src/pages/projects/Work.tsx
 msgid "确认关联"
 msgstr "确认关联"
 
-#: src/pages/KnowledgePatrol.tsx
+#: src/pages/knowledge/Library.tsx
+msgid "确认加入"
+msgstr "确认加入"
+
+#: src/pages/knowledge/Wishes.tsx
 msgid "确认加入画像"
 msgstr "确认加入画像"
 
@@ -14911,10 +15519,6 @@ msgstr "确认发送此摘要"
 msgid "确认取消等待"
 msgstr "确认取消等待"
 
-#: src/pages/KnowledgePatrol.tsx
-msgid "确认后，你自己的对话都会带上它。手填的档案优先。改写以后要重新确认。驳回只是不放进画像，记忆本身还在。"
-msgstr "确认后，你自己的对话都会带上它。手填的档案优先。改写以后要重新确认。驳回只是不放进画像，记忆本身还在。"
-
 #: src/components/nodes/DeviceSessions.tsx
 msgid "确认后才归进项目。"
 msgstr "确认后才归进项目。"
@@ -14932,7 +15536,7 @@ msgstr "确认启用"
 msgid "确认委托拟稿"
 msgstr "确认委托拟稿"
 
-#: src/pages/ConversationKnowledge.tsx
+#: src/pages/knowledge/dialogs.tsx
 msgid "确认导入本批"
 msgstr "确认导入本批"
 
@@ -14947,22 +15551,6 @@ msgstr "确认应用"
 #: src/components/OwnerAsk.tsx
 msgid "确认延长"
 msgstr "确认延长"
-
-#: src/pages/KnowledgePage.tsx
-msgid "确认彻底清理"
-msgstr "确认彻底清理"
-
-#: src/pages/KnowledgePage.tsx
-msgid "确认忘记"
-msgstr "确认忘记"
-
-#: src/pages/ConversationKnowledge.tsx
-msgid "确认忘记关联版本"
-msgstr "确认忘记关联版本"
-
-#: src/pages/KnowledgePage.tsx
-msgid "确认恢复"
-msgstr "确认恢复"
 
 #: src/components/chat/WorktreeDrawer.tsx
 #: src/pages/settings/skills.tsx
@@ -15074,7 +15662,8 @@ msgstr "离线"
 msgid "离线，最后联系 {0}"
 msgstr "离线，最后联系 {0}"
 
-#: src/pages/KnowledgePage.tsx
+#: src/pages/knowledge/Library.tsx
+#: src/pages/knowledge/records.ts
 msgid "私密"
 msgstr "私密"
 
@@ -15103,14 +15692,18 @@ msgstr "称呼"
 msgid "称呼你"
 msgstr "称呼你"
 
-#: src/pages/KnowledgePage.tsx
+#: src/pages/knowledge/Library.tsx
+msgid "移出"
+msgstr "移出"
+
+#: src/pages/knowledge/Library.tsx
 msgid "移出我的画像"
 msgstr "移出我的画像"
 
 #: src/components/models/AvailabilityPanel.tsx
 #: src/components/nodes/DeleteNodeDialog.tsx
 #: src/components/topics/TopicNotes.tsx
-#: src/pages/ProjectPlaces.tsx
+#: src/pages/projects/Place.tsx
 msgid "移除"
 msgstr "移除"
 
@@ -15133,14 +15726,13 @@ msgstr "移除 {seen}？"
 msgid "移除「{0}」？"
 msgstr "移除「{0}」？"
 
+#: src/pages/projects/Place.tsx
+msgid "移除「{name}」？"
+msgstr "移除「{name}」？"
+
 #: src/components/models/AvailabilityPanel.tsx
 msgid "移除后，所有设备都不再用它接新任务。历史记录和档位配置会保留，在这里点「恢复」就能再用。移除执行器时，单独移除过的模型也会保留原来的设置。"
 msgstr "移除后，所有设备都不再用它接新任务。历史记录和档位配置会保留，在这里点「恢复」就能再用。移除执行器时，单独移除过的模型也会保留原来的设置。"
-
-#. placeholder {0}: f.path
-#: src/pages/ProjectPlaces.tsx
-msgid "移除目录 {0}"
-msgstr "移除目录 {0}"
 
 #: src/components/nodes/DeviceDetail.tsx
 msgid "移除设备"
@@ -15192,7 +15784,7 @@ msgstr "空着"
 msgid "空闲"
 msgstr "空闲"
 
-#: src/pages/KnowledgePatrol.tsx
+#: src/pages/knowledge/Sources.tsx
 msgid "立即检查"
 msgstr "立即检查"
 
@@ -15219,7 +15811,9 @@ msgstr "第 {0} 格画出来的图"
 msgid "第 {0} 次"
 msgstr "第 {0} 次"
 
+#. placeholder {0}: old.length + 1 - n
 #. placeholder {0}: v.revision
+#: src/pages/knowledge/dialogs.tsx
 #: src/pages/ProfileEditor.tsx
 msgid "第 {0} 版"
 msgstr "第 {0} 版"
@@ -15290,7 +15884,8 @@ msgstr "等什么"
 #: src/lib/desk.ts
 #: src/lib/workStatus.ts
 #: src/pages/ProgressPage.tsx
-#: src/pages/ProjectsPage.tsx
+#: src/pages/projects/states.ts
+#: src/pages/projects/Work.tsx
 #: src/pages/ResultsPage.tsx
 #: src/pages/settings/assistant.tsx
 #: src/shell/CommandPalette.tsx
@@ -15362,12 +15957,9 @@ msgid "等你的都处理了"
 msgstr "等你的都处理了"
 
 #: src/components/OwnerList.tsx
+#: src/pages/knowledge/Library.tsx
 msgid "等你确认"
 msgstr "等你确认"
-
-#: src/pages/KnowledgePage.tsx
-msgid "等你确认能不能对外"
-msgstr "等你确认能不能对外"
 
 #: src/components/home/Side.tsx
 #: src/components/OwnerList.tsx
@@ -15415,10 +16007,6 @@ msgstr "等待中 {0}"
 #: src/pages/ChannelsPage.tsx
 msgid "等待你在{0}中确认创建"
 msgstr "等待你在{0}中确认创建"
-
-#: src/pages/ConversationKnowledge.tsx
-msgid "等待可用模型"
-msgstr "等待可用模型"
 
 #: src/components/chat/FlowDialog.tsx
 msgid "等待回应"
@@ -15484,10 +16072,6 @@ msgstr "等待连接"
 msgid "等待重试"
 msgstr "等待重试"
 
-#: src/pages/KnowledgePatrol.tsx
-msgid "等待首次检查"
-msgstr "等待首次检查"
-
 #: src/shell/CommandPalette.tsx
 msgid "等我"
 msgstr "等我"
@@ -15498,7 +16082,8 @@ msgstr "等本轮执行结果"
 
 #: src/components/shell/pages.ts
 #: src/lib/workStatus.ts
-#: src/pages/ProjectsPage.tsx
+#: src/pages/projects/states.ts
+#: src/pages/projects/Work.tsx
 msgid "等条件"
 msgstr "等条件"
 
@@ -15510,6 +16095,10 @@ msgstr "等条件"
 #: src/pages/ProgressPage.tsx
 msgid "等条件再开始"
 msgstr "等条件再开始"
+
+#: src/pages/knowledge/Sources.tsx
+msgid "等着写的"
+msgstr "等着写的"
 
 #: src/components/MeetPortrait.tsx
 msgid "等着开始"
@@ -15548,10 +16137,6 @@ msgstr "筛选当前层的文件夹"
 msgid "筛选所有列"
 msgstr "筛选所有列"
 
-#: src/pages/ConversationKnowledge.tsx
-msgid "筛选提取记录"
-msgstr "筛选提取记录"
-
 #: src/pages/settings/capability.tsx
 msgid "筛选来源"
 msgstr "筛选来源"
@@ -15560,7 +16145,7 @@ msgstr "筛选来源"
 msgid "筛选状态"
 msgstr "筛选状态"
 
-#: src/pages/ProjectsPage.tsx
+#: src/pages/projects/Work.tsx
 msgid "筛选项目事项"
 msgstr "筛选项目事项"
 
@@ -15601,6 +16186,11 @@ msgstr "管理项目与目录 ↗"
 msgid "类图"
 msgstr "类图"
 
+#: src/pages/knowledge/dialogs.tsx
+#: src/pages/knowledge/Library.tsx
+msgid "类型"
+msgstr "类型"
+
 #: src/pages/settings/connections.tsx
 msgid "粘贴 JSON 或 TOML"
 msgstr "粘贴 JSON 或 TOML"
@@ -15631,22 +16221,23 @@ msgstr "系统管理"
 msgid "系统默认"
 msgstr "系统默认"
 
-#: src/pages/ConversationKnowledge.tsx
-#: src/pages/KnowledgePage.tsx
+#: src/pages/knowledge/Library.tsx
+#: src/pages/knowledge/Wishes.tsx
 msgid "纠正"
 msgstr "纠正"
 
-#: src/pages/ConversationKnowledge.tsx
-msgid "纠正内容"
-msgstr "纠正内容"
+#. placeholder {0}: entry.title
+#: src/pages/knowledge/dialogs.tsx
+msgid "纠正「{0}」"
+msgstr "纠正「{0}」"
 
-#: src/pages/ConversationKnowledge.tsx
-msgid "纠正前"
-msgstr "纠正前"
+#: src/pages/knowledge/Wishes.tsx
+msgid "纠正以前"
+msgstr "纠正以前"
 
-#: src/pages/KnowledgePage.tsx
-msgid "纠正知识"
-msgstr "纠正知识"
+#: src/pages/knowledge/dialogs.tsx
+msgid "纠正内容和范围"
+msgstr "纠正内容和范围"
 
 #: src/components/shell/dots.ts
 msgid "红色"
@@ -15661,6 +16252,11 @@ msgstr "约束　{0}"
 msgid "紫色"
 msgstr "紫色"
 
+#. placeholder {0}: v.Tokens
+#: src/pages/knowledge/Sources.tsx
+msgid "累计 {0} token。"
+msgstr "累计 {0} token。"
+
 #: src/components/chat/ContextUsageRing.tsx
 msgid "累计 Token"
 msgstr "累计 Token"
@@ -15668,6 +16264,10 @@ msgstr "累计 Token"
 #: src/components/models/ExecSheet.tsx
 msgid "累计使用与缓存命中"
 msgstr "累计使用与缓存命中"
+
+#: src/pages/projects/Ship.tsx
+msgid "线上 {live}"
+msgstr "线上 {live}"
 
 #: src/pages/settings/look.tsx
 msgid "细调"
@@ -15717,7 +16317,7 @@ msgid "终端里说的不会显示在这里。退出里面的程序，或者点�
 msgstr "终端里说的不会显示在这里。退出里面的程序，或者点「交还给 Alex」，它从同一份记录往下接，终端里说过的它也知道。"
 
 #: src/components/topics/TopicNotes.tsx
-#: src/pages/ConversationKnowledge.tsx
+#: src/pages/knowledge/records.ts
 msgid "经验"
 msgstr "经验"
 
@@ -15755,6 +16355,10 @@ msgstr "结果未确认"
 #: src/components/results/ResultRow.tsx
 msgid "结论"
 msgstr "结论"
+
+#: src/pages/knowledge/Sources.tsx
+msgid "给「便宜快速」配一个能用的模型就行。"
+msgstr "给「便宜快速」配一个能用的模型就行。"
 
 #: src/pages/PrivateNoticesSwitch.tsx
 msgid "给你 45 秒先在网页处理。10 分钟内的普通提醒合并到同一张卡。"
@@ -15800,10 +16404,6 @@ msgstr "继续往前找"
 #: src/pages/PersonalFeishu.tsx
 msgid "继续采集"
 msgstr "继续采集"
-
-#: src/pages/KnowledgePatrol.tsx
-msgid "维护记录"
-msgstr "维护记录"
 
 #: src/components/shell/dots.ts
 msgid "绿色"
@@ -15856,6 +16456,7 @@ msgstr "缓存读取"
 #: src/components/nodes/DeviceDetail.tsx
 #: src/components/topics/TopicNotes.tsx
 #: src/pages/AutomationsPage.tsx
+#: src/pages/projects/Setup.tsx
 msgid "编辑"
 msgstr "编辑"
 
@@ -15867,6 +16468,10 @@ msgstr "编辑 {0}"
 #: src/components/kit/form.tsx
 msgid "编辑{name}"
 msgstr "编辑{name}"
+
+#: src/pages/ProjectsPage.tsx
+msgid "编辑名称和说明"
+msgstr "编辑名称和说明"
 
 #: src/components/TriggerDrawer.tsx
 msgid "编辑定时任务"
@@ -15887,7 +16492,6 @@ msgid "编辑配置"
 msgstr "编辑配置"
 
 #: src/pages/ProjectForm.tsx
-#: src/pages/ProjectsPage.tsx
 msgid "编辑项目"
 msgstr "编辑项目"
 
@@ -15902,6 +16506,10 @@ msgstr "缺少权限或事件"
 #: src/pages/health/model.ts
 msgid "缺少权限或事件订阅时，部分消息可能收不到"
 msgstr "缺少权限或事件订阅时，部分消息可能收不到"
+
+#: src/pages/knowledge/dialogs.tsx
+msgid "缺少来源的记录"
+msgstr "缺少来源的记录"
 
 #: src/pages/health/model.ts
 msgid "缺少资源读数"
@@ -15988,9 +16596,13 @@ msgstr "群里照这些技能写的做法回答，附带的文件用不上。"
 msgid "群里的"
 msgstr "群里的"
 
-#: src/pages/KnowledgePage.tsx
-msgid "群里的同事问到时，Alex 可以拿这一条回答。"
-msgstr "群里的同事问到时，Alex 可以拿这一条回答。"
+#: src/pages/knowledge/Library.tsx
+msgid "群里的同事问到时，Alex 也能拿这一条回答"
+msgstr "群里的同事问到时，Alex 也能拿这一条回答"
+
+#: src/pages/knowledge/dialogs.tsx
+msgid "群里的同事问到时，Alex 可以拿这段内容回答。随时能改回私密。"
+msgstr "群里的同事问到时，Alex 可以拿这段内容回答。随时能改回私密。"
 
 #: src/pages/ChatPage.tsx
 msgid "群里的对话不能开旁支"
@@ -15999,6 +16611,10 @@ msgstr "群里的对话不能开旁支"
 #: src/components/shell/Tree.tsx
 msgid "群里还没有人问过"
 msgstr "群里还没有人问过"
+
+#: src/pages/knowledge/Wishes.tsx
+msgid "群里问到的人"
+msgstr "群里问到的人"
 
 #: src/pages/settings/profile.tsx
 msgid "聊几句，你同意的话再看看以前的对话，写成草稿给你过目。点了保存才会写进来。"
@@ -16017,17 +16633,21 @@ msgstr "聊过的都还在，可以再试一次，也可以换个模型再试。
 msgid "背景色"
 msgstr "背景色"
 
-#: src/pages/KnowledgePage.tsx
-msgid "能不能对外"
-msgstr "能不能对外"
+#: src/pages/knowledge/Wishes.tsx
+msgid "能不能改"
+msgstr "能不能改"
 
 #: src/components/nodes/DeviceDetail.tsx
 #: src/components/nodes/NodeForms.tsx
 msgid "能力标签"
 msgstr "能力标签"
 
+#: src/pages/projects/Place.tsx
+msgid "能接"
+msgstr "能接"
+
 #. placeholder {0}: d.problem
-#: src/pages/ProjectSpares.tsx
+#: src/pages/projects/Place.tsx
 msgid "能接活，但代码没更新成：{0}"
 msgstr "能接活，但代码没更新成：{0}"
 
@@ -16094,13 +16714,26 @@ msgstr "自动推进"
 msgid "自动推进和等待的记录"
 msgstr "自动推进和等待的记录"
 
-#: src/pages/ConversationKnowledge.tsx
+#: src/pages/knowledge/Sources.tsx
 msgid "自动提取新对话"
 msgstr "自动提取新对话"
 
-#: src/pages/ProjectCheck.tsx
+#: src/pages/projects/Setup.tsx
 msgid "自动检查"
 msgstr "自动检查"
+
+#: src/components/MergeProject.tsx
+#: src/pages/projects/Remove.tsx
+msgid "自动检查会停"
+msgstr "自动检查会停"
+
+#: src/pages/projects/Setup.tsx
+msgid "自动检查关掉了"
+msgstr "自动检查关掉了"
+
+#: src/pages/projects/Setup.tsx
+msgid "自动检查打开了"
+msgstr "自动检查打开了"
 
 #: src/components/home/Steps.tsx
 msgid "自动模式拦下了 <0>{what}</0>"
@@ -16266,13 +16899,29 @@ msgstr "要不要看以前的对话，等你点一下。"
 msgid "要不要让我看看你以前和编程工具的对话？"
 msgstr "要不要让我看看你以前和编程工具的对话？"
 
+#: src/pages/knowledge/Wishes.tsx
+msgid "要不要记下来"
+msgstr "要不要记下来"
+
+#: src/pages/knowledge/Sources.tsx
+msgid "要先在模型页的分类器里加一个本机地址。"
+msgstr "要先在模型页的分类器里加一个本机地址。"
+
 #: src/components/nodes/NodeForms.tsx
 msgid "要写成 名字=值，用逗号隔开，名字不能重复"
 msgstr "要写成 名字=值，用逗号隔开，名字不能重复"
 
+#: src/pages/knowledge/Wishes.tsx
+msgid "要当成这个项目的要求吗？"
+msgstr "要当成这个项目的要求吗？"
+
 #: src/pages/ChannelsPage.tsx
 msgid "要让 Alex 收到私聊里的 OK，请开通 im:message.reactions:read 并订阅 im.message.reaction.created_v1。点 OK 不会批准操作，审批请用卡片上的按钮。"
 msgstr "要让 Alex 收到私聊里的 OK，请开通 im:message.reactions:read 并订阅 im.message.reaction.created_v1。点 OK 不会批准操作，审批请用卡片上的按钮。"
+
+#: src/pages/knowledge/Wishes.tsx
+msgid "要记下来吗？"
+msgstr "要记下来吗？"
 
 #: src/components/models/CapabilitiesMatrixCard.tsx
 msgid "规范选项"
@@ -16306,30 +16955,45 @@ msgstr "认出来的执行器"
 msgid "认识记录"
 msgstr "认识记录"
 
-#: src/pages/ProjectRecognition.tsx
-#: src/pages/ProjectWhere.tsx
+#: src/pages/projects/Place.tsx
+#: src/pages/projects/Recognize.tsx
 msgid "让 Agent 找相关仓库"
 msgstr "让 Agent 找相关仓库"
+
+#: src/pages/knowledge/dialogs.tsx
+#: src/pages/KnowledgePage.tsx
+msgid "记一条"
+msgstr "记一条"
 
 #: src/components/OwnerList.tsx
 msgid "记下了，那边能接的时候自动送过去"
 msgstr "记下了，那边能接的时候自动送过去"
+
+#: src/pages/knowledge/Library.tsx
+msgid "记下以后还用得上的：项目约定、做法、参考资料。你的称呼和偏好在设置里单独管。"
+msgstr "记下以后还用得上的：项目约定、做法、参考资料。你的称呼和偏好在设置里单独管。"
 
 #: src/pages/health/Patrol.tsx
 msgid "记录已变化，请关闭后重新查看。"
 msgstr "记录已变化，请关闭后重新查看。"
 
 #: src/components/shell/pages.ts
-#: src/pages/KnowledgePage.tsx
+#: src/pages/knowledge/Library.tsx
+#: src/pages/knowledge/records.ts
 #: src/pages/ProfileEditor.tsx
 msgid "记忆"
 msgstr "记忆"
 
-#: src/pages/KnowledgePage.tsx
-msgid "记忆已保存"
-msgstr "记忆已保存"
+#: src/pages/knowledge/Library.tsx
+msgid "记第一条"
+msgstr "记第一条"
+
+#: src/pages/knowledge/Wishes.tsx
+msgid "记过的要更正"
+msgstr "记过的要更正"
 
 #: src/pages/ProjectPlaces.tsx
+#: src/pages/projects/Place.tsx
 msgid "设为默认"
 msgstr "设为默认"
 
@@ -16345,7 +17009,6 @@ msgstr "设为默认档位"
 #: src/pages/health/Use.tsx
 #: src/pages/ModelsPage.tsx
 #: src/pages/NewDirectory.tsx
-#: src/pages/ProjectPlaces.tsx
 #: src/pages/settings/skills.tsx
 msgid "设备"
 msgstr "设备"
@@ -16407,9 +17070,13 @@ msgstr "设备上的程序文件或所在目录是链接，或者别的用户也
 
 #: src/pages/MissionsPage.tsx
 #: src/pages/ProjectPlaces.tsx
-#: src/pages/ProjectWhere.tsx
+#: src/pages/projects/Place.tsx
 msgid "设备不可用"
 msgstr "设备不可用"
+
+#: src/pages/projects/Setup.tsx
+msgid "设备不在线"
+msgstr "设备不在线"
 
 #: src/components/nodes/PairNodeDialog.tsx
 msgid "设备名称"
@@ -16472,6 +17139,10 @@ msgstr "设备没有报告平台，按它自己的标签是 {0}，下面只列�
 msgid "设备没有报告平台。先在那台设备上运行 uname -sm，再选对应的安装包。"
 msgstr "设备没有报告平台。先在那台设备上运行 uname -sm，再选对应的安装包。"
 
+#: src/pages/projects/Setup.tsx
+msgid "设备没有授权"
+msgstr "设备没有授权"
+
 #. placeholder {0}: detail || t`没说原因`
 #: src/components/nodes/NodeUpgrade.tsx
 msgid "设备没有接受：{0}"
@@ -16484,6 +17155,10 @@ msgstr "设备没有接受新程序，没说原因。"
 #: src/components/nodes/NodeUpgrade.tsx
 msgid "设备没有接受新程序：{detail}"
 msgstr "设备没有接受新程序：{detail}"
+
+#: src/pages/projects/Setup.tsx
+msgid "设备没有登记分支，所以不能自动提交。"
+msgstr "设备没有登记分支，所以不能自动提交。"
 
 #: src/pages/ChatPage.tsx
 #: src/pages/OverviewPage.tsx
@@ -16574,6 +17249,10 @@ msgstr "评论"
 msgid "识别相关仓库"
 msgstr "识别相关仓库"
 
+#: src/pages/knowledge/Sources.tsx
+msgid "识别长期偏好"
+msgstr "识别长期偏好"
+
 #: src/components/nodes/DeviceDetail.tsx
 #: src/components/nodes/NodeForms.tsx
 msgid "诊断快照"
@@ -16627,6 +17306,10 @@ msgstr "说一件要做的事，或者问一句。飞书里说的也会出现在
 msgid "说下一步"
 msgstr "说下一步"
 
+#: src/pages/knowledge/Library.tsx
+msgid "说到相关的事时会带上"
+msgstr "说到相关的事时会带上"
+
 #: src/components/home/SaidRow.tsx
 msgid "说在"
 msgstr "说在"
@@ -16642,6 +17325,10 @@ msgstr "说明"
 #: src/pages/settings/assistant.tsx
 msgid "说明 Alex 的角色、判断原则和工作边界。你的个人档案和全局指令仍只用于本人任务。"
 msgstr "说明 Alex 的角色、判断原则和工作边界。你的个人档案和全局指令仍只用于本人任务。"
+
+#: src/pages/projects/Remove.tsx
+msgid "说明和关联不保留"
+msgstr "说明和关联不保留"
 
 #: src/components/MissionReview.tsx
 msgid "说明哪里不符合要求（可选）"
@@ -16684,10 +17371,6 @@ msgstr "说过的话现在搜不了，只按标题找了"
 #: src/components/chat/chatUtils.ts
 msgid "请你选一个做法"
 msgstr "请你选一个做法"
-
-#: src/pages/KnowledgePatrol.tsx
-msgid "请先在「模型」页的分类器里加一个本机地址并开启，它要能返回用量。"
-msgstr "请先在「模型」页的分类器里加一个本机地址并开启，它要能返回用量。"
 
 #: src/pages/PersonalFeishu.tsx
 msgid "请先在上方选择执行设备。"
@@ -16751,7 +17434,7 @@ msgstr "请手动复制主题"
 msgid "请手选模型"
 msgstr "请手选模型"
 
-#: src/pages/ProjectRecognition.tsx
+#: src/pages/projects/Recognize.tsx
 msgid "请换一个执行器"
 msgstr "请换一个执行器"
 
@@ -16808,7 +17491,7 @@ msgid "请等待渠道配置加载完成"
 msgstr "请等待渠道配置加载完成"
 
 #. placeholder {0}: project.name
-#: src/pages/ProjectRecognition.tsx
+#: src/pages/projects/Recognize.tsx
 msgid "请识别项目「{0}」的相关仓库并归纳依据。"
 msgstr "请识别项目「{0}」的相关仓库并归纳依据。"
 
@@ -16860,11 +17543,9 @@ msgstr "读不到内容。文件夹请先压缩成一个文件"
 msgid "读不到分类器设置，请刷新重试。"
 msgstr "读不到分类器设置，请刷新重试。"
 
-#. placeholder {0}: data.meter.input
-#. placeholder {1}: data.meter.output
-#: src/pages/KnowledgePatrol.tsx
-msgid "读了 {0} token，写了 {1} token，都在本机，不花钱。"
-msgstr "读了 {0} token，写了 {1} token，都在本机，不花钱。"
+#: src/pages/knowledge/Sources.tsx
+msgid "读了多少"
+msgstr "读了多少"
 
 #: src/pages/health/model.ts
 msgid "读写失败"
@@ -16902,9 +17583,13 @@ msgstr "读取知识文档"
 msgid "读取飞书历史"
 msgstr "读取飞书历史"
 
-#: src/pages/ConversationKnowledge.tsx
-msgid "读完你的新消息和成果登记，把以后还用得上的写成能单独看懂的条目，没有就不写。明确的要求在同项目的相关讨论里沿用，归属不明时只留在原话题。成果里的和全局偏好等你确认。"
-msgstr "读完你的新消息和成果登记，把以后还用得上的写成能单独看懂的条目，没有就不写。明确的要求在同项目的相关讨论里沿用，归属不明时只留在原话题。成果里的和全局偏好等你确认。"
+#. placeholder {0}: v.Done
+#. placeholder {1}: v.Excluded
+#. placeholder {2}: v.Pending
+#. placeholder {3}: v.Failed
+#: src/pages/knowledge/Sources.tsx
+msgid "读过 {0} 条，跳过 {1} 条，还有 {2} 条没读，其中 {3} 条会再试。"
+msgstr "读过 {0} 条，跳过 {1} 条，还有 {2} 条没读，其中 {3} 条会再试。"
 
 #: src/pages/health/Use.tsx
 msgid "谁发起的"
@@ -16922,11 +17607,20 @@ msgstr "谁把机器人拉进群都行，@ 它才回答，只用这份机器人�
 msgid "谁来做"
 msgstr "谁来做"
 
+#: src/pages/knowledge/Library.tsx
+#: src/pages/knowledge/Wishes.tsx
+msgid "谁能看"
+msgstr "谁能看"
+
+#: src/pages/knowledge/Library.tsx
+msgid "谁能看和原来一样"
+msgstr "谁能看和原来一样"
+
 #: src/components/TriggerDrawer.tsx
 msgid "调度表达式"
 msgstr "调度表达式"
 
-#: src/pages/ProjectWhere.tsx
+#: src/pages/projects/Place.tsx
 msgid "调整"
 msgstr "调整"
 
@@ -17045,6 +17739,17 @@ msgstr "超高"
 msgid "超高 (ultra)"
 msgstr "超高 (ultra)"
 
+#. placeholder {0}: saved.check
+#: src/pages/projects/Setup.tsx
+msgid "跑「{0}」，通过后不提交。"
+msgstr "跑「{0}」，通过后不提交。"
+
+#. placeholder {0}: saved.check
+#. placeholder {1}: saved.branch ?? ""
+#: src/pages/projects/Setup.tsx
+msgid "跑「{0}」，通过后提交到 {1}。"
+msgstr "跑「{0}」，通过后提交到 {1}。"
+
 #. placeholder {0}: alex.name
 #: src/pages/OverviewPage.tsx
 msgid "跟 {0} 说"
@@ -17148,7 +17853,7 @@ msgstr "辅助信息与工程详情"
 msgid "输入"
 msgstr "输入"
 
-#: src/pages/KnowledgePage.tsx
+#: src/pages/knowledge/dialogs.tsx
 msgid "输入「彻底清理」确认"
 msgstr "输入「彻底清理」确认"
 
@@ -17243,7 +17948,7 @@ msgstr "近 {DAYS} 天还没有用量"
 msgid "近 {DAYS} 天里有 {0} 天用过"
 msgstr "近 {DAYS} 天里有 {0} 天用过"
 
-#: src/pages/ConversationKnowledge.tsx
+#: src/pages/knowledge/dialogs.tsx
 msgid "近 {n} 天"
 msgstr "近 {n} 天"
 
@@ -17342,7 +18047,6 @@ msgstr "返回"
 msgid "返回最新对话"
 msgstr "返回最新对话"
 
-#: src/pages/KnowledgePage.tsx
 #: src/review/main.tsx
 msgid "返回正文"
 msgstr "返回正文"
@@ -17365,9 +18069,13 @@ msgid "还不知道做到哪了"
 msgstr "还不知道做到哪了"
 
 #. placeholder {0}: d.problem
-#: src/pages/ProjectSpares.tsx
+#: src/pages/projects/Place.tsx
 msgid "还不能接：{0}"
 msgstr "还不能接：{0}"
+
+#: src/pages/projects/Setup.tsx
+msgid "还不能自动检查"
+msgstr "还不能自动检查"
 
 #: src/components/results/ResultDetail.tsx
 msgid "还剩什么"
@@ -17380,6 +18088,10 @@ msgstr "还原"
 #: src/components/chat/useAtWork.ts
 msgid "还在想，{silence} 没有新内容"
 msgstr "还在想，{silence} 没有新内容"
+
+#: src/pages/knowledge/dialogs.tsx
+msgid "还在用，但说不出从哪来。打开核对一遍，不对就纠正或忘记。"
+msgstr "还在用，但说不出从哪来。打开核对一遍，不对就纠正或忘记。"
 
 #. placeholder {0}: tierName(mode)
 #: src/components/chat/Composer.tsx
@@ -17454,16 +18166,25 @@ msgstr "还没写解决什么"
 msgid "还没填完"
 msgstr "还没填完"
 
-#: src/pages/ProjectsPage.tsx
-msgid "还没有事项。可以直接关联已有事项，原对话会一起显示。"
-msgstr "还没有事项。可以直接关联已有事项，原对话会一起显示。"
+#: src/components/MergeProject.tsx
+#: src/pages/projects/Remove.tsx
+msgid "还没提交的改动留在目录里。"
+msgstr "还没提交的改动留在目录里。"
+
+#: src/pages/knowledge/Sources.tsx
+msgid "还没有"
+msgstr "还没有"
+
+#: src/pages/projects/Work.tsx
+msgid "还没有事项。关联已有的事项时，原对话会一起显示。"
+msgstr "还没有事项。关联已有的事项时，原对话会一起显示。"
 
 #: src/pages/ProfileEditor.tsx
 msgid "还没有仓库，先到<0>仓库</0>页找一遍。"
 msgstr "还没有仓库，先到<0>仓库</0>页找一遍。"
 
 #: src/pages/ProjectPlaces.tsx
-#: src/pages/ProjectRecognition.tsx
+#: src/pages/projects/Recognize.tsx
 msgid "还没有仓库清单。"
 msgstr "还没有仓库清单。"
 
@@ -17474,6 +18195,10 @@ msgstr "还没有仓库的项目"
 #: src/components/models/ClassifierPanel.tsx
 msgid "还没有候选。可以填自己的本地模型、Jev，或者用 Claude、Codex 里的模型。"
 msgstr "还没有候选。可以填自己的本地模型、Jev，或者用 Claude、Codex 里的模型。"
+
+#: src/pages/projects/Place.tsx
+msgid "还没有做事的地方"
+msgstr "还没有做事的地方"
 
 #: src/components/results/ResultDetail.tsx
 msgid "还没有做出东西。"
@@ -17519,7 +18244,7 @@ msgstr "还没有定时任务"
 msgid "还没有对话"
 msgstr "还没有对话"
 
-#: src/pages/ProjectsPage.tsx
+#: src/pages/projects/Work.tsx
 msgid "还没有对话。没有目录也能直接开始。"
 msgstr "还没有对话。没有目录也能直接开始。"
 
@@ -17543,6 +18268,10 @@ msgstr "还没有技能，先到<0>设置</0>里添。"
 msgid "还没有接入设备"
 msgstr "还没有接入设备"
 
+#: src/pages/knowledge/Sources.tsx
+msgid "还没有收录"
+msgstr "还没有收录"
+
 #: src/pages/settings/profile.tsx
 msgid "还没有改过"
 msgstr "还没有改过"
@@ -17563,9 +18292,9 @@ msgstr "还没有机器人档案"
 msgid "还没有标签"
 msgstr "还没有标签"
 
-#: src/pages/KnowledgePatrol.tsx
-msgid "还没有检查记录。"
-msgstr "还没有检查记录。"
+#: src/pages/knowledge/Sources.tsx
+msgid "还没有检查记录"
+msgstr "还没有检查记录"
 
 #: src/pages/settings/connections.tsx
 msgid "还没有检查过。检查时才会连接这个服务。"
@@ -17583,9 +18312,9 @@ msgstr "还没有用量"
 msgid "还没有登录。在这台设备上登录后，直接发一句就行。"
 msgstr "还没有登录。在这台设备上登录后，直接发一句就行。"
 
-#: src/pages/ProjectWhere.tsx
-msgid "还没有目录。每条对话的文件各放各的，建一个就能放在一起。"
-msgstr "还没有目录。每条对话的文件各放各的，建一个就能放在一起。"
+#: src/pages/knowledge/Library.tsx
+msgid "还没有知识"
+msgstr "还没有知识"
 
 #: src/pages/AutomationsPage.tsx
 msgid "还没有结束的等待"
@@ -17599,6 +18328,10 @@ msgstr "还没有结果，点「立即巡检」看一遍。"
 msgid "还没有能引用的"
 msgstr "还没有能引用的"
 
+#: src/pages/knowledge/Sources.tsx
+msgid "还没有能用的模型"
+msgstr "还没有能用的模型"
+
 #: src/components/nodes/PairNodeDialog.tsx
 msgid "还没有认出执行器。在那台设备上装好 Codex、Claude Code 或 Antigravity，再到设备页点「刷新目录」。"
 msgstr "还没有认出执行器。在那台设备上装好 Codex、Claude Code 或 Antigravity，再到设备页点「刷新目录」。"
@@ -17606,6 +18339,10 @@ msgstr "还没有认出执行器。在那台设备上装好 Codex、Claude Code 
 #: src/review/main.tsx
 msgid "还没有讨论"
 msgstr "还没有讨论"
+
+#: src/pages/knowledge/Library.tsx
+msgid "还没有记下的"
+msgstr "还没有记下的"
 
 #: src/components/topics/TopicNotes.tsx
 msgid "还没有记录"
@@ -17623,6 +18360,10 @@ msgstr "还没有设备报来执行器。"
 msgid "还没有设备报来模型。"
 msgstr "还没有设备报来模型。"
 
+#: src/pages/projects/Setup.tsx
+msgid "还没有说明"
+msgstr "还没有说明"
+
 #: src/pages/OverviewPage.tsx
 msgid "还没有说过话"
 msgstr "还没有说过话"
@@ -17630,6 +18371,10 @@ msgstr "还没有说过话"
 #: src/pages/ProfileEditor.tsx
 msgid "还没有资料，先到<0>知识库</0>里添。"
 msgstr "还没有资料，先到<0>知识库</0>里添。"
+
+#: src/pages/projects/Know.tsx
+msgid "还没有这个项目的知识"
+msgstr "还没有这个项目的知识"
 
 #: src/pages/Groups.tsx
 msgid "还没有进过群。"
@@ -17643,7 +18388,7 @@ msgstr "还没有项目"
 msgid "还没来得及重启，设备就断开了。"
 msgstr "还没来得及重启，设备就断开了。"
 
-#: src/pages/KnowledgePatrol.tsx
+#: src/pages/knowledge/Sources.tsx
 msgid "还没检查过"
 msgstr "还没检查过"
 
@@ -17656,6 +18401,10 @@ msgstr "还没试过，停任务前先问你"
 msgid "还没验证：{0}"
 msgstr "还没验证：{0}"
 
+#: src/pages/knowledge/Wishes.tsx
+msgid "还用得上吗？"
+msgstr "还用得上吗？"
+
 #: src/components/results/ResultDetail.tsx
 msgid "还要改"
 msgstr "还要改"
@@ -17667,6 +18416,14 @@ msgstr "还需核对「{first}」"
 #: src/components/chat/HandoverCard.tsx
 msgid "这一件不做了，其余照旧"
 msgstr "这一件不做了，其余照旧"
+
+#: src/pages/knowledge/Library.tsx
+msgid "这一条不在了"
+msgstr "这一条不在了"
+
+#: src/pages/knowledge/records.ts
+msgid "这一条刚变过，请再看一眼"
+msgstr "这一条刚变过，请再看一眼"
 
 #: src/components/chat/Composer.tsx
 msgid "这一档的候选都已移除，请换一档或手选执行器和模型。"
@@ -17722,10 +18479,6 @@ msgstr "这一轮进行时你自己改的文件也算在内，请核对。Git �
 #: src/components/OwnerList.tsx
 msgid "这一问不回了"
 msgstr "这一问不回了"
-
-#: src/pages/ProjectFiling.tsx
-msgid "这两条对话可能属于同一个项目。创建后只归类对话，工作目录不变。"
-msgstr "这两条对话可能属于同一个项目。创建后只归类对话，工作目录不变。"
 
 #: src/pages/PersonalFeishu.tsx
 msgid "这个人在本会话的新消息"
@@ -17792,13 +18545,21 @@ msgstr "这个身份只有查看权限。请使用可操作的身份登录。"
 msgid "这个项目做什么"
 msgstr "这个项目做什么"
 
-#: src/pages/ProjectCheck.tsx
+#: src/pages/projects/Setup.tsx
 msgid "这个项目用 Alex 自己的完整回归检查，在设备上登记，不在这里改。"
 msgstr "这个项目用 Alex 自己的完整回归检查，在设备上登记，不在这里改。"
 
-#: src/pages/DeleteProject.tsx
-msgid "这个项目的自动检查会停，还没提交的改动留在目录里。"
-msgstr "这个项目的自动检查会停，还没提交的改动留在目录里。"
+#: src/pages/projects/Ship.tsx
+msgid "这个项目的发版工具写下记录以后，在排的、没过的和上线了的都列在这里。"
+msgstr "这个项目的发版工具写下记录以后，在排的、没过的和上线了的都列在这里。"
+
+#: src/pages/ProjectsPage.tsx
+msgid "这个项目的更多操作"
+msgstr "这个项目的更多操作"
+
+#: src/pages/projects/Know.tsx
+msgid "这个项目的知识"
+msgstr "这个项目的知识"
 
 #: src/components/chat/WorktreeDrawer.tsx
 msgid "这些只在副本里，会一起丢掉："
@@ -17829,6 +18590,10 @@ msgstr "这几件要先处理，现在不能打断："
 msgid "这几条你后来都挪过了，没有动"
 msgstr "这几条你后来都挪过了，没有动"
 
+#: src/pages/projects/Suggest.tsx
+msgid "这几条对话可能属于同一个项目。创建后只归类对话，工作目录不变。"
+msgstr "这几条对话可能属于同一个项目。创建后只归类对话，工作目录不变。"
+
 #: src/components/chat/EditSaid.tsx
 msgid "这句之后的对话作废，改过的文件不还原。"
 msgstr "这句之后的对话作废，改过的文件不还原。"
@@ -17850,7 +18615,11 @@ msgstr "这句没有地方交了，想接着说就到对话里说。"
 msgid "这句话该去哪儿"
 msgstr "这句话该去哪儿"
 
-#: src/pages/ProjectCheck.tsx
+#: src/pages/knowledge/Wishes.tsx
+msgid "这句说得对吗？"
+msgstr "这句说得对吗？"
+
+#: src/pages/projects/Setup.tsx
 msgid "这台设备"
 msgstr "这台设备"
 
@@ -17997,6 +18766,10 @@ msgstr "这张图画不出来：{0}"
 msgid "这张图这次没有画出来，刷新页面会再试。"
 msgstr "这张图这次没有画出来，刷新页面会再试。"
 
+#: src/pages/knowledge/Wishes.tsx
+msgid "这是你一贯的要求吗？"
+msgstr "这是你一贯的要求吗？"
+
 #: src/pages/ProjectForm.tsx
 msgid "这是助理的关联建议。请核对依据和默认的那个，保存后才生效。"
 msgstr "这是助理的关联建议。请核对依据和默认的那个，保存后才生效。"
@@ -18104,6 +18877,10 @@ msgstr "这段时间没有你说过的话"
 #: src/pages/health/Daily.tsx
 msgid "这段时间没有可统计的本人请求。"
 msgstr "这段时间没有可统计的本人请求。"
+
+#: src/pages/knowledge/dialogs.tsx
+msgid "这段时间没有没读过的消息"
+msgstr "这段时间没有没读过的消息"
 
 #: src/components/kit/chart.tsx
 #: src/pages/health/Board.tsx
@@ -18317,6 +19094,10 @@ msgstr "退回"
 msgid "退回 {0} 项，保留已通过项"
 msgstr "退回 {0} 项，保留已通过项"
 
+#: src/pages/knowledge/dialogs.tsx
+msgid "退回会生成新的一版，不会丢掉现在的。"
+msgstr "退回会生成新的一版，不会丢掉现在的。"
+
 #: src/components/MissionReview.tsx
 msgid "退回修改"
 msgstr "退回修改"
@@ -18344,6 +19125,7 @@ msgstr "退回第 {0} 版"
 msgid "退回第 {0} 版？"
 msgstr "退回第 {0} 版？"
 
+#: src/pages/knowledge/dialogs.tsx
 #: src/pages/settings/profile.tsx
 msgid "退回这一版"
 msgstr "退回这一版"
@@ -18376,19 +19158,17 @@ msgstr "选 {node} 的目录"
 msgid "选「完全放开」后，托管项目不会自动检查和交付，可以在对话里让它检查并提交。"
 msgstr "选「完全放开」后，托管项目不会自动检查和交付，可以在对话里让它检查并提交。"
 
-#: src/pages/ProjectWhere.tsx
-msgid "选一个"
-msgstr "选一个"
-
 #: src/components/nodes/PairNodeDialog.tsx
 msgid "选一个别的设备打得开的地址"
 msgstr "选一个别的设备打得开的地址"
 
 #: src/components/MergeProject.tsx
+#: src/pages/knowledge/dialogs.tsx
 msgid "选一个项目"
 msgstr "选一个项目"
 
 #: src/components/RouteQuestions.tsx
+#: src/pages/projects/Work.tsx
 msgid "选一件"
 msgstr "选一件"
 
@@ -18400,9 +19180,9 @@ msgstr "选一句你说过的话，记住当时为什么这样定。"
 msgid "选中文字标注，或直接留言"
 msgstr "选中文字标注，或直接留言"
 
-#: src/pages/ProjectSpares.tsx
-msgid "选中的设备可从共享远端取代码。确认是私有仓库且有写权限时，Alex 会自动同步任务分支。其他情况会在对话里说明提交留在哪。"
-msgstr "选中的设备可从共享远端取代码。确认是私有仓库且有写权限时，Alex 会自动同步任务分支。其他情况会在对话里说明提交留在哪。"
+#: src/pages/projects/Place.tsx
+msgid "选中的设备会留一份代码。是私有仓库又有写权限时，Alex 会自动同步任务分支，其他情况在对话里说明提交留在哪。"
+msgstr "选中的设备会留一份代码。是私有仓库又有写权限时，Alex 会自动同步任务分支，其他情况在对话里说明提交留在哪。"
 
 #. placeholder {0}: o.name
 #: src/components/OwnerList.tsx
@@ -18421,6 +19201,10 @@ msgstr "选好了"
 msgid "选它在哪个目录里做"
 msgstr "选它在哪个目录里做"
 
+#: src/pages/projects/Place.tsx
+msgid "选已有的"
+msgstr "选已有的"
+
 #: src/components/home/DeskActions.tsx
 #: src/pages/ProfilePicks.tsx
 msgid "选择"
@@ -18437,10 +19221,6 @@ msgstr "选择 Markdown 文件"
 #: src/pages/settings/look.tsx
 msgid "选择前景色"
 msgstr "选择前景色"
-
-#: src/pages/ConversationKnowledge.tsx
-msgid "选择历史项目"
-msgstr "选择历史项目"
 
 #: src/pages/ProgressPage.tsx
 msgid "选择另一事项"
@@ -18496,10 +19276,6 @@ msgstr "选择技能目录"
 msgid "选择文件"
 msgstr "选择文件"
 
-#: src/pages/ProjectsPage.tsx
-msgid "选择独立事项"
-msgstr "选择独立事项"
-
 #: src/pages/PersonalFeishu.tsx
 msgid "选择目标群"
 msgstr "选择目标群"
@@ -18520,10 +19296,6 @@ msgstr "选择范围"
 msgid "选择设备"
 msgstr "选择设备"
 
-#: src/pages/ConversationKnowledge.tsx
-msgid "选择项目"
-msgstr "选择项目"
-
 #: src/pages/settings/skills.tsx
 msgid "选用"
 msgstr "选用"
@@ -18536,17 +19308,9 @@ msgstr "逐项验收"
 msgid "通用 Webhook / 自定义渠道"
 msgstr "通用 Webhook / 自定义渠道"
 
-#: src/pages/ProjectCheck.tsx
-msgid "通过后不提交，留给我看"
-msgstr "通过后不提交，留给我看"
-
-#: src/pages/ProjectCheck.tsx
-msgid "通过后提交（设备没有登记分支）"
-msgstr "通过后提交（设备没有登记分支）"
-
-#: src/pages/ProjectCheck.tsx
-msgid "通过后提交到 {branch}，不推送"
-msgstr "通过后提交到 {branch}，不推送"
+#: src/pages/projects/Setup.tsx
+msgid "通过以后"
+msgstr "通过以后"
 
 #: src/pages/health/Board.tsx
 msgid "逻辑核"
@@ -18583,6 +19347,10 @@ msgstr "部分完成"
 #: src/components/Meet.tsx
 msgid "都停掉"
 msgstr "都停掉"
+
+#: src/pages/knowledge/Wishes.tsx
+msgid "都处理完了"
+msgstr "都处理完了"
 
 #: src/components/home/DeskActions.tsx
 msgid "都看过了"
@@ -18622,9 +19390,9 @@ msgstr "配置已变更，切换会话时带上摘要。"
 msgid "配置摘要"
 msgstr "配置摘要"
 
-#: src/pages/ConversationKnowledge.tsx
-msgid "采用这条"
-msgstr "采用这条"
+#: src/pages/knowledge/Wishes.tsx
+msgid "采用"
+msgstr "采用"
 
 #: src/pages/PersonalFeishu.tsx
 msgid "采集已暂停，历史仍可查"
@@ -18659,14 +19427,6 @@ msgstr "重启后还没连回来"
 #: src/components/nodes/NodeRestart.tsx
 msgid "重启服务"
 msgstr "重启服务"
-
-#: src/pages/KnowledgePatrol.tsx
-msgid "重建核对通过"
-msgstr "重建核对通过"
-
-#: src/pages/KnowledgePatrol.tsx
-msgid "重新加载"
-msgstr "重新加载"
 
 #: src/pages/ProfileEditor.tsx
 msgid "重新勾上"
@@ -18805,6 +19565,11 @@ msgstr "长期没动的事"
 msgid "长期记忆"
 msgstr "长期记忆"
 
+#: src/pages/knowledge/Library.tsx
+#: src/pages/knowledge/Wishes.tsx
+msgid "问到相关的事时"
+msgstr "问到相关的事时"
+
 #: src/components/home/ReportRow.tsx
 msgid "问过你"
 msgstr "问过你"
@@ -18850,6 +19615,18 @@ msgstr "限流暂停"
 #: src/components/nodes/NodeBatchUpgrade.tsx
 msgid "随总台更新"
 msgstr "随总台更新"
+
+#: src/pages/knowledge/Wishes.tsx
+msgid "随时能改回私密"
+msgstr "随时能改回私密"
+
+#: src/pages/knowledge/Wishes.tsx
+msgid "随时能移出画像"
+msgstr "随时能移出画像"
+
+#: src/pages/knowledge/Wishes.tsx
+msgid "随时能纠正或忘记"
+msgstr "随时能纠正或忘记"
 
 #: src/components/models/ModelDefaults.tsx
 msgid "随设备默认"
@@ -18915,6 +19692,7 @@ msgstr "页面刷新时还没传完，请重新添加"
 #: src/components/nodes/RepositoryView.tsx
 #: src/components/shell/pages.ts
 #: src/pages/AutomationsPage.tsx
+#: src/pages/ProjectsPage.tsx
 #: src/shell/CommandPalette.tsx
 msgid "项目"
 msgstr "项目"
@@ -18925,6 +19703,8 @@ msgid "项目"
 msgstr "项目"
 
 #: src/components/TriggerDrawer.tsx
+#: src/pages/knowledge/dialogs.tsx
+#: src/pages/knowledge/Library.tsx
 msgctxt "表单"
 msgid "项目"
 msgstr "项目"
@@ -18933,8 +19713,8 @@ msgstr "项目"
 msgid "项目 {project}"
 msgstr "项目 {project}"
 
-#. placeholder {0}: project.name
-#: src/pages/DeleteProject.tsx
+#. placeholder {0}: p.name
+#: src/pages/projects/Remove.tsx
 msgid "项目「{0}」删掉了，里面的对话和事项都还在"
 msgstr "项目「{0}」删掉了，里面的对话和事项都还在"
 
@@ -18943,15 +19723,15 @@ msgid "项目「{name}」，{n} 个标签"
 msgstr "项目「{name}」，{n} 个标签"
 
 #: src/pages/ProjectsPage.tsx
-msgid "项目事项"
-msgstr "项目事项"
+msgid "项目内容"
+msgstr "项目内容"
 
 #: src/shell/CommandPalette.tsx
 msgid "项目列表没读到，重新读取"
 msgstr "项目列表没读到，重新读取"
 
-#: src/pages/ProjectFiling.tsx
 #: src/pages/ProjectForm.tsx
+#: src/pages/projects/Suggest.tsx
 msgid "项目名称"
 msgstr "项目名称"
 
@@ -18959,17 +19739,29 @@ msgstr "项目名称"
 msgid "项目检查通过"
 msgstr "项目检查通过"
 
-#: src/pages/ConversationKnowledge.tsx
+#: src/pages/ProjectsPage.tsx
+msgid "项目的目录现在都用不了"
+msgstr "项目的目录现在都用不了"
+
+#: src/pages/knowledge/records.ts
 msgid "项目要求"
 msgstr "项目要求"
+
+#: src/pages/ProjectsPage.tsx
+msgid "项目设置"
+msgstr "项目设置"
 
 #: src/pages/ProjectForm.tsx
 msgid "项目说明"
 msgstr "项目说明"
 
-#: src/pages/DeleteProject.tsx
-msgid "项目说明和关联了哪些仓库、目录不保留，要用得重新建。"
-msgstr "项目说明和关联了哪些仓库、目录不保留，要用得重新建。"
+#: src/pages/projects/Remove.tsx
+msgid "项目说明、关联了哪些仓库和目录，要用得重新建。"
+msgstr "项目说明、关联了哪些仓库和目录，要用得重新建。"
+
+#: src/pages/projects/Setup.tsx
+msgid "项目里有 Git 目录以后才能打开。在「仓库与目录」里加一个。"
+msgstr "项目里有 Git 目录以后才能打开。在「仓库与目录」里加一个。"
 
 #: src/pages/PersonalFeishu.tsx
 msgid "预演匹配"
@@ -19007,7 +19799,8 @@ msgstr "预览全局指令变更"
 msgid "预览助理身份变更"
 msgstr "预览助理身份变更"
 
-#: src/pages/ConversationKnowledge.tsx
+#: src/pages/knowledge/dialogs.tsx
+#: src/pages/knowledge/Sources.tsx
 msgid "预览历史对话"
 msgstr "预览历史对话"
 
@@ -19015,7 +19808,7 @@ msgstr "预览历史对话"
 msgid "预览变更"
 msgstr "预览变更"
 
-#: src/pages/ConversationKnowledge.tsx
+#: src/pages/knowledge/dialogs.tsx
 msgid "预览范围"
 msgstr "预览范围"
 
@@ -19135,7 +19928,7 @@ msgstr "飞书没连上：{0}"
 msgid "飞书监听中，结果能发到私聊"
 msgstr "飞书监听中，结果能发到私聊"
 
-#: src/pages/PersonalFeishu.tsx
+#: src/pages/knowledge/Sources.tsx
 msgid "飞书私有知识"
 msgstr "飞书私有知识"
 
@@ -19144,6 +19937,7 @@ msgid "飞书私聊还没接通，接通前只在网页看得到。到<0>「渠�
 msgstr "飞书私聊还没接通，接通前只在网页看得到。到<0>「渠道」页</0>接上。"
 
 #: src/pages/AutomationsPage.tsx
+#: src/pages/knowledge/Sources.tsx
 msgid "飞书设置"
 msgstr "飞书设置"
 
@@ -19179,14 +19973,23 @@ msgstr "饼图"
 msgid "首次历史补拉已结束。"
 msgstr "首次历史补拉已结束。"
 
-#: src/pages/KnowledgePatrol.tsx
-msgid "驳回候选"
-msgstr "驳回候选"
+#: src/pages/knowledge/dialogs.tsx
+msgid "马上不再用它，旧版本一起忘记。24 小时内能撤销，之后自动清掉。原对话保留。"
+msgstr "马上不再用它，旧版本一起忘记。24 小时内能撤销，之后自动清掉。原对话保留。"
+
+#: src/pages/knowledge/Library.tsx
+#: src/pages/knowledge/Wishes.tsx
+msgid "驳回"
+msgstr "驳回"
 
 #. placeholder {0}: r.Milestones.join(" · ")
 #: src/pages/MissionsPage.tsx
 msgid "验收　{0}"
 msgstr "验收　{0}"
+
+#: src/pages/knowledge/Sources.tsx
+msgid "验收以后写成一条能单独看懂的结论，只有你看得到。没有以后用得上的就不写。关掉以后，留下的还在。"
+msgstr "验收以后写成一条能单独看懂的结论，只有你看得到。没有以后用得上的就不写。关掉以后，留下的还在。"
 
 #: src/components/MissionReview.tsx
 msgid "验收并完成"
@@ -19250,6 +20053,8 @@ msgstr "黄色"
 #: src/components/models/modelUtils.ts
 #: src/components/models/TierSheet.tsx
 #: src/pages/ModelsPage.tsx
+#: src/pages/ProjectPlaces.tsx
+#: src/pages/projects/Place.tsx
 msgid "默认"
 msgstr "默认"
 
@@ -19264,10 +20069,6 @@ msgstr "默认 ({usual})"
 msgid "默认 {0}"
 msgstr "默认 {0}"
 
-#: src/pages/KnowledgePage.tsx
-msgid "默认仅本人可见，请勿填写凭据。"
-msgstr "默认仅本人可见，请勿填写凭据。"
-
 #: src/pages/settings/assistant.tsx
 msgid "默认会做到上线并核实。只有删除数据、改密钥或权限、花钱、对外发布需要你点头。"
 msgstr "默认会做到上线并核实。只有删除数据、改密钥或权限、花钱、对外发布需要你点头。"
@@ -19275,11 +20076,6 @@ msgstr "默认会做到上线并核实。只有删除数据、改密钥或权限
 #: src/pages/ProjectPlaces.tsx
 msgid "默认在 {name} 里做"
 msgstr "默认在 {name} 里做"
-
-#: src/pages/ProjectPlaces.tsx
-#: src/pages/ProjectWhere.tsx
-msgid "默认在这里做"
-msgstr "默认在这里做"
 
 #: src/components/nodes/DeviceDetail.tsx
 msgid "默认工作区"

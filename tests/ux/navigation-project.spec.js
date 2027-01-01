@@ -2,6 +2,7 @@ import { inspectDevice } from "./node-list.js";
 import { mkdir } from "node:fs/promises";
 import { join } from "node:path";
 import { test, expect, capture, settledPanel, visit, openSearch, bar, openMore } from "./fixture.js";
+import { detail, inProjects, part, place, talkHere } from "./project.js";
 import { openTree, sample, showAll, tree, thread, threads } from "./sidebar.js";
 
 test.use({ entry: "domain" });
@@ -22,7 +23,7 @@ for (const width of [1440, 390, 320]) {
       expect(new URL(page.url()).protocol).toBe("https:");
       // 从界面点击，不能用直接 goto 代替。16 个页面和 6 个详情分别记录真实落点。
       const routes = [];
-      const detail = async (name, pattern, selector) => {
+      const reach = async (name, pattern, selector) => {
         await expect(page).toHaveURL(pattern);
         await expect(page.locator(selector).first()).toBeVisible();
         routes.push({ name, url: page.url() });
@@ -68,7 +69,7 @@ for (const width of [1440, 390, 320]) {
           await expect(page).toHaveURL("/nodes?view=repo");
         } else if (name === "设备") {
           await inspectDevice(page, "local");
-          await detail("设备详情", /\/nodes\/nod_/, "main .k-detail");
+          await reach("设备详情", /\/nodes\/nod_/, "main .k-detail");
         } else if (name === "设置") {
           // 运行自己是菜单上的一项，设置的分类里不再列它和用量。
           const listed = page.locator("main .k-list").getByRole("button");
@@ -86,7 +87,7 @@ for (const width of [1440, 390, 320]) {
           await fits(page.locator("main"));
         } else if (name === "机器人档案") {
           await button(page.locator("main"), "新建").first().click();
-          await detail("编辑档案", "/profiles/new", "main .page-head");
+          await reach("编辑档案", "/profiles/new", "main .page-head");
         }
         await fits(bar(page));
       }
@@ -103,18 +104,18 @@ for (const width of [1440, 390, 320]) {
       await page.route("**/api/v1/nodes/nod_1/sessions/codex/ext?*", r => r.fulfill({ json: { lines: [] } }));
       await page.reload();
       await visit(page, "项目");
-      await page.locator(`main a[href="/projects/${id}"]`).click();
-      await detail("项目详情", "/projects/" + id, "main h1");
+      await inProjects(page, "月度核对").getByRole("button").click();
+      await reach("项目详情", "/projects/" + id, "main .k-detail h2");
       await visit(page, "事项");
       await page.locator("[data-mission-row]").filter({ hasText: "复核账单" }).click();
-      await detail("事项目标", "/missions/" + mission.ID, "main .res-bar");
+      await reach("事项目标", "/missions/" + mission.ID, "main .res-bar");
       await visit(page, "成果");
       await page.locator("[data-result]").filter({ hasText: "复核账单" }).click();
-      await detail("成果详情", /\/results\/[^/]+$/, "main .res-bar");
+      await reach("成果详情", /\/results\/[^/]+$/, "main .res-bar");
       await openTree(page);
       await showAll(page);
       await tree(page).getByRole("treeitem", { name: /^导入的账单/ }).click();
-      await detail("设备会话", "/nodes/nod_1/sessions/codex/ext", '[data-outside-talk="ext"]');
+      await reach("设备会话", "/nodes/nod_1/sessions/codex/ext", '[data-outside-talk="ext"]');
       expect(new Set(routes.map(r => r.url)).size).toBe(22);
       await test.info().attach("navigation-" + width + ".json", {
         body: JSON.stringify({ width, version, routes }, null, 2), contentType: "application/json",
@@ -138,17 +139,17 @@ for (const width of [1440, 390, 320]) {
       await button(page, "创建项目").click();
       await expect(page).toHaveURL(/\/projects\/prj_/);
       const projectURL = page.url();
-      await expect(page.locator("main").getByText("在哪里做", { exact: true })).toBeVisible();
-      await button(page, "调整").click();
-      const places = page.getByRole("dialog", { name: "在哪里做" });
-      await expect(places).toContainText("ledger");
+      await part(page, "仓库与目录");
+      await expect(place(page, path)).toContainText("ledger");
+      await button(page, "添加仓库或目录").click();
+      const places = page.getByRole("dialog", { name: "添加仓库或目录" });
       await expect(places.getByLabel("项目名称")).toHaveCount(0);
       await settledPanel(places);
       await capture(page, "where-to-work");
       await page.keyboard.press("Escape");
       await expect(places).toHaveCount(0);
       await capture(page, "project");
-      await button(page.locator("main"), "在项目中对话").click({ timeout: 3500 });
+      await talkHere(page);
       await expect(page).toHaveURL("/c");
       await expect(composer).toHaveValue("");
       await expect(composer).toBeFocused();
@@ -156,9 +157,9 @@ for (const width of [1440, 390, 320]) {
       await button(page, "发送消息").click();
       await expect(page).toHaveURL(/\/c\/thr_/);
       const conversation = page.url();
-      const detail = await (await request.get("/api/v1/threads/" + conversation.split("/").at(-1))).json();
-      expect(detail.session.CWD).toBe(path);
-      expect(detail.thread.MissionID).toBeFalsy();
+      const talk = await (await request.get("/api/v1/threads/" + conversation.split("/").at(-1))).json();
+      expect(talk.session.CWD).toBe(path);
+      expect(talk.thread.MissionID).toBeFalsy();
       await visit(page, "总台");
       await expect(composer).toHaveValue("总台里没写完的周报");
       await composer.blur();
@@ -166,7 +167,7 @@ for (const width of [1440, 390, 320]) {
       await page.getByRole("option", { name: "打开项目：" + name }).click();
       await expect(page).toHaveURL(projectURL);
       await page.reload();
-      await page.locator("main").getByRole("link", { name: /核对记账需求/ }).click();
+      await detail(page).getByRole("button", { name: /核对记账需求/ }).click();
       await expect(page).toHaveURL(conversation);
     });
 
@@ -250,15 +251,16 @@ for (const width of [1440, 320]) {
     await expect(page).toHaveURL("/projects/" + first);
     await expect(page.getByRole("heading", { name, exact: true })).toBeVisible();
     await fits(page.locator("main"));
-    const state = page.getByLabel("筛选项目事项");
-    await state.selectOption("done");
-    await expect(page.locator("main")).toContainText("没有匹配的事项");
-    await button(page, "清空筛选").click();
-    await expect(page.locator("main").getByRole("link", { name: /项目名验收/ })).toBeVisible();
-    await state.selectOption("owner");
-    await page.locator("main").getByRole("link", { name: /其他计划/ }).click();
+    const state = (name) => page.getByRole("radiogroup", { name: "筛选项目事项" }).getByRole("radio", { name, exact: true });
+    await state("完成").click();
+    await expect(page.locator("main")).toContainText("没有这样的事项");
+    await state("全部").click();
+    await expect(detail(page).getByRole("button", { name: /项目名验收/ })).toBeVisible();
+    await state("等你").click();
+    if (width < 768) await detail(page).getByRole("button", { name: "项目", exact: true }).click();
+    await inProjects(page, "其他计划").getByRole("button").click();
     await expect(page).toHaveURL("/projects/" + second);
-    await expect(state).toHaveValue("all");
-    await expect(page.locator("main").getByRole("link", { name: /其他计划验收/ })).toBeVisible();
+    await expect(state("全部")).toBeChecked();
+    await expect(detail(page).getByRole("button", { name: /其他计划验收/ })).toBeVisible();
   });
 }

@@ -59,10 +59,11 @@ for (const width of [390, 1440]) {
       await click("加入项目");
       await sheet.getByRole("button", { name: "新建项目", exact: true }).click();
       await sheet.getByLabel("项目名称").fill("研发工作");
-      await expect(sheet.getByRole("list", { name: "已选的地方" }).locator(":scope > li")).toHaveCount(2);
+      await expect(sheet.getByRole("list", { name: "已选的地方" }).locator("[data-place]")).toHaveCount(2);
       await click("创建项目");
       await expect(page).toHaveURL(/\/projects\/prj_/);
-      await expect(page.locator("main").getByText("默认在这里做")).toHaveCount(1);
+      await page.getByRole("tab", { name: /^仓库与目录/ }).click();
+      await expect(page.locator("main").getByText("默认", { exact: true })).toHaveCount(1);
       const list = await (
         await request.get("/api/v1/projects", {
           headers: { "X-Alex-Web": "1" },
@@ -70,7 +71,8 @@ for (const width of [390, 1440]) {
       ).json();
       expect(list).toHaveLength(1);
       expect(list[0].folders, "同一个仓库在一台设备上只取一份").toHaveLength(2);
-      await page.getByRole("link", { name: "看仓库" }).first().click();
+      await page.locator("main [data-place]").first().getByRole("button", { name: /更多操作$/ }).click();
+      await page.getByRole("menuitem", { name: "打开仓库" }).click();
       const used = detail.locator('[data-used-by="研发工作"]');
       await expect(used).toBeVisible();
       await leaveRepository(page);
