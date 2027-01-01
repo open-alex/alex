@@ -510,12 +510,14 @@ func (nh *NodeHub) handleMessage(ctx context.Context, nc *nodeConn, nodeID domai
 				detected = putDetected(cur.Labels, before, p.Detected)
 			}
 			if len(p.Labels) > 0 {
+				last, _ := nh.store.GetNodeSince(ctx, nodeID)
 				for k, v := range p.Labels {
 					if k == "os" || k == "arch" || k == "host" {
 						cur.Labels[k] = v
 						continue
 					}
-					if _, exists := cur.Labels[k]; !exists {
+					// One that it gave before and that is gone was taken away by the owner.
+					if _, exists := cur.Labels[k]; !exists && (k == "local" || last.Labels[k] != v) {
 						cur.Labels[k] = v
 					}
 				}
@@ -531,7 +533,7 @@ func (nh *NodeHub) handleMessage(ctx context.Context, nc *nodeConn, nodeID domai
 					_ = nh.store.SetNodeDetected(ctx, nodeID, detected)
 				}
 				_ = nh.store.SetNodeProgram(ctx, nodeID, p.Version, p.Commit)
-				_ = nh.store.SetNodeSince(ctx, nodeID, store.NodeSince{Program: p.StartedAt, Computer: p.BootedAt, Resources: p.Resources})
+				_ = nh.store.SetNodeSince(ctx, nodeID, store.NodeSince{Program: p.StartedAt, Computer: p.BootedAt, Resources: p.Resources, Labels: p.Labels})
 				// Set the limit before publishing the socket: the first dispatch
 				// must already see this device's own capacity.
 				nh.slots.setResources(nodeID, p.Resources)
