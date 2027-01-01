@@ -5358,6 +5358,11 @@ msgstr "剩下的不发了"
 msgid "剩下的第一个会变成默认。"
 msgstr "剩下的第一个会变成默认。"
 
+#. placeholder {0}: size(v.free)
+#: src/pages/health/model.ts
+msgid "剩余 {0}"
+msgstr "剩余 {0}"
+
 #: src/components/home/Reply.tsx
 msgid "办好了"
 msgstr "办好了"
@@ -9226,6 +9231,12 @@ msgstr "已运行命令"
 #: src/pages/health/model.ts
 msgid "已连接"
 msgstr "已连接"
+
+#. placeholder {0}: busy.run.length
+#. placeholder {0}: found.run.length
+#: src/pages/health/model.ts
+msgid "已连续 {0} 分钟"
+msgstr "已连续 {0} 分钟"
 
 #: src/pages/knowledge/dialogs.tsx
 msgid "已退回，原来那版也留着"
@@ -20818,6 +20829,11 @@ msgstr "页面"
 #: src/lib/attachments.ts
 msgid "页面刷新时还没传完，请重新添加"
 msgstr "页面刷新时还没传完，请重新添加"
+
+#. placeholder {0}: from.join(t`、`)
+#: src/pages/health/model.ts
+msgid "页面开在 {0}"
+msgstr "页面开在 {0}"
 
 #: src/components/chat/Composer.tsx
 #: src/components/chat/MentionList.tsx

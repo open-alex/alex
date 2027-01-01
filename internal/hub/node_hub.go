@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"maps"
 	"net/http"
+	"net/netip"
 	"slices"
 	"strings"
 	"sync"
@@ -65,7 +66,8 @@ type nodeConn struct {
 	nodeID          domain.NodeID
 	key             string // hash of the credentials it was let in with
 	conn            *websocket.Conn
-	since           time.Time // by the Hub's clock
+	from            netip.Addr // see farAddress
+	since           time.Time  // by the Hub's clock
 	wmu             sync.Mutex
 }
 
@@ -242,7 +244,7 @@ func (nh *NodeHub) ServeWS(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	c.SetReadLimit(protocol.MaxWSFrameBytes)
-	nc := &nodeConn{meter: meter, nodeID: node.ID, key: node.AuthTokenHash, conn: c}
+	nc := &nodeConn{meter: meter, nodeID: node.ID, key: node.AuthTokenHash, conn: c, from: farAddress(r)}
 	defer func(offCtx context.Context) {
 		unlock := nh.transition(node.ID)
 		detached := nh.detachConn(node.ID, nc)

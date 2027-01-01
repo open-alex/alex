@@ -5358,6 +5358,11 @@ msgstr "Skip the rest"
 msgid "剩下的第一个会变成默认。"
 msgstr "The first of the rest becomes the default."
 
+#. placeholder {0}: size(v.free)
+#: src/pages/health/model.ts
+msgid "剩余 {0}"
+msgstr "{0} left"
+
 #: src/components/home/Reply.tsx
 msgid "办好了"
 msgstr "Done"
@@ -9226,6 +9231,12 @@ msgstr "Ran a command"
 #: src/pages/health/model.ts
 msgid "已连接"
 msgstr "Connected"
+
+#. placeholder {0}: busy.run.length
+#. placeholder {0}: found.run.length
+#: src/pages/health/model.ts
+msgid "已连续 {0} 分钟"
+msgstr "for {0} minutes in a row"
 
 #: src/pages/knowledge/dialogs.tsx
 msgid "已退回，原来那版也留着"
@@ -20818,6 +20829,11 @@ msgstr "Pages"
 #: src/lib/attachments.ts
 msgid "页面刷新时还没传完，请重新添加"
 msgstr "The page was reloaded before the upload finished. Please add it again"
+
+#. placeholder {0}: from.join(t`、`)
+#: src/pages/health/model.ts
+msgid "页面开在 {0}"
+msgstr "page open on {0}"
 
 #: src/components/chat/Composer.tsx
 #: src/components/chat/MentionList.tsx
