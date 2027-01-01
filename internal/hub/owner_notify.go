@@ -354,7 +354,7 @@ func (n *ownerNotices) send(ctx context.Context, client *feishu.OpenLarkClient, 
 			case refused:
 				c.state.Card, c.state.Retry = "", h.now().Add(noticePause(c.row.RetryCount))
 				_, _ = h.store.UpdateOutboxStatus(ctx, c.row.ID, "pending", c.row.RetryCount+1)
-			case mayHaveArrived(err):
+			case feishu.MayHaveArrived(err):
 				c.state.Card = card.id
 			}
 			c.save(ctx, h)
@@ -669,17 +669,6 @@ func turnedDown(err error) bool {
 		return false
 	}
 	return true
-}
-
-// mayHaveArrived reports whether a failed send can have reached the owner all the same.
-func mayHaveArrived(err error) bool {
-	var api *feishu.APIError
-	var token larkcore.CodeError
-	var dial *larkcore.DialFailedError
-	if errors.As(err, &api) {
-		return api.StatusCode >= 500 || api.Code == 230049 // "the message is being sent"
-	}
-	return !errors.As(err, &token) && !errors.As(err, &dial)
 }
 
 func sendProblem(err error) string {

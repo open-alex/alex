@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"slices"
 	"strings"
@@ -46,6 +47,8 @@ type feishuLiveTurn struct {
 	delivered bool
 	stopSaid  bool // the owner reads elsewhere that it was stopped
 	again     int  // how often its message was to be answered once more by then
+	outage    outage
+	settling  bool // by the outbox worker, which sees to the order
 
 	ctx    context.Context
 	cancel context.CancelFunc
@@ -637,7 +640,27 @@ func (m *feishuLiveManager) showPlace(t *feishuLiveTurn) {
 	}
 }
 
+// errInTurn leaves an answer to the outbox worker.
+var errInTurn = errors.New("an earlier answer comes first")
+
+// send has an answer come as messages of its own, unless he is still owed an earlier one
+// in the conversation: then it stays in its row, and both are tried at once.
+func (m *feishuLiveManager) send(ctx context.Context, t *feishuLiveTurn, to feishu.ReplyTarget, cards []map[string]any, key string) (last string, err error) {
+	var owed bool
+	if !t.settling {
+		_ = m.hub.store.Reader().QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM outbox o JOIN outbox mine ON mine.id=?
+ WHERE o.status='pending' AND o.channel='feishu' AND o.thread_id=mine.thread_id AND o.thread_id<>'' AND o.rowid<mine.rowid
+  AND coalesce(json_extract(o.payload_json,'$.text'),'')<>'' AND json_extract(o.payload_json,'$.bot_scope') IS json_extract(mine.payload_json,'$.bot_scope'))`, t.outboxID).Scan(&owed)
+	}
+	if owed {
+		m.hub.ensureOutboxWorker().Hurry()
+		return "", errInTurn
+	}
+	return t.client.SendReplyCards(ctx, to, cards, key)
+}
+
 func (m *feishuLiveManager) finalizeTurn(turnCtx context.Context, t *feishuLiveTurn) error {
+	began := m.hub.now()
 	t.mu.Lock()
 	if t.delivered {
 		t.mu.Unlock()
@@ -696,7 +719,7 @@ func (m *feishuLiveManager) finalizeTurn(turnCtx context.Context, t *feishuLiveT
 			// TurnCard keeps concise lead + collapsed trace, remaining body relays via ReplyCards.
 			leadSnap := snap
 			leadSnap.Markdown, _ = feishu.TruncateMarkdown(finalText, 900, say.T("…（完整内容见下方接力卡片）"))
-			deliveryErr = sess.Update(bgCtx, leadSnap, opts)
+			deliveryErr = feishu.Harmless(sess.Update(bgCtx, leadSnap, opts))
 			relayTarget := target
 			if sess.MessageID() != "" {
 				relayTarget.ChainAnchorID = sess.MessageID()
@@ -709,12 +732,14 @@ func (m *feishuLiveManager) finalizeTurn(turnCtx context.Context, t *feishuLiveT
 				Visibility: target.Visibility,
 				Whole:      got.whole,
 			}, links)
-			var rErr error
-			if last, rErr = t.client.SendReplyCards(bgCtx, relayTarget, cards, "relay:"+t.seed); rErr != nil && deliveryErr == nil {
-				deliveryErr = rErr
+			if !feishu.Outage(deliveryErr) { // or both are for later
+				var rErr error
+				if last, rErr = m.send(bgCtx, t, relayTarget, cards, "relay:"+t.seed); rErr != nil {
+					deliveryErr = rErr
+				}
 			}
 		} else {
-			anew, deliveryErr = false, sess.Update(bgCtx, snap, opts)
+			anew, deliveryErr = false, feishu.Harmless(sess.Update(bgCtx, snap, opts))
 		}
 	} else if snap.State != feishu.TurnStateMerged && (snap.State != feishu.TurnStateCanceled || finalText != "") { // without a card there is nothing to close
 		// The process is not shown, or its card could not be opened: deliver via static Schema 2.0 reply card(s).
@@ -741,7 +766,7 @@ func (m *feishuLiveManager) finalizeTurn(turnCtx context.Context, t *feishuLiveT
 			Visibility:   target.Visibility,
 			Whole:        got.whole,
 		}, links)
-		last, deliveryErr = t.client.SendReplyCards(bgCtx, target, cards, "final:"+t.seed)
+		last, deliveryErr = m.send(bgCtx, t, target, cards, "final:"+t.seed)
 		if snap.State == feishu.TurnStateResting && len(cards) == 1 {
 			kept = last // what it says is over some day, see overOnCard
 		}
@@ -766,14 +791,16 @@ func (m *feishuLiveManager) finalizeTurn(turnCtx context.Context, t *feishuLiveT
 			_ = m.hub.store.CloseOutbox(bgCtx, outboxID, status, again)
 		}
 	} else {
-		m.reactions.SetState(bgCtx, t.client, target.OriginMessageID, feishu.ReactionFailed)
+		if !feishu.Outage(deliveryErr) && !errors.Is(deliveryErr, errInTurn) { // it is still on its way
+			m.reactions.SetState(bgCtx, t.client, target.OriginMessageID, feishu.ReactionFailed)
+		}
 		// As it was said: whoever sends it again adds the rest.
 		fallback := cmp.Or(said, finalText)
 		if fallback == "" || snap.State == feishu.TurnStateFailed { // the new card has the answer from the conversation
 			fallback = cmp.Or(snap.ErrorMessage, fallback)
 		}
 		if fallback != "" && feishuAgain(bgCtx, m.hub, outboxID) == again {
-			_, _ = m.hub.store.PatchOutbox(bgCtx, outboxID, OutboxPayload{Text: fallback, Shown: feishu.Shown{State: snap.State}})
+			_, _ = m.hub.store.PatchOutbox(bgCtx, outboxID, OutboxPayload{Text: fallback, Shown: feishu.Shown{State: snap.State}, Outage: t.outage.after(began, deliveryErr)})
 		}
 	}
 	m.reactions.Forget(target.OriginMessageID)

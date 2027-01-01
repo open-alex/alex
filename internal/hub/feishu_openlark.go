@@ -663,6 +663,9 @@ func (h *Hub) runBotWS(ctx context.Context, cfg domain.FeishuConfig, appSecret s
 		opts = append(opts, bot.watch(h)...)
 	} else {
 		mark := func(up bool) {
+			if up {
+				h.ensureOutboxWorker().Hurry()
+			}
 			h.feishuMgr.mu.Lock()
 			defer h.feishuMgr.mu.Unlock()
 			if h.feishuMgr.activeClient == activeCli {

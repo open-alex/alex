@@ -283,7 +283,7 @@ func TestPrivateMessagesDoNotGoToAGroup(t *testing.T) {
 			return (&feishu.LarkCLIClient{BinaryPath: cli}).ReplyMessage(t.Context(), to, "说明")
 		},
 		"a rich text": func(to feishu.ReplyTarget) error {
-			return rich.ReplyRichText(t.Context(), to.ChatID, to.OriginMessageID, to.ChatType, "说明", "")
+			return rich.ReplyRichText(t.Context(), to, "说明", "")
 		},
 		"cards": func(to feishu.ReplyTarget) error {
 			_, err := rich.SendReplyCards(t.Context(), to, []map[string]any{card}, "")

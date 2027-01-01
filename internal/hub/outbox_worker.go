@@ -1,10 +1,12 @@
 package hub
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -38,7 +40,72 @@ type OutboxPayload struct {
 	MissingFiles *feishu.FileIssue `json:"missing_files,omitempty"`
 	Parts        map[string]string `json:"parts,omitempty"`    // the files that came in other messages, and in which
 	Recalled     string            `json:"recalled,omitempty"` // the message whose author took it back, and is asked whether to stop its work
+	Outage       outage            `json:"outage,omitzero"`
+
+	there []string // what an earlier try got to him of it, see landed
 }
+
+// outageLimit is how late an answer may still come once Feishu can be reached again.
+const outageLimit = 24 * time.Hour
+
+// outage is what has kept a row from Feishu: since when, and since when its words may
+// be there all the same. That is kept with the row, as the next process goes on with it.
+type outage struct {
+	Since  time.Time `json:"since"`
+	Unsure time.Time `json:"unsure"`
+}
+
+// after is the outage with one more try that began at a time. It is empty unless the try
+// failed for want of Feishu.
+func (o outage) after(began time.Time, err error) outage {
+	if !feishu.Outage(err) {
+		return outage{}
+	}
+	if o.Since.IsZero() {
+		o.Since = began
+	}
+	if o.Unsure.IsZero() && feishu.MayHaveArrived(err) {
+		o.Unsure = began
+	}
+	return o
+}
+
+// forgotten tells whether Feishu may take the words for new ones although it has them.
+func (o outage) forgotten(now time.Time) bool {
+	return !o.Unsure.IsZero() && now.Add(feishu.SendWait).Sub(o.Unsure) > feishu.KnownFor
+}
+
+// pause is the time until the next try: as long as it has lasted already, within bounds.
+func (o outage) pause(now time.Time) time.Duration {
+	return min(noticeMaxRetry, max(10*time.Second, now.Sub(o.Since)))
+}
+
+// landed finds in the chat what Feishu took without saying so: the messages of an answer,
+// in order, each of them a reply to the one before. In a topic every message replies to
+// the first one: if the bot said anything there since, it cannot be told what that was.
+// See https://open.feishu.cn/document/server-docs/im-v1/message/intro
+func landed(ctx context.Context, client feishu.RichClient, p OutboxPayload) (there []string, err error) {
+	chat, ok := client.(interface {
+		SaidSince(ctx context.Context, chat, topic string, since time.Time) ([]feishu.Message, error)
+	})
+	if !ok || p.ReplyTo == "" || len(p.Files) > 0 {
+		return nil, errUnclear
+	}
+	said, err := chat.SaidSince(ctx, p.ChatID, p.FeishuThreadID, p.Outage.Unsure.Add(-2*time.Second)) // the clocks may differ a little
+	last := cmp.Or(p.Shown.Message, p.ReplyTo)
+	for _, m := range slices.Backward(said) {
+		switch {
+		case !strings.HasPrefix(m.SenderID, "cli_") || m.MessageID == p.Shown.Message:
+		case p.FeishuThreadID != "":
+			return nil, errUnclear
+		case m.ParentID == last || m.ParentID == p.ReplyTo:
+			there, last = append(there, m.MessageID), m.MessageID
+		}
+	}
+	return there, err
+}
+
+var errUnclear = errors.New("it may be in Feishu already, and that cannot be told")
 
 // address is where a row goes, without anything of what it says there. Whoever has
 // something else to say in the same place begins with this.
@@ -71,12 +138,14 @@ type OutboxWorker struct {
 	settle   func(context.Context, feishu.RichClient, domain.OutboxEntry, OutboxPayload) error // brings what the owner sees of a message to its end
 	follow   func(context.Context, feishu.RichClient, domain.OutboxEntry, OutboxPayload)       // looks whether what was to stop has stopped
 	below    func(context.Context, feishu.RichClient, domain.OutboxEntry, OutboxPayload) error // sends the files of an answer
+	lost     func(context.Context, feishu.RichClient, domain.OutboxEntry, OutboxPayload)       // shows him that an answer does not come
 	store    *store.Store
 	senderFn func(ctx context.Context) feishu.Client
 	cfg      OutboxWorkerConfig
 
 	mu          sync.Mutex
-	inFlight    map[domain.OutboxID]bool
+	inFlight    map[domain.OutboxID]int // with what hurries was when it began
+	hurries     int
 	sentKeys    map[string]bool
 	nextAttempt map[domain.OutboxID]time.Time
 	lastError   string
@@ -105,7 +174,7 @@ func NewOutboxWorker(st *store.Store, senderFn func(ctx context.Context) feishu.
 		store:       st,
 		senderFn:    senderFn,
 		cfg:         cfg,
-		inFlight:    make(map[domain.OutboxID]bool),
+		inFlight:    make(map[domain.OutboxID]int),
 		sentKeys:    make(map[string]bool),
 		nextAttempt: make(map[domain.OutboxID]time.Time),
 	}
@@ -211,11 +280,7 @@ func (w *OutboxWorker) DrainOnce(ctx context.Context) (OutboxDrainStats, error) 
 		return stats, err
 	}
 	client := w.senderFn(ctx)
-	if client == nil {
-		stats.Skipped = len(entries)
-		return stats, nil
-	}
-
+	held := map[domain.ThreadID]bool{} // conversations whose earlier words have not got through
 	for _, entry := range entries {
 		if ctx.Err() != nil {
 			return stats, ctx.Err()
@@ -227,9 +292,7 @@ func (w *OutboxWorker) DrainOnce(ctx context.Context) (OutboxDrainStats, error) 
 		}
 		var payload OutboxPayload
 		if err := json.Unmarshal([]byte(entry.PayloadJSON), &payload); err != nil {
-			_, _ = w.store.UpdateOutboxStatus(ctx, entry.ID, "failed", entry.RetryCount+1)
-			stats.Failed++
-			w.setLastError(fmt.Sprintf("outbox %s invalid payload: %v", entry.ID, err))
+			w.giveUp(ctx, entry, &stats, fmt.Sprintf("invalid payload: %v", err))
 			continue
 		}
 		client := client
@@ -239,10 +302,13 @@ func (w *OutboxWorker) DrainOnce(ctx context.Context) (OutboxDrainStats, error) 
 				continue
 			}
 			client = w.botFn(ctx, payload.BotScope)
-			if client == nil {
-				stats.Skipped++
-				continue
+		}
+		if client == nil {
+			if payload.Outage.Since.IsZero() && payload.ChatType == "p2p" && (strings.TrimSpace(payload.Text) != "" || len(payload.Files) > 0) {
+				_, _ = w.store.PatchOutbox(ctx, entry.ID, OutboxPayload{Outage: outage{Since: w.now()}})
 			}
+			stats.Skipped++
+			continue
 		}
 		if strings.TrimSpace(payload.Text) == "" && len(payload.Files) == 0 {
 			if rich, ok := client.(feishu.RichClient); ok && payload.Card != "" && (len(payload.Stops) > 0 || payload.Recalled != "") && w.follow != nil {
@@ -260,9 +326,7 @@ func (w *OutboxWorker) DrainOnce(ctx context.Context) (OutboxDrainStats, error) 
 			continue
 		}
 		if payload.ChatID == "" && payload.ReplyTo == "" {
-			_, _ = w.store.UpdateOutboxStatus(ctx, entry.ID, "failed", entry.RetryCount+1)
-			stats.Failed++
-			w.setLastError(fmt.Sprintf("outbox %s missing chat_id and reply_to", entry.ID))
+			w.giveUp(ctx, entry, &stats, "missing chat_id and reply_to")
 			continue
 		}
 
@@ -273,7 +337,7 @@ func (w *OutboxWorker) DrainOnce(ctx context.Context) (OutboxDrainStats, error) 
 		entry.IdempotencyKey = key
 		now := w.now()
 		w.mu.Lock()
-		if w.inFlight[entry.ID] {
+		if w.inFlight[entry.ID] > 0 {
 			w.mu.Unlock()
 			stats.Skipped++
 			continue
@@ -287,29 +351,59 @@ func (w *OutboxWorker) DrainOnce(ctx context.Context) (OutboxDrainStats, error) 
 			}
 			continue
 		}
-		if due, ok := w.nextAttempt[entry.ID]; ok && now.Before(due) {
+		words := len(payload.Files) == 0 && entry.ThreadID != "" // no answer waits for files
+		if due := w.nextAttempt[entry.ID]; now.Before(due) || words && held[entry.ThreadID] {
 			w.mu.Unlock()
+			if words && !payload.Outage.Since.IsZero() {
+				held[entry.ThreadID] = true
+			}
 			stats.Skipped++
 			continue
 		}
-		w.inFlight[entry.ID] = true
+		if since := payload.Outage.Since; !since.IsZero() && now.Sub(since) > outageLimit {
+			w.mu.Unlock()
+			if rich, ok := client.(feishu.RichClient); ok && w.lost != nil {
+				w.lost(ctx, rich, entry, payload)
+			}
+			w.giveUp(ctx, entry, &stats, fmt.Sprintf("Feishu could not be reached since %s", since))
+			continue
+		}
+		w.hurries = max(w.hurries, 1)
+		w.inFlight[entry.ID] = w.hurries
 		w.mu.Unlock()
 
 		var sendErr error
 		richCli, ok := client.(feishu.RichClient)
-		if ok && w.below != nil && len(payload.Files) > 0 {
-			w.aside.Go(func() { w.ended(ctx, entry, true, w.below(ctx, richCli, entry, payload), &OutboxDrainStats{}) })
-			continue
+		if ok && payload.Outage.forgotten(now) {
+			payload.there, sendErr = landed(ctx, richCli, payload)
+			if sendErr == nil && len(payload.there) == 0 {
+				payload.Outage.Unsure = time.Time{}
+			}
 		}
 		settles := ok && w.settle != nil && (payload.Shown.Visible() || payload.Woke != "")
-		if settles {
+		switch {
+		case sendErr != nil:
+			if w.lost != nil && !feishu.Outage(sendErr) && entry.RetryCount+1 >= w.cfg.MaxRetries {
+				w.lost(ctx, richCli, entry, payload)
+			}
+		case ok && w.below != nil && len(payload.Files) > 0:
+			w.aside.Go(func() {
+				err := w.below(ctx, richCli, entry, payload)
+				w.ended(ctx, entry, payload.Outage.after(now, err), true, err, &OutboxDrainStats{})
+			})
+			continue
+		case settles:
 			sendErr = w.settle(ctx, richCli, entry, payload)
-		} else if ok {
-			sendErr = richCli.ReplyRichText(ctx, payload.ChatID, payload.ReplyTo, payload.ChatType, payload.Text, key)
-		} else {
+		case ok:
+			sendErr = richCli.ReplyRichText(ctx, feishu.ReplyTarget{ChatID: payload.ChatID, OriginMessageID: payload.ReplyTo, ChatType: payload.ChatType, There: payload.there}, payload.Text, key)
+		default:
 			sendErr = client.ReplyMessage(ctx, feishu.ReplyTarget{ChatID: payload.ChatID, OriginMessageID: payload.ReplyTo, ChatType: payload.ChatType}, payload.Text)
 		}
-		w.ended(ctx, entry, settles, sendErr, &stats)
+		missed := payload.Outage.after(now, sendErr)
+		if words && !missed.Since.IsZero() {
+			held[entry.ThreadID] = true
+		}
+		w.ended(ctx, entry, missed, settles, sendErr, &stats)
 		if sendErr != nil && ctx.Err() != nil {
 			return stats, ctx.Err()
 		}
@@ -317,9 +411,31 @@ func (w *OutboxWorker) DrainOnce(ctx context.Context) (OutboxDrainStats, error) 
 	return stats, nil
 }
 
-// ended notes how it went with a row, and when to try again.
-func (w *OutboxWorker) ended(ctx context.Context, entry domain.OutboxEntry, settles bool, sendErr error, stats *OutboxDrainStats) {
+// giveUp is for a row that is not worth another try.
+func (w *OutboxWorker) giveUp(ctx context.Context, entry domain.OutboxEntry, stats *OutboxDrainStats, why string) {
+	_, _ = w.store.UpdateOutboxStatus(ctx, entry.ID, "failed", entry.RetryCount+1)
+	stats.Failed++
+	w.setLastError(fmt.Sprintf("outbox %s: %s", entry.ID, why))
+}
+
+// Hurry has what could not be sent try again now, as Feishu has just been reached. What
+// is on its way may still fail on the old connection, and does not wait after that either.
+func (w *OutboxWorker) Hurry() {
 	w.mu.Lock()
+	w.hurries++
+	clear(w.nextAttempt)
+	w.mu.Unlock()
+}
+
+// ended notes how it went with a row, and when to try again. What Feishu turned down is
+// tried a few times. What did not get to it, see missed, goes on for as long as it may.
+func (w *OutboxWorker) ended(ctx context.Context, entry domain.OutboxEntry, missed outage, settles bool, sendErr error, stats *OutboxDrainStats) {
+	out := !missed.Since.IsZero()
+	if out { // also if the Hub stops: the next one has to know that the words may be there
+		_, _ = w.store.PatchOutbox(context.WithoutCancel(ctx), entry.ID, OutboxPayload{Outage: missed})
+	}
+	w.mu.Lock()
+	hurried := w.inFlight[entry.ID] != w.hurries
 	delete(w.inFlight, entry.ID)
 	if sendErr != nil && ctx.Err() != nil {
 		w.mu.Unlock()
@@ -341,6 +457,14 @@ func (w *OutboxWorker) ended(ctx context.Context, entry domain.OutboxEntry, sett
 
 	nextRetry := entry.RetryCount + 1
 	w.lastError = sendErr.Error()
+	if out {
+		if now := w.now(); !hurried {
+			w.nextAttempt[entry.ID] = now.Add(missed.pause(now))
+		}
+		w.mu.Unlock()
+		stats.Retried++
+		return
+	}
 	if nextRetry >= w.cfg.MaxRetries {
 		delete(w.nextAttempt, entry.ID)
 		w.mu.Unlock()
@@ -410,6 +534,13 @@ func (h *Hub) ensureOutboxWorker() *OutboxWorker {
 				return sayWithFiles(ctx, h, client, row, p)
 			}
 			return h.feishuLive.settle(ctx, client, row, p)
+		}
+		h.outboxWorker.lost = func(ctx context.Context, client feishu.RichClient, row domain.OutboxEntry, p OutboxPayload) {
+			if marks := h.feishuLive.reactions; p.Shown.Reaction != "" { // his message still says that Alex is at it
+				marks.Keep(p.ReplyTo, row.ID, p.Shown.Reaction)
+				marks.SetState(ctx, client, p.ReplyTo, feishu.ReactionFailed)
+				marks.Forget(p.ReplyTo)
+			}
 		}
 		h.outboxWorker.below = func(ctx context.Context, client feishu.RichClient, row domain.OutboxEntry, p OutboxPayload) error {
 			return sendBelow(ctx, h, client, row, p)
