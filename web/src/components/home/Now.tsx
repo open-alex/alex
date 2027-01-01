@@ -41,7 +41,7 @@ export function useNow(goOn: ReturnType<typeof useGoOn>, topic?: Topic) {
   if (all.ready && !top && !waiting.busy(first.current ?? "")) {
     first.current = undefined;
     // What he once opened by hand is over as well, so the next one opens by itself again.
-    if (chosen !== undefined && !scoped.some((it) => it.id === chosen)) choose(undefined);
+    if (chosen !== undefined && !scoped.some((it) => it.id === chosen && it.state !== "done" && it.state !== "off")) choose(undefined);
   }
   const open = chosen === undefined ? first.current : chosen ?? undefined;
 
