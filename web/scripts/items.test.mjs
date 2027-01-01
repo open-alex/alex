@@ -131,6 +131,7 @@ test("a name that came out of a reply keeps its words and loses its marks", () =
     ["! 走势看板已上线，**已核对**", "走势看板已上线，已核对"], ["2. 两台设备**先不用重新登录**", "两台设备先不用重新登录"], ["- [ ] 看 `go.mod`", "看 go.mod"],
     ["见 [方案](https://example.com/a)", "见 方案"], ["3.0.3083 已上线", "3.0.3083 已上线"], ["#193 的回执", "#193 的回执"], ["__init__ 里的 a * b", "__init__ 里的 a * b"], ["!", "!"],
   ]) assert.equal(bare(was), is);
+  assert.equal(bare(undefined), "");
   const [it] = gather({ progress: progress({ desk: [matter("m1", "owner", { title: "! 看板 **好了**" })] }) });
   assert.equal(it.title, "看板 好了");
 });
