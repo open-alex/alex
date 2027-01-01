@@ -1,6 +1,6 @@
 import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { test, expect, capture, settingsSection, visit } from "./fixture.js";
+import { test, expect, capture, settingsSection, visit, kept, openKept } from "./fixture.js";
 
 test.use({ entry: "domain" });
 
@@ -22,7 +22,7 @@ test("从设置用服务名和地址保存连接，重启后只有摘要，未�
   await settled(page);
   await capture(page, "plain-form");
   await button("保存连接草稿").click();
-  const item = page.locator("[data-installed] summary").filter({ hasText: "manual-guide" });
+  const item = kept(page, "manual-guide");
   await expect(item).toContainText("0 项授权");
   await site.restart();
   await page.goto("/settings?section=mcp");
@@ -30,7 +30,7 @@ test("从设置用服务名和地址保存连接，重启后只有摘要，未�
   const saved = await request.get("/api/v1/settings/connectors", { headers: { "X-Alex-Web": "1" } });
   expect(saved.ok()).toBeTruthy();
   expect(await saved.text()).not.toContain("example.invalid");
-  await item.click();
+  await openKept(page, "manual-guide");
   await button("连接并检查工具").click();
   await expect(page.getByText(/尚未配置 connectors.json/)).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(0);
@@ -45,7 +45,7 @@ test("一台设备同一连接和同一 Hook 各只列一次，来源和待授�
   await writeFile(join(hubHome, ".codex", "hooks.json"), JSON.stringify({ hooks }));
   for (const kind of ["mcp", "hooks"]) {
     await page.goto("/settings?section=" + kind);
-    const area = page.locator("[data-capabilities]");
+    const area = page.locator("main");
     await area.getByRole("button", { name: "扫描设备" }).click();
     await page.getByRole("button", { name: "开始扫描" }).click();
     const row = area.locator("[data-discovered]");
@@ -56,7 +56,8 @@ test("一台设备同一连接和同一 Hook 各只列一次，来源和待授�
     await capture(page, kind + "-combined");
     await row.getByRole("button", { name: "导入草稿" }).click();
     await expect(area.locator("[data-installed]")).toHaveCount(1);
-    await expect(area.locator("[data-installed]")).toContainText("未启用");
+    await expect(area.locator("[data-installed]")).toContainText(kind === "mcp" ? "待授权" : "待验证");
+    await expect(area.locator("[data-installed]").getByRole("switch")).not.toBeChecked();
     await expect(row).toHaveCount(0);
   }
 });
@@ -64,7 +65,7 @@ test("一台设备同一连接和同一 Hook 各只列一次，来源和待授�
 test("技能页说明受管设备怎么读取资源，未授权设备只带纯文字", async ({ page }) => {
   await page.goto("/settings?section=skills");
   await expect(page.getByText(/资源以只读文本/)).toBeVisible();
-  await page.getByText(/能用带资源文件的技能$/).click();
+  await expect(page.getByText(/能用带资源文件的技能$/)).toBeVisible();
   await expect(page.getByText("只能用纯文字的技能")).toBeVisible();
   await capture(page, "skill-delivery");
 });
@@ -79,9 +80,9 @@ test("资源正文需要单独同意，刷新和重启后能回读，撤销会�
   const current = async () => (await (await request.get(path, { headers })).json()).library.items[0];
   const button = (name) => page.getByRole("button", { name, exact: true });
   await page.goto("/settings?section=skills");
-  await page.getByText(/welcome-guide · v1/).click();
+  await openKept(page, "welcome-guide");
   await button("启用技能").click();
-  const dialog = page.getByRole("dialog");
+  const dialog = page.getByRole("dialog", { name: /^(启用|撤销) welcome-guide/ });
   const reading = dialog.getByRole("switch", { name: /允许随说明发送只读文本/ });
   await expect(reading).not.toBeChecked();
   await dialog.getByText("templates/page.md").click();
@@ -98,7 +99,7 @@ test("资源正文需要单独同意，刷新和重启后能回读，撤销会�
   await site.restart();
   await page.goto("/settings?section=skills");
   expect((await current()).read_as_text).toBe(true);
-  await page.getByText(/welcome-guide · v1/).click();
+  await openKept(page, "welcome-guide");
   await expect(page.getByText("允许随说明发送只读文本")).toBeVisible();
   await button("撤销授权").click();
   await button("确认撤销").click();

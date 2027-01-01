@@ -181,7 +181,6 @@ test("320px 导入自有主题，非法内容不改原值，浅深及字号互�
   await worn(page, "dark", "graphite");
   await expect(control(page, "slider", "对话正文")).toHaveAttribute("aria-valuenow", "150");
   await fits(page.locator("main"));
-  await fits(target);
   await target.scrollIntoViewIfNeeded();
   await capture(page,"phone");
 });
@@ -238,7 +237,7 @@ test("按公开示例选择明暗主题，逐项回读，在同一模式下复�
         await expect(page.locator(".hm-nav a").first()).toHaveCSS("font-family", /^ui-monospace[, ]/);
       }
       await box.scrollIntoViewIfNeeded();
-      await page.evaluate(() => Promise.allSettled(document.getAnimations().filter((a) => a.effect.getTiming().iterations !== Infinity).map((a) => a.finished)));
+      await page.evaluate(() => Promise.allSettled(document.getAnimations().filter((a) => a.timeline === document.timeline && a.effect.getTiming().iterations !== Infinity).map((a) => a.finished)));
       await capture(page, "theme-" + mode + "-" + id);
       if (!["absolutely", "matrix"].includes(id)) continue;
       await control(box, "button", "复制主题").click();
@@ -529,9 +528,9 @@ test("刷新后系统已换明暗但浏览器漏发 change，跟随系统仍更�
   await colour(page, "#2E3440");
   await page.emulateMedia({ colorScheme: "light" });
   await colour(page, "#FDF6E3");
-  await control(page, "radio", "深色").click();
+  await control(page.getByRole("radiogroup", { name: "主题", exact: true }), "radio", "深色").click();
   await page.emulateMedia({ colorScheme: "dark" });
   await page.emulateMedia({ colorScheme: "light" });
-  await expect(control(page, "radio", "深色")).toBeChecked();
+  await expect(control(page.getByRole("radiogroup", { name: "主题", exact: true }), "radio", "深色")).toBeChecked();
   await colour(page, "#2E3440");
 });

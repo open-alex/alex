@@ -70,11 +70,11 @@ function Save({ form: { dirty, save, undo }, saved, draft }: { form: ReturnType<
     : t`正在保存…`;
   return (
     <SaveBar note={note} tone={save.isError ? "bad" : undefined}>
-      {/* Beside the words and not where 保存设置 stood: pressing that twice does not turn it on. */}
+      {/* 保存设置 always stands last, so pressing it twice never lands on what turns it on. */}
       {unused && !closed && <Button onClick={turnOn}>{t`打开「对我生效」`}</Button>}
       {dirty && <Button variant="ghost" disabled={save.isPending} onClick={undo}>{t`撤销更改`}</Button>}
-      <Button variant={first ? "secondary" : "primary"} disabled={!dirty} loading={save.isPending && !first} onClick={() => save.mutate(draft)}>{t`保存设置`}</Button>
       {first && <Button variant="primary" loading={save.isPending} onClick={turnOn}>{t`保存并启用`}</Button>}
+      <Button variant={first ? "secondary" : "primary"} disabled={!dirty} loading={save.isPending && !first} onClick={() => save.mutate(draft)}>{t`保存设置`}</Button>
     </SaveBar>
   );
 }

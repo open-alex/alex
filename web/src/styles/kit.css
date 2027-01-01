@@ -95,7 +95,7 @@
 .k-row + .k-group { margin-top: 16px; }
 .k-rows .k-row > .k-acts > div:last-child > [data-variant="ghost"] { margin-right: -8px; justify-content: flex-end; }
 .bg-pane .k-row > .k-acts > div:last-child > [data-variant="ghost"] { width: calc(100% + 8px); margin-right: -8px; }
-[data-theme="light"] .bg-pane .k-row[data-current="true"] { background: #ededf0; }
+.bg-pane .k-row[data-current="true"] { background: var(--skin-row, var(--skin-fill-2)); }
 
 /* The one block that waits for the owner is the only raised one on the page. */
 .k-next, .kit .ui-ap { border: 0 !important; border-radius: 10px !important; background: var(--skin-raise) !important; box-shadow: none !important; --tw-ring-shadow: none !important; }
@@ -141,3 +141,6 @@
   .k-next .k-row { padding-block: 11px; }
   .k-fade { mask-image: linear-gradient(to top, transparent, #000 32px); }
 }
+
+/* A theme with no contrast to spare has no fill for the open row, so that row gets an edge. */
+.k-row[data-current] { box-shadow: var(--skin-row-ring, none); }

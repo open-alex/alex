@@ -24,11 +24,11 @@ test("侧栏进入设置，编辑称呼、协作与节奏、助理风格，打�
   await button(page, "保存设置").click();
   await expect(page.getByRole("status")).toContainText("已保存");
   await page.reload();
+  await expect(share(page)).toBeChecked();
+  await settingsSection(page,"profile","个人档案");
   await expect(name).toHaveValue("林舟");
   await expect(preferences).toHaveValue("先说结论，再说明证据。");
   await expect(style).toHaveValue("像工程搭档一样，指出风险。");
-  await expect(share(page)).toBeChecked();
-  await settingsSection(page,"profile","个人档案");
   for (const field of [name, preferences, style]) {
     await expect(field).toBeVisible();
     await expect.poll(() => field.evaluate(el => el.scrollHeight - el.clientHeight)).toBeLessThanOrEqual(1);
@@ -43,6 +43,7 @@ test("侧栏进入设置，编辑称呼、协作与节奏、助理风格，打�
   await expect(page.getByRole("status")).toContainText("已保存");
   await page.reload();
   await expect(share(page)).not.toBeChecked();
+  await settingsSection(page,"profile","个人档案");
   await expect(name).toHaveValue("林舟");
 });
 

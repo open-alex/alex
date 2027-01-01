@@ -1,4 +1,4 @@
-import { test, expect, capture, visit, settingsSection } from "./fixture.js";
+import { test, expect, capture, visit, settingsSection, kept, openKept, closeKept } from "./fixture.js";
 import { execFileSync } from "node:child_process";
 import { createHash, randomUUID } from "node:crypto";
 import { existsSync } from "node:fs";
@@ -154,14 +154,20 @@ for (const width of [390, 1440]) {
       await page.goto("/");
       await visit(page, "设置");
       await settingsSection(page, "market", "插件市场");
-      await expect(page.getByText("还没有浏览过", { exact: true }).first()).toBeVisible();
-      await click("停用市场");
-      await expect(
-        page.getByRole("button", { name: "启用市场" }),
-      ).toBeVisible();
-      await page.getByLabel("市场 Git 地址").fill(f.url);
+      await expect(page.getByText(/还没有浏览过/).first()).toBeVisible();
+      const site = (url) => page.locator("[data-site]").filter({ hasText: url });
+      const more = async (row, name) => {
+        await row.getByRole("button", { name: /更多操作/ }).click();
+        await page.getByRole("menuitem", { name, exact: true }).click();
+      };
+      await more(site("官方市场"), "停用市场");
+      await expect(site("官方市场")).toContainText("已停用");
+      await expect(site("官方市场").getByRole("button", { name: "浏览市场" })).toBeDisabled();
       await click("添加市场");
-      await click("浏览市场");
+      await page.getByLabel("市场 Git 地址").fill(f.url);
+      await click("添加");
+      await expect(page.getByRole("dialog")).toHaveCount(0);
+      await site(f.url).getByRole("button", { name: "浏览市场" }).click();
       await expect(page.getByText("暂不支持此来源类型")).toBeVisible();
       await expect(page.getByText(/来源地址或路径无效/)).toBeVisible();
       await expect(page.locator("body")).not.toContainText("never-show");
@@ -171,8 +177,9 @@ for (const width of [390, 1440]) {
       await expect(page.getByText(/已跳过技能.*unsupported/)).toBeVisible();
       await expect(page.getByText(/只能在安装设备上使用/)).toBeVisible();
       await click("安装插件");
-      await expect(page.getByText("已安装的插件")).toBeVisible();
+      await expect(page.getByRole("region", { name: "已安装的插件" })).toContainText("2 个服务等你同意");
       await page.reload();
+      await openKept(page, "demo");
       await expect(page.getByText(/DEMO_TOKEN ← secret/)).toBeVisible();
       const installed = Object.values((await get("market")).Installed)[0];
       expect(installed.Package.SHA).toBe(f.sha);
@@ -180,7 +187,7 @@ for (const width of [390, 1440]) {
       const dir = join(hubHome, "node", "plugins");
       const script = join(dir, installed.Package.Key, "serve.cjs");
       await expect(
-        page.locator("pre").filter({ hasText: "serve.cjs" }),
+        page.getByLabel("localDemo 的启动配置"),
       ).toContainText(script);
       expect(existsSync(script)).toBeTruthy();
       expect(existsSync(f.marker)).toBeFalsy();
@@ -193,26 +200,18 @@ for (const width of [390, 1440]) {
         .getByText(/DEMO_TOKEN ← secret/)
         .evaluate((el) => el.scrollIntoView({ block: "center" }));
       await capture(page, "startup");
-      await page.getByRole("link", { name: /local-guide/ }).click();
-      await page.locator("summary").filter({ hasText: "local-guide" }).click();
+      await page.getByRole("link", { name: "去启用" }).click();
+      await openKept(page, "local-guide");
       await expect(page.getByText(/引用插件目录，仅限安装设备/)).toBeVisible();
       await expect(page.locator("body")).not.toContainText("allowed-tools");
       await click("启用技能");
       await click("确认启用");
-      await expect(
-        page.locator("summary").filter({ hasText: "local-guide" }),
-      ).toContainText("已启用");
+      await expect(kept(page, "local-guide")).toContainText("已启用");
       await expect(page.getByRole("button", { name: "替换版本" })).toHaveCount(
         0,
       );
-      await page
-        .locator("details")
-        .filter({ hasText: "local-guide" })
-        .getByRole("link", { name: "插件市场" })
-        .click();
-      const local = page
-        .locator("form")
-        .filter({ has: page.getByLabel("secret", { exact: true }) });
+      await page.getByRole("link", { name: "插件市场" }).click();
+      const local = (await openKept(page, "demo")).getByRole("region", { name: "localDemo" });
       await expect(local.getByLabel("secret", { exact: true })).toHaveAttribute(
         "type",
         "password",
@@ -231,22 +230,18 @@ for (const width of [390, 1440]) {
       expect(countSecrets()).toBe(1);
       expect(existsSync(f.marker)).toBeFalsy();
       expect((await get("connectors")).Items.localDemo.Allowed).toEqual({});
-      await page
-        .locator("[data-installed] summary")
-        .filter({ hasText: "localDemo" })
-        .click();
-      await expect(
-        page.locator('[data-installed] [data-source="market"]'),
-      ).toHaveText("插件市场");
+      await expect(kept(page, "localDemo")).toContainText("插件市场");
+      await openKept(page, "localDemo");
       await click("启动并检查工具");
-      await page.locator("summary").filter({ hasText: "lookup" }).click();
+      await page.getByRole("button", { name: /^lookup/ }).click();
       expect((await readFile(f.marker, "utf8")).trim()).toBe("start");
-      await page.getByLabel("调用权限").selectOption("read");
+      await page.getByRole("radio", { name: /只读/ }).click();
       await click("授权此工具");
       await click("调用并同步知识");
       await expect(page.getByText(/已同步修订/)).toBeVisible();
       expect(await readFile(f.marker, "utf8")).toContain("called");
       await capture(page, "called");
+      await closeKept(page);
       await settingsSection(page, "market", "插件市场");
       if (width === 1440) {
         await writeFile(join(f.pkg, "..", "README.md"), "catalog only");
@@ -257,6 +252,7 @@ for (const width of [390, 1440]) {
         await expect(
           page.getByRole("button", { name: "确认更新" }),
         ).toHaveCount(0);
+        await closeKept(page);
         const unchanged = Object.values((await get("market")).Installed)[0];
         expect(unchanged.Package.MarketSHA).toBe(catalogSHA);
         expect(unchanged.Package.SHA).toBe(catalogSHA);
@@ -268,26 +264,27 @@ for (const width of [390, 1440]) {
         await writeFile(join(f.pkg, "changes.txt"), "update");
         const sha = f.commit();
         await click("检查更新");
-        await expect(page.getByText("新增 · changes.txt")).toBeVisible();
+        await expect(page.getByLabel("变更")).toContainText("新增 · changes.txt");
         expect(
           (await get("connectors")).Items.localDemo.Allowed.lookup,
         ).toBeTruthy();
         await click("确认更新");
-        await expect(page.getByText("更新预览")).toHaveCount(0);
+        await expect(page.getByRole("dialog")).toHaveCount(0);
         expect(
           Object.values((await get("market")).Installed)[0].Package.SHA,
         ).toBe(sha);
         expect(existsSync(script)).toBeFalsy();
         expect((await get("connectors")).Items).toEqual({});
       }
-      page.once("dialog", (d) => d.accept());
+      await openKept(page, "demo");
       await click("卸载插件");
+      await page.getByRole("alertdialog").getByRole("button", { name: "卸载插件" }).click();
       await expect(page.getByText("已安装的插件")).toHaveCount(0);
       expect(await readdir(dir)).toEqual([]);
       expect(countSecrets()).toBe(0);
       expect((await get("connectors")).Items).toEqual({});
       expect((await get("skills")).library.items).toEqual([]);
-      await click("删除市场");
+      await more(site(f.url), "删除市场");
       await expect(page.getByText(f.url)).toHaveCount(0);
     },
   );
@@ -295,7 +292,7 @@ for (const width of [390, 1440]) {
 
 test("设备解绑后本人可清除遗留的插件删除提示", async ({ page, hubHome }) => {
   await page.goto("/settings?section=market");
-  await expect(page.getByText("还没有浏览过", { exact: true }).first()).toBeVisible();
+  await expect(page.getByText(/还没有浏览过/).first()).toBeVisible();
   const db = openFixtureDatabase(join(hubHome, "alex.db"));
   try {
     db.prepare(
@@ -313,10 +310,10 @@ test("设备解绑后本人可清除遗留的插件删除提示", async ({ page,
   await expect(
     page.getByRole("alert").filter({ hasText: "former-plugin" }),
   ).toBeVisible();
-  page.once("dialog", (d) => d.accept());
   await page.getByRole("button", { name: "清除提示", exact: true }).click();
+  await page.getByRole("button", { name: "清除", exact: true }).click();
   await expect(page.getByText(/former-plugin/)).toHaveCount(0);
   await page.reload();
-  await expect(page.getByText("还没有浏览过", { exact: true }).first()).toBeVisible();
+  await expect(page.getByText(/还没有浏览过/).first()).toBeVisible();
   await expect(page.getByText(/former-plugin/)).toHaveCount(0);
 });

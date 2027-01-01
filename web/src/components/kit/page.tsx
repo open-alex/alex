@@ -74,7 +74,7 @@ export const Column = ({ children, wide }: { children: ReactNode; wide?: boolean
 );
 /** Search and filters. In a pane they stand above its list, else under the head of the page. */
 export const Tools = ({ children, pane }: { children: ReactNode; pane?: boolean }) => (
-  <Flex className={cn("shrink-0 no-scrollbar", pane ? "flex-wrap gap-1.5 px-2 pt-1.5 pb-2" : cn(COLUMN, WIDE, "k-tail pt-3 pb-2 *:shrink-0 max-md:overflow-x-auto md:flex-wrap"))}>{children}</Flex>
+  <Flex className={cn("shrink-0 no-scrollbar", pane ? "flex-wrap gap-1.5 px-2 pt-1.5 pb-2 max-md:px-4" : cn(COLUMN, WIDE, "k-tail pt-3 pb-2 *:shrink-0 max-md:overflow-x-auto md:flex-wrap"))}>{children}</Flex>
 );
 /** One button for all filters. When some are on it says how many. */
 export const Filter = ({ n, children, onClear }: { n?: number; children: ReactNode; onClear?: () => void }) => (
@@ -147,7 +147,7 @@ export const Sec = ({ name, note, acts, children, bare, id }: { name: ReactNode;
 );
 /** Something about the whole page that the owner has to know: paused, lost, limited. */
 export const Notice = ({ tone = "warn", title, children, act, ...hooks }: { tone?: "warn" | "bad" | "calm"; title?: ReactNode; children?: ReactNode; act?: ReactNode; [data: `data-${string}`]: string | boolean | undefined }) => (
-  <Flex role={tone === "bad" ? "alert" : "status"} {...hooks} className="items-start gap-3 max-md:flex-wrap rounded-[10px] bg-raise px-4 py-3">
+  <Flex role={tone === "bad" ? "alert" : tone === "warn" ? "status" : undefined} {...hooks} className="items-start gap-3 max-md:flex-wrap rounded-[10px] bg-raise px-4 py-3">
     <span className={cn("mt-[7px] size-2 shrink-0 rounded-full", tone === "warn" ? "bg-dot-warn" : tone === "bad" ? "bg-dot-bad" : "bg-muted-foreground/60")} />
     <Stack className="flex-1 gap-0.5">{title && <Text strong>{title}</Text>}{children && <Text size="xs" tone="soft" className="leading-5">{children}</Text>}</Stack>{act}
   </Flex>
@@ -155,6 +155,6 @@ export const Notice = ({ tone = "warn", title, children, act, ...hooks }: { tone
 /** What was typed is not kept yet. It stays in view at the foot of the pane until it is, or is thrown away. */
 export const SaveBar = ({ children, note, tone }: { children?: ReactNode; note: ReactNode; tone?: "bad" }) => (
   <Flex wrap className="k-save sticky bottom-4 z-20 rounded-[10px] bg-raise py-2 pr-2 pl-4 shadow-[0_0_0_1px_var(--sc-border),0_8px_24px_rgb(0_0_0/18%)] duration-150 animate-in fade-in-0 slide-in-from-bottom-2 motion-reduce:animate-none max-md:bottom-24">
-    <Text size="xs" tone={tone ?? "soft"} role={tone ? "alert" : "status"} className="min-w-0 flex-1 basis-52 leading-5">{note}</Text>{children}
+    <Text size="xs" tone={tone ?? "soft"} role={tone ? "alert" : "status"} className="min-w-0 flex-1 basis-52 leading-5">{note}</Text><Flex className="ml-auto">{children}</Flex>
   </Flex>
 );

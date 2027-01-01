@@ -3,7 +3,7 @@ import { measure } from "./geometry.js";
 
 // Every page made from components/kit, with what its addresses open. A page joins the list with the change that moves it to the kit.
 const PAGES = ["/automations", "/automations?view=waits", "/automations?view=waits&state=ended",
-  ...["profile", "scope", "appearance", "language", "menu", "identity", "instructions", "desk", "permission", "login", "backup", "migration"].map((part) => "/settings?section=" + part)];
+  ...["profile", "scope", "appearance", "language", "menu", "identity", "instructions", "desk", "permission", "skills", "market", "mcp", "hooks", "login", "backup", "migration"].map((part) => "/settings?section=" + part)];
 
 test.use({ entry: "domain", volume: true });
 test("每一页正文居中，标题、行、按钮落在左右两条线上，窄到手机宽到 2560 都一样", async ({ page, request }) => {
@@ -19,7 +19,7 @@ test("每一页正文居中，标题、行、按钮落在左右两条线上，�
     await expect(page.getByText(/加载中|Loading/), path).toHaveCount(0);
     for (const width of [1280, 1440, 1920, 2560, 390]) {
       await page.setViewportSize({ width, height: 900 });
-      await page.evaluate(() => Promise.all(document.getAnimations().map((a) => a.finished.catch(() => {}))));
+      await page.evaluate(() => Promise.all(document.getAnimations().filter((a) => a.timeline === document.timeline).map((a) => a.finished.catch(() => {}))));
       for (const what of await page.evaluate(measure)) off.push(`${path} ${width}px ${what}`);
     }
     await capture(page, path.replace(/\W+/g, "-"));

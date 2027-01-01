@@ -40,7 +40,7 @@ async function widths(page, name, part) {
   for (const width of [390, 1066, 1440]) {
     await page.setViewportSize({ width, height: 860 });
     await part?.scrollIntoViewIfNeeded();
-    await page.evaluate(() => Promise.all(document.getAnimations().filter((a) => a.effect.getTiming().iterations < Infinity).map((a) => a.finished.catch(() => {}))));
+    await page.evaluate(() => Promise.all(document.getAnimations().filter((a) => a.timeline === document.timeline && a.effect.getTiming().iterations < Infinity).map((a) => a.finished.catch(() => {}))));
     await capture(page, name + "-" + width);
   }
 }
