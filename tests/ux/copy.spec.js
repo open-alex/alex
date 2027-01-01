@@ -113,7 +113,7 @@ const pick = async (page, path) => {
   await box.press("Enter");
 };
 const say = async (page, words) => {
-  await page.locator("main textarea:visible").fill(words);
+  await page.locator("main .composer-editor [role=textbox]:visible").fill(words);
   await button(page, "发送消息").click();
 };
 const withClaude = async (page) => {
@@ -711,7 +711,7 @@ test("目录不是 Git 仓库还勾了「在副本里改」：不发出去，写
   await capture(page, "no-copy-here");
   expect(await readFile(join(plain, "package.json"), "utf8")).toBe(text("0.3.0"));
   await expect(told()).rejects.toThrow("ENOENT"); // nothing was started
-  await expect(page.locator("main textarea:visible")).toHaveValue("版本号改到 0.4.0"); // still there to send
+  await expect(page.locator("main .composer-editor [role=textbox]:visible")).toHaveValue("版本号改到 0.4.0"); // still there to send
 
   await folders(page);
   await box.uncheck();

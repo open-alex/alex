@@ -9,14 +9,13 @@ import type { Choice } from "./choice";
 import { forgetAllAttachments, isReady, keep, readFiles, release, revive, useAttachments, writeFiles, type Kept } from "./attachments";
 
 /** 首页和对话页共用：回车发送；Shift+回车，或触屏上的回车换行；⌘/Ctrl+回车总是发送。 */
+/** restore 只在框里空着、能写的时候给，按一下上箭头就拿回上一句。 */
 export function sendOnEnter(send: () => void, restore?: () => void) {
-  return (e: KeyboardEvent<HTMLTextAreaElement>) => {
+  return (e: KeyboardEvent<HTMLElement>) => {
     // 选字的回车不是发送。Safari 先结束组字才发出这个键，isComposing 已经是 false，只剩键码 229。
     if (e.nativeEvent.isComposing || e.keyCode === 229) return;
     if (e.key === "ArrowUp") {
-      const el = e.currentTarget;
-      if (!restore || e.defaultPrevented || e.repeat || e.shiftKey || e.altKey || e.metaKey || e.ctrlKey ||
-        el.disabled || el.readOnly || el.value !== "" || el !== document.activeElement) return;
+      if (!restore || e.defaultPrevented || e.repeat || e.shiftKey || e.altKey || e.metaKey || e.ctrlKey) return;
       e.preventDefault();
       restore();
       return;

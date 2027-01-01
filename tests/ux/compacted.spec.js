@@ -27,7 +27,7 @@ for (const width of [1440, 390]) {
     expect((await request.put("/api/v1/tiers/workhorse", { data: { candidates: [{ harness: "cc" }], is_default: true } })).ok()).toBeTruthy();
     await page.goto("/c");
     const say = async (text) => {
-      await page.locator("main textarea:visible").fill(text);
+      await page.locator("main .composer-editor [role=textbox]:visible").fill(text);
       await page.getByRole("button", { name: "发送消息", exact: true }).click();
     };
     const line = page.locator("[data-summed-up]");
@@ -103,7 +103,7 @@ for (const width of [1440, 390]) {
     const listed = page.waitForResponse(r => new URL(r.url()).pathname === "/api/v1/timeline" && r.ok());
     await page.goto("/");
     expect((await (await listed).json()).rows.filter(row => row.kind === "compacted")).toEqual([]);
-    await expect(page.locator("main textarea:visible")).toBeVisible();
+    await expect(page.locator("main .composer-editor [role=textbox]:visible")).toBeVisible();
     await expect(line).toHaveCount(0);
     await capture(page, "desk");
     await page.goto("/c/" + thread);

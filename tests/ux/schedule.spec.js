@@ -7,7 +7,7 @@ import { showAll, openTree, talk, unread as unseen } from "./sidebar.js";
 
 // The owner says when he wants something, and hears of it when it is time.
 const button = (p, name) => p.getByRole("button", { name, exact: true });
-const box = (page) => page.locator("main textarea:visible");
+const box = (page) => page.locator("main .composer-editor [role=textbox]:visible");
 const row = (page, name) => page.locator(`[data-trigger-row="${name}"]`);
 const receipt = (page) => page.locator("[data-owner-receipt]").last();
 const news = (page) => page.locator("[data-alex-news]");

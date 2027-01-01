@@ -28,7 +28,7 @@ async function pick(page, to) {
 }
 
 async function say(page, text) {
-  await page.locator("main textarea:visible").fill(text);
+  await page.locator("main .composer-editor [role=textbox]:visible").fill(text);
   await page.getByRole("button", { name: /^(发送消息|发送)$/ }).click();
 }
 
@@ -403,7 +403,7 @@ test("选了询问就不交给不会问的执行器，原来归它的对话换�
       await pick(page, "default");
       await say(page, "把旧的都删了");
       await expect(why).toBeVisible();
-      await expect(page.locator("main textarea:visible")).toHaveValue("把旧的都删了");
+      await expect(page.locator("main .composer-editor [role=textbox]:visible")).toHaveValue("把旧的都删了");
       await capture(page, path === "/" ? "nobody-home" : "nobody-chat");
     }
   } finally {
@@ -484,7 +484,7 @@ test.describe("任务在跑时换一档，紧接着再说一句", () => {
     test("两句都按" + label + "跑，对话也停在" + label, async ({ page, hubHome }) => {
       test.setTimeout(60_000);
       const turns = () => (existsSync(join(hubHome, "turns")) ? readFileSync(join(hubHome, "turns"), "utf8").split("\n").slice(0, -1).map((l) => JSON.parse(l)) : []);
-      const box = page.locator("main textarea:visible");
+      const box = page.locator("main .composer-editor [role=textbox]:visible");
       await settle(page, was);
       await tierOf(page, "cc");
       await page.goto("/c");
@@ -540,7 +540,7 @@ test.describe("新开的对话选了完全放开", () => {
       await capture(page, "while-it-runs");
 
       await say(page, "再加一节交接");
-      await expect(page.locator("main textarea:visible")).toHaveValue("");
+      await expect(page.locator("main .composer-editor [role=textbox]:visible")).toHaveValue("");
       expect(turns()).toHaveLength(1); // it is not stopped for that
       writeFileSync(join(hubHome, "go"), "");
       await expect(page.getByText("办好了：再加一节交接")).toBeVisible({ timeout: 20_000 });
@@ -574,7 +574,7 @@ test.describe("没等到结果，换成询问再发同一句", () => {
       // open since before does, under the same number, and with what is picked by then.
       const unsure = page.locator("[data-sending]");
       await expect(unsure).toContainText(/把旧的都删了\s*没等到回音，不知道送到没有/);
-      await expect(page.locator("main textarea:visible")).toHaveValue("");
+      await expect(page.locator("main .composer-editor [role=textbox]:visible")).toHaveValue("");
       const again = await page.request.post(sent.url(), { headers: { "X-Alex-Web": "1", Origin: new URL(page.url()).origin }, data: { ...sent.postDataJSON(), permission_mode: "default" } });
       expect(again.ok(), await again.text()).toBeTruthy();
       await expect.poll(() => turns().length, { timeout: 20_000 }).toBe(2); // the running one was stopped

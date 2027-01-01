@@ -11,7 +11,7 @@ test("另一件活不断更新时，慢连接仍能读完当前任务的结果�
   const release = Promise.withResolvers();
   try {
     await page.goto("/c");
-    await page.locator("main textarea:visible").fill("把这次检查的结果发给我");
+    await page.locator("main .composer-editor [role=textbox]:visible").fill("把这次检查的结果发给我");
     await page.getByRole("button", { name: "发送消息", exact: true }).click();
     const job = await device.turn();
     await expect(page).toHaveURL(/\/c\/thr_/);

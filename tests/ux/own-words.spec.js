@@ -16,7 +16,7 @@ setInterval(more, 250);
 `;
 test.use({ claude });
 
-const box = (page) => page.locator("main textarea:visible");
+const box = (page) => page.locator("main .composer-editor [role=textbox]:visible");
 const say = async (page, text) => {
   await box(page).fill(text);
   await page.getByRole("button", { name: "发送消息", exact: true }).click();

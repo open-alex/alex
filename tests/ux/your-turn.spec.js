@@ -8,7 +8,7 @@ import { waits } from "./home.js";
 // is told as that, not as something gone wrong.
 test.use({ initialPermission: "auto", claude, trace: "off" });
 
-const box = (page) => page.locator("main textarea:visible");
+const box = (page) => page.locator("main .composer-editor [role=textbox]:visible");
 const button = (page, name) => page.getByRole("button", { name, exact: true });
 const card = (page) => page.locator("[data-approval-card]");
 const yes = (page) => card(page).first().getByRole("button", { name: "批准", exact: true });
@@ -81,7 +81,7 @@ for (const [entry, width] of [["local", 1440], ["domain", 390]]) {
       await open(page);
       await say(page, "打个标记 touch " + join(hubHome, "three"));
       await expect(card(page)).toBeVisible();
-      await expect(box(page)).toHaveAttribute("placeholder", /等你批准.*点过以后才送到/);
+      await expect(box(page)).toHaveAttribute("aria-placeholder", /等你批准.*点过以后才送到/);
       await say(page, "顺便说说今天的安排");
       const waiting = page.locator("[data-waiting]");
       await expect(waiting.getByRole("status")).toHaveText("它在等你批准，请先点那张批准卡片，这句随后送到");
@@ -268,7 +268,7 @@ for (const [harness, words] of [["cc", "写一段再打标记 [LONG] [WAIT] touc
   test(`正在做的时候再说一句会怎样，输入框里先写明：${harness}`, async ({ page, hubHome }) => {
     await open(page, harness);
     await say(page, words + join(hubHome, "hint"));
-    await expect(box(page)).toHaveAttribute("placeholder", harness === "cc" ? "接着说，默认排队，发送后可选择停下当前轮…" : "接着说，默认排队，可手动插话…");
+    await expect(box(page)).toHaveAttribute("aria-placeholder", harness === "cc" ? "接着说，默认排队，发送后可选择停下当前轮…" : "接着说，默认排队，可手动插话…");
   });
 
 for (const [entry, width] of [["local", 1440], ["domain", 390]]) {

@@ -31,7 +31,7 @@ for (const width of [390, 1440]) test.describe(width + "px", () => {
     await writeFile(join(hubHome, "dependency"), first);
     expect((await request.put("/api/v1/tiers/workhorse", { headers, data: { candidates: [{ harness: "cc" }], is_default: true } })).ok()).toBeTruthy();
     await page.goto("/c");
-    await page.locator("main textarea:visible").fill(original);
+    await page.locator("main .composer-editor [role=textbox]:visible").fill(original);
     await page.getByRole("button", { name: "发送消息", exact: true }).click();
     const receipt = page.locator("[data-owner-receipt]").filter({ hasText: action });
     await expect(receipt).toContainText("做完就开始这一件");

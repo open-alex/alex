@@ -318,6 +318,6 @@ function NoWords({ onStart }: { onStart: (words: string) => void }) {
   return <Blank title={t`还没有说过话`} note={t`说一件要做的事，或者问一句。飞书里说的也会出现在这里。`}
     starts={starts.map(([icon, title]) => ({ icon, title, onOpen: () => {
       onStart(t`${title}：`);
-      document.querySelector<HTMLTextAreaElement>(".composer-editor")?.focus();
+      document.querySelector<HTMLElement>(".composer-editor [role=textbox]")?.focus();
     } }))} />;
 }

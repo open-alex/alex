@@ -82,7 +82,7 @@ for (const width of [390, 1440]) {
       await expect((await openAccount(page)).getByRole("menuitem", {name:"退出登录",exact:true})).toBeVisible();
       await page.keyboard.press("Escape");
       await expect(identity).toHaveCount(0);
-      await page.locator("main textarea:visible").fill("核对这次发布的三个变更，列出还在等谁。");
+      await page.locator("main .composer-editor [role=textbox]:visible").fill("核对这次发布的三个变更，列出还在等谁。");
       await page.getByRole("button", { name:"发送消息", exact:true }).click();
       const run = await device.turn();
       run.writes(brief);
@@ -175,7 +175,7 @@ for (const width of [390, 1440]) {
       await expect(page.getByText(brief,{exact:true})).toHaveCount(1);
       expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBeTruthy();
       if (width===1440) {
-        const editor=page.locator("main textarea:visible").first();
+        const editor=page.locator("main .composer-editor [role=textbox]:visible").first();
         await editor.fill("稍后继续核对");
         await page.setViewportSize({width:1090,height:900});
         await expect(identity).toHaveCount(0);

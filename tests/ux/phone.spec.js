@@ -67,8 +67,8 @@ for (const theme of ["light", "dark"])
       await drawer(page).getByRole("button", { name: "新建对话", exact: true }).click();
       await expect(page).toHaveURL("/c");
       await expect(drawer(page)).toHaveCount(0);
-      await expect(page.locator("main textarea:visible"), "接着就能写").toBeFocused();
-      await page.locator("main textarea:visible").evaluate((el) => el.blur()); // 收起键盘，底栏才回来
+      await expect(page.locator("main .composer-editor [role=textbox]:visible"), "接着就能写").toBeFocused();
+      await page.locator("main .composer-editor [role=textbox]:visible").evaluate((el) => el.blur()); // 收起键盘，底栏才回来
       await expect(tab(page, "更多"), "正看着的页在更多里").toHaveAttribute("aria-current", "page");
     });
 
@@ -85,7 +85,7 @@ for (const theme of ["light", "dark"])
           for (const el of main.querySelectorAll("*")) if (/auto|scroll/.test(getComputedStyle(el).overflowY)) el.scrollTop = el.scrollHeight;
           await new Promise(requestAnimationFrame);
           // 找到最下面能看能点的那一样，看它的中间点到的是不是它。
-          const last = [...main.querySelectorAll("a, button, input, textarea, select, p, h1, h2, h3, li, td, small, span")].map((el) => [el, el.getBoundingClientRect()])
+          const last = [...main.querySelectorAll("a, button, input, textarea, [role=textbox], select, p, h1, h2, h3, li, td, small, span")].map((el) => [el, el.getBoundingClientRect()])
             .filter(([el, r]) => r.width > 1 && r.height > 1 && r.top < innerHeight && r.bottom > 0 && !el.closest("[inert], [aria-hidden=true]") && el.checkVisibility({ opacityProperty: true, visibilityProperty: true }));
           const [low, r] = last.sort((a, b) => b[1].bottom - a[1].bottom)[0];
           return { across: Math.max(main.scrollWidth - main.clientWidth, document.documentElement.scrollWidth - innerWidth), over: Math.round(r.bottom - top), low: low.outerHTML.slice(0, 120) };
@@ -158,9 +158,9 @@ test("在手机上调整菜单，底栏当场跟着变，电脑上也是这个�
 test("写字的时候底栏让开，写完回来；关上抽屉焦点回到点开它的地方", async ({ page }) => {
   await page.goto("/");
   await expect(bar(page)).toBeVisible();
-  await page.locator("main textarea:visible").tap();
+  await page.locator("main .composer-editor [role=textbox]:visible").tap();
   await expect(bar(page)).toBeHidden();
-  await page.locator("main textarea:visible").evaluate((el) => el.blur());
+  await page.locator("main .composer-editor [role=textbox]:visible").evaluate((el) => el.blur());
   await expect(bar(page)).toBeVisible();
   for (const name of ["对话", "更多"]) {
     await tab(page, name).click();

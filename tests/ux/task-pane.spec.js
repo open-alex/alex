@@ -36,7 +36,7 @@ async function seedReview(request) {
   return { read, tid: (await read()).threads[0].ID };
 }
 const button = (el, name) => el.getByRole("button", { name, exact: true });
-const composer = (page) => page.locator("main textarea:visible").first();
+const composer = (page) => page.locator("main .composer-editor [role=textbox]:visible").first();
 /** 设备照这段话答完这一轮。 */
 const answer = (device, turn, text) => {
   device.report(turn, "session.started", {});

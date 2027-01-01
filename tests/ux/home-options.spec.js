@@ -7,7 +7,7 @@ import { models, option, runBy, tiers, unfold } from "./home.js";
 
 // 首页输入框旁边的每一样都要真的能点，选了什么，这一句就带着什么走。
 const button = (page, name) => page.getByRole("button", { name, exact: true });
-const box = (page) => page.locator("main textarea:visible");
+const box = (page) => page.locator("main .composer-editor [role=textbox]:visible");
 const one = (page, name) => page.getByRole("menuitemradio", { name });
 const levels = ["low", "medium", "high"];
 const laptop = async (request, site) =>

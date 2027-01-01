@@ -12,7 +12,7 @@ for (const width of [390, 1440]) {
       await capture(page, "current-list");
       if (width === 390) await page.keyboard.press("Escape").then(() => page.keyboard.press("Escape"));
       const send = async (text) => {
-        await page.locator("main textarea").fill(text);
+        await page.locator("main .composer-editor [role=textbox]").fill(text);
         await page
           .getByRole("button", { name: "发送消息", exact: true })
           .click();

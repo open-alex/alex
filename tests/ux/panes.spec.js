@@ -41,7 +41,7 @@ const middle = async (page, fx, fy) => {
   const at = await box(page).boundingBox();
   return [at.x + at.width * fx, at.y + at.height * fy];
 };
-const writing = (page, id) => pane(page, id).locator(".composer-editor");
+const writing = (page, id) => pane(page, id).locator(".composer-editor [role=textbox]");
 
 test.describe("域名入口", () => {
   test.use({ entry: "domain" });
@@ -133,7 +133,7 @@ test("左栏右键、对话顶上的「更多」都能分；没焦点的那格�
     await new Promise((done) => (answer = done));
     await r.fulfill({ json: { thread_id: "thr_photo", session_id: "ses_photo" } });
   });
-  await blank.locator(".composer-editor").fill("看看备份");
+  await blank.locator(".composer-editor [role=textbox]").fill("看看备份");
   await blank.getByRole("button", { name: "发送消息" }).click();
   await expect.poll(() => !!answer).toBe(true);
   await writing(page, "move").click();

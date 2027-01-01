@@ -23,7 +23,7 @@ for (const width of [390, 1440]) {
       await page.goto("/");
       for (const text of [a, b]) {
         if (text === b) await fresh(page);
-        await page.locator("main textarea:visible").fill(text);
+        await page.locator("main .composer-editor [role=textbox]:visible").fill(text);
         await page.getByRole("button", { name: "发送", exact: true }).click();
         await desk.answer(text, replies[text]);
         await expect(answers(page, replies[text])).toBeVisible();

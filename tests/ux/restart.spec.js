@@ -1,6 +1,6 @@
 import { more, note, open } from "./knowledge.js";
-import {settingsSection} from "./fixture.js";
-import { test, expect } from "@playwright/test";
+import { expect, settingsSection } from "./fixture.js";
+import { test } from "@playwright/test";
 import { execFileSync, spawn } from "node:child_process";
 import { once } from "node:events";
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
@@ -172,7 +172,7 @@ test("从设置启用本机档案，重启后切换到 Claude Code 追问，关�
         await expect.poll(async () => (await (await fetch(url + "/api/v1/status")).json()).nodes_online).toBe(1);
         const button = (name) => page.getByRole("button", { name, exact: true });
         const send = async (text) => {
-          await page.locator("main textarea").fill(text);
+          await page.locator("main .composer-editor [role=textbox]").fill(text);
           await button("发送消息").click();
         };
         if (!round) {
@@ -323,7 +323,7 @@ test("干到一半 Alex 重启，自己在原来那段对话里接着做；在�
     clearTimeout(timer);
   };
   const say = async (text) => {
-    await page.locator("main textarea").fill(text);
+    await page.locator("main .composer-editor [role=textbox]").fill(text);
     await page.getByRole("button", { name: "发送消息", exact: true }).click();
   };
   try {
@@ -413,7 +413,7 @@ test("在设置里选的权限重启后还在，网页和飞书私聊新开的�
         await expect(permission).toBeChecked();
 
         await page.goto(url + "/c");
-        await page.locator("main textarea").fill("整理值班手册");
+        await page.locator("main .composer-editor [role=textbox]").fill("整理值班手册");
         await page.getByRole("button", { name: "发送消息", exact: true }).click();
         await expect(page.getByText("回归任务完成", { exact: true })).toBeVisible();
         const said = await page.request.post(feishu + "webhook", { headers, data: { chat_id: "oc_" + at, chat_type: "p2p", sender_id: "ou_qa", message_id: "om_" + at, msg_type: "text", text: "看下今天我能做什么" } });

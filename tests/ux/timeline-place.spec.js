@@ -6,7 +6,7 @@ import { inGroup } from "./items.js";
 // 首页那条线上，他正看着的东西不动、不没、不闪；到底就到底；断了的、离开时发生的，回来看得到。
 const headers = { "X-Alex-Web": "1" };
 const HOUR = 3_600_000;
-const box = (page) => page.locator("main textarea:visible");
+const box = (page) => page.locator("main .composer-editor [role=textbox]:visible");
 const button = (root, name) => root.getByRole("button", { name, exact: true });
 const pane = (page) => page.locator("[data-timeline]");
 const doing = (page) => page.locator("[data-doing]");

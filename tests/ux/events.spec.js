@@ -243,7 +243,7 @@ test("对话在做的时候断网三十秒，接上以后没有一处停在旧�
     const { thread_id: open } = await sent.json(), run = await device.turn();
     // 他在另一个窗口说的，断网那会儿答完，才算未读。
     await desk.goto(site.hub + "/c");
-    await desk.locator("main textarea:visible").fill("整理周报 [FAKE:SLOW]");
+    await desk.locator("main .composer-editor [role=textbox]:visible").fill("整理周报 [FAKE:SLOW]");
     await desk.getByRole("button", { name: "发送消息", exact: true }).click();
     await expect(desk).toHaveURL(/\/c\/thr_/);
     const other = desk.url().split("/").at(-1);

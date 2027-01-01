@@ -160,13 +160,13 @@
   .look .hm-file a.ell { display: block; }
   .look :is(.hm-rest) { display: inline-block; padding: 4px 8px; font-size: var(--text-caption); color: var(--link); }
 
-  /* A box that grows by itself. The prototype writes into a div, which cannot hold a long text safely. */
-  .look .composer textarea.composer-editor { field-sizing: fixed; }
-  .look .composer textarea.composer-editor::placeholder { opacity: 1; }
-  .look .app[data-companion-talk] .companion-composer[data-compact=auto] textarea.composer-editor::placeholder { font-size: inherit; }
-  .look .composer .composer-editor-wrap:has(> [data-rest-hint]) textarea.composer-editor::placeholder { opacity: 0; }
+  /* The hint is written as the words will be: larger on a phone, in the letters of the skin. */
+  .look .composer-hint { padding: 2px 3px; color: var(--draft-label, var(--secondary)); font-family: var(--font-prose); font-size: var(--text-body); line-height: 1.56; overflow-wrap: anywhere; }
+  .look .app[data-companion-talk] .companion-composer[data-compact=auto] .composer-hint { font-size: max(16px, var(--text-title)); }
+  .look .app[data-tier=mobile] .composer-hint { line-height: 1.45; }
+  .look .composer .composer-editor-wrap:has(> [data-rest-hint]) .composer-hint { opacity: 0; }
   /* On narrow screens with large type the hint may need a second line.
-     Let it size the cell and keep the whole cell tappable as a textarea. */
+     Let it size the cell and keep the whole cell tappable. */
   .look .composer[data-compact=auto] > .composer-editor-wrap:has(> [data-rest-hint]) {
     display: grid;
     align-items: center;
@@ -174,9 +174,15 @@
     min-height: var(--composer-rest-control);
     max-height: none;
   }
-  .look .composer[data-compact=auto] > .composer-editor-wrap:has(> [data-rest-hint]) > textarea.composer-editor {
+  .look .composer[data-compact=auto] > .composer-editor-wrap:has(> [data-rest-hint]) > .composer-box {
     position: absolute;
+    grid-template-rows: 100%;
+    overflow: hidden;
     inset: 0;
+    height: 100% !important;
+    max-height: none;
+  }
+  .look .composer[data-compact=auto] > .composer-editor-wrap:has(> [data-rest-hint]) > .composer-box > .composer-editor {
     height: 100% !important;
     max-height: none;
   }
@@ -375,7 +381,7 @@
   .look .composer-editor-wrap { position: relative; }
   .look .hm-tall { position: absolute; top: 0; right: 0; opacity: 0; }
   .look .composer:is(:hover, :focus-within, .is-tall) .hm-tall { opacity: 1; }
-  .look .composer:has(.hm-tall) .composer-editor { padding-right: 30px; }
+  .look .composer:has(.hm-tall) :is(.composer-editor, .composer-hint) { padding-right: 30px; }
   .look .composer.is-tall .composer-editor { min-height: 120px; max-height: min(480px, 48dvh); }
   /* Cards in a conversation that ask or tell something of their own. They stand where Alex speaks. */
   /* Waiting details use the same row layout as short status messages. */

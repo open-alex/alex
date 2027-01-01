@@ -3,7 +3,7 @@ import { test, expect, capture } from "./fixture.js";
 import { answers, within } from "./home.js";
 
 // 交出去的一件事做完了，总台上来一张汇报卡。没改文件、一会儿就答完的，还是平常的样子。
-const box = (page) => page.locator("main textarea:visible");
+const box = (page) => page.locator("main .composer-editor [role=textbox]:visible");
 async function say(page, text) {
   await box(page).fill(text);
   await page.getByRole("button", { name: "发送", exact: true }).click();

@@ -24,7 +24,7 @@ for (const width of [1440, 390])
     await make(request, "日常工作", [{ node_id: node.ID, path }]);
     const oncall = await make(request, "值班", [{ node_id: node.ID, path }]);
     const begun = async (filed_in, prompt) => expect((await request.post("/api/v1/chat/send", { headers: web, data: { prompt, harness: "fake", filed_in } })).ok()).toBeTruthy();
-    const composer = page.locator("main textarea:visible").first();
+    const composer = page.locator("main .composer-editor [role=textbox]:visible").first();
     const say = async (words) => {
       await composer.fill(words);
       await page.locator("main").getByRole("button", { name: "发送消息", exact: true }).click();
@@ -71,7 +71,7 @@ for (const width of [1440, 390])
 
 test("新对话有草稿时，无目录项目从总台发出，重启后仍归到原项目", async ({ page, request, site }) => {
   const id = await make(request, "项目周报", []);
-  const main = page.locator("main"), input = main.locator("textarea:visible").first();
+  const main = page.locator("main"), input = main.locator(".composer-editor [role=textbox]:visible").first();
   await page.goto("/c");
   await input.fill("留在新对话的草稿");
   await input.blur();
@@ -123,7 +123,7 @@ async function checkSharedRepository(page, request, hubHome) {
     await expect(place(page, path)).toBeVisible();
   }
   const send = async (text, id) => {
-    await main.locator("textarea:visible").first().fill(text);
+    await main.locator(".composer-editor [role=textbox]:visible").first().fill(text);
     const sent = page.waitForResponse("**/api/v1/chat/send");
     await button("发送消息").click();
     const response = await sent;

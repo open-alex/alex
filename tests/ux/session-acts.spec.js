@@ -47,7 +47,7 @@ for (const [entry, width] of [["local", 1440], ["domain", 1440], ["domain", 390]
       await expect(page).not.toHaveURL(new RegExp(id));
       await page.goto("/c/" + id);
       await expect(note).toBeVisible();
-      await page.locator("main textarea:visible").fill("再核对一遍税号");
+      await page.locator("main .composer-editor [role=textbox]:visible").fill("再核对一遍税号");
       await page.getByRole("button", { name: "发送消息", exact: true }).click();
       await expect(note, "接着说就回来了").toHaveCount(0);
       expect(await away(request, id)).toBe(false);

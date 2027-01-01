@@ -12,7 +12,7 @@ test.use({ initialPermission: "auto" });
 test.use({ entry: "domain" });
 
 async function says(page, text) {
-  await page.locator("textarea:visible").fill(text);
+  await page.locator(".composer-editor [role=textbox]:visible").fill(text);
   await page.getByRole("button", { name: "发送消息" }).click();
   await expect(page).toHaveURL(/\/c\/thr_/);
 }
@@ -67,7 +67,7 @@ for (const width of [1440, 390]) {
     const list = page.locator("[data-handover]");
     const group = (state) => list.locator(`[data-handover-group=${state}]`);
     await expect(list).toContainText("正在接着做没完成的");
-    await expect(page.locator("textarea:visible")).toHaveAttribute("placeholder", /不用等这些做完/); // nothing runs here itself
+    await expect(page.locator(".composer-editor [role=textbox]:visible")).toHaveAttribute("aria-placeholder", /不用等这些做完/); // nothing runs here itself
     await expect(group("queued")).toContainText("清理旧分支");
     await checkCardWidth(list, "list");
     await capture(page, "list");
@@ -206,7 +206,7 @@ for (const width of [1440, 390]) {
     await says(page, asks("改首页文案那件接着做", "take_over", { mission_id: slow }));
     const doing = page.locator("[data-handover] [data-handover-group=doing]");
     await expect(doing).toContainText("改首页文案", { timeout: 20_000 });
-    await expect(page.locator("textarea:visible")).toHaveAttribute("placeholder", /不用等这些做完/);
+    await expect(page.locator(".composer-editor [role=textbox]:visible")).toHaveAttribute("aria-placeholder", /不用等这些做完/);
     await says(page, "现在到哪了 [FAKE:TIER]");
     await expect(page.locator("main")).toContainText("收到的档位：plan", { timeout: 5_000 });
     await expect(page.locator("main")).toContainText("这一轮不等它，只看不改");

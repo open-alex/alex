@@ -2,7 +2,7 @@ import { test, expect, capture } from "./fixture.js";
 import { openBar } from "./home.js";
 
 async function send(page, prompt) {
-  const input = page.locator("textarea:visible");
+  const input = page.locator(".composer-editor [role=textbox]:visible");
   await input.fill(prompt);
   await page.getByRole("button", { name: "发送消息" }).click();
   await expect(page).toHaveURL(/\/c\/[^/]+$/);
@@ -11,7 +11,7 @@ async function send(page, prompt) {
 
 test.beforeEach(async ({ page }) => {
   await page.goto("/c");
-  await expect(page.getByPlaceholder(/描述任务/)).toBeEnabled();
+  await expect(page.locator("main .composer-editor [role=textbox]:visible")).toBeEnabled();
 });
 
 test("发送、追问、刷新后同一对话两轮回复各保留一次", async ({ page }) => {
@@ -239,7 +239,7 @@ for (const width of [1440, 1066, 390]) {
     const notice = page.locator("[data-stopped]");
     await expect(notice).toContainText(/没做完：额度用完了\s*等额度恢复后说「继续」，或者换个模型。/);
     await capture(page, "quota-" + width);
-    const input = page.locator("textarea:visible");
+    const input = page.locator(".composer-editor [role=textbox]:visible");
     await input.fill("再短一点");
     await notice.getByRole("button", { name: "放回输入框" }).click();
     await expect(input).toHaveValue("再短一点\n" + words);

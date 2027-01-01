@@ -35,7 +35,7 @@ test("已有对话转为项目事项，执行、验收、刷新与回到原对�
   await page.goto("/");
   await createProject(page);
   await go(page, "/c");
-  await page.getByPlaceholder(/描述任务/).fill("讨论上线时间");
+  await page.locator("main .composer-editor [role=textbox]:visible").fill("讨论上线时间");
   await button(page, "发送消息").click();
   await expect(page.getByText("ack: 讨论上线时间")).toBeVisible();
   const chat = page.url();
@@ -141,7 +141,7 @@ test("项目关联旧事项，事项绑定旧对话只归类不派发", async ({
   request,
 }) => {
   await page.goto("/c");
-  await page.getByPlaceholder(/描述任务/).fill("原有讨论");
+  await page.locator("main .composer-editor [role=textbox]:visible").fill("原有讨论");
   await button(page, "发送消息").click();
   await expect(page.getByText("ack: 原有讨论")).toBeVisible();
   const chatURL = page.url();
@@ -390,7 +390,7 @@ for (const width of [1440, 390])
     await expect(place(page, path)).toBeVisible();
     await capture(page, "project-with-directory");
     await talkHere(page);
-    await expect(page.locator("main textarea:visible").first()).toBeFocused();
+    await expect(page.locator("main .composer-editor [role=textbox]:visible").first()).toBeFocused();
     if (width === 1440) await expect(page.locator("main").getByRole("button", { name: /个人学习/ })).toBeVisible();
 
     // 项目重名：没存成，也没留下目录。

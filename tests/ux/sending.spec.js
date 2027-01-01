@@ -6,7 +6,7 @@ import { lineShut, mine, unfold } from "./home.js";
 test.describe.configure({ timeout: 60000 });
 const SEND = /\/api\/v1\/(chat|intake)\/send$/;
 const headers = { "X-Alex-Web": "1" };
-const box = (page) => page.locator("main textarea:visible");
+const box = (page) => page.locator("main .composer-editor [role=textbox]:visible");
 const button = (root, name) => root.getByRole("button", { name, exact: true });
 const answer = (page, text) => page.locator("[data-turn-answer]").filter({ hasText: "ack: " + text });
 const going = (page) => page.locator("[data-sending]");
@@ -596,7 +596,7 @@ for (const [entry, width] of [["local", 1440], ["domain", 390]]) {
         // 页面开始听以前的变化，要等它自己下一次来问才看得到。
         await Promise.all([page.waitForResponse("**/api/v1/events"), page.goto("/c")]);
         laptop.leave();
-        await expect(box(page)).toHaveAttribute("placeholder", "设备没连上，话照样写，连上就发…");
+        await expect(box(page)).toHaveAttribute("aria-placeholder", "设备没连上，话照样写，连上就发…");
         await box(page).fill("把发布说明发出去");
         await press(page);
         await expect(going(page)).toContainText(/把发布说明发出去\s*设备没连上，连上就发，这一页先别关/);
@@ -620,7 +620,7 @@ for (const [entry, width] of [["local", 1440], ["domain", 390]]) {
         let laptop = await connect(site.hub, "laptop", token);
         await Promise.all([page.waitForResponse("**/api/v1/events"), page.goto("/c")]);
         laptop.leave();
-        await expect(box(page)).toHaveAttribute("placeholder", "设备没连上，话照样写，连上就发…");
+        await expect(box(page)).toHaveAttribute("aria-placeholder", "设备没连上，话照样写，连上就发…");
         for (const words of ["甲事：整理值班手册", "乙事：订会议室"]) {
           await startOver(page);
           await box(page).fill(words);

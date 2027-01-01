@@ -3,7 +3,7 @@ import { test, expect, capture } from "./fixture.js";
 import { answers } from "./home.js";
 
 // 交出去的事在总台只占一张卡，写了什么、跑了什么到它的对话里看；没动手的问答还是当场答他。
-const box = (page) => page.locator("main textarea:visible");
+const box = (page) => page.locator("main .composer-editor [role=textbox]:visible");
 const card = (page) => page.locator("[data-doing] [data-task-card]");
 const line = (page) => page.locator("[data-timeline]");
 async function say(page, text) {

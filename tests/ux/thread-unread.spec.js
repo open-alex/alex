@@ -12,7 +12,7 @@ for (const home of [false, true]) {
       await desk.goto(site.hub + "/c");
       await showAll(desk);
       await page.goto("/c");
-      await page.locator("main textarea:visible").fill(text);
+      await page.locator("main .composer-editor [role=textbox]:visible").fill(text);
       await page.getByRole("button", { name: "发送消息", exact: true }).click();
       await expect(page).toHaveURL(/\/c\/thr_/);
       const path = new URL(page.url()).pathname, id = path.split("/").pop();
@@ -69,7 +69,7 @@ test("隐藏的会话页不算看过，回到前台才确认且只回写一次",
     });
     await route.continue();
   });
-  await page.locator("main textarea:visible").fill("说明费用");
+  await page.locator("main .composer-editor [role=textbox]:visible").fill("说明费用");
   await page.getByRole("button", { name: "发送消息", exact: true }).click();
   await expect(page).toHaveURL(/\/c\/thr_/);
   await expect(page.getByText("ack: 说明费用")).toBeVisible();

@@ -8,7 +8,7 @@ import { itemRow, more } from "./items.js";
 
 const button = (p, name) => p.getByRole("button", { name, exact: true });
 const tab = (p, name) => p.getByRole("tab", { name });
-const input = (p) => p.locator("main textarea:visible");
+const input = (p) => p.locator("main .composer-editor [role=textbox]:visible");
 async function select(page, name, option) {
   await page.getByRole("combobox", { name }).click();
   await page.getByRole("option", { name: option }).click();

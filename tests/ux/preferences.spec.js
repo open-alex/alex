@@ -93,7 +93,7 @@ test.describe("从域名进来", () => {
   test("自己把一条记忆放进画像，下一轮就带上，重新检查后还在，移出后不再带", async ({ page }) => {
     const ask = async () => {
       await page.goto("/c");
-      await page.locator("main textarea").fill("今天做什么？[FAKE:NOTE]");
+      await page.locator("main .composer-editor [role=textbox]").fill("今天做什么？[FAKE:NOTE]");
       await click(page, "发送消息");
       const heard = handedOver(page);
       await expect(heard).toBeVisible();

@@ -8,7 +8,7 @@ import { test, expect, capture } from "./fixture.js";
 // good as a no, and the words are what the no is about. A yes takes the button.
 test.use({ initialPermission: "auto", claude, trace: "off" });
 
-const box = (page) => page.locator("main textarea:visible");
+const box = (page) => page.locator("main .composer-editor [role=textbox]:visible");
 const button = (page, name) => page.getByRole("button", { name, exact: true });
 const card = (page) => page.locator("[data-approval-card]");
 const waiting = (page) => page.locator("[data-waiting]");
@@ -52,7 +52,7 @@ for (const [entry, width] of [["local", 1440], ["domain", 390]]) {
       const file = join(hubHome, "marked");
       await page.setViewportSize({ width, height: 844 });
       await asked(page, request, { [words]: ["instead"] }, "打个标记 touch " + file);
-      await expect(box(page)).toHaveAttribute("placeholder", /等你批准.*改了主意就直接说/);
+      await expect(box(page)).toHaveAttribute("aria-placeholder", /等你批准.*改了主意就直接说/);
       await capture(page, "asked");
       await say(page, words);
       await expect(card(page)).toHaveCount(0);
@@ -85,7 +85,7 @@ for (const [entry, width] of [["local", 1440], ["domain", 390]]) {
       await card(page).filter({ hasText: "wc -l" }).getByRole("button", { name: "批准", exact: true }).click();
       await expect(card(page)).toHaveCount(1);
       await expect(page.locator("[data-trace-disclosure]")).toContainText("正在");
-      await expect(box(page)).toHaveAttribute("placeholder", /等你批准.*改了主意就直接说/);
+      await expect(box(page)).toHaveAttribute("aria-placeholder", /等你批准.*改了主意就直接说/);
       await capture(page, "one-approved");
       await say(page, words);
       await expect(card(page)).toHaveCount(0);

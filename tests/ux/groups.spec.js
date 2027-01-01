@@ -139,7 +139,7 @@ test("群里问了二十句，首页的话还接得上自己的对话，列表�
   const g = await group(request, { open: ["oc_ops", "oc_kept"], hears: { "网关迁移接着做": ["say", "网关迁到新机器"] } });
   const say = async (text) => {
     await page.goto("/");
-    await page.locator("main textarea:visible").fill(text);
+    await page.locator("main .composer-editor [role=textbox]:visible").fill(text);
     await page.getByRole("button", { name: "发送", exact: true }).click();
     await expect(mine(page, text)).toBeVisible({ timeout: 15_000 });
   };

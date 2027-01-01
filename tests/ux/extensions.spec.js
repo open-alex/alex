@@ -51,7 +51,7 @@ test("会话启动 Hook 能阻止实际派发，停用后恢复", async ({ page 
   await closeKept(page);
   await expect(kept(page, "gate")).toContainText("已启用");
   await page.goto("/c");
-  await page.locator("main textarea").fill("验收阻止会话");
+  await page.locator("main .composer-editor [role=textbox]").fill("验收阻止会话");
   await click("发送消息");
   await expect(page.getByText(/Hook gate 拒绝/).first()).toBeVisible();
   await page.goto("/settings?section=hooks");
@@ -60,7 +60,7 @@ test("会话启动 Hook 能阻止实际派发，停用后恢复", async ({ page 
   await closeKept(page);
   await expect(kept(page, "gate")).toContainText("未启用");
   await page.goto("/c");
-  await page.locator("main textarea").fill("验收解除阻止");
+  await page.locator("main .composer-editor [role=textbox]").fill("验收解除阻止");
   await click("发送消息");
   await expect(page.getByText(/ack: 验收解除阻止/)).toBeVisible();
 });

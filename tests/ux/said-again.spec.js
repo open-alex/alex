@@ -3,7 +3,7 @@ import { tools, waits } from "./home.js";
 
 // What the owner has said can be taken up again: copied, changed where it stands,
 // or taken back while it still waits.
-const box = (page) => page.locator("main textarea.composer-editor:visible");
+const box = (page) => page.locator("main .composer-editor [role=textbox]:visible");
 const button = (page, name) => page.getByRole("button", { name, exact: true });
 /** 已经在对话里的那句。还在交出去、没送到的不算。 */
 const said = (page, text) => page.locator("[data-user-message]:not([data-sending] *, [data-unheard] *)").filter({ hasText: text });

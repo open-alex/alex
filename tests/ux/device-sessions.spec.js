@@ -131,7 +131,7 @@ for (const width of [390, 1440]) {
     await expect(talk.locator("[data-user-message]")).toHaveText("看一下报警");
     await expect(talk).toContainText("回答：看一下报警");
     await expect(talk.locator("[data-read-only]")).toContainText("只能看");
-    await expect(talk.locator("textarea")).toHaveCount(0);
+    await expect(talk.locator(".composer-editor [role=textbox]")).toHaveCount(0);
     await expect(one).toContainText("alarm");
     await expect(one).toContainText("example.org/me/shop");
     expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(0);

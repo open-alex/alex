@@ -98,7 +98,7 @@ for (const width of [390, 1440]) {
     await expect(ask).toBeHidden();
     // 只拿了命令，对话没有停。
     await expect(page.locator("[data-in-terminal]")).toHaveCount(0);
-    await expect(page.locator("main textarea:visible")).toBeEnabled();
+    await expect(page.locator("main .composer-editor [role=textbox]:visible")).toBeEnabled();
 
     const command = await commandOnPage(page);
     expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(command);
@@ -143,7 +143,7 @@ for (const width of [390, 1440]) {
     const card = page.locator("[data-in-terminal]");
     await expect(card).toContainText("终端里说的不会显示在这里");
     await expect(card).toBeInViewport({ ratio: 1 });
-    const draft = page.locator("main textarea:visible");
+    const draft = page.locator("main .composer-editor [role=textbox]:visible");
     await expect(draft).toBeDisabled();
     await capture(page, "in-terminal");
     await card.getByRole("button", { name: "交还给 Alex" }).click();

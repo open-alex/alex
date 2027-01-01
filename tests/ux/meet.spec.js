@@ -12,7 +12,7 @@ import { enter } from "./home.js";
 // 历史对话都是现编的，按 Claude Code 和 Codex 写文件的样子放进临时主目录。
 const button = (page, name) => page.getByRole("button", { name, exact: true });
 const panel = (page) => page.getByRole("main").getByRole("region", { name: "互相认识", exact: true });
-const box = (page) => page.locator("main textarea[placeholder]:visible");
+const box = (page) => page.locator("main .composer-editor [role=textbox]:visible");
 const line = (page, text) => page.locator("[data-draft-line]").filter({ has: page.getByLabel("改这一条：" + text, { exact: true }) });
 const own = (page, path) => page.evaluate(async (path) => (await fetch(path, { headers: { "X-Alex-Web": "1" } })).json(), "/api/v1/settings" + path);
 const ago = (days) => new Date(Date.now() - days * 86400000).toISOString();

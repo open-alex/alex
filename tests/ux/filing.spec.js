@@ -27,7 +27,7 @@ for (const width of [390, 1440])
       };
       const sure = "风筝的侧栏放不下标题", unsure = "这个地方不对";
       await page.goto("/c");
-      const box = page.locator("main textarea:visible");
+      const box = page.locator("main .composer-editor [role=textbox]:visible");
       await box.fill(sure);
       await page.getByRole("button", { name: "发送消息", exact: true }).click();
       await expect.poll(async () => (await listed(request, sure))?.project, "没答完就归好了").toBe("风筝");
@@ -167,7 +167,7 @@ for (const width of [390, 1440])
       };
       const said = "看看这个月的数";
       await page.goto("/c");
-      await page.locator("main textarea:visible").fill(said);
+      await page.locator("main .composer-editor [role=textbox]:visible").fill(said);
       await page.getByRole("button", { name: "发送消息", exact: true }).click();
       const row = page.getByRole("group", { name: "归到哪个项目？" });
       await expect(row.getByRole("button")).toHaveText(["账本", "花园", "风筝", "其他…", "不归项目"]);
