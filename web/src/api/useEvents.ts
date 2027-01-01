@@ -104,6 +104,7 @@ export function useHubEvents(): void {
     let delay = RETRY_MIN_MS;
     let hiddenAt = 0;
     let missed = false;
+    let live = false; // 这条连接说过 ready 了
     const refreshes = new Map<string, { timer: number; due: number }>();
     const reading = new Map<string, "clean" | "changed" | "urgent">();
     let threadsAt = 0;
@@ -166,7 +167,8 @@ export function useHubEvents(): void {
       if (name !== "ready" && name !== "ping") timing.current?.receive((event as MessageEvent).lastEventId);
       heard();
       if (name === "ready") {
-        if (missed) {
+        // 连着却又说一次 ready，是读得太慢，Hub 那边漏掉过一件变化。
+        if (missed || live) {
           forgetWaits();
           void readAgain();
         }
@@ -186,6 +188,7 @@ export function useHubEvents(): void {
           }
         }
         missed = false;
+        live = true;
       }
       // 刚接上就断的不算恢复，撑到第一次 ping 才把间隔调回最短，不然会一直每秒重读一遍。
       if (name === "ping") delay = RETRY_MIN_MS;
@@ -241,6 +244,7 @@ export function useHubEvents(): void {
           return lost();
         }
       }
+      live = false;
       es = new EventSource("/api/v1/events");
       for (const name of EVENT_NAMES) es.addEventListener(name, onEvent);
       es.onerror = lost;
