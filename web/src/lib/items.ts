@@ -122,25 +122,24 @@ export function gather({ progress, results = [], missions = [], missionTitle = (
 
   // The desk has settled already which records are one matter. Without it, only what was sorted out of the replies is listed there.
   const desk = progress?.desk, matters = desk ?? progress?.home?.filter((m) => m.remainder || m.classified) ?? [];
+  // A matter may know only what was made, and the result knows its goal. A matter that names the goal itself comes first.
+  const goals = new Map(results.map((r) => [r.id, r.mission_id])), named = new Set(matters.map((m) => m.mission_id));
   for (const m of matters) {
-    const known = m.mission_id && by.get(m.mission_id) || m.result_id && by.get(m.result_id);
+    const goal = m.mission_id || (m.result_id && !named.has(goals.get(m.result_id)) ? goals.get(m.result_id) : undefined);
+    const known = goal && by.get(goal) || m.result_id && by.get(m.result_id);
     const it = known && !known.desk ? known : put(m.title, m.id);
     it.desk = m;
     it.thread = m.thread_id;
-    name(it, m.mission_id, m.result_id, m.id);
+    name(it, goal, m.result_id, m.id);
   }
   for (const m of missions) {
     const it = by.get(m.ID) ?? put(missionTitle(m), m.ID);
     it.mission = m;
     it.title = missionTitle(m) || it.title;
   }
-  // What was made for a goal names it. One that was made just before its conversation got one does not: of a result whose
-  // conversation is at it the Hub repeats what it is at, and when that is the word of a goal, it goes with that.
-  const goals = new Map([...progress?.owner ?? [], ...progress?.doing ?? [], ...progress?.waiting ?? []].filter((op) => op.mission_id && op.detail).map((op) => [op.thread_id + "\n" + op.detail, op.mission_id!]));
   for (const r of results) {
     if (by.get(r.id)?.results.some((x) => x.id === r.id)) continue;
-    const goal = r.mission_id ?? (!r.closed && (r.state === "doing" || r.state === "owner") ? goals.get(r.thread_id + "\n" + r.detail) : undefined);
-    const it = by.get(r.id) ?? (goal ? by.get(goal) ?? put(r.title, goal) : put(r.title));
+    const it = by.get(r.id) ?? (r.mission_id ? by.get(r.mission_id) ?? put(r.title, r.mission_id) : put(r.title));
     name(it, r.id);
     it.results.push(r);
     it.thread ??= r.thread_id;

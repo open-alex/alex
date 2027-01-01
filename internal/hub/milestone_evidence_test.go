@@ -232,7 +232,7 @@ func TestResultsBelongToOneGoal(t *testing.T) {
 		}
 		return out["result_id"].(string)
 	}
-	before := record("动手之前")
+	before := record("动手之前") // in the same turn that takes the goal on
 	asks(t, h, cmd, map[string]any{"action": "goal", "goal": "整理两份清单"})
 	first := mustThread(t, h, res.ThreadID).MissionID
 	one, two := record("甲清单"), record("乙清单")
@@ -244,7 +244,7 @@ func TestResultsBelongToOneGoal(t *testing.T) {
 		}
 		return list[0].Mission
 	}
-	if of(before) != "" || of(one) != first || of(two) != first || one == two {
+	if of(before) != first || of(one) != first || of(two) != first || one == two {
 		t.Fatalf("%q %q %q", of(before), of(one), of(two))
 	}
 	list, err := h.store.DeskResults(ctx, nil)
@@ -252,7 +252,7 @@ func TestResultsBelongToOneGoal(t *testing.T) {
 		t.Fatal(err)
 	}
 	folded := ofOneGoal(list, map[domain.MissionID]string{first: "整理两份清单"})
-	if len(list) != 3 || len(folded) != 2 || folded[0].ID != two || folded[0].Title != "整理两份清单" || len(folded[0].Products) != 2 || folded[1].ID != before {
+	if len(list) != 3 || len(folded) != 1 || folded[0].ID != two || folded[0].Title != "整理两份清单" || len(folded[0].Products) != 3 {
 		t.Fatalf("%d records, %+v", len(list), folded)
 	}
 	if err := h.store.UpdateMissionStatus(ctx, first, domain.MissionCompleted); err != nil {
@@ -268,8 +268,5 @@ func TestResultsBelongToOneGoal(t *testing.T) {
 	}
 	if next := record("甲清单"); next == one || of(next) != second || of(one) != first {
 		t.Fatalf("%s is of %q, %s of %q", next, of(next), one, of(one))
-	}
-	if again := record("动手之前"); again != before || of(before) != second {
-		t.Fatalf("one without a goal goes on: %s %q", again, of(before))
 	}
 }
