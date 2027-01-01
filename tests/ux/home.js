@@ -145,7 +145,6 @@ export const goes = (page) => page.locator("[data-auto-route-toggle], [data-chos
 /** 这一句现在会归到哪件。桌面写在按钮上，手机点开加号看。 */
 export async function goesTo(page, words) {
   const chip = page.locator("[data-auto-route-toggle]");
-  // 刚刷新时还没画出来，先等到输入框边上有按钮，再看是哪一种。
   await expect(chip.or(page.getByRole("button", { name: "附件、引用和其他选项" })).first()).toBeVisible();
   if (await chip.count()) return expect(chip).toHaveText(words);
   await page.getByRole("button", { name: "附件、引用和其他选项" }).click();
