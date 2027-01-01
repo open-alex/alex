@@ -141,7 +141,7 @@ test("设备只允许查看副本时，对话和首页都不提供放回操作",
     await openBar(page);
     const list = page.locator("[data-workspaces]");
     await list.getByRole("button", { name: /^工作区改动/ }).click();
-    const row = list.locator(`a[href="/c/${thread_id}"]`);
+    const row = list.getByRole("listitem").filter({ has: page.locator(`a[href="/c/${thread_id}"]`) });
     await expect(row).toContainText("bill.txt");
     await expect(row).toContainText("只读");
     await expect(page.locator("[data-work-panel] [data-item]").filter({ hasText: "bill.txt" })).toHaveCount(0);

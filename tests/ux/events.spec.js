@@ -1,5 +1,6 @@
 import { test, expect } from "./fixture.js";
 import { laptop } from "./device.js";
+import { info } from "./home.js";
 import { showAll, talk } from "./sidebar.js";
 
 // 哪些变化要重读，哪些不用：少读了，页面就停在旧样子；多读了，别处每动一下都要把开着的这条整份再取一遍。
@@ -85,8 +86,8 @@ test("从开着的这条第一次分出另一条，这条马上写上它们是�
   const { messages } = await (await request.get("/api/v1/threads/" + a)).json();
   await page.goto("/c/" + a);
   await expect(page.locator("main").getByText("ack: 整理值班手册").first()).toBeVisible();
-  const about = (name) => expect(page.locator("main").getByRole("button", { name })).toBeVisible();
-  await about("这条对话归到哪件事");
+  const side = await info(page), about = (words) => expect(side.getByRole("group", { name: "这件事", exact: true })).toContainText(words);
+  await about("还没有关联事项");
   await page.waitForTimeout(2500);
 
   // 开着的这条到这时还没有提到过它。
@@ -95,7 +96,7 @@ test("从开着的这条第一次分出另一条，这条马上写上它们是�
   await page.waitForTimeout(1500);
   const out = await request.delete(`/api/v1/threads/${b}/topic`);
   expect(out.ok(), await out.text()).toBeTruthy();
-  await about("这条对话归到哪件事");
+  await about("还没有关联事项");
 });
 
 for (const [where, lists] of [["总台", ["status", "progress", "timeline", "triggers", "publishing"]], ["对话页", ["status", "progress"]]])
