@@ -97,7 +97,7 @@ test("搜中文和版本号都能跳到那一句，查无结果时不误跳转",
     回滚: "请先回滚再部署", "v0.2": "BluePlanetRegression", "README.md": "BluePlanetRegression", BluePlanetRegression: "BluePlanetRegression",
   })) {
     await page.goto("/");
-    await page.keyboard.press("Control+k");
+    await openSearch(page);
     await search.fill(words);
     const hits = page.getByRole("option").filter({ hasText: text });
     await expect(hits).toHaveCount(2);
