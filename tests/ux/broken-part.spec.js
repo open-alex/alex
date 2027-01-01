@@ -1,4 +1,4 @@
-import { test, expect, capture, visit } from "./fixture.js";
+import { test, expect, capture } from "./fixture.js";
 
 // 一处画不出来，只坏那一处：说清楚、能刷新、能看到出错详情，别的地方照常用。
 test.use({ entry: "domain" });
@@ -16,14 +16,14 @@ async function withHole(page, path, hole) {
 }
 
 for (const width of [1440, 390]) {
-  test(`总台画不出来时写清楚，别的页照常能去 ${width}`, async ({ page }, info) => {
-    await visit(page, "/");
+  test(`总台画不出来时写清楚，别的页照常能去 ${width}`, async ({ page }) => {
+    await page.goto("/");
     const { other, errors } = await withHole(page, "/api/v1/timeline", (was) => ({ ...was, rows: [null] }));
     await other.setViewportSize({ width, height: 900 });
     await other.goto("/");
     const said = other.getByRole("main").getByRole("alert").filter({ hasText: "这一页出错了，没显示出来" });
     await expect(said).toBeVisible();
-    await capture(other, info, `broken-home-${width}`);
+    await capture(other, `broken-home-${width}`);
     expect(errors.length, "浏览器里也要留下这条错").toBeGreaterThan(0);
     await said.getByRole("button", { name: "出错详情" }).click();
     await expect(said.getByText(/TypeError/).first()).toBeVisible();
@@ -41,13 +41,14 @@ for (const width of [1440, 390]) {
   });
 }
 
-test("左栏画不出来时，正看着的页还在", async ({ page }, info) => {
-  await visit(page, "/");
+test("左栏画不出来时，正看着的页还在", async ({ page }) => {
+  await page.goto("/");
   const { other } = await withHole(page, "/api/v1/threads", (was) => Array.isArray(was) ? [null] : { ...was, threads: [null] });
-  await other.goto("/missions");
+  await other.goto("/settings");
   await expect(other.getByRole("alert").filter({ hasText: "左侧栏出错了，没显示出来" })).toBeVisible();
-  await expect(other.getByRole("heading", { name: "事项", exact: true })).toBeAttached();
-  await capture(other, info, "broken-left");
+  await expect(other.getByRole("main").getByRole("heading", { name: "设置", exact: true })).toBeAttached();
+  await expect(other.getByRole("main").getByRole("alert")).toHaveCount(0);
+  await capture(other, "broken-left");
   await other.unrouteAll();
   await other.getByRole("button", { name: "刷新", exact: true }).click();
   await expect(other.getByRole("button", { name: "回到总台" })).toBeVisible();
