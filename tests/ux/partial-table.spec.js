@@ -3,8 +3,8 @@ import { join } from "node:path";
 import { connect, pair } from "./device.js";
 import { openFixtureDatabase } from "./fixture-db.js";
 import { test, expect, capture } from "./fixture.js";
-import { more } from "./home.js";
-import { part } from "./items.js";
+import { info } from "./home.js";
+import { openedItem, part } from "./items.js";
 
 test.use({ entry: "domain", here: false, sealed: true });
 
@@ -79,14 +79,13 @@ test("短表被截断或只写了一半，任务、历史、对话和总台保�
       }
       await page.goto("/c/" + thread);
       await incomplete(page.locator("#reply-" + id), team);
-      await more(page, "任务详情");
-      const outcome = page.locator("[data-task-outcome]");
-      await button(outcome, "展开回复").click();
-      await incomplete(outcome, team);
-      await capture(page, "task-" + flag);
-      await page.goto("/missions/" + mission.ID);
+      // 从对话走到它是为哪件事做的，那件事的成果里也是同一句。
+      await (await info(page)).getByRole("link", { name: /^查看关联事项/ }).click();
+      await expect(page).toHaveURL(new RegExp("/missions/" + mission.ID));
+      await expect(openedItem(page)).toBeVisible();
       await part(page, "成果");
       await incomplete(page.locator("[data-execution-result]").first(), team);
+      await capture(page, "task-" + flag);
     }
 
     const mails = (await part(page, "进展")).locator("[data-mail]");

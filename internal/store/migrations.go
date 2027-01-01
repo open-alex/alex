@@ -490,6 +490,7 @@ UPDATE threads SET begun_by='schedule' WHERE chat_id IN (SELECT id FROM chats WH
 		{"routes", "classification", `ALTER TABLE routes ADD COLUMN classification TEXT NOT NULL DEFAULT ''`},
 		{"routes", "permission", `ALTER TABLE routes ADD COLUMN permission TEXT NOT NULL DEFAULT ''`},
 		{"projects", "policy_json", `ALTER TABLE projects ADD COLUMN policy_json TEXT NOT NULL DEFAULT ''`},
+		{"projects", "handin_json", `ALTER TABLE projects ADD COLUMN handin_json TEXT NOT NULL DEFAULT ''`},
 		{"mission_workspace", "control_json", `ALTER TABLE mission_workspace ADD COLUMN control_json TEXT NOT NULL DEFAULT ''`},
 		// Where a goal is to be done that was written down in a directory, if its project does not say so.
 		{"mission_workspace", "node_id", `ALTER TABLE mission_workspace ADD COLUMN node_id TEXT NOT NULL DEFAULT ''`},

@@ -16,7 +16,7 @@ test("排着的那句和做到一半的那一轮，重启以后自己接着做�
     await expect(page.getByText(`当前版本 ${version} · 对我生效`)).toBeVisible();
   };
   const say = async (words) => {
-    await page.locator("main textarea:visible").fill(words);
+    await page.locator("main .composer-editor [role=textbox]:visible").fill(words);
     await button("发送消息").click();
   };
 

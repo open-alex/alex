@@ -72,7 +72,7 @@ export async function threadOf(page, text) {
 
 /** 手机上没在写的时候输入框收成一行，点一下才摊开，权限也才看得到。 */
 export async function unfold(page) {
-  if (page.viewportSize().width < 768) await page.locator("main textarea:visible").click();
+  if (page.viewportSize().width < 768) await page.locator("main .composer-editor [role=textbox]:visible").click();
 }
 /** 输入框边上的一个选项。桌面上各有一个按钮，手机上收在加号里。 */
 export async function option(page, name) {
@@ -261,7 +261,7 @@ export async function openBar(page) {
 }
 /** 没有要他处理的，也没有在做的：桌面上写着，手机上没有那一条。 */
 export async function nothing(page) {
-  await expect(page.locator("main textarea:visible")).toBeVisible();
+  await expect(page.locator("main .composer-editor [role=textbox]:visible")).toBeVisible();
   if (page.viewportSize().width < 768) return expect(page.locator("[data-work-bar]")).toHaveCount(0);
   await expect((await openBar(page)).locator("[data-nothing]")).toBeVisible();
 }

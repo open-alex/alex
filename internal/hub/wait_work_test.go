@@ -279,7 +279,7 @@ func TestTheOwnerHearsThatTheFirstOneBroke(t *testing.T) {
 	asks(t, h, cmd, map[string]any{"action": "wait", "until": "conversation", "thread_id": first.ThreadID, "then": "发新版"})
 	mac.done(cmd)
 	waitForCondition(t, 5*time.Second, func() bool { return h.AtRest(t.Context(), cmd.ThreadID) }, "the turn to end")
-	mac.fails(one, domain.ErrAPI5xx, "503")
+	mac.fails(one, domain.ErrNotRun, "exit 1")
 	waitForCondition(t, 5*time.Second, func() bool { return h.AtRest(t.Context(), first.ThreadID) }, "the first one to break off")
 	for range 3 {
 		setTestNow(h, h.now().Add(2*time.Minute))

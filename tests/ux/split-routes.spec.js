@@ -9,7 +9,7 @@ test.use({ entry: "domain", here: false });
 const parts = ["整理骑行清单，", "另查展览时间。两份都用中文"];
 const words = parts.join("");
 const button = (el, name) => el.getByRole("button", { name, exact: true });
-const draft = (page) => page.locator("main textarea:visible");
+const draft = (page) => page.locator("main .composer-editor [role=textbox]:visible");
 const titles = ["骑行计划", "展览安排"];
 
 const unclear = "再补一个检查点并说明雨天临时改线时怎样通知没看到群消息的成员";

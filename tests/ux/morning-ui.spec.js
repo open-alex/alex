@@ -12,7 +12,7 @@ const tree = (page) => page.getByRole("tree", { name: "对话", exact: true });
 const node = (page, key) => page.locator(`#hm-threads [data-node="${key}"]`);
 
 async function say(page, prompt) {
-  const box = page.locator("main textarea:visible");
+  const box = page.locator("main .composer-editor [role=textbox]:visible");
   await box.fill(prompt);
   await page.getByRole("button", { name: "发送消息", exact: true }).click();
   await expect(page).toHaveURL(/\/c\/thr_/);
@@ -230,7 +230,7 @@ test.describe("输入框固定在底部，只换作用", () => {
   for (const width of [1440, 390]) test(width + "px 在做、等批准时都是同一个框，贴着窗口底部，不随内容滚动", async ({ page }) => {
     await page.setViewportSize({ width, height: 844 });
     await page.goto("/c");
-    const typing = page.locator("main textarea:visible, main input[type=text]:visible, main input:not([type]):visible");
+    const typing = page.locator("main .composer-editor [role=textbox]:visible, main input[type=text]:visible, main input:not([type]):visible");
     const dock = page.locator(".companion-composer-dock");
     // 离窗口底边多远。只看这个：手机上输入框上面还会临时多出提示，高矮会变。
     const gap = async () => {
@@ -246,7 +246,7 @@ test.describe("输入框固定在底部，只换作用", () => {
       await page.waitForTimeout(150);
       expect(await gap(), why + "：滚动内容它不动").toBe(first);
     };
-    const hint = async () => typing.first().getAttribute("placeholder");
+    const hint = async () => typing.first().getAttribute("aria-placeholder");
     // 什么都没说时是新对话，输入框居中是另一回事；这里只要整页就这一个框。
     await expect(typing).toHaveCount(1);
     const blank = await hint();

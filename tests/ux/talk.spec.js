@@ -1,14 +1,14 @@
 import { asking } from "./asking.js";
 import { laptop } from "./device.js";
 import { test, expect, capture } from "./fixture.js";
-import { more, reach, talked, unfold, within, info, changes } from "./home.js";
+import { reach, talked, unfold, within, info, changes } from "./home.js";
 import { execFileSync } from "node:child_process";
 import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 
 // 点开的一条对话：和首页是同一套气泡、步骤和输入框，再加上它自己才有的标题、改动和提示。
 const headers = { "X-Alex-Web": "1" };
-const box = (page) => page.locator("main textarea:visible");
+const box = (page) => page.locator("main .composer-editor [role=textbox]:visible");
 const button = (root, name) => root.getByRole("button", { name, exact: true });
 const pane = (page) => page.locator("[data-talk]");
 const doing = (page) => page.locator("[data-live-activity]");
@@ -438,6 +438,14 @@ for (const [entry, width] of [["domain", 1440], ["local", 390]])
       await button(card(page), "查看原始请求数据").click();
       await expect(card(page).locator("pre").filter({ hasText: '"command"' })).toContainText("touch " + join(repo, "二.md"));
       await capture(page, "raw-request");
+      // 展开以后按钮落到屏幕外，滚到底下会再贴一下边，贴的时候按的不算。
+      await button(card(page), "拒绝").scrollIntoViewIfNeeded();
+      await page.waitForFunction(() => {
+        const at = document.querySelector("[data-approval-card] [data-choices]")?.getBoundingClientRect().top;
+        if (window.cardAt !== at) window.cardSince = performance.now();
+        window.cardAt = at;
+        return performance.now() - window.cardSince > 800;
+      });
       await button(card(page), "拒绝").click();
       await expect(card(page)).toHaveCount(0);
 

@@ -13,7 +13,7 @@ async function runs(page) {
   await expect(spent(page)).not.toContainText("已暂停");
 }
 const button = (page, name) => page.getByRole("button", { name, exact: true });
-const box = (page) => page.locator("main textarea:visible");
+const box = (page) => page.locator("main .composer-editor [role=textbox]:visible");
 /** 资料里的「上下文」，摊开来看。 */
 const usedBy = async (page) => {
   const side = await info(page), part = side.getByRole("button", { name: /^上下文/ });

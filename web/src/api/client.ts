@@ -836,6 +836,8 @@ export interface ThreadInfo {
   pinned_at?: string;
   /** 上次本人发言。空串表示只有自动活动。 */
   last_owner_at?: string;
+  /** 谁开的：他自己、Alex、定时任务，或 other（命令行和别的 Agent）。 */
+  begun_by?: string;
 }
 
 /** 改归属之前在哪个项目、谁归的。 */
@@ -955,6 +957,8 @@ export interface Stopping {
   fresh_session?: boolean;
   /** Going on fails again until someone has signed in on the device. */
   sign_in?: boolean;
+  /** Which device and executor that is, with a space between. */
+  sign_in_at?: string;
   /** Only the report tells what happened, so it is not folded. */
   open?: boolean;
   /** The turn that goes on by itself when its quota is back, to call that off. */
@@ -1034,6 +1038,7 @@ export interface DirectoryListing {
 
 export type RepoSelection={reason?:string;metadata_only?:boolean;id:string;alias:string;primary:boolean;name?:string;remote?:string}
 export type ProjectDraft={project_id:string;name:string;description:string;repository_ids:string[];revision:number;primary_id:string;reasons:Record<string,string>}
+export interface HandIn { to: "" | "pr" | "release"; how?: string }
 export interface Project {
   repositories?:RepoSelection[];
   revision?:string;
@@ -1042,6 +1047,8 @@ export interface Project {
   description: string;
   folders: { node_id: string; path: string; repository_id?:string;remote?:string;workdir_id?:string; git_root?:string; vcs?:string }[];
   mission_ids: string[];
+  /** 做完以后怎么交。没有就是只提交。 */
+  hand_in?: HandIn;
 }
 
 /** Go names the project in capitals, the rest as it is sent back. */
@@ -1102,6 +1109,8 @@ export interface Product {
   state: string;
   /** Alex found the state out. Otherwise the executor said so. */
   known: boolean;
+  /** The repository has a remote, and the commit was not there when the device was asked. */
+  unpushed?: boolean;
   version?: string;
   reason?: string;
   checked?: string;
@@ -1110,11 +1119,22 @@ export interface Product {
   changed_at: string;
 }
 
+export interface MilestoneItem {
+  number: number;
+  text: string;
+  evidence?: string;
+  reason?: string;
+  /** What it rests on, to be opened from here. */
+  made?: (Pick<Product, "id" | "result_id" | "kind" | "title" | "state" | "version"> & { known?: boolean })[];
+  /** All of that was replaced, dropped or did not go live, so there is no evidence any more. */
+  lost?: boolean;
+}
+
 export interface MilestoneView {
   count: number;
   total: number;
   missing?: string[];
-  items?: { number: number; text: string; evidence?: string; reason?: string }[];
+  items?: MilestoneItem[];
   verified?: { commit: string; branch?: string; live?: boolean; version?: string }[];
 }
 
@@ -1134,7 +1154,7 @@ export interface WorkResult<P = Product> extends ReviewNote {
   /** His own words that it began with. */
   said?: string;
   thread_id: string;
-  /** The goal it was made for. */
+  /** The goal that it was made for. It belongs to one at most. */
   mission_id?: string;
   /** His word on it: done, or dropped. */
   closed?: string;
@@ -1744,8 +1764,15 @@ async function refused(res: Response) {
 }
 
 export interface RepositoryMapData {
- State:{Revision:number;At:string;Automatic:boolean;UseSessions:boolean;Nodes:{Node:string;Name:string;Data:{Problem:string;Roots:number;Skipped:number;Outside:number;Limited:boolean}}[]|null}
+ State:{Revision:number;At:string;Automatic:boolean;UseSessions:boolean;Nodes:{Node:string;Name:string;Data:{Problem:string;Roots:number;Skipped:number;Outside:number;Limited:boolean;Unread?:string[]}}[]|null}
  Groups:{ID:string;Name:string;Remote:string;Sessions:number;Locations:{DiscoveryOnly:boolean;Node:string;Name:string;Path:string;Main:string;Remote:string;Branch:string;Tools:string[]|null;Sessions:number}[]}[]|null
+}
+/** 一个工作目录现在的样子，动它之前和之后各看一次。 */
+export interface RepositoryStanding {
+  Path: string; Main: string; Branch: string; Branches: string[] | null; At: number; Upstream: string; Ahead: number; Behind: number;
+  Changed: number; Unpushed: number; Stashes: number; Worktrees: string[] | null; Inside: string[] | null; Seen: string;
+  /** 删掉以后在哪，空的表示没有东西要找回 */
+  Trash: string; Kept: string;
 }
 export interface RepositoryScan {
  scan:{root:string;paths:string[]|null;skipped:number;limited:boolean}
@@ -1899,6 +1926,7 @@ export const api = {
   projectDraft:(id:string)=>reqJSON<ProjectDraft>("/api/v1/projects/draft?id="+encodeURIComponent(id),{headers:webHeaders,cache:"no-store"}),
   suggestRepositories:(input:Record<string,unknown>)=>reqJSON<{Candidates:{ID:string;Alias:string;Reasons:string[];Primary:boolean}[]|null}>("/api/v1/projects/map",{method:"POST",headers:webHeaders,body:JSON.stringify(input)}),
   repositoryMap: () => reqJSON<RepositoryMapData>("/api/v1/projects/map",{headers:webHeaders,cache:"no-store"}),
+  changeRepository: (input: { Node: string; Do: "look" | "branches" | "branch" | "pull" | "move" | "delete"; Path: string; To?: string; Seen?: string }) => reqJSON<{ Standing: RepositoryStanding; Use: { Projects: string[] | null; Talks: number; Busy: boolean } }>("/api/v1/projects/map/change", { method: "POST", headers: webHeaders, body: JSON.stringify(input) }),
   changeRepositoryMap: (input:Record<string,unknown>) => reqJSON<RepositoryMapData>("/api/v1/projects/map",{method:"POST",headers:webHeaders,body:JSON.stringify(input)}),
   repositories: () => reqJSON<RepositoryScan>("/api/v1/projects/repositories",{headers:webHeaders,cache:"no-store"}),
   scanRepositories: (input:{action:string;node:string;root:string;paths?:string[]}) => reqJSON<RepositoryScan>("/api/v1/projects/repositories",{headers:webHeaders,method:"POST",body:JSON.stringify(input)}),
@@ -2238,6 +2266,8 @@ export const api = {
   projectPolicies: () => reqJSON<ProjectPolicy[]|null>("/api/v1/projects/policy", { headers: webHeaders }).then((r) => r ?? []),
   saveProjectPolicy: (project_id: string, policy: Omit<ProjectPolicy, "ID"> | null) =>
     reqJSON<unknown>("/api/v1/projects/policy", { method: "PUT", headers: webHeaders, body: JSON.stringify(policy ? { project_id, policy } : { project_id, disable: true }) }),
+  saveHandIn: (project_id: string, { to, how }: HandIn) =>
+    reqJSON<unknown>("/api/v1/projects/hand-in", { method: "PUT", headers: webHeaders, body: JSON.stringify({ project_id, to, how }) }),
   projectSpares: (id: string) => reqJSON<ProjectSpares>("/api/v1/projects/spares?project=" + encodeURIComponent(id), { headers: webHeaders, cache: "no-store" }),
   saveProjectSpares: (project_id: string, nodes: string[], branch: string) =>
     reqJSON<ProjectSpares>("/api/v1/projects/spares", { method: "PUT", headers: webHeaders, body: JSON.stringify({ project_id, nodes, branch }) }),

@@ -43,6 +43,17 @@ export interface PendingAttachment {
   error?: string;
 }
 
+/** 点开看一张图的原样。 */
+export function PictureDialog({ picture, onClose }: { picture: { name: string; size?: number; src: string; download?: string } | null; onClose: () => void }) {
+  return (
+    <Dialog open={picture !== null} onOpenChange={(open) => { if (!open) onClose(); }} size="view"
+      title={picture?.name ?? t`图片预览`} note={picture ? formatBytes(picture.size) : undefined}
+      foot={picture?.download && <Base asChild size="sm" className="no-underline"><a href={picture.download} download={picture.name}><Download />{t`下载原图`}</a></Base>}>
+      {picture && <div className="flex items-center justify-center overflow-hidden rounded-lg"><img src={picture.src} alt={picture.name} className="max-h-[70vh] max-w-full rounded object-contain" /></div>}
+    </Dialog>
+  );
+}
+
 export function MessageAttachments({
   attachments,
   align = "start",
@@ -164,30 +175,8 @@ export function MessageAttachments({
         );
       })}
 
-      <Dialog
-        open={lightbox !== null}
-        onOpenChange={(open) => {
-          if (!open) setLightbox(null);
-        }}
-        title={lightbox?.name ?? t`图片预览`}
-        note={lightbox ? formatBytes(lightbox.size_bytes) : undefined}
-        size="view"
-        foot={
-          lightbox ? (
-            <Base asChild size="sm" className="no-underline"><a href={api.assetDownloadUrl(lightbox.id)} download={lightbox.name}><Download />{t`下载原图`}</a></Base>
-          ) : undefined
-        }
-      >
-        {lightbox && (
-          <div className="flex items-center justify-center overflow-hidden rounded-lg">
-            <img
-              src={api.assetInlineUrl(lightbox.id)}
-              alt={lightbox.name}
-              className="max-h-[70vh] max-w-full rounded object-contain"
-            />
-          </div>
-        )}
-      </Dialog>
+      <PictureDialog onClose={() => setLightbox(null)}
+        picture={lightbox && { name: lightbox.name, size: lightbox.size_bytes, src: api.assetInlineUrl(lightbox.id), download: api.assetDownloadUrl(lightbox.id) }} />
     </div>
   );
 }

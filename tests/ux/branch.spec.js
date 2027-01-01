@@ -3,7 +3,7 @@ import { reach } from "./home.js";
 
 // 从一条回答分出新对话：前面的它都知道，后面的两边互不相干。
 const button = (root, name) => root.getByRole("button", { name, exact: true });
-const box = (page) => page.locator("main textarea:visible");
+const box = (page) => page.locator("main .composer-editor [role=textbox]:visible");
 const before = (page) => page.locator("[data-before-branch]");
 const said = (page, text) => page.locator("[data-talk]").getByText(text);
 async function say(page, text, answer = "ack: " + text) {

@@ -104,7 +104,7 @@ export function Shell({ children }: { children: ReactNode }) {
       if (e.altKey) {
         // On macOS Option+A can produce a non-ASCII key value.
         if (e.shiftKey || (e.code !== "KeyA" && key !== "a") || paletteOpen || modalOpen()) return;
-        if (e.target instanceof Element && e.target.closest('input, select, textarea:not(.composer-editor), [contenteditable="true"]')) return;
+        if (e.target instanceof Element && e.target.closest('input, select, textarea, [contenteditable="true"]:not(.composer-editor *)')) return;
         e.preventDefault();
         void nextConversation();
       } else if ((!e.shiftKey && key === "k") || (e.shiftKey && key === "p")) {

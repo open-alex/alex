@@ -213,7 +213,7 @@ func TestCodexFailuresGoByTheirCode(t *testing.T) {
 		{"服务端 502", "bad gateway", `{"responseStreamDisconnected":{"httpStatusCode":502}}`, domain.ErrAPI5xx, "bad gateway"},
 		{"请求太大", "unexpected status 413 Payload Too Large", `{"responseStreamConnectionFailed":{"httpStatusCode":413}}`, domain.ErrTooLarge, "413"},
 		{"内容被拦下", "flagged", `"cyberPolicy"`, domain.ErrPolicyBlocked, "flagged"},
-		{"断了线，没有状态码", "stream disconnected", `{"responseStreamDisconnected":{"httpStatusCode":null}}`, domain.ErrProtocol, "stream disconnected (responseStreamDisconnected)"},
+		{"断了线，没有状态码", "stream disconnected", `{"responseStreamDisconnected":{"httpStatusCode":null}}`, domain.ErrUnreachable, "stream disconnected"},
 		{"没见过的错误码", "Something new", `"moonPhase"`, domain.ErrProtocol, "Something new (moonPhase)"},
 		{"话里有 rate", "Failed to generate a response", `null`, domain.ErrProtocol, "Failed to generate a response"},
 	} {

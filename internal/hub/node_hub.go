@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"maps"
 	"net/http"
+	"net/netip"
 	"slices"
 	"strings"
 	"sync"
@@ -65,7 +66,8 @@ type nodeConn struct {
 	nodeID          domain.NodeID
 	key             string // hash of the credentials it was let in with
 	conn            *websocket.Conn
-	since           time.Time // by the Hub's clock
+	from            netip.Addr // see farAddress
+	since           time.Time  // by the Hub's clock
 	wmu             sync.Mutex
 }
 
@@ -120,6 +122,7 @@ type NodeHub struct {
 	onReconcile    func(ctx context.Context, nodeID domain.NodeID, activeIDs []domain.SessionID)
 	onAnswer       func(ctx context.Context, conn *nodeConn, id string, refused *protocol.WireError) // to a request nobody waits on
 
+	onBack     func(was domain.Node, before store.NodeSince, p protocol.NodeRegisterParams) // on a new socket
 	onLeftOut  func(ctx context.Context, ev protocol.NodeEventParams)
 	onStranger func(nodeID domain.NodeID)
 	silence    time.Duration
@@ -242,7 +245,7 @@ func (nh *NodeHub) ServeWS(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	c.SetReadLimit(protocol.MaxWSFrameBytes)
-	nc := &nodeConn{meter: meter, nodeID: node.ID, key: node.AuthTokenHash, conn: c}
+	nc := &nodeConn{meter: meter, nodeID: node.ID, key: node.AuthTokenHash, conn: c, from: farAddress(r)}
 	defer func(offCtx context.Context) {
 		unlock := nh.transition(node.ID)
 		detached := nh.detachConn(node.ID, nc)
@@ -510,12 +513,14 @@ func (nh *NodeHub) handleMessage(ctx context.Context, nc *nodeConn, nodeID domai
 				detected = putDetected(cur.Labels, before, p.Detected)
 			}
 			if len(p.Labels) > 0 {
+				last, _ := nh.store.GetNodeSince(ctx, nodeID)
 				for k, v := range p.Labels {
 					if k == "os" || k == "arch" || k == "host" {
 						cur.Labels[k] = v
 						continue
 					}
-					if _, exists := cur.Labels[k]; !exists {
+					// One that it gave before and that is gone was taken away by the owner.
+					if _, exists := cur.Labels[k]; !exists && (k == "local" || last.Labels[k] != v) {
 						cur.Labels[k] = v
 					}
 				}
@@ -525,13 +530,18 @@ func (nh *NodeHub) handleMessage(ctx context.Context, nc *nodeConn, nodeID domai
 			}
 			cur.Harnesses = p.Harnesses
 			cur.Status = domain.NodeOnline
+			was := cur
+			since, unknown := nh.store.GetNodeSince(ctx, nodeID)
 			cur.LastSeenAt = time.Now().UTC()
 			if err = nh.store.UpdateNode(ctx, cur); err == nil {
+				if !nc.registered && unknown == nil && nh.onBack != nil {
+					nh.onBack(was, since, p)
+				}
 				if !maps.Equal(before, detected) {
 					_ = nh.store.SetNodeDetected(ctx, nodeID, detected)
 				}
 				_ = nh.store.SetNodeProgram(ctx, nodeID, p.Version, p.Commit)
-				_ = nh.store.SetNodeSince(ctx, nodeID, store.NodeSince{Program: p.StartedAt, Computer: p.BootedAt, Resources: p.Resources})
+				_ = nh.store.SetNodeSince(ctx, nodeID, store.NodeSince{Program: p.StartedAt, Computer: p.BootedAt, Resources: p.Resources, Labels: p.Labels})
 				// Set the limit before publishing the socket: the first dispatch
 				// must already see this device's own capacity.
 				nh.slots.setResources(nodeID, p.Resources)

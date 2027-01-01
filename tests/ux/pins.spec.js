@@ -67,6 +67,7 @@ for (const theme of ["light", "dark"])
       await act(phone, row(phone, 299), "取消置顶");
       await expect.poll(() => pinned(phone)).toEqual(["2"]);
       await expect.poll(() => pinned(page)).toEqual(["2"]);
+      await still(page); // 收走的那一条还在滑，这时悬停会落到旁边
       await row(page, 2).hover();
       await row(page, 2).getByRole("button", { name: /^取消置顶「/ }).click();
       await expect(pins(page)).toHaveCount(0);

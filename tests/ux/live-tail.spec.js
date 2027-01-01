@@ -115,7 +115,7 @@ test(`写到一半补一句：写过的留在上面，后面的接在下面，�
     await film(page);
     await write(page, turn, before);
     await expect(writing(page)).toContainText(before.at(-1));
-    await page.locator("main textarea:visible").fill("另外补一句");
+    await page.locator("main .composer-editor [role=textbox]:visible").fill("另外补一句");
     await page.getByRole("button", { name: "发送消息", exact: true }).click();
     await expect(page.locator("main [data-waiting]")).toHaveCount(1);
     await write(page, turn, after);

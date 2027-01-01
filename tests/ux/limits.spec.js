@@ -16,7 +16,7 @@ const noNeed = (page) => page.getByRole("button", { name: "不用了", exact: tr
 const goesOn = (page) => page.getByText("额度恢复了，接着做。", { exact: true });
 
 async function say(page, words) {
-  await page.locator("main textarea:visible").fill(words);
+  await page.locator("main .composer-editor [role=textbox]:visible").fill(words);
   await page.getByRole("button", { name: /^发送(消息)?$/ }).click(); // 首页上只写「发送」
 }
 const progress = async (request) => (await request.get("/api/v1/progress")).json();

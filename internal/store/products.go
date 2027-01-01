@@ -16,6 +16,7 @@ import (
 // Product is something that a conversation has made and the owner can look at.
 type Product struct {
 	Excluded  bool                `json:"-"` // the current live batch was checked and did not contain this commit
+	Untracked bool                `json:"-"` // no tool that releases has ever had anything of its repository
 	ID        string              `json:"id"`
 	Thread    domain.ThreadID     `json:"thread_id"`
 	Mission   domain.MissionID    `json:"mission_id,omitempty"`
@@ -38,7 +39,8 @@ type Product struct {
 	Before    string              `json:"before_asset_id,omitempty"` // of a picture, the same view before the change
 	Media     string              `json:"content_type,omitempty"`
 	State     string              `json:"state"`
-	Known     bool                `json:"known"` // Alex found the state out, nobody just said so
+	Known     bool                `json:"known"`              // Alex found the state out, nobody just said so
+	Unpushed  bool                `json:"unpushed,omitempty"` // no remote of its repository had the commit when the device was asked
 	Version   string              `json:"version,omitempty"`
 	Reason    string              `json:"reason,omitempty"` // why it did not go live
 	Checked   string              `json:"checked,omitempty"`
@@ -94,7 +96,7 @@ func (s *Store) migrateProducts(ctx context.Context) error {
 		`ALTER TABLE product_release_misses ADD COLUMN patch_checked INTEGER NOT NULL DEFAULT 0`)
 }
 
-const productFields = `id,thread_id,mission_id,session_id,message_id,kind,title,note,commit_id,url,path,node_id,repository,files_json,file_count,added,removed,asset_id,content_type,state,known,version,reason,checked,unchecked,created_at,changed_at,result_id,before_asset`
+const productFields = `id,thread_id,mission_id,session_id,message_id,kind,title,note,commit_id,url,path,node_id,repository,files_json,file_count,added,removed,asset_id,content_type,state,known,version,reason,checked,unchecked,created_at,changed_at,result_id,before_asset,unpushed`
 
 // place is what tells one product of a conversation from another.
 func (p Product) place() string {
@@ -129,17 +131,17 @@ func (s *Store) SaveProduct(ctx context.Context, p Product, replaces string) err
 			return err
 		}
 	}
-	if _, err = tx.ExecContext(ctx, `INSERT INTO products(`+productFields+`,place) VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,?17,?18,?19,?20,?21,?22,?23,?24,?25,?26,?26,?28,?29,?27)
+	if _, err = tx.ExecContext(ctx, `INSERT INTO products(`+productFields+`,place) VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,?17,?18,?19,?20,?21,?22,?23,?24,?25,?26,?26,?28,?29,?30,?27)
  ON CONFLICT(thread_id,place) DO UPDATE SET mission_id=excluded.mission_id,session_id=excluded.session_id,message_id=excluded.message_id,kind=excluded.kind,title=excluded.title,
-  note=coalesce(nullif(excluded.note,''),note),node_id=coalesce(nullif(excluded.node_id,''),node_id),repository=coalesce(nullif(excluded.repository,''),repository),
+  note=coalesce(nullif(excluded.note,''),note),url=coalesce(nullif(excluded.url,''),url),node_id=coalesce(nullif(excluded.node_id,''),node_id),repository=coalesce(nullif(excluded.repository,''),repository),
   files_json=CASE WHEN excluded.file_count>0 THEN excluded.files_json ELSE files_json END,added=CASE WHEN excluded.file_count>0 THEN excluded.added ELSE added END,
   removed=CASE WHEN excluded.file_count>0 THEN excluded.removed ELSE removed END,file_count=max(excluded.file_count,file_count*(excluded.file_count=0)),
   asset_id=coalesce(nullif(excluded.asset_id,''),asset_id),content_type=coalesce(nullif(excluded.content_type,''),content_type),
   state=CASE WHEN known=1 AND excluded.state='committed' AND state<>'replaced' THEN state ELSE excluded.state END,
   known=CASE WHEN known=1 AND excluded.state='committed' THEN 1 ELSE excluded.known END,
-  checked=coalesce(nullif(excluded.checked,''),checked),unchecked=excluded.unchecked,result_id=coalesce(nullif(excluded.result_id,''),result_id),before_asset=coalesce(nullif(excluded.before_asset,''),before_asset),changed_at=excluded.changed_at`,
+  checked=coalesce(nullif(excluded.checked,''),checked),unchecked=excluded.unchecked,result_id=coalesce(nullif(excluded.result_id,''),result_id),before_asset=coalesce(nullif(excluded.before_asset,''),before_asset),unpushed=excluded.unpushed,changed_at=excluded.changed_at`,
 		p.ID, p.Thread, p.Mission, p.Session, p.Message, p.Kind, p.Title, p.Note, p.Commit, p.URL, p.Path, p.Node, p.Repo, string(files), p.Count, p.Added, p.Removed,
-		p.Asset, p.Media, p.State, p.Known, p.Version, p.Reason, p.Checked, p.Unchecked, at, p.place(), p.Result, p.Before); err != nil {
+		p.Asset, p.Media, p.State, p.Known, p.Version, p.Reason, p.Checked, p.Unchecked, at, p.place(), p.Result, p.Before, p.Unpushed); err != nil {
 		return err
 	}
 	if replaces != "" {
@@ -158,6 +160,12 @@ func (s *Store) SaveProduct(ctx context.Context, p Product, replaces string) err
 		return err
 	}
 	return tx.Commit()
+}
+
+// ProductAt is what the one of this place is known by. It keeps the number it had first.
+func (s *Store) ProductAt(ctx context.Context, p Product) (id string, err error) {
+	err = s.writer.QueryRowContext(ctx, `SELECT id FROM products WHERE thread_id=? AND place=?`, p.Thread, p.place()).Scan(&id)
+	return id, err
 }
 
 // WaitedCommit puts a commit on record that a conversation waits for. If what it made is
@@ -203,7 +211,7 @@ func (s *Store) products(ctx context.Context, fields, where string, args ...any)
 		var p Product
 		var files, at, changed string
 		if err = rows.Scan(&p.ID, &p.Thread, &p.Mission, &p.Session, &p.Message, &p.Kind, &p.Title, &p.Note, &p.Commit, &p.URL, &p.Path, &p.Node, &p.Repo, &files, &p.Count, &p.Added, &p.Removed,
-			&p.Asset, &p.Media, &p.State, &p.Known, &p.Version, &p.Reason, &p.Checked, &p.Unchecked, &at, &changed, &p.Result, &p.Before); err != nil {
+			&p.Asset, &p.Media, &p.State, &p.Known, &p.Version, &p.Reason, &p.Checked, &p.Unchecked, &at, &changed, &p.Result, &p.Before, &p.Unpushed); err != nil {
 			return nil, err
 		}
 		if err = json.Unmarshal([]byte(files), &p.Files); err != nil {

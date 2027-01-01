@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"slices"
+	"time"
 
 	"github.com/open-alex/alex/internal/domain"
 	"github.com/open-alex/alex/internal/feishu"
@@ -19,6 +20,8 @@ type deskRecords struct {
 	goals   map[domain.MissionID]store.DeskThread
 	latest  map[domain.MissionID]store.DeskThread
 	past    []ProgressItem
+	shared  map[domain.ThreadID]bool             // the front desk sits there, where one sentence has nothing to do with the next
+	working map[domain.ThreadID]domain.MissionID // what is being done there or waits to go on, and the goal it is for
 }
 
 func unfinished(t store.DeskThread) bool {
@@ -34,6 +37,16 @@ func readDeskRecords(ctx context.Context, h *Hub, p *Progress) (deskRecords, err
 		threads: map[domain.ThreadID]store.DeskThread{},
 		goals:   map[domain.MissionID]store.DeskThread{},
 		latest:  map[domain.MissionID]store.DeskThread{},
+		shared:  map[domain.ThreadID]bool{},
+		working: map[domain.ThreadID]domain.MissionID{},
+	}
+	for _, tid := range append(seats(ctx, h), readDesk(ctx, h).Thread) {
+		out.shared[tid] = true
+	}
+	for _, lane := range [][]ProgressItem{p.Waiting, p.Doing} {
+		for _, it := range lane {
+			out.working[it.Thread] = it.Mission
+		}
 	}
 	threads, err := h.store.DeskThreads(ctx)
 	if err != nil {
@@ -70,16 +83,68 @@ func readDeskRecords(ctx context.Context, h *Hub, p *Progress) (deskRecords, err
 // release update can arrive after the owner has started a different turn.
 // Date the work by the products, never by the time the receipt was read.
 func (d deskRecords) currentResult(r store.Result, tid domain.ThreadID) bool {
-	asked := d.threads[tid].Asked
-	if !asked.After(r.At) {
+	t := d.threads[tid]
+	if !t.Asked.After(r.At) {
 		return true
 	}
-	for _, p := range r.Products {
-		if p.Thread == tid && !asked.After(p.At) {
+	for _, p := range r.Products { // one that was brought up to date keeps the time it was first made
+		if p.Thread == tid && (!t.Asked.After(p.At) || t.Input != "" && p.Message == t.Input) {
 			return true
 		}
 	}
 	return false
+}
+
+// pickedFrom tells whether the last request there is what the owner picked when he was
+// shown this result: what is done since is the next step of it, and no other matter.
+func (d deskRecords) pickedFrom(r store.Result, tid domain.ThreadID) bool {
+	picked := d.threads[tid].Picked
+	return picked != "" && slices.ContainsFunc(r.Products, func(p store.Product) bool { return p.Thread == tid && p.Message == picked })
+}
+
+// isAt tells whether what a conversation is doing now is this result. One that it made for an
+// earlier request is not being made any more. Where it made nothing for it yet, it still will.
+func (d deskRecords) isAt(r store.Result, tid domain.ThreadID) bool {
+	return d.currentResult(r, tid) || d.pickedFrom(r, tid) ||
+		!slices.ContainsFunc(r.Products, func(p store.Product) bool { return p.Thread == tid })
+}
+
+// saidSince tells whether the owner has spoken there himself after that time.
+func (d deskRecords) saidSince(tid domain.ThreadID, at time.Time) bool {
+	return !d.shared[tid] && d.threads[tid].Said.After(at)
+}
+
+// seen tells of a result that was there to be looked at, and the owner has gone on talking in
+// that conversation since. A plain answer is not listed any longer then, and nor is this. What
+// is still to be delivered is no matter of looking at it.
+func (d deskRecords) seen(r store.Result, state string) bool {
+	switch state {
+	case "replied", delivered:
+	case unverified: // where nothing is ever released, no receipt will come
+		if slices.ContainsFunc(r.Products, func(p store.Product) bool {
+			return p.State != store.ProductReplaced && p.State != "dropped" && p.Commit != "" && !p.Untracked && (!p.Known || p.State != releaseLive)
+		}) {
+			return false
+		}
+	default:
+		return false
+	}
+	return !slices.ContainsFunc(r.Products, func(p store.Product) bool { return !d.saidSince(p.Thread, p.Changed) })
+}
+
+// putDown tells of a note that has nothing to ask or to remind him of now: the conversation is
+// at it, he has just answered there, or what it says is done he can look at or has passed.
+func (d deskRecords) putDown(n store.DeskRemainder) bool {
+	_, working := d.working[n.Thread]
+	switch n.Kind {
+	case "need_owner":
+		return working && d.saidSince(n.Thread, n.Last)
+	case "review":
+		return working || n.Made || d.saidSince(n.Thread, n.Last)
+	case "missing": // an answer is an answer, also where the executor did not say what is left
+		return working || n.Reply != ""
+	}
+	return working
 }
 
 func (d deskRecords) outcome(it ProgressItem, state string) (ProgressItem, string) {
@@ -144,12 +209,13 @@ func (d deskRecords) shelved(p *Progress, desk bool, taken func(domain.ThreadID)
 	return out
 }
 
-// others has the answers nobody but a schedule, another agent or Alex itself
-// asked for. They are no records of the owner's, but he sees them and can close them.
+// others has the conversations where nobody but a schedule, another agent or Alex itself
+// asked for something. They are no records of the owner's, but what a schedule or Alex
+// asked for him he sees and can close.
 func (d deskRecords) others(ctx context.Context, h *Hub, rows map[string]deskMatter) (map[domain.ThreadID]store.DeskThread, error) {
 	var ids []domain.ThreadID
 	for _, r := range rows {
-		if _, his := d.threads[r.Thread]; !his && r.Thread != "" && r.State == "replied" {
+		if _, his := d.threads[r.Thread]; !his && r.Thread != "" && r.State != resultDoing && r.State != resultOwner {
 			ids = append(ids, r.Thread)
 		}
 	}

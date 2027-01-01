@@ -165,26 +165,91 @@ test.describe("设备清单 · 滚动和旋转", () => {
   });
 });
 
-test("修改设备名和能力标签后刷新可见，不接受损坏的标签", async ({ page, request }) => {
+test("修改设备名后，在详情页编辑标签，写错的存不进去", async ({ page, request }) => {
   await page.goto("/nodes/" + (await nodes(request))[0].ID);
   await deviceMenu(page, "local", "名称和别名");
   await page.getByLabel("名称", { exact: true }).fill("ci-runner");
+  await page.getByRole("textbox", { name: "别名" }).fill("小黑");
   await button(page, "保存").click();
   await expect(page.getByRole("heading", { name: "ci-runner" })).toBeVisible();
-  const edit = page.getByRole("listitem").filter({ hasText: "标签" }).getByRole("button", { name: "编辑", exact: true });
-  await edit.click();
-  const field = page.getByRole("textbox", { name: "标签", exact: true });
-  await field.fill("arch=arm64,role=build");
-  await button(page, "保存标签").click();
-  await expect(page.getByText("role=build")).toBeVisible();
-  await page.reload();
-  await edit.click();
-  await expect(field).toHaveValue(/role=build/);
-  await field.fill("role=build,broken");
-  await expect(button(page, "保存标签")).toBeDisabled();
-  await button(page, "取消").click();
-  expect((await nodes(request))[0].Labels.arch).toBe("arm64");
+  const before = (await nodes(request))[0].Labels;
+  await button(page, "编辑标签").click();
+  const dialog = page.getByRole("dialog", { name: "编辑「ci-runner」的标签" });
+  await expect(dialog.locator('[data-label-row="alias"]').getByLabel("标签的值")).toHaveValue("小黑");
+  await expect(dialog.locator('[data-label-row="arch"]')).toHaveCount(0);
+  await button(dialog, "添加标签").click();
+  const name = dialog.getByLabel("标签名称").last(), value = dialog.getByLabel("标签的值").last();
+  await expect(name).toBeFocused();
+  await name.fill("arch");
+  await expect(dialog.getByText("这一项由设备上报，不能改")).toBeVisible();
+  await name.fill("别名");
+  await expect(dialog.getByText("这个名称已经有了")).toBeVisible();
+  await name.fill("role");
+  await button(dialog, "保存标签").click();
+  await expect(dialog.getByText("写上值")).toBeVisible();
+  expect((await nodes(request))[0].Labels).toEqual(before);
+  await value.fill("build");
+  await value.press("Enter");
+  await expect(dialog).toBeHidden();
+  await expect(page.locator("[data-node-labels]")).toContainText("role=build");
+  expect((await nodes(request))[0].Labels).toEqual({ ...before, role: "build" });
 });
+
+for (const width of [1440, 390]) {
+  const phone = width === 390;
+  test.describe("设备标签 · 域名入口 " + width, () => {
+    test.use({ entry: "domain", viewport: { width, height: 860 }, hasTouch: phone, isMobile: phone, colorScheme: "dark" });
+    test("在设备清单里就地加、改、删标签，刷新和重启后都在", async ({ page, request, site }) => {
+      await page.goto("/nodes");
+      let panel = await inspectDevice(page, "local");
+      const dialog = page.getByRole("dialog", { name: "编辑「local」的标签" });
+      const open = async () => {
+        await button(panel, "编辑标签").click();
+        await settledPanel(dialog);
+      };
+      const fill = async (name, value) => {
+        await button(dialog, "添加标签").click();
+        await dialog.getByLabel("标签名称").last().fill(name);
+        await dialog.getByLabel("标签的值").last().fill(value);
+      };
+      const save = async () => {
+        await button(dialog, "保存标签").click();
+        await expect(dialog).toBeHidden();
+      };
+      const reported = (await nodes(request))[0].Labels;
+      await capture(page, "labels-panel-" + width);
+      await open();
+      await fill("net", "corp");
+      await fill("role", "build");
+      await capture(page, "labels-dialog-" + width);
+      await save();
+      await expect(panel.locator("[data-node-labels]")).toContainText("net=corp");
+      await expect(panel).toBeVisible();
+
+      await open();
+      await dialog.locator('[data-label-row="net"]').getByLabel("标签的值").fill("home");
+      await button(dialog, "删除标签 role").click();
+      await button(dialog, "删除标签 display").click();
+      await save();
+      const { display: _, ...rest } = reported;
+      await expect(panel.locator("[data-node-labels]")).toContainText("net=home");
+      await expect(panel.locator("[data-node-labels]")).not.toContainText("role=build");
+      expect((await nodes(request))[0].Labels).toEqual({ ...rest, net: "home" });
+
+      await open();
+      await button(dialog, "删除标签 net").click();
+      await button(dialog, "取消").click();
+      await expect(dialog).toBeHidden();
+
+      await site.restart();
+      await expect.poll(async () => (await nodes(request))[0]?.Status).toBe("online");
+      await page.reload();
+      panel = await inspectDevice(page, "local");
+      await expect(panel.locator("[data-node-labels]")).toContainText("net=home");
+      expect((await nodes(request))[0].Labels).toEqual({ ...rest, net: "home" });
+    });
+  });
+}
 
 test("临时设备确认删除后从列表消失，旧链接给出返回入口", async ({ page, request }) => {
   const pair = await request.post("/api/v1/nodes/pair", { data: { name: "retired" } });
@@ -301,8 +366,8 @@ test("改变默认档位、切换执行器后总台跟随新选择", async ({ pa
   await expect(page.locator("[data-tier-trigger]")).toContainText("便宜快速");
   await expect((await openTiers(page)).getByRole("menuitemradio", { checked: true })).toContainText("便宜快速");
   await page.keyboard.press("Escape");
-  await page.locator("main textarea").fill("回归出站检查");
-  await page.locator("main textarea").press("Control+Enter");
+  await page.locator("main .composer-editor [role=textbox]").fill("回归出站检查");
+  await page.locator("main .composer-editor [role=textbox]").press("Control+Enter");
   await enter(page, "回归出站检查");
   await expect(page.getByText(/ack: 回归出站检查/)).toBeVisible();
 });

@@ -340,7 +340,7 @@ for (const width of [1440, 390])
       await expect(page).toHaveURL(at);
       await expect(asked(page)).toHaveCount(0, { timeout: 15_000 });
       await page.goto("/");
-      await expect(page.locator("main textarea:visible"), "没送到的那声继续不留在总台的框里").toHaveValue("");
+      await expect(page.locator("main .composer-editor [role=textbox]:visible"), "没送到的那声继续不留在总台的框里").toHaveValue("");
     });
   });
 

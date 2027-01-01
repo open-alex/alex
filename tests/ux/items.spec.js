@@ -1,4 +1,4 @@
-import { test, expect, capture } from "./fixture.js";
+import { test, expect, capture, pickFrom } from "./fixture.js";
 import { asks } from "./tools.js";
 import { back, group, inGroup, itemRow, openedItem, openItem } from "./items.js";
 
@@ -52,6 +52,83 @@ for (const width of [1440, 390])
       await expect(page.getByText("没找到这件事")).toBeVisible();
       await button(page, "看全部").click();
       await expect(page).toHaveURL("/missions?view=all");
+    });
+
+    test(width + "px 按上线情况筛得出来；每天都做的同名几条收成一行，点开一条不少（约定的数据）", async ({ page }) => {
+      const since = (n) => new Date(Date.now() - n * 3600e3).toISOString();
+      const talk = (id, title, more) => ({ thread_id: "thr_" + id, title, phase: "done", detail: "已回复", since: since(1), unassigned: true, ...more });
+      await page.route("**/api/v1/progress", async (route) => route.fulfill({ json: { ...await (await route.fetch()).json(),
+        doing: [talk("queued", "改好了的登录页", { phase: "running", live: "queued" })],
+        done: [talk("live", "! 上线了的**首页**", { live: "live", live_at: since(2) }), talk("talk", "只是回复过的"), ...[1, 2, 3].map((n) => talk("day" + n, "每日巡检", { since: since(24 * n) })), ...[1, 2].map((n) => talk("two" + n, "对账", { since: since(24 * n) }))],
+      } }));
+      await page.goto("/missions");
+      const filter = async (name) => {
+        await page.locator("main").getByRole("button", { name: /^筛选/ }).click();
+        await pickFrom(page, "按上线情况筛选", name);
+        // 下拉框收完了，Esc 才轮到筛选；筛选收完了，再点才是打开。
+        await expect(page.getByRole("option")).toHaveCount(0);
+        await page.keyboard.press("Escape");
+        await expect(page.getByRole("combobox", { name: "按上线情况筛选", exact: true })).toHaveCount(0);
+      };
+      for (const [name, title] of [["已上线", "上线了的首页"], ["排队上线", "改好了的登录页"]]) {
+        await filter(name);
+        await expect(itemRow(page)).toHaveCount(1);
+        await expect(itemRow(page), "回复里的记号不留在清单上").toContainText(title);
+        await expect(itemRow(page)).not.toContainText(/[*!]/);
+      }
+      await page.reload();
+      await expect(itemRow(page), "刷新以后还是这样筛").toContainText("改好了的登录页");
+      await filter("不限");
+      await page.goto("/missions?view=done");
+      const daily = itemRow(page, "每日巡检"), same = page.getByRole("button", { name: "《每日巡检》同名 3 条" });
+      await expect(daily).toHaveCount(1);
+      await expect(itemRow(page, "对账"), "两条看得清，不收").toHaveCount(2);
+      await expect(page.locator("[data-same]")).toHaveCount(1);
+      await capture(page, "same-" + width);
+      await same.click();
+      await expect(daily).toHaveCount(3);
+      await daily.nth(2).getByRole("button").click();
+      await expect(page).toHaveURL(/missions\/thr_day3/);
+      await page.reload();
+      if (width > 768) await expect(daily, "开着的那条在里面，收不起来").toHaveCount(3);
+      await expect(openedItem(page)).toHaveAttribute("data-item-page", "thr_day3");
+    });
+
+    test(width + "px 数据还没到就能打字，到了以后字还在、光标也没跑", async ({ page, request }) => {
+      await goal(request, "整理值班手册");
+      await goal(request, "对好一月账单");
+      const held = new Promise((go) => (page.held = go));
+      await page.route(/\/api\/v1\/(progress|results|missions)(\?|$)/, async (route) => { await held; await route.fallback(); });
+      await page.goto("/missions?view=all");
+      const search = page.getByRole("searchbox", { name: "搜标题、编号、成果或原话" });
+      await search.click();
+      await page.keyboard.type("值班");
+      page.held();
+      await expect(itemRow(page)).toHaveCount(1);
+      await expect(search).toBeFocused();
+      await page.keyboard.type("手册");
+      await expect(search).toHaveValue("值班手册");
+      await expect(itemRow(page)).toContainText("整理值班手册");
+
+      // 找不到时页面也不换样子：还在同一个框里接着打，筛选开着就一直开着。
+      await page.keyboard.type("第九版");
+      await expect(page.getByText("没有匹配的事项")).toBeVisible();
+      await expect(search).toBeFocused();
+      await page.keyboard.type("附录");
+      await expect(search).toHaveValue("值班手册第九版附录");
+      await capture(page, "none-found-" + width);
+    });
+
+    test(width + "px 数据还没到就点开筛选，到了以后还开着，哪怕一件都没有", async ({ page }) => {
+      const held = new Promise((go) => (page.held = go));
+      await page.route(/\/api\/v1\/(progress|results|missions)(\?|$)/, async (route) => { await held; await route.fallback(); });
+      await page.goto("/missions");
+      await page.locator("main").getByRole("button", { name: /^筛选/ }).click();
+      const ship = page.getByRole("combobox", { name: "按上线情况筛选", exact: true });
+      await expect(ship).toBeVisible();
+      page.held();
+      await expect(page.getByText("还没有事项")).toBeVisible();
+      await expect(ship).toBeVisible();
     });
 
     test(width + "px 在对话里定下的目标做出了东西，做着和结束以后都只有一行，成果的旧地址也打开它", async ({ page, request }) => {

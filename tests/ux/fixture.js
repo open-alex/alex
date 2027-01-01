@@ -1,4 +1,4 @@
-import { test as base, expect } from "@playwright/test";
+import { test as base, expect as plain } from "@playwright/test";
 import { execFileSync, spawn } from "node:child_process";
 import { createHash, randomUUID } from "node:crypto";
 import { chmod, mkdir, mkdtemp, readFile, rm, writeFile, realpath } from "node:fs/promises";
@@ -10,7 +10,20 @@ import { once } from "node:events";
 import { DatabaseSync } from "node:sqlite";
 import { devices, seed, tokenOf } from "./seed.js";
 
-export { expect };
+/** The box to write in draws Markdown, so it is no form control. Its value is the text as it was written and will be sent. */
+export const expect = plain.extend({
+  async toHaveValue(locator, want, { timeout = this.timeout } = {}) {
+    const own = String(locator).includes("[role=textbox]");
+    const is = own ? plain.poll(() => locator.evaluate((el) => el.value), { timeout }) : plain(locator);
+    const how = own ? (want instanceof RegExp ? "toMatch" : "toBe") : "toHaveValue";
+    try {
+      await (this.isNot ? is.not : is)[how](want, ...(own ? [] : [{ timeout }]));
+      return { pass: !this.isNot, message: () => `${locator} has this value` };
+    } catch (e) {
+      return { pass: this.isNot, message: () => `${locator}\n${e.message}` };
+    }
+  },
+});
 
 async function stop(child) {
   if (!child || child.exitCode !== null || child.signalCode !== null) return;
@@ -312,7 +325,7 @@ export async function visit(page, name) {
     if (name === "对话") {
       await bar(page).getByRole("button", exact).click();
       await page.getByRole("dialog", exact).getByRole("button", { name: "新建对话", exact: true }).click();
-      const box = page.locator("main textarea:visible");
+      const box = page.locator("main .composer-editor [role=textbox]:visible");
       await expect(box).toBeFocused();
       await box.evaluate((el) => el.blur()); // 收起键盘，底栏才回来
       // 键盘收放时底栏会短暂隐藏，链接仍在页面里。按归属判断，别把隐藏误认成收进了「更多」。

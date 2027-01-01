@@ -15,7 +15,7 @@ async function ask(page, request, text) {
   const tier = await request.put("/api/v1/tiers/workhorse", { data: { candidates: [{ harness: "cc" }], is_default: true } });
   expect(tier.ok()).toBeTruthy();
   await page.goto("/c");
-  await page.locator("main textarea:visible").fill(text);
+  await page.locator("main .composer-editor [role=textbox]:visible").fill(text);
   await page.getByRole("button", { name: "发送消息", exact: true }).click();
   await expect(page).toHaveURL(/\/c\/[^/]+$/);
   return page.url().split("/").at(-1);
@@ -62,7 +62,7 @@ function followups(entry, width) {
     const thread = await ask(page, request, "打个标记 touch " + file);
     const card = page.locator("[data-approval-card]");
     await expect(card).toContainText("touch " + file);
-    await page.locator("main textarea:visible").fill("说明文件不用动，那段改回去");
+    await page.locator("main .composer-editor [role=textbox]:visible").fill("说明文件不用动，那段改回去");
     await page.getByRole("button", { name: "发送消息", exact: true }).click();
     const waiting = waits(page);
     await expect(waiting).toContainText("说明文件不用动，那段改回去");

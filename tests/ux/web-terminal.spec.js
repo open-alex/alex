@@ -60,7 +60,7 @@ const type = async (page, text) => {
   await page.locator("[data-web-terminal=live] .xterm-screen").click();
   await page.keyboard.type(text + "\n");
 };
-const draft = (page) => page.locator("main textarea.companion-composer-input:visible, main .dock-in textarea:visible").first();
+const draft = (page) => page.locator("main .composer-editor [role=textbox]:visible").first();
 
 for (const width of [390, 1440]) {
   test(width + "px 在网页里接管，说几句再退出，自动交还，Alex 知道终端里说过什么", async ({ page, request }) => {

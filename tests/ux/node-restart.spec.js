@@ -36,7 +36,7 @@ test.describe("从设备页重启节点", () => {
         await expect.poll(async () => (await seen()).Status, { message: "设备连上" }).toBe("online");
         const thread = async (id) => (await request.get("/api/v1/threads/" + id)).json();
         await page.goto("/c");
-        await page.locator("main textarea:visible").fill("跑完基准测试 [FAKE:CUT]");
+        await page.locator("main .composer-editor [role=textbox]:visible").fill("跑完基准测试 [FAKE:CUT]");
         await page.getByRole("button", { name: "发送消息", exact: true }).click();
         await expect(page).toHaveURL(/\/c\/thr_/);
         const bench = new URL(page.url()).pathname.split("/").at(-1);

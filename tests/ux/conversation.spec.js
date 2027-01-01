@@ -5,10 +5,10 @@ import { join } from "node:path";
 import { captureProof, example } from "./demo-device.js";
 import { test, expect, capture, searchBox, settledPanel } from "./fixture.js";
 import { letGo, models, more, runBy, changes, info } from "./home.js";
-import { showAll, act, arrange, openTree, seek, talk, tree, tools } from "./sidebar.js";
+import { showAll, act, arrange, openTree, seek, talk, tree, tools, still } from "./sidebar.js";
 
 const button = (p, name) => p.getByRole("button", { name, exact: true });
-const draft = (p) => p.locator("main textarea:visible");
+const draft = (p) => p.locator("main .composer-editor [role=textbox]:visible");
 const file = { name: "notes.txt", mimeType: "text/plain", buffer: Buffer.from("release 42") };
 const picture = {
   name: "photo.png",
@@ -128,6 +128,7 @@ test("输入框展开收起、权限切回、模型覆盖、工程详情与用�
   const side = await info(page);
   await expect(side.getByRole("group", { name: "在哪做" })).toContainText("fake-fast");
   await side.getByRole("button", { name: /^上下文/ }).click();
+  await still(page); // 还在展开时，里面的链接跟着往下走，点不准
   await side.getByRole("link", { name: "查看用量" }).click();
   await expect(page).toHaveURL("/health?view=use");
 });
@@ -284,7 +285,7 @@ example("一整段没有换行的长话，折起来也露出开头和结尾", as
   const answer = page.locator("[data-turn-answer]");
   await expect(answer).toContainText("昨天部署后，");
   await expect(answer).toContainText("线上缓存保持原样。"); // 收到完整回答，页面会跟到它的末尾
-  await expect(draft(page)).toHaveAttribute("placeholder", `接着说《${title}》`);
+  await expect(draft(page)).toHaveAttribute("aria-placeholder", `接着说《${title}》`);
   // Hovering the off-screen question scrolls it into view before the wheel
   // event can arrive. Start inside the visible pane, as a reader would.
   const latest = button(page, "滚动到最新消息");
@@ -343,7 +344,7 @@ test("终端接管后禁止继续发消息，强制新会话后恢复", async ({
   await ask.getByRole("button", { name: "转到自己的终端" }).click();
   await expect(draft(page)).toBeDisabled();
   await expect(page.getByText("这条对话转到终端里继续了")).toBeVisible();
-  await expect(draft(page)).toHaveAttribute("placeholder", "先点「交还给 Alex」，再在这里说");
+  await expect(draft(page)).toHaveAttribute("aria-placeholder", "先点「交还给 Alex」，再在这里说");
   await button(page, "强制开启新会话").click();
   await chat(page, "恢复网页操作");
   expect(await session()).not.toBe(before);
@@ -449,7 +450,7 @@ for (const action of ["应用到原目录", "丢掉"]) {
       await expect(page).toHaveURL("/c/" + parallel.thread_id);
       await expect(page.getByText("ack: 并行任务")).toBeVisible();
       await expect(page.locator("[data-turn-answer]")).toHaveCount(1);
-      await expect((await info(page)).getByRole("group", { name: "改动" })).toContainText("在副本里改");
+      await expect((await info(page)).getByRole("group", { name: "改动" })).toContainText("在副本里改", { timeout: 20_000 });
       const worktree = git("worktree", "list", "--porcelain")
         .split("\n")
         .filter((line) => line.startsWith("worktree "))[1]

@@ -66,7 +66,7 @@ async function asked(request, text, ...rest) {
 
 async function ask(page, text = "把导出功能发出去", question) {
   await page.goto("/");
-  await page.locator("main textarea:visible").fill(asksHim(text, question));
+  await page.locator("main .composer-editor [role=textbox]:visible").fill(asksHim(text, question));
   await page.keyboard.press(page.viewportSize().width < 768 ? "ControlOrMeta+Enter" : "Enter");
   await settled(page);
   await expect(card(page)).toBeVisible();
@@ -129,10 +129,10 @@ for (const [width, theme] of [[1440, "light"], [1066, "dark"], [390, "light"], [
       await expect.poll(async () => (await over(page).boundingBox()).y < (await said.boundingBox()).y, { message: "先是怎么定的，再是那一句" }).toBe(true);
       await expect(page.locator("[data-answer], [data-line]").filter({ hasText: "他点的是「等做全」，后果是：晚三天，一次发完" }).last()).toBeVisible();
 
-      await page.locator("main textarea:visible").fill(asksHim("再看看别的", "要不要连导入一起做？"));
+      await page.locator("main .composer-editor [role=textbox]:visible").fill(asksHim("再看看别的", "要不要连导入一起做？"));
       await page.keyboard.press(width < 768 ? "ControlOrMeta+Enter" : "Enter");
       await expect(card(page)).toContainText("要不要连导入一起做？");
-      await page.locator("main textarea:visible").fill("导入先不做，把文档补上");
+      await page.locator("main .composer-editor [role=textbox]:visible").fill("导入先不做，把文档补上");
       await page.keyboard.press(width < 768 ? "ControlOrMeta+Enter" : "Enter");
       await expect(card(page)).toHaveCount(0);
       await expect(over(page).last()).toContainText("你在对话里答了");

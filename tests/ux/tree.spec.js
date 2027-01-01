@@ -25,6 +25,24 @@ async function start(page, how) {
   return kept;
 }
 
+test.describe("域名入口", () => {
+  test.use({ entry: "domain" });
+
+  test("Agent 替别的对话开的那些失败了，不数进左栏的「没做完」；他进去说过话的照数", async ({ page }) => {
+    const failed = (id, title, more) => thread(id, title, "codex", "家里", 0, "08:00", { Status: "failed", begun_by: "other", ...more });
+    await start(page, { rows: [...threads, failed("probe", "只读核查"), failed("taken", "部署第二步", { last_owner_at: NOW })] });
+    const only = (await tools(page)).getByRole("combobox", { name: "只看", exact: true });
+    await only.click();
+    await expect(page.getByRole("option", { name: /^没做完/ })).toHaveText(/没做完\s*1$/);
+    await page.getByRole("option", { name: /^没做完/ }).click();
+    await page.keyboard.press("Escape");
+    await expect(node(page, "thr_taken")).toBeVisible();
+    await expect(node(page, "thr_probe")).toHaveCount(0);
+    await arrange(page, "不限");
+    await expect(node(page, "thr_probe"), "在全部里还找得到").toBeVisible();
+  });
+});
+
 for (const theme of ["light", "dark"])
   test.describe("域名入口 " + theme, () => {
     test.use({ entry: "domain", colorScheme: theme });
@@ -260,7 +278,7 @@ for (const judges of [false, true])
         return (await (await request.get("/api/v1/threads/" + th.ID)).json()).messages.length;
       };
       const say = async (words) => {
-        await page.locator("main textarea").fill(words);
+        await page.locator("main .composer-editor [role=textbox]").fill(words);
         await page.locator("main").getByRole("button", { name: "发送", exact: true }).click();
       };
       const waters = ["量一下阳台", "家里"], asks = ["问一下明早的天气", "没归项目"]; // 项目里先有一条，树上才有它；最后说的是另一条
@@ -278,11 +296,11 @@ for (const judges of [false, true])
       await project(page, "家里").hover();
       await page.getByRole("button", { name: "在「家里」里新建对话" }).click();
       await expect(page).toHaveURL(site.url + "/c");
-      await expect(page.locator("main textarea")).toBeFocused();
+      await expect(page.locator("main .composer-editor [role=textbox]")).toBeFocused();
       await expect(page.locator(".composer [data-workdir-trigger]")).toContainText("家里 · balcony");
       await capture(page, "begin");
 
-      await page.locator("main textarea").fill("把阳台的灯换成感应的");
+      await page.locator("main .composer-editor [role=textbox]").fill("把阳台的灯换成感应的");
       await page.keyboard.press("Enter");
       await expect(page).toHaveURL(/\/c\/thr_/);
       await expect.poll(threads).toEqual([["把阳台的灯换成感应的", "家里"], waters, asks].sort());
@@ -309,7 +327,7 @@ test.describe("手机", () => {
     await expect(page).toHaveURL(/\/c$/);
     await expect(page.locator(".rsheet")).toHaveCount(0);
     await expect(page.locator("[data-chosen=proj]")).toContainText("家里 · balcony");
-    await page.locator("main textarea:visible").blur(); // 正要写的时候，底栏收着
+    await page.locator("main .composer-editor [role=textbox]:visible").blur(); // 正要写的时候，底栏收着
     await openTree(page);
     await expect(group, "点的是加号，那一组不跟着收放").toHaveAttribute("aria-expanded", was);
   });

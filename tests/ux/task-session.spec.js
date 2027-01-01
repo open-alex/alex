@@ -44,7 +44,7 @@ test("从对话和事项页回看两次真实执行，原会话、工具和草�
   expect(works).toHaveLength(2);
   const from = "/c/" + mailbox.at(-1).thread_id;
   const draft = "先跟交付同学确认版本";
-  const compose = page.locator("main textarea:visible").first();
+  const compose = page.locator("main .composer-editor [role=textbox]:visible").first();
   for (const [i, width] of [1440, 390].entries()) {
     const work = works[i], task = tasks[i];
     expect(work.advance.task_id).toBe(task.ID);

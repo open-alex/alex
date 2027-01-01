@@ -106,6 +106,8 @@ func directoryError(err error) error {
 		return say.Errorf("目录不存在，请检查所选设备和路径")
 	case errors.Is(err, os.ErrPermission):
 		return say.Errorf("设备没有权限读取该目录")
+	case errors.Is(err, os.ErrDeadlineExceeded):
+		return say.Errorf("这台设备的系统一直没有放行这个目录。macOS 会在它的屏幕上弹窗询问，允许后再试")
 	case errors.Is(err, context.DeadlineExceeded):
 		return say.Errorf("目录太大，没来得及读完，请选小一点的目录")
 	default:
@@ -167,7 +169,7 @@ func browseProjectDir(ctx context.Context, nodeDir string, q protocol.ProjectDir
 	}
 	// Resolve relative to a rooted handle so a renamed symlink cannot
 	// redirect the listing outside the allowed tree between check and open.
-	base, err := os.OpenRoot(root)
+	base, err := openRoot(root)
 	if err != nil {
 		return out, directoryError(err)
 	}
@@ -271,7 +273,13 @@ func (d *Daemon) projectDir(ctx context.Context, q protocol.ProjectDirRequest) (
 		}
 		q.InspectOnly = true
 	}
-	res, err := browseProjectDir(ctx, d.cfg.NodeDir, q)
+	// Less than serveProjectDir gives, so that it is said why there is nothing to see.
+	res, err := inTime(ctx, min(folderPatience, 4*time.Second), func() (protocol.ProjectDirResult, error) {
+		return browseProjectDir(ctx, d.cfg.NodeDir, q)
+	})
+	if errors.Is(err, os.ErrDeadlineExceeded) {
+		err = directoryError(err)
+	}
 	res.Made = made
 	return res, err
 }

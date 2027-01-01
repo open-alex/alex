@@ -1,5 +1,5 @@
 import { body, forget, more, note } from "./knowledge.js";
-import { test, expect, capture, inMenu, visit, settingsSection, chooseSetting, searchBox } from "./fixture.js";
+import { test, expect, capture, inMenu, visit, settingsSection, chooseSetting, openSearch } from "./fixture.js";
 
 const settingsURL = "/api/v1/settings";
 const button = (p, name) => p.getByRole("button", { name, exact: true });
@@ -65,8 +65,7 @@ test.describe("域名入口", () => {
 
 test("手机更多、命令面板和深链接均可打开设置", async ({ page }) => {
   await page.goto("/");
-  await page.keyboard.press("Control+k");
-  await searchBox(page).fill("设置");
+  await (await openSearch(page)).fill("设置");
   await page.keyboard.press("Enter");
   await expect(page).toHaveURL("/settings");
   await page.setViewportSize({ width: 390, height: 844 });
@@ -193,7 +192,7 @@ test("从聊天询问身份，助手知道为什么没有档案，打开「对�
 }) => {
   async function ask() {
     await page.goto("/c");
-    await page.locator("main textarea").fill("我是谁？[FAKE:NOTE]");
+    await page.locator("main .composer-editor [role=textbox]").fill("我是谁？[FAKE:NOTE]");
     await button(page, "发送消息").click();
   }
   await ask();
@@ -221,7 +220,7 @@ test.describe("从域名进来", () => {
   test.use({ entry: "domain" });
   const heard = async (page, words) => {
     await page.goto("/c");
-    await page.locator("main textarea").fill("我是谁？[FAKE:NOTE]");
+    await page.locator("main .composer-editor [role=textbox]").fill("我是谁？[FAKE:NOTE]");
     await button(page, "发送消息").click();
     await expect(page.getByText(words)).toBeVisible();
   };
@@ -352,13 +351,14 @@ test.describe("设置分类入口", () => {
   test("在设置里排菜单：挪一格、收进更多、恢复默认，左栏当场跟着变，刷新还在", async ({ page }) => {
     await page.goto("/settings?section=menu");
     const rail = page.locator('.hm-nav-list[data-l="top"] a'), order = () => rail.evaluateAll((all) => all.map((a) => a.textContent.trim().replace(/\d+$/, "")));
+    await expect(rail).toHaveCount(5);
     const usual = await order();
     await button(page, usual[2] + " 上移").click();
     await expect.poll(order).toEqual([usual[0], usual[2], usual[1], ...usual.slice(3)]);
     await page.getByRole("switch", { name: usual[1] + " 留在菜单里" }).click();
     await expect.poll(order).not.toContain(usual[1]);
     await page.reload();
-    await expect.poll(order).not.toContain(usual[1]);
+    await expect.poll(order).toEqual([usual[0], ...usual.slice(2)]);
     await expect(page.getByRole("region", { name: "收进更多" })).toContainText(usual[1]);
     await button(page, "恢复默认").click();
     await expect.poll(order).toEqual(usual);

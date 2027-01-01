@@ -2,7 +2,7 @@ import { test, expect, capture } from "./fixture.js";
 import { openBar } from "./home.js";
 
 async function send(page, prompt) {
-  const input = page.locator("textarea:visible");
+  const input = page.locator(".composer-editor [role=textbox]:visible");
   await input.fill(prompt);
   await page.getByRole("button", { name: "发送消息" }).click();
   await expect(page).toHaveURL(/\/c\/[^/]+$/);
@@ -11,7 +11,7 @@ async function send(page, prompt) {
 
 test.beforeEach(async ({ page }) => {
   await page.goto("/c");
-  await expect(page.getByPlaceholder(/描述任务/)).toBeEnabled();
+  await expect(page.locator("main .composer-editor [role=textbox]:visible")).toBeEnabled();
 });
 
 test("发送、追问、刷新后同一对话两轮回复各保留一次", async ({ page }) => {
@@ -205,6 +205,24 @@ for (const [entry, width] of [["local", 1440], ["domain", 390]]) test.describe(e
   });
 });
 
+test("总台上失败卡已经在请他去登录的，顶上不再说一遍；先放着以后照样提醒", async ({ page }) => {
+  await send(page, "整理手册 [FAKE:FAIL:auth_invalid:0:Not logged in]");
+  await expect(page.locator("[data-stopped]")).toContainText("再接着做");
+  // 那台设备也报了同一个程序没登录。
+  await page.route(/\/api\/v1\/nodes$/, async (route) => {
+    const res = await route.fetch(), body = await res.json();
+    for (const n of body.nodes) for (const h of n.Harnesses ?? []) if (h.Harness === "fake") h.Status = "needs_auth";
+    await route.fulfill({ response: res, json: body });
+  });
+  await page.goto("/");
+  const card = page.locator("[data-timeline] [data-stopped]").last(), notice = page.locator("[data-trouble]");
+  await expect(card.getByRole("button", { name: "去登录" })).toBeVisible();
+  await expect(notice).toHaveCount(0);
+  await capture(page, "asked-once");
+  await card.getByRole("button", { name: "先放着" }).click();
+  await expect(notice).toContainText("还没有登录");
+});
+
 test("没见过的报错原样写出来，不用点开", async ({ page }) => {
   await send(page, "查询状态 [FAKE:FAIL:protocol_error:0:unexpected frame (code 77)]");
   await expect(page.locator("[data-stopped]")).toContainText(/没做完：执行器报了错\s*说「继续」。/);
@@ -221,7 +239,7 @@ for (const width of [1440, 1066, 390]) {
     const notice = page.locator("[data-stopped]");
     await expect(notice).toContainText(/没做完：额度用完了\s*等额度恢复后说「继续」，或者换个模型。/);
     await capture(page, "quota-" + width);
-    const input = page.locator("textarea:visible");
+    const input = page.locator(".composer-editor [role=textbox]:visible");
     await input.fill("再短一点");
     await notice.getByRole("button", { name: "放回输入框" }).click();
     await expect(input).toHaveValue("再短一点\n" + words);

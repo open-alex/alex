@@ -11,7 +11,7 @@ for (const width of [1440, 390]) {
       expect(first.ok(), await first.text()).toBeTruthy();
       const { thread_id } = await first.json();
       const send = async (text) => {
-        await page.locator("textarea:visible").fill(text);
+        await page.locator(".composer-editor [role=textbox]:visible").fill(text);
         await page.getByRole("button", { name: "发送消息", exact: true }).click();
       };
       const open = (state) => openItem(page, "核对文档", { state });

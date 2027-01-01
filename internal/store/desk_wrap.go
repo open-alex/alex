@@ -17,9 +17,10 @@ type DeskRemainder struct {
 	ID, Kind, Title, Turn, Version, Source, Verdict string
 	Thread                                          domain.ThreadID
 	Input, Reply                                    domain.MessageID
-	At                                              time.Time
+	At, Last                                        time.Time // when it was first put down, and its latest wording
 	History                                         []DeskVersion
 	Reviewed                                        bool
+	Made                                            bool // the turn of the latest wording made something that he can look at
 }
 
 type DeskVersion struct {
@@ -54,6 +55,8 @@ func (s *Store) IssueDeskRefs(ctx context.Context, tid domain.ThreadID, turn str
 	}
 	return tx.Commit()
 }
+
+const doneMark = "! "
 
 const rootOf = `coalesce(g.root,d.id)`
 
@@ -94,6 +97,10 @@ func (s *Store) RecordWrap(ctx context.Context, tid domain.ThreadID, turn Spoken
 				return err
 			}
 		}
+		// The mark for done also counts where a space got before it, or on a note that had no number yet.
+		if said, done := strings.CutPrefix(item.Title, doneMark); done && item.Kind == "pending" && strings.TrimSpace(said) != "" {
+			item.Kind, item.Title = "review", strings.TrimSpace(said)
+		}
 		id := "rem_" + domain.ComputeHash(turn.Command, item.Title)[:26]
 		res, err := tx.ExecContext(ctx, `INSERT OR IGNORE INTO desk_remainders(id,thread_id,input,turn,kind,title,created_at)
  VALUES(?,?,`+wrapInput+`,?,?,?,?)`, id, tid, turn.Message, tid, turn.Command, item.Kind, item.Title, nowRFC3339())
@@ -124,12 +131,13 @@ func (s *Store) MissingWrap(ctx context.Context, tid domain.ThreadID, turn Spoke
 // unaccounted for where its sentence was recalled, or moved or handed to another conversation.
 func (s *Store) DeskRemainders(ctx context.Context, tid domain.ThreadID) ([]DeskRemainder, error) {
 	rows, err := s.reader.QueryContext(ctx, `SELECT d.id,d.thread_id,d.input,d.turn,d.kind,d.title,d.created_at,t.title,
- `+rootOf+`,coalesce(g.reviewed,0)>=?2,coalesce(a.id,''),coalesce(v.choice,'')
+ `+rootOf+`,coalesce(g.reviewed,0)>=?2,coalesce(a.id,''),coalesce(v.choice,''),
+ d.input<>'' AND EXISTS(SELECT 1 FROM products p WHERE p.message_id=d.input)
  FROM desk_remainders d JOIN threads t ON d.thread_id=t.id LEFT JOIN desk_groups g ON g.item=d.id
  LEFT JOIN instructions i ON i.id=d.turn
  LEFT JOIN messages a ON a.id=json_extract(i.item,'$.reply_message_id') AND a.thread_id=t.id AND a.recalled=0 AND a.replaced_by=''
  LEFT JOIN desk_verdicts v ON v.input=d.input AND v.reply=a.id
- WHERE d.closed='' AND t.archived_at='' AND (?1='' OR d.thread_id=?1) AND `+hisOwn+`
+ WHERE d.closed='' AND t.archived_at='' AND (?1='' OR d.thread_id=?1) AND `+hisOwn+` AND NOT `+onlyPart+`
  AND (d.kind<>'missing' OR NOT EXISTS(SELECT 1 FROM products p WHERE p.message_id=d.input AND d.input<>'')
  AND NOT EXISTS(SELECT 1 FROM messages x WHERE x.id=d.input AND (x.recalled=1 OR `+movedAway+` OR `+passedOn+`))) ORDER BY d.rowid`, tid, comparedNow)
 	if err != nil {
@@ -141,10 +149,11 @@ func (s *Store) DeskRemainders(ctx context.Context, tid domain.ThreadID) ([]Desk
 	for rows.Next() {
 		var d DeskRemainder
 		var at string
-		if err = rows.Scan(&d.Version, &d.Thread, &d.Input, &d.Turn, &d.Kind, &d.Title, &at, &d.Source, &d.ID, &d.Reviewed, &d.Reply, &d.Verdict); err != nil {
+		if err = rows.Scan(&d.Version, &d.Thread, &d.Input, &d.Turn, &d.Kind, &d.Title, &at, &d.Source, &d.ID, &d.Reviewed, &d.Reply, &d.Verdict, &d.Made); err != nil {
 			return nil, err
 		}
 		d.At = parseTime(at)
+		d.Last = d.At
 		if k, ok := positions[d.ID]; ok {
 			old := items[k]
 			d.At = old.At

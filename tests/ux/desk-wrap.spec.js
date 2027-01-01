@@ -37,11 +37,10 @@ for (const width of [1440, 390]) {
     await openBar(page);
     const row = (title) => here(page, title), stuck = inPanel(page, "stuck");
     await expect(inPanel(page, "you").locator("[data-item]")).toHaveText([/补充收货地址/]);
-    await button(stuck, "另外 1 件").click();
-    await expect(stuck.locator("[data-item]")).toHaveCount(4);
+    await expect(stuck.locator("[data-item]")).toHaveCount(3);
     for (const title of ["核对报价单的税率", "复核运费", "核对币种"]) await expect(row(title), "说了两遍的只列一件").toHaveCount(1);
-    await expect(row("整理清单")).toContainText("回复里没有交代");
-    await expect(panel(page)).not.toContainText("纯问答");
+    // 答完了只是没写收尾登记，不是没做完，和纯问答一样列在完成里。
+    for (const title of ["整理清单", "纯问答"]) await expect(panel(page)).not.toContainText(title);
     await expect(panel(page).getByRole("link", { name: "还有 1 件在等条件或没开始" })).toBeVisible();
     const state = await (await request.get("/api/v1/progress")).json();
     expect(state.conditions.filter(w => w.state === "waiting" && w.id)).toHaveLength(1);
@@ -51,11 +50,12 @@ for (const width of [1440, 390]) {
     const sent = page.waitForRequest(r => r.url().endsWith("/chat/send") && r.method() === "POST");
     await button(await unfoldHere(page, "核对报价单的税率"), "继续").click();
     expect((await sent).postDataJSON()).toMatchObject({ thread_id: first, prompt: "继续处理「核对报价单的税率」" });
-    for (const [title, action] of [["复核运费", "完成"], ["核对币种", "放下"], ["补充收货地址", "完成"], ["整理清单", "放下"], ["核对报价单的税率", "完成"]]) {
+    for (const [title, action] of [["复核运费", "完成"], ["核对币种", "放下"], ["补充收货地址", "完成"], ["核对报价单的税率", "完成"]]) {
       await button(await unfoldHere(page, title), action).click();
       await expect(row(title)).toHaveCount(0);
     }
     await nothing(page);
+    await openItem(page, "整理清单", { view: "done", state: "done" });
     await openItem(page, "核对回执", { view: "going", state: "wait" });
     await more(page, "放下");
     await expect(page.locator("[data-item-page][data-state=off]")).toBeVisible();

@@ -67,9 +67,11 @@ var doors = map[string]door{
 	"POST /api/v1/projects/merge":                {who: ownerSettingsPage, say: say.Later("项目只有本人能合并，请在网页的左栏或项目页里合并")},
 	"POST /api/v1/projects/filing":               {who: onlyTheOwner, say: filingIsHis},
 	"POST /api/v1/projects/map":                  {who: onlyTheOwner},
+	"POST /api/v1/projects/map/change":           {who: ownerSettingsPage, say: say.Later("设备上的仓库只有本人能删改，请在网页的仓库页里操作")},
 	"POST /api/v1/projects/repositories":         {who: onlyTheOwner},
 	"POST /api/v1/projects/browse":               {who: onlyTheOwner},
 	"PUT /api/v1/projects/policy":                {who: onlyTheOwner},
+	"PUT /api/v1/projects/hand-in":               {who: theOwnersHand},
 	"PUT /api/v1/projects/spares":                {who: onlyTheOwner},
 	"PUT /api/v1/settings/daily":                 {who: onlyTheOwner},
 	"PUT /api/v1/desk":                           {who: ownerSettingsPage, say: settingsAreHis},
@@ -336,7 +338,9 @@ func thingIn(pattern, path string) thing {
 }
 
 // Handler takes every request to the Hub.
-func (h *Hub) Handler() http.Handler { return squeezed(h.securityMiddleware(h.bus.stamped(routes(h)))) }
+func (h *Hub) Handler() http.Handler {
+	return squeezed(securityMiddleware(h, h.bus.stamped(routes(h))))
+}
 
 // atTheDoor refuses a request that whoever sends it may not make.
 func atTheDoor(h *Hub, w http.ResponseWriter, r *http.Request) bool {

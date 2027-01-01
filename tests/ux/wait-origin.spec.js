@@ -2,7 +2,7 @@ import { checkCardWidth } from "./card-width.js";
 import { writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { test, expect, capture } from "./fixture.js";
-import { inGroup, nextStep, noteOf, openedItem } from "./items.js";
+import { back, inGroup, nextStep, noteOf, openedItem, view } from "./items.js";
 
 // The actual user message and the executor's tool arguments are deliberately different.
 const original = "等依赖升级那条做完，再核对更新说明。只给我草稿，先别发。";
@@ -31,13 +31,13 @@ for (const width of [390, 1440]) test.describe(width + "px", () => {
     await writeFile(join(hubHome, "dependency"), first);
     expect((await request.put("/api/v1/tiers/workhorse", { headers, data: { candidates: [{ harness: "cc" }], is_default: true } })).ok()).toBeTruthy();
     await page.goto("/c");
-    await page.locator("main textarea:visible").fill(original);
+    await page.locator("main .composer-editor [role=textbox]:visible").fill(original);
     await page.getByRole("button", { name: "发送消息", exact: true }).click();
     const receipt = page.locator("[data-owner-receipt]").filter({ hasText: action });
     await expect(receipt).toContainText("做完就开始这一件");
     await expect(receipt.locator("[data-wait-original]")).toContainText(original);
     await expect(receipt.locator("[data-wait-original]")).toBeVisible();
-    const details = page.locator('[data-line="matter"] section').filter({ has: page.locator('[data-wait-context="waiting"]') });
+    const details = page.locator('[data-line="matter"]').filter({ has: page.locator('[data-wait-context="waiting"]') });
     await expect(details).toContainText("在等《依赖升级》那条做完");
     await expect(details).toContainText(action);
     await checkCardWidth(details, "wait");
@@ -50,9 +50,14 @@ for (const width of [390, 1440]) test.describe(width + "px", () => {
     await page.reload();
     await expect(receipt.locator("[data-wait-original]")).toContainText(original);
     await page.getByRole("link", { name: "查看进度", exact: true }).click();
+    // 手机上一次只看一样：先回到清单。
+    if (width === 390) await back(page);
+    await view(page, "进行中");
     const listed = inGroup(page, "wait");
     await expect(listed).toHaveCount(1);
-    await expect(noteOf(listed), "登记的动作收在详情里").not.toContainText(action);
+    await expect(noteOf(listed)).toHaveText("在等《依赖升级》那条做完，然后：" + action);
+    expect(await noteOf(listed).evaluate((el) => el.getClientRects().length), "清单里只占一行，原话在详情里").toBe(1);
+    await expect(listed).not.toContainText(original);
     await listed.getByRole("button").click();
     const row = nextStep(page);
     await expect(row).toContainText(original);

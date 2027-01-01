@@ -15,7 +15,7 @@ for (const width of [390, 1440]) {
       classifier.split = () => ["B1", 0.999];
       await useDecider(request, classifier);
       await page.goto("/");
-      await page.locator("main textarea:visible").fill(words);
+      await page.locator("main .composer-editor [role=textbox]:visible").fill(words);
       await page.getByRole("button", { name: "发送", exact: true }).click();
       const ask = page.locator("[data-route-question]");
       await expect(ask).toContainText(words);

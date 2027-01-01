@@ -110,7 +110,7 @@ export function Split({ list, tools, detail, open, onBack, back, slim }: { list:
 }
 /** What is open: its name and its actions stay at the top while the rest scrolls. */
 export function Detail({ title, facts, acts, nav, children }: { title: ReactNode; facts?: ReactNode; acts?: ReactNode; /** Which of how many, and the one before and after */ nav?: ReactNode; children: ReactNode }) {
-  const phone = usePhone(), slot = useContext(Slot), name = (className?: string) => <Title className={cn("text-xl/7 font-semibold tracking-tight", className)}>{title}</Title>;
+  const phone = usePhone(), slot = useContext(Slot), name = (className?: string) => <Title className={cn("text-xl/7 font-semibold tracking-tight text-pretty", className)}>{title}</Title>;
   return (
     <>
       {!phone && <Stack className="sticky top-0 z-20 min-h-12 shrink-0 justify-center bg-background"><Flex className={cn(COLUMN, "gap-4 py-2")}>{name("min-w-0 flex-1")}{(acts || nav) && <Flex className="k-tail shrink-0 gap-1">{acts}{nav}</Flex>}</Flex></Stack>}

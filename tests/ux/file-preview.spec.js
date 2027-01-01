@@ -91,7 +91,7 @@ test.use({ entry: "domain", sealed: true, claude });
 async function answered(page, request, text) {
   expect((await request.put("/api/v1/tiers/workhorse", { headers: { "X-Alex-Web": "1" }, data: { candidates: [{ harness: "cc" }], is_default: true } })).ok()).toBeTruthy();
   await page.goto("/c");
-  await page.locator("main textarea:visible").fill("把文件给我【" + text + "】");
+  await page.locator("main .composer-editor [role=textbox]:visible").fill("把文件给我【" + text + "】");
   await page.getByRole("button", { name: "发送消息", exact: true }).click();
   return page.locator("[data-turn-answer]").last();
 }
@@ -206,7 +206,7 @@ test("回答里给他看的文件放在别处也打得开，没给他看的照�
   await expect(tab("main.go")).toHaveAttribute("aria-selected", "true");
   await expect(panel.locator('[data-n="1"]')).toHaveText("package main");
   // 旁边的对话还在，照样能说话。
-  await expect(page.locator("main textarea:visible")).toBeInViewport();
+  await expect(page.locator("main .composer-editor [role=textbox]:visible")).toBeInViewport();
   const before = (await panel.boundingBox()).width;
   await panel.getByRole("separator").press("ArrowLeft");
   await expect.poll(async () => (await panel.boundingBox()).width).toBeGreaterThan(before + 20);
@@ -220,7 +220,7 @@ test("回答里给他看的文件放在别处也打得开，没给他看的照�
   await expect(panel).toBeHidden();
 
   await page.locator("input[type=file]").setInputFiles({ name: "说明.md", mimeType: "text/markdown", buffer: Buffer.from("# 附件里的说明") });
-  await page.locator("main textarea:visible").fill("看看这份【收到】");
+  await page.locator("main .composer-editor [role=textbox]:visible").fill("看看这份【收到】");
   await page.getByRole("button", { name: "发送消息", exact: true }).click();
   await page.getByRole("button", { name: "预览 说明.md", exact: true }).click();
   await expect(panel.getByRole("heading", { name: "附件里的说明" })).toBeVisible();

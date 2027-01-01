@@ -226,8 +226,8 @@ func TestResultsNameTheirGoal(t *testing.T) {
 	want[produce(tid, "没写目标的", "", now.Add(2*time.Minute))] = mid
 	alone := newConversation(t, h, "没有目标", "completed")
 	want[produce(alone, "单独的", "", now)] = ""
-	_, other := linked("另一个目标", func(domain.ThreadID) {})
-	want[produce(tid, "为别的目标做的", other, now.Add(3*time.Minute))] = other
+	elsewhere, other := linked("另一个目标", func(domain.ThreadID) {})
+	want[produce(elsewhere, "写明目标的", other, now.Add(3*time.Minute))] = other // the same title, and another goal
 
 	check := func(when string) {
 		t.Helper()
@@ -319,6 +319,9 @@ func TestNoResultGetsLostAmongMany(t *testing.T) {
 		}
 	}
 	waits := chat(t, h, "最早的那件，断在半路", map[string]string{"harness": "cc", "cwd": "/work/site"})
+	if _, err := h.store.Writer().ExecContext(t.Context(), `UPDATE messages SET created_at=? WHERE thread_id=?`, now.Add(-time.Hour).UTC().Format(time.RFC3339Nano), waits.ThreadID); err != nil { // before anything came of it
+		t.Fatal(err)
+	}
 	oldest := produce(waits.ThreadID, "最早的一件", each)
 	if err := h.store.UpdateThreadState(t.Context(), mac.dispatched(1).SessionID, domain.SlotReleased, "outcome_unknown"); err != nil {
 		t.Fatal(err)

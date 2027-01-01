@@ -223,6 +223,7 @@ func (h *Hub) StartBackground(ctx context.Context) {
 			case <-ctx.Done():
 				return
 			case <-tick.C:
+				leaveUnanswered(ctx, h)
 				sendPicked(ctx, h)
 				sendWaiting(ctx, h)
 				putBackWaiting(ctx, h)

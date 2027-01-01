@@ -177,7 +177,7 @@ func TestSwitchingExecutorsHandsOverTheWork(t *testing.T) {
 	k.answers(taken, "门牌号 1207 记住了")
 	k.recall("顺便告诉你我的门牌号")
 	k.answers(k.send("换成指数退避", nil, nil), "已改成指数退避")
-	k.fails(k.send("再跑一次测试", nil, nil), "api_5xx", "503 upstream unavailable")
+	k.fails(k.send("再跑一次测试", nil, nil), string(domain.ErrProtocol), "503 upstream unavailable")
 
 	taken = k.send("继续改", map[string]any{"harness": "cc"}, nil)
 	if taken.Harness != domain.HarnessCC || taken.ResumeRef != "" {

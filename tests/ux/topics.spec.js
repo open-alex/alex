@@ -109,7 +109,7 @@ for (const [width, theme] of [[1440, "light"], [1066, "dark"], [390, "light"], [
       await page.reload();
       await expect.poll(() => lines(page), "写在地址里，刷新还在").toEqual(["整理值班手册", "核对联系人", "补上缺的电话"]);
 
-      const box = page.locator("main textarea:visible");
+      const box = page.locator("main .composer-editor [role=textbox]:visible");
       await box.fill("电话补好了再看一遍");
       await expect(small(page) ? page.locator("[data-chosen=dest]") : page.locator("[data-auto-route-toggle]"), "写着这句接着哪条").toContainText("接着《补上缺的电话》");
       await box.press(small(page) ? "ControlOrMeta+Enter" : "Enter");
@@ -186,7 +186,7 @@ test("只看一件的时候另起一件，或者说到别的事里，就回到�
   const dest = page.locator("[data-auto-route-toggle]");
   await dest.click();
   await page.getByRole("menuitemradio", { name: "新开一件" }).click();
-  const box = page.locator("main textarea:visible");
+  const box = page.locator("main .composer-editor [role=textbox]:visible");
   await box.fill("订周五的会议室");
   await box.press("Enter");
   await expect(page).toHaveURL(/\/$/);
@@ -200,7 +200,7 @@ test("只看一件的时候刚说完就刷新：说的是这件，还留在这�
   const id = await family(request, hubHome, site);
   await page.goto("/?topic=" + id.a);
   await expect.poll(() => lines(page)).toHaveLength(3);
-  const box = page.locator("main textarea:visible"), dest = page.locator("[data-auto-route-toggle]");
+  const box = page.locator("main .composer-editor [role=textbox]:visible"), dest = page.locator("[data-auto-route-toggle]");
   /** Alex 收到了，页面还没等到回音就刷新。 */
   const cutOff = async (words) => {
     const heard = new Promise((done) => page.route(/\/api\/v1\/(chat|intake)\/send$/, async (route) => done((await route.fetch()).ok()), { times: 1 }));
@@ -292,7 +292,7 @@ for (const width of [1440, 390])
       await useDecider(request, service);
       await page.goto("/?topic=" + id.a);
       await expect.poll(() => lines(page)).toHaveLength(3);
-      const box = page.locator("main textarea:visible"), where = small(page) ? page.locator("[data-chosen=dest]") : page.locator("[data-auto-route-toggle]");
+      const box = page.locator("main .composer-editor [role=textbox]:visible"), where = small(page) ? page.locator("[data-chosen=dest]") : page.locator("[data-auto-route-toggle]");
       const says = async (words) => {
         await box.fill(words);
         await box.press(small(page) ? "ControlOrMeta+Enter" : "Enter");
@@ -353,7 +353,7 @@ for (const width of [1440, 390])
       await useDecider(request, service);
       await page.goto("/");
       await settled(page);
-      await page.locator("main textarea:visible").fill("现在在做什么");
+      await page.locator("main .composer-editor [role=textbox]:visible").fill("现在在做什么");
       await page.getByRole("button", { name: "发送", exact: true }).click();
       await expect(mine(page, "现在在做什么")).toHaveCount(1);
       service.close();

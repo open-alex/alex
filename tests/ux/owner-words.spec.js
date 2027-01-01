@@ -10,7 +10,7 @@ test.use({ initialPermission: "auto" });
 // The owner's own sentences, said the way the owner says them. Every case runs
 // on localhost and again through the signed-in HTTPS entry.
 const button = (page, name) => page.getByRole("button", { name, exact: true });
-const box = (page) => page.locator("main textarea:visible");
+const box = (page) => page.locator("main .composer-editor [role=textbox]:visible");
 const reply = (page, text) => page.getByText("ack: " + text);
 
 async function say(page, text, first) {

@@ -28,6 +28,7 @@ type CommitFacts struct {
 	Added      int        `json:"added"`
 	Removed    int        `json:"removed"`
 	Diff       string     `json:"diff,omitempty"`
+	Unpushed   bool       `json:"unpushed,omitempty"` // the repository has a remote, and none is known to have the commit
 }
 
 // The kinds of things that can be made. A page shows each in its own way.
@@ -78,6 +79,7 @@ func productTool() declaration {
 					"state":       map[string]any{"type": "string", "enum": ProductStates, "description": "Leave it out for a commit: Alex follows that by itself."},
 					"checked":     text("What you did to see that it works, if anything."),
 					"unchecked":   text("What nobody has checked yet, if anything."),
+					"for":         map[string]any{"type": "array", "items": map[string]any{"type": "integer", "minimum": 1}, "description": "The numbers of the owner's completion criteria that this is proof of, if he set any."},
 					"replaces":    text("The title of an earlier entry of this conversation that this one takes the place of."),
 				},
 			}},

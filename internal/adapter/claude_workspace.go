@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 
 	"github.com/open-alex/alex/internal/protocol"
@@ -25,48 +26,81 @@ type claudeProvider struct {
 
 var helperPath = regexp.MustCompile(`^/[a-zA-Z0-9_./+-]+$`)
 
+// claudeKeys are what the owner may have put among his settings to sign in with.
+var claudeKeys = []string{"ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "CLAUDE_CODE_OAUTH_TOKEN"}
+
 func claudeProviderConfig(req protocol.AdapterStartRequest) ([]byte, error) {
+	cfg, _, err := readClaudeProvider(req)
+	if err != nil || cfg.Helper == "" && cfg.Model == "" && len(cfg.Env) == 0 {
+		return nil, err
+	}
+	return json.Marshal(cfg)
+}
+
+// claudeSignedIn is the environment for a turn of the owner's in which Claude does not
+// read his settings itself. A key that he keeps there comes along, or Claude says that
+// nobody is logged in. It goes before one of the same name, as it does with his settings.
+// It is in no file and no argument, and is not for a turn for somebody else.
+func claudeSignedIn(req protocol.AdapterStartRequest) ([]string, error) {
+	_, keys, err := readClaudeProvider(req)
+	if err != nil || len(keys) == 0 || req.Outsider != nil {
+		return req.CleanEnv, err
+	}
+	env := slices.Clone(req.CleanEnv)
+	if len(env) == 0 {
+		env = os.Environ()
+	}
+	for _, name := range claudeKeys {
+		if value, ok := keys[name]; ok {
+			env = append(slices.DeleteFunc(env, func(pair string) bool { return strings.HasPrefix(pair, name+"=") }), name+"="+value)
+		}
+	}
+	return env, nil
+}
+
+// readClaudeProvider tells where the owner's Claude gets its answers, and apart from
+// that the keys among his settings.
+func readClaudeProvider(req protocol.AdapterStartRequest) (cfg claudeProvider, keys map[string]string, err error) {
 	dir := os.Getenv("CLAUDE_CONFIG_DIR")
 	if dir == "" {
 		home, err := os.UserHomeDir()
 		if err != nil {
-			return nil, err
+			return cfg, nil, err
 		}
 		dir = filepath.Join(home, ".claude")
 	}
 	name, err := filepath.EvalSymlinks(filepath.Join(dir, "settings.json"))
 	if errors.Is(err, os.ErrNotExist) {
-		return nil, nil
+		return cfg, nil, nil
 	}
 	if err != nil || !filepath.IsAbs(name) {
-		return nil, fmt.Errorf("invalid provider settings path")
+		return cfg, nil, fmt.Errorf("invalid provider settings path")
 	}
 	inWorkspace := func(path string) bool {
 		return req.Grant != nil && protocol.IsWithinScopeRoots(path, []string{req.Grant.Work, req.Grant.Scratch})
 	}
 	if inWorkspace(name) {
-		return nil, fmt.Errorf("provider settings inside a writable workspace")
+		return cfg, nil, fmt.Errorf("provider settings inside a writable workspace")
 	}
 	f, err := os.Open(name)
 	if err != nil {
-		return nil, err
+		return cfg, nil, err
 	}
 	defer func() { _ = f.Close() }()
-	var cfg claudeProvider
 	if err = json.NewDecoder(f).Decode(&cfg); err != nil {
-		return nil, fmt.Errorf("invalid provider settings")
+		return cfg, nil, fmt.Errorf("invalid provider settings")
 	}
 	if cfg.Helper != "" {
 		// Support a trusted executable, optionally taking an absolute script
 		// path. Do not copy arbitrary shell expressions or inline keys.
 		parts := strings.Fields(cfg.Helper)
 		if len(parts) < 1 || len(parts) > 2 {
-			return nil, fmt.Errorf("provider helper must use absolute paths")
+			return cfg, nil, fmt.Errorf("provider helper must use absolute paths")
 		}
 		for _, p := range parts {
 			real, e := filepath.EvalSymlinks(p)
 			if e != nil || !helperPath.MatchString(p) || inWorkspace(real) {
-				return nil, fmt.Errorf("invalid provider helper path")
+				return cfg, nil, fmt.Errorf("invalid provider helper path")
 			}
 		}
 		cfg.Helper = strings.Join(parts, " ")
@@ -76,17 +110,20 @@ func claudeProviderConfig(req protocol.AdapterStartRequest) ([]byte, error) {
 		case "ANTHROPIC_BASE_URL":
 			u, e := url.Parse(v)
 			if e != nil || u.Host == "" || (u.Scheme != "https" && u.Scheme != "http") || u.User != nil || u.RawQuery != "" || u.Fragment != "" {
-				return nil, fmt.Errorf("invalid provider endpoint")
+				return cfg, nil, fmt.Errorf("invalid provider endpoint")
 			}
 		case "ANTHROPIC_MODEL", "ANTHROPIC_DEFAULT_SONNET_MODEL", "ANTHROPIC_DEFAULT_OPUS_MODEL", "ANTHROPIC_DEFAULT_HAIKU_MODEL":
 		default:
+			if slices.Contains(claudeKeys, k) {
+				if keys == nil {
+					keys = map[string]string{}
+				}
+				keys[k] = v
+			}
 			delete(cfg.Env, k)
 		}
 	}
-	if cfg.Helper == "" && cfg.Model == "" && len(cfg.Env) == 0 {
-		return nil, nil
-	}
-	return json.Marshal(cfg)
+	return cfg, keys, nil
 }
 
 // The standing instructions go through a private file, each time anew. What a turn

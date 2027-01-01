@@ -255,6 +255,9 @@ for (const width of [1440, 390]) {
     await itemRow(page, title).click();
     await expect(nextStep(page)).toContainText("还缺 1 条证据");
     await expect(nextStep(page)).toContainText(missing);
+    // 有完成标准的，打开先看标准；做出来的东西在旁边那一页。
+    await expect(openedItem(page).getByRole("tab", { name: /^目标与验收/ })).toHaveAttribute("aria-selected", "true");
+    await part(page, "成果");
     const trust = openedItem(page).getByRole("region", { name: "靠得住吗" });
     await expect(trust).toContainText("3 / 4 条标准有证据");
     await expect(trust).toContainText("缺：4. " + missing);
@@ -329,8 +332,8 @@ for (const guarded of [false, true]) test(guarded ? "一起算完成，没逐项
 });
 
 const name = (i) => "整理第 " + i + " 份账单";
-/** 先读四十件。最早那件是另一条对话最近做的，进展里本来就有它，也先列着。 */
-const FIRST = 41;
+/** 先读四十件。比它们都早的那一件，进展里虽然有，也等读到那里再列，不单独跳到前面来。 */
+const FIRST = 40;
 /** 一条对话先对最早那份，另一条一次对完剩下的。 */
 async function bills(request, many) {
   const made = Array.from({ length: many }, (_, i) => "[FAKE:TOOL:alex_product:" + JSON.stringify({ result: { title: name(i), summary: "第 " + i + " 份已对好" }, products: [{ kind: "finding", title: "对账 " + i, note: i ? "金额一致" : "差了一张 Receipt" }] }) + "]");

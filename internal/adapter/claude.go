@@ -105,6 +105,10 @@ func (c *ClaudeAdapter) execTurn(ctx context.Context, r *process, req protocol.A
 		}
 		defer cleanup()
 		args = append(args, managed...)
+		if req.CleanEnv, err = claudeSignedIn(req); err != nil {
+			c.emitError(req.SessionID, domain.ErrNotRun, "cannot stage Claude workspace context")
+			return
+		}
 	} else {
 		args = append(args, "--system-prompt-snapshot=on")
 		if req.PrefixBlock != "" {

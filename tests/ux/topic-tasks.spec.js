@@ -52,7 +52,7 @@ for (const width of [390, 1440]) {
     const asked = async (thread) => (await (await request.get("/api/v1/progress")).json()).owner.some((row) => row.thread_id === thread && row.approval_id);
     for (const thread of [b, approval]) await expect.poll(() => asked(thread)).toBe(true);
     await page.goto("/");
-    const draft = page.locator("main textarea:visible").first();
+    const draft = page.locator("main .composer-editor [role=textbox]:visible").first();
     await draft.fill("下一轮还要核对单价");
     await draft.blur();
     await openBar(page);

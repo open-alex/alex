@@ -65,7 +65,7 @@ export function Confirm({ open, onOpenChange, title, note, children, yes, no, da
   return (
     <AlertDialog open={open} onOpenChange={turn}>
       <AlertDialogContent {...(note ? {} : { "aria-describedby": undefined })} className="kit flex max-h-[calc(100dvh-48px)] flex-col sm:max-w-[440px]!" {...back}>
-        <AlertDialogHeader className="[overflow-wrap:anywhere]"><AlertDialogTitle>{title}</AlertDialogTitle>{note && <AlertDialogDescription>{note}</AlertDialogDescription>}</AlertDialogHeader>
+        <AlertDialogHeader className="place-items-start! text-left! [overflow-wrap:anywhere]"><AlertDialogTitle>{title}</AlertDialogTitle>{note && <AlertDialogDescription>{note}</AlertDialogDescription>}</AlertDialogHeader>
         <InDialog value={true}><div className="-mx-4 flex min-h-0 flex-col gap-3 overflow-y-auto px-4 text-sm empty:hidden">{children}{failed && <p role="alert" className="text-xs text-bad">{failed}</p>}</div></InDialog>
         <AlertDialogFooter>
           <AlertDialogCancel ref={cancel} size="sm" disabled={busy}>{no ?? t`取消`}</AlertDialogCancel>

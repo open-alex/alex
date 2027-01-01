@@ -185,7 +185,7 @@ for (const [entry, width] of [["local", 390], ["domain", 1440]])
       await expect.poll(async () => (await (await request.get("/api/v1/status")).json()).nodes_online).toBe(1);
 
       const text = "把日志采样率调低";
-      const box = page.locator("main textarea:visible");
+      const box = page.locator("main .composer-editor [role=textbox]:visible");
       await page.goto("/");
       await box.fill(text);
       await box.press("Enter");

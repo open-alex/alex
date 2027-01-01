@@ -104,15 +104,15 @@
 /* The page he is on has a neutral fill. The accent is on its icon only. */
 :root[data-skin]:not([data-skin=alex]) :is(.look .hm-nav .act, .look .mob-btab)[aria-current] { background: var(--skin-here); color: var(--skin-here-ink); }
 :root[data-skin]:not([data-skin=alex]) :is(.look .hm-nav .act, .look .mob-btab)[aria-current] :is(svg, .act-ic) { color: var(--skin-action); }
-:root[data-skin]:not([data-skin=alex]) .look .composer-editor { font-family: var(--skin-ui); }
+:root[data-skin]:not([data-skin=alex]) .look :is(.composer-editor, .composer-hint) { font-family: var(--skin-ui); }
 
-/* Keep preset and keyboard focus styles. On the phone, the outline replaces
-   the glass shadow when a custom palette needs stronger separation. */
+/* Keep preset and keyboard focus styles. On the phone the page he is on gets an
+   outline when a custom palette needs stronger separation. */
 :root[data-skin=custom] :is(.look .hm-nav .act)[aria-current=page] {
   box-shadow: var(--skin-nav-line, revert-layer);
 }
-:root[data-skin=custom] .look .mob-btab[aria-current=page] {
-  box-shadow: var(--skin-tab-ring, var(--mob-glass-lens-shadow));
+:root[data-skin=custom] .look.sh-phone .mob-bnav-wrap .mob-bnav .mob-btab[aria-current=page] {
+  box-shadow: var(--skin-tab-ring, none);
 }
 
 /* Browser-level transparency only. Respect the OS override for reduced transparency. */

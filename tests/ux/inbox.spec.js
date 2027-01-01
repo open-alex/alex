@@ -102,7 +102,7 @@ for (const [width, scheme, calm] of [[1440, "light", false], [1440, "dark", true
     test("来了新的，看着的那件不动；刚露出来的按钮先不收点击；都办完以后再来一件，自己打开", async ({ page, request }) => {
       const approval = (name, n) => say(request, name + "：推送发布分支 [FAKE:APPROVAL]", n);
       await page.goto("/");
-      await expect(page.locator("main textarea:visible")).toBeVisible();
+      await expect(page.locator("main .composer-editor [role=textbox]:visible")).toBeVisible();
       await approval("甲", 1);
       await needs(page, 1);
       await openBar(page);

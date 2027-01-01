@@ -88,16 +88,15 @@ func TestDeskWrapOnlyNewWork(t *testing.T) {
 	var tid domain.ThreadID
 	for i, tc := range []struct {
 		prompt, kind, tool, target string
-		wrap                       bool
-		want                       int
+		wrap, left                 bool
 	}{
-		{"只回答", "", "", "", false, 0},
-		{"看文件", "file", "Read", "a.txt", false, 0},
-		{"查知识", "mcp", "mcp__alex__alex_kb_read", "", false, 0},
-		{"编辑文件", "file", "Edit", "a.txt", false, 1},
-		{"读完了", "", "", "", false, 1},
-		{"跑命令", "command", "shell", "pwd", false, 2},
-		{"改完了", "file", "Write", "b.txt", true, 2},
+		{"只回答", "", "", "", false, false},
+		{"看文件", "file", "Read", "a.txt", false, false},
+		{"查知识", "mcp", "mcp__alex__alex_kb_read", "", false, false},
+		{"编辑文件", "file", "Edit", "a.txt", false, true},
+		{"读完了", "", "", "", false, false},
+		{"跑命令", "command", "shell", "pwd", false, true},
+		{"改完了", "file", "Write", "b.txt", true, false},
 	} {
 		tid = chat(t, h, tc.prompt, map[string]string{"thread_id": string(tid)}).ThreadID
 		cmd := mac.dispatched(i + 1)
@@ -109,12 +108,13 @@ func TestDeskWrapOnlyNewWork(t *testing.T) {
 			asks(t, h, cmd, map[string]any{"action": "wrap"})
 		}
 		mac.answers(cmd, "我会核对，等你点一下")
-		if got := wrapRows(t, h); len(got) != tc.want {
-			t.Fatalf("%s: %+v", tc.prompt, got)
+		// That it did not say what is left is on record. It has answered, so nothing broke off.
+		if got := unaccounted(t, h, tid); slices.Contains(got, tc.prompt) != tc.left {
+			t.Fatalf("%s: %q", tc.prompt, got)
 		}
-	}
-	if got := wrapRows(t, h); got["编辑文件"].Detail != "没交代" || got["跑命令"].Detail != "没交代" {
-		t.Fatal(got)
+		if rows := homeRows(t, h); len(rows) != 1 || rows[string(tid)].State != "replied" {
+			t.Fatalf("%s: %+v", tc.prompt, rows)
+		}
 	}
 	mac.noMore(7)
 	// Old replies with historical writes are never inspected when the desk opens.
@@ -122,9 +122,20 @@ func TestDeskWrapOnlyNewWork(t *testing.T) {
 	if _, err := h.store.UpsertToolRun(t.Context(), domain.ToolRun{ThreadID: old, SessionID: "old", Kind: "file", Tool: "Write", Status: "ok"}); err != nil {
 		t.Fatal(err)
 	}
-	if got := wrapRows(t, h); len(got) != 2 {
+	if got := unaccounted(t, h, old); len(got) != 0 {
 		t.Fatal(got)
 	}
+}
+
+// unaccounted are the turns of a conversation that changed something and did not say what is left.
+func unaccounted(t *testing.T, h *Hub, tid domain.ThreadID) (titles []string) {
+	t.Helper()
+	for _, d := range must(h.store.DeskRemainders(t.Context(), tid)) {
+		if d.Kind == "missing" {
+			titles = append(titles, d.Title)
+		}
+	}
+	return titles
 }
 
 // A sentence that was moved to a conversation of its own is nothing the one it was said in
@@ -237,7 +248,7 @@ func TestDeskWrapTextOnly(t *testing.T) {
 			chat(t, h, "用上次的地址", map[string]string{"thread_id": string(cmd.ThreadID), "harness": harness})
 			next := mac.dispatched(2)
 			mac.works(next, "test")
-			checkOwnerRows(t, h, cmd.ThreadID, 0, 1)
+			checkOwnerRows(t, h, cmd.ThreadID, 0, 0) // he has just answered, and it is at work with that
 			mac.answers(next, "已填好。\n"+wrapFrame(next.CommandID)+`{"action":"wrap","pending":["`+ref+`! 地址已填好"]}`)
 			checkOwnerRows(t, h, cmd.ThreadID, 0, 0)
 			if row := wrapRows(t, h)["地址已填好"]; row.ID != old.ID || row.State != "replied" {
@@ -300,7 +311,7 @@ func TestDeskWrapNeedsTheDeviceToOfferIt(t *testing.T) {
 		mac.works(cmd, "session")
 		mac.event(cmd.SessionID, protocol.EventToolCompleted, ending(cmd, map[string]any{"id": "step", "tool": "shell", "kind": "command", "target": "pwd", "status": "ok"}))
 		mac.answers(cmd, "跑完了")
-		if got := wrapRows(t, h); (len(got) == 0) != old {
+		if got := unaccounted(t, h, cmd.ThreadID); (len(got) == 0) != old {
 			t.Fatalf("old %v: %+v", old, got)
 		}
 	}
@@ -360,6 +371,31 @@ func TestDeskWrapIssuedReferences(t *testing.T) {
 	}
 	if len(wrapRows(t, h)) != 2 {
 		t.Fatal("settlement affected unrelated notes")
+	}
+}
+
+// Two turns wrote "#ref ! done" and "! done", and what they had done stood under 没做完.
+func TestDeskWrapDoneMarkWithASpace(t *testing.T) {
+	h := newTestHub(t)
+	mac := newStopDevice(t, h, "mac")
+	chat(t, h, "看板上线", nil)
+	first := mac.dispatched(1)
+	mac.works(first, "work")
+	asks(t, h, first, map[string]any{"action": "wrap", "pending": []string{"上线后核对版本", "! 已查清原因"}})
+	mac.answers(first, "在排队。")
+	rows := wrapRows(t, h)
+	if rows["已查清原因"].State != "replied" || rows["上线后核对版本"].State != resultFailed {
+		t.Fatalf("a new note that is done: %+v", rows)
+	}
+	ref := "#" + rows["上线后核对版本"].ID[4:12]
+	chat(t, h, "上线没有", map[string]string{"thread_id": string(first.ThreadID)})
+	second := mac.dispatched(2)
+	mac.works(second, "work")
+	asks(t, h, second, map[string]any{"action": "wrap", "pending": []string{ref + " ! 已上线，版本核对过"}})
+	mac.answers(second, "已上线。")
+	done := wrapRows(t, h)["已上线，版本核对过"]
+	if done.State != "replied" || done.ID != rows["上线后核对版本"].ID {
+		t.Fatalf("a space before the mark: %+v", done)
 	}
 }
 

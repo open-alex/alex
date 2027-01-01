@@ -25,6 +25,24 @@ func TestCommitFacts(t *testing.T) {
 			t.Errorf("%s: %+v %v", id, got, err)
 		}
 	}
+	facts := func(id string, dir string) protocol.CommitFacts {
+		t.Helper()
+		res, err := w.d.commitFacts(t.Context())(protocol.CommitAsk{Dirs: []string{dir}, Commit: id})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return res.(protocol.CommitFacts)
+	}
+	if !facts(one, w.wt).Unpushed {
+		t.Error("nobody pushed it, and that is not said")
+	}
+	w.git(w.wt, "push", "-q", "origin", "one")
+	if facts(one, w.wt).Unpushed || !facts(merge, w.work).Unpushed {
+		t.Error("the branch is pushed, the merge is not")
+	}
+	if facts(w.git(w.hosted, "rev-parse", "HEAD"), w.hosted).Unpushed {
+		t.Error("a repository without a remote has nowhere to push to")
+	}
 	res, err := w.d.commitFacts(t.Context())(protocol.CommitAsk{Dirs: []string{w.hosted, w.hosted, w.wt}, Commit: merge[:9], File: "名字 a.txt"})
 	if got, ok := res.(protocol.CommitFacts); err != nil || !ok || got.Commit != merge || !strings.Contains(got.Diff, "+3") {
 		t.Errorf("merge diff: %+v %v", res, err)

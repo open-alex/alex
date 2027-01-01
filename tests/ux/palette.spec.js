@@ -180,7 +180,7 @@ test.describe("域名入口 · 下一个等你处理的对话", () => {
       const initial = await pending();
       const writes = mutations(page);
       await page.goto("/c");
-      const editor = page.locator("main textarea:visible");
+      const editor = page.locator("main .composer-editor [role=textbox]:visible");
       const file = page.getByRole("button", { name: "移除 核对表.txt", exact: true });
       await editor.fill("新对话的未发草稿");
       await page.locator("main input[type=file]").setInputFiles({ name: "核对表.txt", mimeType: "text/plain", buffer: Buffer.from("待核对") });

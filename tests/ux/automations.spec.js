@@ -210,7 +210,7 @@ test("新建里没有事件，早先建的写明不会自动运行，只能手�
 
 test("接着上次对话的任务只进自己那条，正在聊的不受影响", async ({ page, request }) => {
   await page.goto("/c");
-  await page.locator("main textarea:visible").fill("巡检服务");
+  await page.locator("main .composer-editor [role=textbox]:visible").fill("巡检服务");
   await button(page, "发送消息").click();
   await expect(page.getByText("ack: 巡检服务")).toBeVisible();
   const chat = new URL(page.url()).pathname;
@@ -393,9 +393,9 @@ test.describe("从页面交代一件定时的事", () => {
 
     const { last_run, run_count } = await saved(request, "交周报");
     await page.goto("/c/" + last_run.thread_id);
-    await page.locator("textarea:visible").fill("算了，不用再提醒了 [FAKE:429]");
+    await page.locator(".composer-editor [role=textbox]:visible").fill("算了，不用再提醒了 [FAKE:429]");
     await button(page, "发送消息").click();
-    await expect(page.getByText("算了，不用再提醒了 [FAKE:429]")).toBeVisible();
+    await expect(page.locator("[data-user-message]").filter({ hasText: "算了，不用再提醒了 [FAKE:429]" })).toBeVisible();
     await page.goto("/automations");
     await expect(row(page, "交周报")).toContainText("已跑完");
     await page.waitForTimeout(75_000); // it would be tried again within a minute or so

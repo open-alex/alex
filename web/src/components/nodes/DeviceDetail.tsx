@@ -48,7 +48,7 @@ export function DeviceDetail({ node: n, nodes, alex, onRemoved }: { node: NodeIn
           {owner && !current && !upgrading(n) && <Button aria-label={t`升级 ${n.Name} 上的 Alex`} onClick={() => setAsk("upgrade")}>{t`升级`}</Button>}
           <Menu label={t`${n.Name}，更多操作`} items={[
             { label: t`名称和别名`, onSelect: () => setAsk("name") },
-            { label: t`能力标签`, onSelect: () => setAsk("labels") },
+            { label: t`编辑标签…`, onSelect: () => setAsk("labels") },
             { label: t`并发上限`, onSelect: () => setAsk("slots") },
             { label: t`可选目录`, onSelect: () => setAsk("dirs") },
             mine && !upgrading(n) && { label: t`重启服务`, divider: true, onSelect: () => setAsk("restart") },
@@ -70,7 +70,7 @@ export function DeviceDetail({ node: n, nodes, alex, onRemoved }: { node: NodeIn
           <DeviceSessions key={n.ID} node={n} />
           <Sec name={t`设备资料`}>
             <Row title={t`启动`} note={started ? <><Text size="xs" tone="soft" data-node-started={n.Name}>{started}</Text>{n.BootedAt && <Text size="xs" tone="soft"> · {t`设备 ${startTime(n.BootedAt)} 开机`}</Text>}</> : t`连上后才知道`} />
-            <Row title={t`标签`} note={labels || t`还没有标签`} control={[<Button key="edit" onClick={() => setAsk("labels")}>{t`编辑`}</Button>]} />
+            <Row hooks={{ "data-node-labels": "" }} title={t`标签`} note={labels || t`还没有标签`} control={[<Button key="edit" aria-label={t`编辑标签`} onClick={() => setAsk("labels")}>{t`编辑`}</Button>]} />
           </Sec>
         </Stack>
       </Detail>

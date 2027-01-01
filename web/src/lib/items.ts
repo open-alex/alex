@@ -106,10 +106,25 @@ function stateOf(it: Item): ItemState {
   return FIRST.find((state) => made.includes(state)) ?? (it.mission?.Status === "paused" ? "wait" : "todo");
 }
 
+/** How far what was made has got on its way out. It is asked for next to the state: what is live may still wait to be looked at. */
+export const SHIPS = ["undelivered", "queued", "unverified", "delivered", "live"] as const;
+export type Ship = (typeof SHIPS)[number];
+export const shipName = (ship: Ship) => ({ undelivered: t`未交付`, queued: t`排队上线`, unverified: t`未核实上线`, delivered: t`已交付`, live: t`已上线` })[ship];
+export function shipOf(it: Item): Ship | undefined {
+  const made = it.results.flatMap((r) => r.products.filter(current).map((p) => p.state)), said = it.ops.map((op) => op.item.live), desk = it.desk?.state;
+  if (said.includes("queued") || made.includes("queued") || made.includes("checking")) return "queued";
+  if (desk === "undelivered" || desk === "unverified") return desk;
+  if (said.includes("live") || made.includes("live") || it.desk?.released && it.desk.live_at) return "live";
+  return desk === "delivered" ? "delivered" : undefined;
+}
+
 const time = (at?: string) => (at && Date.parse(at)) || 0;
 const latest = (...at: (string | undefined)[]) => at.reduce<string>((a, b) => (time(b) > time(a) ? b! : a), "");
 /** What a thing without a goal and a result is known by. */
 const own = (it: ProgressItem) => it.approval_id && !it.thread_id ? it.approval_id : it.group_ask?.id ?? it.thread_id ?? it.trigger_id ?? it.approval_id ?? it.wait_id ?? it.title;
+
+/** Names and lines come out of replies, which are written in Markdown. In a list only their words are wanted, without what marked them there: its stars, its number, or the sign that it did not go well. */
+export const bare = (words = "") => words.replace(/!?\[([^\]]*)\]\([^)]*\)/g, "$1").replace(/^\s*(?:(?:#{1,6}|>|[-*+]|\d+[.)]|\[[ xX!]\]|[!！✓✗?？])\s+)+/, "").replace(/\*\*|`/g, "").replace(/\s+/g, " ").trim() || words.trim();
 
 export function gather({ progress, results = [], missions = [], missionTitle = (m) => m.Title }: Sources): Item[] {
   const list: Item[] = [], by = new Map<string, Item>();
@@ -177,6 +192,7 @@ export function gather({ progress, results = [], missions = [], missionTitle = (
   }
 
   for (const it of list) {
+    it.title = bare(it.title);
     it.id = it.mission?.ID ?? it.ids.find((id) => id.startsWith("mis_")) ?? it.results[0]?.id ?? it.desk?.result_id ?? it.ids[0]!;
     it.state = stateOf(it);
     it.quiet = it.desk?.state === "answer_only" || undefined;

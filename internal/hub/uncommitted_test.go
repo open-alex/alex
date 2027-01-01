@@ -975,7 +975,7 @@ func TestAPausedGoalSaysSo(t *testing.T) {
 		s.ends(s.running(), "failed")
 		s.checks("")
 	}
-	it := s.wants(mid, "等你", "paused", "连续 3 次没做完，已自动暂停。最后一次：模型服务出错。还有 1 个文件改了没提交：login.go。想接着做，在原对话里说一声。")
+	it := s.wants(mid, "等你", "paused", "连续 3 次没做完，已自动暂停。最后一次：执行器报了错。还有 1 个文件改了没提交：login.go。想接着做，在原对话里说一声。")
 	if it.Recheck == "" || !slices.Equal(it.Files, []string{"login.go"}) {
 		t.Fatalf("%+v", it)
 	}
@@ -1485,7 +1485,7 @@ func TestTheCheckSpeaksForAFailedTurn(t *testing.T) {
 			tid, mid, turn := s.goal("登录页你盯到上线", "登录页上线")
 			s.edit("login.go", "2")
 			s.ends(turn, "failed")
-			s.wants(mid, "等你", "failed", "模型服务出错")
+			s.wants(mid, "等你", "failed", "执行器报了错")
 			s.checks(verdict)
 			s.says(tid, "检查并提交", nil)
 			s.wants(mid, want[0], want[1], want[2])
