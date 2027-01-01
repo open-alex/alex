@@ -46,6 +46,7 @@ func TestFails(t *testing.T) { t.Run("child", func(t *testing.T) { t.Fail() }) }
 func TestDies(t *testing.T) { os.Exit(0) }
 `)
 	write(t, filepath.Join(repo, "internal/other/a_test.go"), "package other\n\nimport \"testing\"\n\nfunc TestOther(t *testing.T) {}\n")
+	again := "AGAIN="
 	check := func(want int, tests string, said ...string) string {
 		t.Helper()
 		out, meet := t.TempDir(), t.TempDir()
@@ -53,10 +54,10 @@ func TestDies(t *testing.T) { os.Exit(0) }
 import json, os, pathlib, runpy
 exits = {}
 fast = runpy.run_path("tests/ux/fast.py")
-code = fast["check_go"]({"./internal/other": {"TestOther"}, "./internal/hub": set(os.environ["PICKED"].split())}, pathlib.Path(os.environ["OUT"]), None, exits)
+code = fast["check_go"]({"./internal/other": {"TestOther"}, "./internal/hub": set(os.environ["PICKED"].split())}, pathlib.Path(os.environ["OUT"]), os.environ.get("AGAIN"), exits)
 print("EXITS", json.dumps(exits))
 raise SystemExit(code)
-PYTHON`, "OUT="+out, "MEET="+meet, "PICKED="+tests, "GOPROXY=off")
+PYTHON`, "OUT="+out, "MEET="+meet, "PICKED="+tests, again, "GOPROXY=off")
 		if code != want {
 			t.Fatalf("%s: got %d\n%s", tests, code, log)
 		}
@@ -87,6 +88,9 @@ PYTHON`, "OUT="+out, "MEET="+meet, "PICKED="+tests, "GOPROXY=off")
 	// A process that ends early, and a test that is gone, count as failed.
 	check(1, "TestC TestDies", "GO_FAILED github.com/open-alex/alex/internal/hub TestDies")
 	check(1, "TestC TestGone", "Go 选中 3 个用例，有结果的 2 个", "TestGone")
+	// Tried again, what failed shares one process. Apart, tests that fail only together would pass.
+	again = "AGAIN=earlier"
+	check(1, "TestC TestFails", "hub 的 2 个用例分成 1 份", "GO_BATCH_FAILED 1/1")
 }
 
 // The pages start as soon as the program for this computer is there. Neither the

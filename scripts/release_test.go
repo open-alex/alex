@@ -1685,6 +1685,17 @@ func TestReleaseQuicklyOnFocusedChecks(t *testing.T) {
 	put("timings.json", `{"exit":1}`)
 	refused("定向检查没有全部通过")
 	put("timings.json", `{"exit":0}`)
+	refused("其他平台的程序不全，缺 alex-")
+	program := func(name, commit string) {
+		s.write(filepath.Join(filepath.Base(evidence), "releases", name), "program of "+commit)
+	}
+	for _, name := range []string{"alex-darwin-amd64", "alex-darwin-arm64", "alex-linux-amd64"} {
+		program(name, built.next)
+	}
+	program("alex-linux-arm64", built.old)
+	refused("缺 alex-linux-arm64。")
+	refused("alex-linux-arm64 不是 " + built.next[:8] + " 造的")
+	program("alex-linux-arm64", built.next)
 	if out, err := s.release("", 30, "--evidence", evidence, "apply"); err == nil {
 		t.Fatalf("focused checks passed for a full run: %s", out)
 	}

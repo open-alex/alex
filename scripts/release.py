@@ -42,6 +42,9 @@ INTERRUPTED = SimpleNamespace(by=0, ignored=False)
 NO_ANSWER = (OSError, ValueError, KeyError, http.client.HTTPException)
 DOMAIN = f"gui/{os.getuid()}"
 STOPPING = 30  # 一个服务收到停止后最多这么多秒退干净。launchd 等 20 秒就强杀
+ARCH = {"x86_64": "amd64", "aarch64": "arm64"}.get(os.uname().machine, os.uname().machine)
+HERE = f"alex-{sys.platform}-{ARCH}"
+PLATFORMS = {"alex-darwin-amd64", "alex-darwin-arm64", "alex-linux-amd64", "alex-linux-arm64"}
 DIRECT = urllib.request.build_opener(urllib.request.ProxyHandler({}))
 
 
@@ -449,7 +452,7 @@ def browser_run(folder, scope="full"):
 
 
 def candidate(evidence, quick=False):
-    """quick 只认定向检查：同一个干净的提交，选中的页面和 Go 用例全部一次通过。"""
+    """quick 只认定向检查：同一个干净的提交，选中的页面和 Go 用例全部一次通过，其他平台的程序都在。"""
     program = evidence / "alex"
     require(program.is_file(), "证据目录里没有候选程序，跑回归时要设 ALEX_KEEP_TEST_BUILD=1")
     try:
@@ -461,6 +464,9 @@ def candidate(evidence, quick=False):
         if quick:
             require(json.loads((evidence / "timings.json").read_text()).get("exit") == 0, "定向检查没有全部通过")
             browser_run(evidence / "selected", "selected")
+            ready, refused = packages(evidence, commit)
+            absent = sorted(PLATFORMS - {HERE} - {path.name for path in ready})
+            require(not absent, "；".join([f"其他平台的程序不全，缺 {'、'.join(absent)}。设备页要用它们给别的设备换程序", *refused]))
             return program, commit
         local = browser_run(evidence / "local")
         # If this was a dual run, neither a missing second report nor an
@@ -820,9 +826,7 @@ def remember_bases(site, placed, commit):
         return
     # 同平台升级用 Hub 自身的程序，其他平台只认此次实际放好的包。
     programs = {name: folder / name for name in placed}
-    machine = os.uname().machine
-    arch = {"x86_64": "amd64", "aarch64": "arm64"}.get(machine, machine)
-    programs.setdefault(f"alex-{sys.platform}-{arch}", site.program)
+    programs.setdefault(HERE, site.program)
     priority = {}
     try:
         for node in fetch(site.url, "/api/v1/nodes")["nodes"] or []:
@@ -859,17 +863,13 @@ def remember_bases(site, placed, commit):
             say(f"{name} 差分基线未能更新：{error}。仍可全量升级。")
 
 
-def stage_packages(site, evidence, commit):
-    """设备页要给别的平台的设备换程序，总台手里得有同一提交造的那个平台的。
-    回归保留候选时一并造好，放在证据目录的 releases 里；这里放进 $ALEX_HOME/releases，总台按提交号和平台认，用到时才核对。
-    没放进去的原因写在返回的第二个列表里：证据里压根没有的只是提醒，有但对不上的算没做成。"""
-    source = evidence / "releases"
-    if not source.is_dir():
-        return [], [], "证据目录里没有其他平台的程序，设备页暂时不能给别的平台的设备换程序。下次跑回归时设 ALEX_KEEP_TEST_BUILD=1，或在同一提交运行 make build-releases 放进 " + str(site.home / "releases")
-    placed, refused = [], []
+def packages(evidence, commit):
+    """证据目录里这个提交给各平台造的程序，和不能用的各是为什么。"""
+    ready, refused = [], []
     needle = commit.encode()
-    for path in sorted(source.iterdir()):
-        if not re.fullmatch(r"alex-(?:darwin|linux)-(?:amd64|arm64)", path.name):
+    source = evidence / "releases"
+    for path in sorted(source.iterdir()) if source.is_dir() else ():
+        if path.name not in PLATFORMS:
             continue
         if path.is_symlink() or not path.is_file():
             refused.append(f"{path.name} 不是普通文件")
@@ -882,7 +882,18 @@ def stage_packages(site, evidence, commit):
         if not found:
             refused.append(f"{path.name} 不是 {commit[:8]} 造的")
             continue
-        placed.append(path)
+        ready.append(path)
+    return ready, refused
+
+
+def stage_packages(site, evidence, commit):
+    """设备页要给别的平台的设备换程序，总台手里得有同一提交造的那个平台的。
+    回归保留候选时一并造好，放在证据目录的 releases 里；这里放进 $ALEX_HOME/releases，总台按提交号和平台认，用到时才核对。
+    没放进去的原因写在返回的第二个列表里：证据里压根没有的只是提醒，有但对不上的算没做成。"""
+    source = evidence / "releases"
+    if not source.is_dir():
+        return [], [], "证据目录里没有其他平台的程序，设备页暂时不能给别的平台的设备换程序。下次跑回归时设 ALEX_KEEP_TEST_BUILD=1，或在同一提交运行 make build-releases 放进 " + str(site.home / "releases")
+    placed, refused = packages(evidence, commit)
     if not placed:
         return [], refused, ""
     target = site.home / "releases"
