@@ -94,7 +94,7 @@
 .k-rows [data-slot="field-label"] { font-weight: 400; }
 .k-row [data-slot="item-description"] { text-wrap: pretty; }
 /* What can be pressed within a row stands above the press of the whole row. */
-.k-row :is(details, a, input), .k-row > [data-slot="item-media"]:has([role="checkbox"]) { position: relative; z-index: 10; }
+.k-row :is(details, a:not(.k-row-hit), input), .k-row > [data-slot="item-media"]:has([role="checkbox"]) { position: relative; z-index: 10; }
 .k-row + .k-group { margin-top: 16px; }
 .k-rows .k-row > .k-acts > div:last-child > [data-variant="ghost"] { margin-right: -8px; justify-content: flex-end; }
 .bg-pane .k-row > .k-acts > div:last-child > [data-variant="ghost"] { width: calc(100% + 8px); margin-right: -8px; }
