@@ -102,7 +102,7 @@ for (const width of [390, 1440]) {
     await page.screenshot({ path: info.outputPath("private-found.png") });
     // The Hub runs in Shanghai and the browser in New York. Nine o'clock means the Hub's.
     await page.goto(origin + "/automations");
-    await click("新建定时任务");
+    await page.getByRole("button", { name: "新建定时任务", exact: true }).first().click(); // 空着的时候页面中间也有一个
     await page.getByLabel("任务名称").fill("晨报");
     await page.getByPlaceholder(/到点后交给 Alex/).fill("写今天的晨报");
     await click("创建");
