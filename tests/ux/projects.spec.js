@@ -1,5 +1,6 @@
 import { test, expect, capture } from "./fixture.js";
 import { more } from "./home.js";
+import { deviceMenu } from "./node-list.js";
 import { act, detail, part, pick, place, talkHere, talkRow, inProjects } from "./project.js";
 import { mkdir, mkdtemp, readFile, realpath, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -291,8 +292,8 @@ test("目录没放开时当场放开全部，保存后能收回，命令和外�
     const saved = (await (await request.get("/api/v1/projects", { headers: { "X-Alex-Web": "1" } })).json())[0].folders[0];
     expect(saved.vcs).toBe("git");
     await page.goto("/nodes/" + saved.node_id);
-    await page.getByRole("tab", { name: "技术细节" }).click();
-    const open = page.getByRole("region", { name: "可选目录" });
+    await deviceMenu(page, "local", "可选目录");
+    const open = page.getByRole("dialog", { name: "网页上可以选哪些目录" });
     await expect(open).toContainText("全部目录");
     await capture(page, "device-directories");
     await button(open, "收回").click();

@@ -226,7 +226,7 @@ test("拖过更多它自己打开，放进去随后收起；Esc 放回去；总�
   await drag(page, line(page, "设备"), await heightOf(page, line(page, "事项")) - 6);
   await page.mouse.up();
   await expect.poll(saved).toContain("/nodes");
-  await drag(page, line(page, "总台"), await heightOf(page, line(page, "仓库")));
+  await drag(page, line(page, "总台"), await heightOf(page, more(page)) + 40);
   await page.mouse.up();
   await expect.poll(() => top(page), "总台能挪，不会进更多").toMatch(/总台$/);
   await expect(more(page), "他自己打开的更多不会合上").toHaveAttribute("aria-expanded", "true");

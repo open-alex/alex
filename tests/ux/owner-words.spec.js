@@ -1,5 +1,6 @@
 import { test, expect, capture, handedOver, searchBox } from "./fixture.js";
 import { decider, useDecider } from "./decider.js";
+import { part } from "./project.js";
 import { asks, looks } from "./tools.js";
 import { anew, answers, enter, mode } from "./home.js";
 import { group, instruct, openedItem } from "./items.js";
@@ -149,7 +150,8 @@ for (const width of [390, 1440]) {
     await capture(page, "project");
     await page.getByRole("link", { name: "支付改造", exact: true }).last().click();
     await expect(page.getByRole("heading", { name: "支付改造" })).toBeVisible();
-    await expect(page.locator("main code").getByText(/\/Alex\/支付改造$/)).toBeVisible();
+    await part(page, "仓库与目录");
+    await expect(page.locator("main").getByText(/\/Alex\/支付改造$/).first()).toBeVisible();
 
     await ask(asks("等一小时后再继续整理日志", "wait", { until: "time", seconds: 3600, then: "继续整理日志" }));
     await expect(page.getByText(/\d\d:\d\d 接着做：继续整理日志/)).toBeVisible();
