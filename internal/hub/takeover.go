@@ -20,6 +20,8 @@ type begun struct {
 	assets []string
 	mark   int64 // the last step its session took before
 	goesOn bool  // it was taken over with something done already, which only that note tells
+	// unanswered is why Alex breaks it off itself, see leaveUnanswered.
+	unanswered string
 }
 
 // A family shares its account across machines. Remember the whole chain for

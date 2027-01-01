@@ -3304,6 +3304,10 @@ msgid "你的账号在 {name} 里用不了选的模型，这一轮没有做。"
 msgstr "Your {name} account can't use the chosen model. This turn did nothing."
 
 #: src/components/chat/ModelRefused.tsx
+msgid "你的账号在 {name} 里用不了选的模型。"
+msgstr "Your account cannot use the chosen model in {name}."
+
+#: src/components/chat/ModelRefused.tsx
 msgid "你的账号用不了 {name} 的默认模型，这一轮没有做。"
 msgstr "Your account cannot use the default model of {name}. Nothing was done this turn."
 
