@@ -35,11 +35,11 @@ type archiveView struct {
 	Live       []larkarchive.Record
 	Incomplete bool
 	Names      []string
-	Sources    []store.PersonalSource
+	Sources    []sourceView
 	Devices    []deviceChoice
 	Writer     *draftWriter
 	Known      []larkarchive.Name // the conversations and people to pick from
-	Matters    []store.PersonalMatter
+	Matters    []matterView
 	Asked      int // how often a model was asked today
 	Preview    *larkarchive.Binding
 	Records    []store.PersonalRecord
@@ -98,7 +98,7 @@ func personalAction(ctx context.Context, h *Hub, q archiveRequest) (archiveView,
 		return view, nil
 	case "list":
 	case "matters":
-		view.Matters = []store.PersonalMatter{}
+		view.Matters = []matterView{}
 		for _, s := range list {
 			if !s.Watch.On() {
 				continue
@@ -107,7 +107,7 @@ func personalAction(ctx context.Context, h *Hub, q archiveRequest) (archiveView,
 			if err != nil {
 				return archiveView{}, err
 			}
-			view.Matters = append(view.Matters, rows...)
+			view.Matters = append(view.Matters, viewMatters(s, rows)...)
 		}
 	case "sources":
 		if q.Node == "" {
@@ -202,7 +202,9 @@ func personalAction(ctx context.Context, h *Hub, q archiveRequest) (archiveView,
 			if q.Pin != s.Binding.Pin || s.Enabled || s.Agent {
 				return view, store.ErrPersonalChanged
 			}
-			return view, h.vault.ForgetPersonal(ctx, s)
+			e = h.vault.ForgetPersonal(ctx, s)
+			h.bus.Publish("layout.updated", map[string]any{}) // there may be no page for messages any more
+			return view, e
 		case "pause", "resume":
 			if q.Action == "resume" && !s.Enabled && s.Binding.LiveOnly {
 				// A new live boundary: what was missed before it is not missed any more.
@@ -246,17 +248,20 @@ func personalAction(ctx context.Context, h *Hub, q archiveRequest) (archiveView,
 			return view, e
 		}
 	}
-	view.Sources, e = h.vault.PersonalSources(ctx)
+	now, e := h.vault.PersonalSources(ctx)
 	if e != nil {
 		return view, e
 	}
-	for i := range view.Sources {
-		view.Sources[i].Called, e = h.vault.CalledPersonal(ctx, view.Sources[i])
-		if e != nil {
+	if len(now) != len(list) { // the page for messages comes and goes with what they come from
+		h.bus.Publish("layout.updated", map[string]any{})
+	}
+	view.Sources = make([]sourceView, 0, len(now))
+	for _, s := range now {
+		if s.Called, e = h.vault.CalledPersonal(ctx, s); e != nil {
 			return archiveView{}, e
 		}
-		view.Sources[i].Cursor = ""
-		view.Sources[i].DeniedChats = nil
+		s.Cursor, s.DeniedChats = "", nil
+		view.Sources = append(view.Sources, sourceView{s, messengerOf(s)})
 	}
 	devices, e := h.store.ListNodes(ctx)
 	for _, n := range devices {

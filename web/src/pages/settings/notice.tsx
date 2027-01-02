@@ -19,7 +19,7 @@ export function Notices() {
   // Only a long connection can write to the owner first.
   if (now.mode !== "ws") return <Sec name={t`私聊提醒`}><Row title={t`还不能主动找你`} note={t`用长连接接好飞书机器人以后，需要你的时候它会私聊你，在这里选提醒哪些。`} control={[<Go key="go" variant="secondary" to="/settings?section=feishu">{t`去连接`}</Go>]} /></Sec>;
   const busy = save.isPending, on = now.private_notices ?? true, muted = now.notice_preferences?.muted ?? [], quiet = now.notice_preferences?.quiet ?? NIGHT, set = (patch: Partial<NoticePreferences>) => save.mutate((was) => ({ notice_preferences: { ...was.notice_preferences, ...patch } }));
-  const kinds = [["approval", t`操作等我批准`], ["choice", t`需要我选择`], ["message", t`飞书里有人等我回`], ["confirmation", t`事项等我确认完成`], ["failure", t`任务失败或暂停`], ["schedule", t`定时任务没能开始`], ["wait", t`等待条件未满足`], ["batch", t`一批任务的处理结果`], ["done", t`长任务做完了，你还没看过`]] as const;
+  const kinds = [["approval", t`操作等我批准`], ["choice", t`需要我选择`], ["message", t`消息里有人等我回`], ["confirmation", t`事项等我确认完成`], ["failure", t`任务失败或暂停`], ["schedule", t`定时任务没能开始`], ["wait", t`等待条件未满足`], ["batch", t`一批任务的处理结果`], ["done", t`长任务做完了，你还没看过`]] as const;
   return (
     <>
       <Stack className="gap-1">

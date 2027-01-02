@@ -7,12 +7,12 @@ import { LookPortal, LookRoot } from "@/components/look/Look";
 import { Item, Line, Menu, Sheet } from "@/components/look/Menu";
 import { openPalette } from "@/shell/CommandPalette";
 import { NavSheet } from "./Nav";
-import { arranged, BAR, cut, HOME, menuOf, pageAt, pageOf, threadAt } from "./pages";
+import { BAR, cut, HOME, pageAt, pageOf, threadAt } from "./pages";
 import { SignOut } from "./SignOut";
 import { useFilingNews } from "./filed";
 import { Toasts } from "./Toast";
 import { Tree } from "./Tree";
-import { useLayout } from "./useLayout";
+import { useMenu } from "./useLayout";
 import { useTalks } from "./useTalks";
 
 const TALKS = "/c";
@@ -22,8 +22,7 @@ type Open = "" | "talks" | "more" | "set";
 export function Phone({ owner }: { /** 有几件在等他 */ owner: number }) {
   const [pathname, navigate] = useLocation();
   useFilingNews();
-  const { layout, save } = useLayout();
-  const kept = arranged(layout.menu), [order, rest] = cut(kept);
+  const { list: kept, store } = useMenu(), [order, rest] = cut(kept);
   const bar = order.slice(0, BAR), more = [...order.slice(BAR), ...rest];
   const at = pageAt(pathname), here = at.under ?? at.path;
   const [open, setOpen] = useState<Open>("");
@@ -40,10 +39,7 @@ export function Phone({ owner }: { /** 有几件在等他 */ owner: number }) {
     close();
     navigate(path);
   };
-  const put = (list?: string[]) => {
-    if (!list) return;
-    save({ menu: menuOf(list, !!layout.menu?.open) });
-  };
+  const put = (list?: string[]) => list && store(list);
   // 对话不在底栏上时，抽屉是从「更多」里打开的。
   const talks = bar.includes(TALKS) ? from : last;
   return (<>

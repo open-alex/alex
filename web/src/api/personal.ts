@@ -5,9 +5,11 @@ export type Binding = {
   Name: string; Provider: string; LiveOnly?: boolean; Tenant: string; Account: string; Pin: string;
   HistoryDays: number; DocIDs?: string[]; Chats?: string[]; Exclude?: string[]; Calendar: boolean; Documents: boolean;
 };
+/** The app that a source reads. */
+export type App = { ID: string; Name: string };
 export type Device = { ID: string; Name: string };
 export type Source = {
-  ID: string; Binding: Binding; Node: string; Days: number; Updated: number; Enabled: boolean;
+  App: App; ID: string; Binding: Binding; Node: string; Days: number; Updated: number; Enabled: boolean;
   Agent: boolean; Online: boolean; Gap: boolean; Problem: string; Partial?: string; Resuming?: boolean;
   /** When a live source may have missed something. From is 0 when it is not known since when. */
   Breaks?: { From: number; To: number }[];
@@ -44,6 +46,7 @@ export type Watch = { At?: boolean; Direct?: boolean; Rooms?: Room[] };
 export type Room = { Chat: string; Want?: string };
 /** One thing somebody wants of the owner or tells him, over as many messages as it took. */
 export type Matter = {
+  App: App; /** Opens the conversation in its app */ Link?: string;
   ID: string; Source: string; Kind: "at" | "dm" | "room"; Title: string; Need: boolean; Failed?: boolean; At: number;
   /** What he could answer. When names the decision behind it, if there is one to take. */
   Replies?: { When: string; Text: string }[] | null; Messages: Entry[];

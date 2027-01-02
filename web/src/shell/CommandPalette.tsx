@@ -10,9 +10,9 @@ import { stripTitleMarkdown } from "@/components/chat/chatUtils";
 import { Icon } from "@/components/look/Icon";
 import { LookRoot } from "@/components/look/Look";
 import { useOwnerPage } from "@/api/webAccess";
-import { arranged, cut, dailyPage, PAGES, pageOf } from "@/components/shell/pages";
+import { cut, dailyPage, MESSAGES, PAGES, pageOf } from "@/components/shell/pages";
 import { when } from "@/components/shell/twigs";
-import { useLayout } from "@/components/shell/useLayout";
+import { useMenu } from "@/components/shell/useLayout";
 import { brokeOff, forOwner, originalInstruction, useWorkStatus } from "@/lib/workStatus";
 
 interface Props {
@@ -62,7 +62,7 @@ export function CommandPalette({ open, onOpenChange, onToggleTheme, onNextConver
   const ownerPage = useOwnerPage();
   const [query, setQuery] = useState("");
   const [, navigate] = useLocation();
-  const inMore = cut(arranged(useLayout().layout.menu))[1];
+  const menu = useMenu(), inMore = cut(menu.list)[1];
   const recent = useQuery({ queryKey: ["threads"], queryFn: api.threads, enabled: open }).data ?? [];
   const progress = useWorkStatus().data;
   const [row, setRow] = useState("");
@@ -134,7 +134,7 @@ export function CommandPalette({ open, onOpenChange, onToggleTheme, onNextConver
     navigate(`/c/${hit.ThreadID}?reply=${encodeURIComponent(hit.ID)}`, { state: { words: words.split(/\s+/) } });
   };
 
-  const pages = PAGES.flatMap((p) => ownerPage && p.path === "/telemetry" ? [p, dailyPage] : [p]);
+  const pages = PAGES.filter((p) => menu.messages || p.path !== MESSAGES).flatMap((p) => ownerPage && p.path === "/telemetry" ? [p, dailyPage] : [p]);
   const asked = words.toLowerCase();
   const parts = asked.split(/\s+/);
   // cmdk keeps the order of groups, and Enter takes the first row. So a task named by what it is doing

@@ -10,9 +10,9 @@ import { Flex, Stack, Text } from "@/components/kit/layout";
 import { Sec } from "@/components/kit/page";
 import { Row, Rows } from "@/components/kit/parts";
 import { Icon } from "@/components/look/Icon";
-import { arranged, BAR, CUT, cut, HOME, menuOf, pageOf, same, usual } from "@/components/shell/pages";
+import { BAR, CUT, cut, HOME, pageOf, same } from "@/components/shell/pages";
 import { toast } from "@/components/shell/Toast";
-import { useLayout } from "@/components/shell/useLayout";
+import { useMenu } from "@/components/shell/useLayout";
 import { flipped, moved } from "@/components/shell/useSorting";
 import { followLanguage, language, type Language } from "@/i18n";
 import { largest, setPointer, setSize, setSkin, setTheme, smallest, step, useDark, usePointer, useSize, useSkin, useTheme, type Theme } from "@/lib/appearance";
@@ -105,8 +105,8 @@ export function LanguageTab() {
 
 /** The order of the menu, the same one the rail and the phone use. */
 export function MenuOrder() {
-  const { layout, save } = useLayout(), list = arranged(layout.menu), at = list.indexOf(CUT), [order, more] = cut(list);
-  const put = (next?: string[]) => next && save({ menu: menuOf(next, !!layout.menu?.open) });
+  const { list, usual, store } = useMenu(), at = list.indexOf(CUT), [order, more] = cut(list);
+  const put = (next?: string[]) => next && store(next);
   // The row moves away under the finger that presses it: the cursor stays on its button.
   const box = useRef<HTMLElement>(null), follow = useRef("");
   useLayoutEffect(() => {

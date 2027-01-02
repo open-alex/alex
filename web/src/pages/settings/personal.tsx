@@ -12,7 +12,7 @@ import { Facts, Fold, Row, Tag, type Tone } from "@/components/kit/parts";
 import { Badge } from "@/components/ui/badge";
 import { toast } from "@/components/shell/Toast";
 import { Reading } from "@/components/Unread";
-import { Said, Who } from "../feishu/message";
+import { Said, Who } from "../messages/said";
 import { Trouble } from "./capability";
 
 const date = (ms: number) => new Date(ms).toLocaleString();
@@ -85,7 +85,7 @@ function Archive({ s, able, refresh, ...shown }: Shown & { s: Source; able: bool
       <SwitchField name={t`允许网页对话里的 Agent 检索`} note={t`只有你自己在网页上的对话能用。`} checked={s.Agent} disabled={busy} onChange={(on) => send(on ? "allow" : "deny")} />
       <Trouble of={change.error} />
 
-      {s.Binding.LiveOnly && <Sec name={t`整理`}><Row title={t`@我的、私聊我的和重点群`} opens={t`去飞书页`} to="/feishu" note={t`整理成谁要你做什么，在「飞书」页看，也在那里开关。`} /></Sec>}
+      {s.Binding.LiveOnly && <Sec name={t`整理`}><Row title={t`@我的、私聊我的和重点群`} opens={t`去消息页`} to="/messages" note={t`整理成谁要你做什么，在「消息」页看，也在那里开关。`} /></Sec>}
 
       <Sec bare name={t`查档案`}>
         <Stack as="form" onSubmit={(e) => { e.preventDefault(); search.mutate(text); }}><Flex><Find grow hint={t`搜索个人档案`} placeholder={t`正文、群名、人名或 oc_ 编号，留空查最近记录`} value={text} onChange={setText} /><Button type="submit" loading={search.isPending}>{t`查档案`}</Button></Flex></Stack>

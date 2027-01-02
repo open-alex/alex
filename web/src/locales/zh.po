@@ -125,6 +125,12 @@ msgstr "（默认）"
 msgid "{0} · {1} token（缓存 {2}）· {3} 条记录{4}"
 msgstr "{0} · {1} token（缓存 {2}）· {3} 条记录{4}"
 
+#. placeholder {0}: whoOf(m)
+#. placeholder {1}: m.Messages.length
+#: src/pages/MessagesPage.tsx
+msgid "{0} · {1} 条"
+msgstr "{0} · {1} 条"
+
 #. placeholder {0}: seen.Project
 #. placeholder {1}: seen.Count
 #. placeholder {2}: seen.Characters
@@ -838,6 +844,11 @@ msgstr "{0}扫描"
 msgid "{0}改过"
 msgstr "{0}改过"
 
+#. placeholder {0}: callOf(s, on)
+#: src/pages/MessagesPage.tsx
+msgid "{0}的「收新消息」关着，新的不会进来。"
+msgstr "{0}的「收新消息」关着，新的不会进来。"
+
 #. placeholder {0}: group.name
 #: src/pages/SettingsPage.tsx
 msgid "{0}的设置"
@@ -847,6 +858,11 @@ msgstr "{0}的设置"
 #: src/components/models/ExecSheet.tsx
 msgid "{0}读到"
 msgstr "{0}读到"
+
+#. placeholder {0}: callOf(s, on)
+#: src/pages/MessagesPage.tsx
+msgid "{0}那边断开了，正在重连。已经整理好的还在。"
+msgstr "{0}那边断开了，正在重连。已经整理好的还在。"
 
 #: src/pages/health/RunPage.tsx
 msgid "{age} 秒前采样"
@@ -1289,6 +1305,11 @@ msgstr "{nonzero} 条退出码非 0"
 msgid "{on}/{0} 个开着"
 msgstr "{on}/{0} 个开着"
 
+#. placeholder {0}: m.Messages.length
+#: src/pages/MessagesPage.tsx
+msgid "{people} 人 · {0} 条"
+msgstr "{people} 人 · {0} 条"
+
 #: src/components/nodes/NodeCapacity.tsx
 msgid "{ram} 内存"
 msgstr "{ram} 内存"
@@ -1624,10 +1645,6 @@ msgstr "「不用办了」只划掉这一条，不会停任何任务"
 msgid "「我是谁？」回答预览"
 msgstr "「我是谁？」回答预览"
 
-#: src/pages/FeishuPage.tsx
-msgid "「收新消息」关着，新的不会进来。"
-msgstr "「收新消息」关着，新的不会进来。"
-
 #: src/pages/settings/assistant.tsx
 msgid "「自动」可能不问你就推送到当前仓库。想在动手前批准，选「询问」。"
 msgstr "「自动」可能不问你就推送到当前仓库。想在动手前批准，选「询问」。"
@@ -1636,16 +1653,19 @@ msgstr "「自动」可能不问你就推送到当前仓库。想在动手前批
 msgid "@ 它就回答"
 msgstr "@ 它就回答"
 
-#: src/pages/FeishuPage.tsx
+#: src/pages/MessagesPage.tsx
+msgid "@你"
+msgstr "@你"
+
+#: src/pages/messages/watch.tsx
 msgid "@你的和私聊你的，会整理成「谁要你做什么」，附上建议回复。有人等你回时，机器人私聊提醒你。Alex 不会替你发消息。"
 msgstr "@你的和私聊你的，会整理成「谁要你做什么」，附上建议回复。有人等你回时，机器人私聊提醒你。Alex 不会替你发消息。"
 
 #: src/components/shell/pages.ts
-#: src/pages/FeishuPage.tsx
 msgid "@我"
 msgstr "@我"
 
-#: src/pages/FeishuPage.tsx
+#: src/pages/messages/watch.tsx
 msgid "@我的"
 msgstr "@我的"
 
@@ -1981,7 +2001,7 @@ msgstr "一共能同时做 {0} 件，正在做 {1} 件"
 msgid "一分钟内没等到设备重新连上"
 msgstr "一分钟内没等到设备重新连上"
 
-#: src/pages/FeishuPage.tsx
+#: src/pages/messages/watch.tsx
 msgid "一刻钟看一次，只留要紧的"
 msgstr "一刻钟看一次，只留要紧的"
 
@@ -1997,7 +2017,7 @@ msgstr "一次一个服务。密钥改用环境变量名，stdio 使用绝对程
 msgid "一直推到做完"
 msgstr "一直推到做完"
 
-#: src/pages/FeishuPage.tsx
+#: src/pages/messages/watch.tsx
 msgid "一直盯着"
 msgstr "一直盯着"
 
@@ -2348,7 +2368,7 @@ msgstr "不允许"
 msgid "不再保留"
 msgstr "不再保留"
 
-#: src/pages/FeishuPage.tsx
+#: src/pages/messages/watch.tsx
 msgid "不再关注"
 msgstr "不再关注"
 
@@ -2445,7 +2465,7 @@ msgstr "不用了"
 msgid "不用办了"
 msgstr "不用办了"
 
-#: src/pages/FeishuPage.tsx
+#: src/pages/MessagesPage.tsx
 msgid "不用回"
 msgstr "不用回"
 
@@ -2980,7 +3000,7 @@ msgstr "今天用了 {0} 次，上限 {1}"
 msgid "今天用了 {0} 次，还有 {1} 条没看。读了 {2} token，写了 {3} token，都在本机，不花钱。"
 msgstr "今天用了 {0} 次，还有 {1} 条没看。读了 {2} token，写了 {3} token，都在本机，不花钱。"
 
-#: src/pages/FeishuPage.tsx
+#: src/pages/messages/watch.tsx
 msgid "今天问了 {today} 次"
 msgstr "今天问了 {today} 次"
 
@@ -3140,7 +3160,7 @@ msgid "从现在开始计算。期间如果条件满足，会自动继续。"
 msgstr "从现在开始计算。期间如果条件满足，会自动继续。"
 
 #. placeholder {0}: asker(writer)
-#: src/pages/FeishuPage.tsx
+#: src/pages/messages/watch.tsx
 msgid "从现在起的消息会交给模型：{0}。会持续产生费用，随时可以关。"
 msgstr "从现在起的消息会交给模型：{0}。会持续产生费用，随时可以关。"
 
@@ -3422,7 +3442,7 @@ msgstr "估算消耗"
 msgid "估算花费"
 msgstr "估算花费"
 
-#: src/pages/feishu/message.tsx
+#: src/pages/messages/said.tsx
 msgid "位置"
 msgstr "位置"
 
@@ -3597,7 +3617,7 @@ msgstr "你没提过它，就当已经完成。看过可以确认一下，不对
 msgid "你登录用的邮箱"
 msgstr "你登录用的邮箱"
 
-#: src/pages/FeishuPage.tsx
+#: src/pages/MessagesPage.tsx
 msgid "你的意思"
 msgstr "你的意思"
 
@@ -3771,7 +3791,7 @@ msgstr "使用自定义: {id}"
 msgid "使用范围"
 msgstr "使用范围"
 
-#: src/pages/FeishuPage.tsx
+#: src/pages/messages/watch.tsx
 msgid "例：只看没自动恢复的突增"
 msgstr "例：只看没自动恢复的突增"
 
@@ -3845,9 +3865,9 @@ msgstr "便宜快速"
 #: src/components/nodes/NodeForms.tsx
 #: src/components/terminal/TerminalAsk.tsx
 #: src/components/TriggerDrawer.tsx
-#: src/pages/FeishuPage.tsx
 #: src/pages/health/Use.tsx
 #: src/pages/knowledge/dialogs.tsx
+#: src/pages/messages/watch.tsx
 #: src/pages/projects/Place.tsx
 #: src/pages/projects/Setup.tsx
 #: src/pages/settings/bot.tsx
@@ -4469,8 +4489,8 @@ msgstr "全选这里的"
 #: src/components/nodes/Devices.tsx
 #: src/components/nodes/RepositoryView.tsx
 #: src/components/shell/Tree.tsx
-#: src/pages/FeishuPage.tsx
 #: src/pages/ItemsPage.tsx
+#: src/pages/MessagesPage.tsx
 #: src/pages/projects/Work.tsx
 #: src/pages/settings/executors.tsx
 msgid "全部"
@@ -4692,11 +4712,12 @@ msgstr "关掉这一格"
 msgid "关掉这条旁支"
 msgstr "关掉这条旁支"
 
-#: src/pages/FeishuPage.tsx
+#: src/pages/messages/watch.tsx
+#: src/pages/MessagesPage.tsx
 msgid "关注什么"
 msgstr "关注什么"
 
-#: src/pages/FeishuPage.tsx
+#: src/pages/messages/watch.tsx
 msgid "关注这个群"
 msgstr "关注这个群"
 
@@ -5970,7 +5991,7 @@ msgstr "占满"
 msgid "占用订阅额度"
 msgstr "占用订阅额度"
 
-#: src/pages/feishu/message.tsx
+#: src/pages/messages/said.tsx
 msgid "卡片"
 msgstr "卡片"
 
@@ -6111,10 +6132,6 @@ msgstr "原计划"
 msgid "原设备"
 msgstr "原设备"
 
-#: src/pages/FeishuPage.tsx
-msgid "原话"
-msgstr "原话"
-
 #: src/components/WaitContext.tsx
 msgid "原话已撤回"
 msgstr "原话已撤回"
@@ -6136,6 +6153,10 @@ msgstr "原说明 · {0}"
 #: src/pages/ChatPage.tsx
 msgid "原问题"
 msgstr "原问题"
+
+#: src/pages/MessagesPage.tsx
+msgid "去{app}回"
+msgstr "去{app}回"
 
 #: src/pages/knowledge/Sources.tsx
 msgid "去「分类器」"
@@ -6211,9 +6232,9 @@ msgstr "去掉引用"
 msgid "去掉这一条"
 msgstr "去掉这一条"
 
-#: src/pages/FeishuPage.tsx
-msgid "去接飞书"
-msgstr "去接飞书"
+#: src/pages/MessagesPage.tsx
+msgid "去接上"
+msgstr "去接上"
 
 #: src/components/beside/useBeside.tsx
 msgid "去操作"
@@ -6222,6 +6243,10 @@ msgstr "去操作"
 #: src/pages/health/model.ts
 msgid "去模型与执行器"
 msgstr "去模型与执行器"
+
+#: src/pages/settings/personal.tsx
+msgid "去消息页"
+msgstr "去消息页"
 
 #: src/components/home/Failed.tsx
 msgid "去登录"
@@ -6267,17 +6292,9 @@ msgstr "去逐条核对"
 msgid "去配一个"
 msgstr "去配一个"
 
-#: src/pages/FeishuPage.tsx
-msgid "去飞书"
-msgstr "去飞书"
-
 #: src/pages/health/model.ts
 msgid "去飞书设置"
 msgstr "去飞书设置"
-
-#: src/pages/settings/personal.tsx
-msgid "去飞书页"
-msgstr "去飞书页"
 
 #: src/components/chat/FlowDialog.tsx
 msgid "参与设备"
@@ -6348,7 +6365,7 @@ msgid "发现 {0} 个仓库 · 可导入 {1} 个。跳过隐藏目录、依赖�
 msgstr "发现 {0} 个仓库 · 可导入 {1} 个。跳过隐藏目录、依赖、符号链接和已有项目。"
 
 #. placeholder {0}: r.AppName
-#: src/pages/feishu/message.tsx
+#: src/pages/messages/said.tsx
 msgid "发自 {0}"
 msgstr "发自 {0}"
 
@@ -6633,9 +6650,9 @@ msgstr "只在这个项目里用。说这个名字，Alex 就知道是 {0}。"
 msgid "只填写可以发给群成员的内容"
 msgstr "只填写可以发给群成员的内容"
 
-#: src/pages/feishu/message.tsx
-msgid "只存下了前面一部分，全文请在飞书里看。"
-msgstr "只存下了前面一部分，全文请在飞书里看。"
+#: src/pages/messages/said.tsx
+msgid "只存下了前面一部分，全文请打开原会话看。"
+msgstr "只存下了前面一部分，全文请打开原会话看。"
 
 #: src/pages/settings/assistant.tsx
 msgid "只对你在网页和飞书私聊里说的话生效"
@@ -6791,7 +6808,6 @@ msgid "只登记资料，不会让对话进那些目录做事。拿不准的留�
 msgstr "只登记资料，不会让对话进那些目录做事。拿不准的留给你确认。"
 
 #: src/components/shell/Tree.tsx
-#: src/pages/FeishuPage.tsx
 msgid "只看"
 msgstr "只看"
 
@@ -6911,7 +6927,7 @@ msgstr "只跑一次的，改个时间就会再来"
 msgid "叫法"
 msgstr "叫法"
 
-#: src/pages/FeishuPage.tsx
+#: src/pages/messages/watch.tsx
 msgid "可以不写，由 Alex 判断什么要紧。"
 msgstr "可以不写，由 Alex 判断什么要紧。"
 
@@ -6963,10 +6979,6 @@ msgstr "可以讲"
 #: src/pages/SettingsPage.tsx
 msgid "可以讲代码细节"
 msgstr "可以讲代码细节"
-
-#: src/pages/FeishuPage.tsx
-msgid "可以这样回"
-msgstr "可以这样回"
 
 #: src/pages/settings/personal.tsx
 msgid "可公开的摘要"
@@ -7147,7 +7159,7 @@ msgstr "合并到别的项目"
 msgid "合并到别的项目…"
 msgstr "合并到别的项目…"
 
-#: src/pages/feishu/message.tsx
+#: src/pages/messages/said.tsx
 msgid "合并转发"
 msgstr "合并转发"
 
@@ -7280,7 +7292,7 @@ msgstr "名字"
 msgid "名字和身份"
 msgstr "名字和身份"
 
-#: src/pages/feishu/message.tsx
+#: src/pages/messages/said.tsx
 msgid "名片"
 msgstr "名片"
 
@@ -7605,11 +7617,15 @@ msgstr "响应变慢"
 msgid "哪一天"
 msgstr "哪一天"
 
+#: src/pages/messages/watch.tsx
+msgid "哪个来源"
+msgstr "哪个来源"
+
 #: src/components/browser/ImportSignIns.tsx
 msgid "哪个浏览器"
 msgstr "哪个浏览器"
 
-#: src/pages/FeishuPage.tsx
+#: src/pages/messages/watch.tsx
 msgid "哪个群"
 msgstr "哪个群"
 
@@ -7714,7 +7730,7 @@ msgstr "回复"
 msgid "回复「{short}」"
 msgstr "回复「{short}」"
 
-#: src/pages/FeishuPage.tsx
+#: src/pages/MessagesPage.tsx
 msgid "回复内容"
 msgstr "回复内容"
 
@@ -7799,8 +7815,8 @@ msgstr "图案 {i}"
 
 #: src/components/chat/MarkdownMessage.tsx
 #: src/components/items/kinds.ts
-#: src/pages/feishu/message.tsx
 #: src/pages/ItemsPage.tsx
+#: src/pages/messages/said.tsx
 msgid "图片"
 msgstr "图片"
 
@@ -8238,14 +8254,14 @@ msgstr "备用模型"
 #: src/components/home/Steps.tsx
 #: src/components/items/Product.tsx
 #: src/components/kit/parts.tsx
-#: src/pages/FeishuPage.tsx
+#: src/pages/MessagesPage.tsx
 #: src/review/main.tsx
 msgid "复制"
 msgstr "复制"
 
-#: src/pages/FeishuPage.tsx
-msgid "复制，去飞书回"
-msgstr "复制，去飞书回"
+#: src/pages/MessagesPage.tsx
+msgid "复制，去{app}回"
+msgstr "复制，去{app}回"
 
 #: src/pages/settings/look.tsx
 #: src/pages/SettingsPage.tsx
@@ -8277,13 +8293,13 @@ msgstr "复制回复内容"
 #: src/components/desktop/DesktopSetup.tsx
 #: src/components/nodes/SystemConsents.tsx
 #: src/components/terminal/Deck.tsx
-#: src/pages/FeishuPage.tsx
+#: src/pages/MessagesPage.tsx
 msgid "复制好了"
 msgstr "复制好了"
 
-#: src/pages/FeishuPage.tsx
-msgid "复制好了，在飞书里粘贴发送"
-msgstr "复制好了，在飞书里粘贴发送"
+#: src/pages/MessagesPage.tsx
+msgid "复制好了，在{app}里粘贴发送"
+msgstr "复制好了，在{app}里粘贴发送"
 
 #: src/components/topics/TopicMenu.tsx
 msgid "复制对话 ID"
@@ -9544,11 +9560,16 @@ msgstr "已提醒「{0}」"
 
 #: src/components/OwnerList.tsx
 #: src/lib/items.ts
-#: src/pages/FeishuPage.tsx
 #: src/pages/health/Patrol.tsx
+#: src/pages/MessagesPage.tsx
 #: src/pages/projects/states.ts
 msgid "已收起"
 msgstr "已收起"
+
+#. placeholder {0}: of.length
+#: src/pages/MessagesPage.tsx
+msgid "已收起 {0} 件"
+msgstr "已收起 {0} 件"
 
 #: src/components/chat/Talk.tsx
 msgid "已改到另一条对话"
@@ -10247,7 +10268,7 @@ msgstr "开始扫描"
 msgid "开始找"
 msgstr "开始找"
 
-#: src/pages/FeishuPage.tsx
+#: src/pages/messages/watch.tsx
 msgid "开始整理"
 msgstr "开始整理"
 
@@ -10677,7 +10698,7 @@ msgstr "怎么填"
 msgid "怎么定"
 msgstr "怎么定"
 
-#: src/pages/FeishuPage.tsx
+#: src/pages/messages/watch.tsx
 msgid "怎么整理"
 msgstr "怎么整理"
 
@@ -10964,7 +10985,7 @@ msgstr "所属对话：{0}"
 msgid "所属项目"
 msgstr "所属项目"
 
-#: src/pages/FeishuPage.tsx
+#: src/pages/messages/watch.tsx
 msgid "所有人发给你的私聊，机器人通知不算"
 msgstr "所有人发给你的私聊，机器人通知不算"
 
@@ -10972,7 +10993,7 @@ msgstr "所有人发给你的私聊，机器人通知不算"
 msgid "所有机器人静默"
 msgstr "所有机器人静默"
 
-#: src/pages/FeishuPage.tsx
+#: src/pages/messages/watch.tsx
 msgid "所有群里 @ 到你的消息，@所有人 不算"
 msgstr "所有群里 @ 到你的消息，@所有人 不算"
 
@@ -11014,6 +11035,7 @@ msgstr "打不开"
 #: src/components/items/Tabs.tsx
 #: src/components/Meet.tsx
 #: src/components/Products.tsx
+#: src/pages/MessagesPage.tsx
 msgid "打开"
 msgstr "打开"
 
@@ -11123,7 +11145,7 @@ msgstr "打开完整搜索目录"
 msgid "打开对话"
 msgstr "打开对话"
 
-#: src/pages/FeishuPage.tsx
+#: src/pages/messages/watch.tsx
 msgid "打开就生效。只整理给你看，不会替你发消息。"
 msgstr "打开就生效。只整理给你看，不会替你发消息。"
 
@@ -11914,7 +11936,7 @@ msgstr "换新会话接着做"
 msgid "换行"
 msgstr "换行"
 
-#: src/pages/FeishuPage.tsx
+#: src/pages/messages/watch.tsx
 msgid "换谁来看"
 msgstr "换谁来看"
 
@@ -12003,9 +12025,9 @@ msgstr "排除：{p}"
 msgid "探测异常"
 msgstr "探测异常"
 
-#: src/pages/FeishuPage.tsx
-msgid "接上以后，@你的、私聊你的和重点群里的要紧事，会整理好放在这里。"
-msgstr "接上以后，@你的、私聊你的和重点群里的要紧事，会整理好放在这里。"
+#: src/pages/MessagesPage.tsx
+msgid "接上以后，@你的、私聊你的和重点群里的要紧事，会整理好放在这里。目前能接飞书。"
+msgstr "接上以后，@你的、私聊你的和重点群里的要紧事，会整理好放在这里。目前能接飞书。"
 
 #: src/components/nodes/HubDialog.tsx
 msgid "接入方式"
@@ -12213,7 +12235,7 @@ msgstr "提醒"
 msgid "提醒你什么"
 msgstr "提醒你什么"
 
-#: src/pages/FeishuPage.tsx
+#: src/pages/messages/watch.tsx
 msgid "提醒和免打扰"
 msgstr "提醒和免打扰"
 
@@ -12335,7 +12357,7 @@ msgstr "搜索飞书消息"
 msgid "搜索飞书私有知识"
 msgstr "搜索飞书私有知识"
 
-#: src/pages/FeishuPage.tsx
+#: src/pages/messages/watch.tsx
 msgid "搜群名或 oc_ 编号"
 msgstr "搜群名或 oc_ 编号"
 
@@ -12493,7 +12515,7 @@ msgstr "支持单一 Alex JSON 清单、只含 alex-extension.json 的 ZIP、受
 msgid "收件箱会保留，下一句话会开一条新的主会话。"
 msgstr "收件箱会保留，下一句话会开一条新的主会话。"
 
-#: src/pages/FeishuPage.tsx
+#: src/pages/messages/watch.tsx
 msgid "收到的消息都在那里，也在那里停收"
 msgstr "收到的消息都在那里，也在那里停收"
 
@@ -12541,6 +12563,10 @@ msgstr "收起候选 {0}"
 #: src/components/chat/FlowDialog.tsx
 msgid "收起分支"
 msgstr "收起分支"
+
+#: src/pages/MessagesPage.tsx
+msgid "收起原话"
+msgstr "收起原话"
 
 #: src/review/main.tsx
 msgid "收起对比"
@@ -12609,11 +12635,11 @@ msgid "改 {0} 台设备的标签"
 msgstr "改 {0} 台设备的标签"
 
 #. placeholder {0}: s.Called?.[r.Chat] || r.Chat
-#: src/pages/FeishuPage.tsx
+#: src/pages/messages/watch.tsx
 msgid "改「{0}」"
 msgstr "改「{0}」"
 
-#: src/pages/FeishuPage.tsx
+#: src/pages/MessagesPage.tsx
 msgid "改一改"
 msgstr "改一改"
 
@@ -12841,7 +12867,7 @@ msgstr "放到后台"
 msgid "放到菜单里"
 msgstr "放到菜单里"
 
-#: src/pages/FeishuPage.tsx
+#: src/pages/MessagesPage.tsx
 msgid "放回去"
 msgstr "放回去"
 
@@ -12922,7 +12948,7 @@ msgstr "放进闲聊"
 msgid "放进项目"
 msgstr "放进项目"
 
-#: src/pages/feishu/message.tsx
+#: src/pages/messages/said.tsx
 msgid "数字员工"
 msgstr "数字员工"
 
@@ -12967,8 +12993,8 @@ msgid "整理一份文档"
 msgstr "整理一份文档"
 
 #: src/pages/settings/personal.tsx
-msgid "整理成谁要你做什么，在「飞书」页看，也在那里开关。"
-msgstr "整理成谁要你做什么，在「飞书」页看，也在那里开关。"
+msgid "整理成谁要你做什么，在「消息」页看，也在那里开关。"
+msgstr "整理成谁要你做什么，在「消息」页看，也在那里开关。"
 
 #: src/components/topics/TopicMenu.tsx
 msgid "整理这件事"
@@ -12979,8 +13005,8 @@ msgid "整理这件事…"
 msgstr "整理这件事…"
 
 #: src/components/items/kinds.ts
-#: src/pages/feishu/message.tsx
 #: src/pages/ItemsPage.tsx
+#: src/pages/messages/said.tsx
 #: src/pages/settings/skills.tsx
 msgid "文件"
 msgstr "文件"
@@ -13349,7 +13375,7 @@ msgstr "日常主力"
 msgid "日常检查"
 msgstr "日常检查"
 
-#: src/pages/feishu/message.tsx
+#: src/pages/messages/said.tsx
 #: src/pages/settings/personal.tsx
 msgid "日程"
 msgstr "日程"
@@ -13697,7 +13723,7 @@ msgstr "有了新的一版"
 msgid "有了网页、代码、图片或结论，会先放在这里。"
 msgstr "有了网页、代码、图片或结论，会先放在这里。"
 
-#: src/pages/FeishuPage.tsx
+#: src/pages/MessagesPage.tsx
 msgid "有人 @ 你、私聊你，或重点群里有要紧事，会整理好放在这里。"
 msgstr "有人 @ 你、私聊你，或重点群里有要紧事，会整理好放在这里。"
 
@@ -13721,7 +13747,7 @@ msgstr "有人提问，3 分钟没人回答，又归它管，它才接话。有�
 msgid "有人私聊机器人，它没有回答"
 msgstr "有人私聊机器人，它没有回答"
 
-#: src/pages/FeishuPage.tsx
+#: src/pages/messages/watch.tsx
 msgid "有人等你回时私聊提醒，同一件事只提醒一次"
 msgstr "有人等你回时私聊提醒，同一件事只提醒一次"
 
@@ -13780,7 +13806,7 @@ msgstr "有效至"
 msgid "有新情况才告诉你"
 msgstr "有新情况才告诉你"
 
-#: src/pages/FeishuPage.tsx
+#: src/pages/MessagesPage.tsx
 msgid "有新消息，没整理出来，请看原话"
 msgstr "有新消息，没整理出来，请看原话"
 
@@ -14010,8 +14036,8 @@ msgstr "未登录"
 msgid "未知会话（尾号 {0}）"
 msgstr "未知会话（尾号 {0}）"
 
-#: src/pages/feishu/message.tsx
-#: src/pages/FeishuPage.tsx
+#: src/pages/messages/said.tsx
+#: src/pages/MessagesPage.tsx
 msgid "未知发送人"
 msgstr "未知发送人"
 
@@ -14020,7 +14046,8 @@ msgstr "未知发送人"
 msgid "未知发送人（尾号 {0}）"
 msgstr "未知发送人（尾号 {0}）"
 
-#: src/pages/FeishuPage.tsx
+#: src/pages/messages/watch.tsx
+#: src/pages/MessagesPage.tsx
 msgid "未知的群"
 msgstr "未知的群"
 
@@ -14155,7 +14182,7 @@ msgstr "本群发言身份"
 msgid "本轮已结束"
 msgstr "本轮已结束"
 
-#: src/pages/feishu/message.tsx
+#: src/pages/messages/said.tsx
 #: src/pages/settings/groups.tsx
 msgid "机器人"
 msgstr "机器人"
@@ -14252,6 +14279,7 @@ msgstr "来源记录有缺口，自动处理已暂停。"
 #: src/components/nodes/OutsideTalk.tsx
 #: src/pages/knowledge/Library.tsx
 #: src/pages/knowledge/Wishes.tsx
+#: src/pages/MessagesPage.tsx
 #: src/pages/settings/connections.tsx
 #: src/pages/settings/extensions.tsx
 #: src/pages/settings/skills.tsx
@@ -14484,7 +14512,7 @@ msgstr "查看项目仓库关系"
 msgid "查看飞书连接"
 msgstr "查看飞书连接"
 
-#: src/pages/FeishuPage.tsx
+#: src/pages/messages/watch.tsx
 msgid "查聊天记录"
 msgstr "查聊天记录"
 
@@ -15131,7 +15159,7 @@ msgstr "正在读取运行状况"
 msgid "正在读更早的"
 msgstr "正在读更早的"
 
-#: src/pages/FeishuPage.tsx
+#: src/pages/messages/watch.tsx
 msgid "正在读群名单"
 msgstr "正在读群名单"
 
@@ -15547,7 +15575,7 @@ msgid "没收到设备的最终确认，等它连上后核对版本。"
 msgstr "没收到设备的最终确认，等它连上后核对版本。"
 
 #. placeholder {0}: e.message
-#: src/pages/FeishuPage.tsx
+#: src/pages/MessagesPage.tsx
 msgid "没收起来：{0}"
 msgstr "没收起来：{0}"
 
@@ -15967,7 +15995,7 @@ msgstr "没有要你处理的"
 msgid "没有要你处理的，也没有在做的"
 msgstr "没有要你处理的，也没有在做的"
 
-#: src/pages/FeishuPage.tsx
+#: src/pages/MessagesPage.tsx
 msgid "没有要你看的"
 msgstr "没有要你看的"
 
@@ -16007,7 +16035,7 @@ msgstr "没有这个名字的标签"
 msgid "没有这个站点"
 msgstr "没有这个站点"
 
-#: src/pages/FeishuPage.tsx
+#: src/pages/messages/watch.tsx
 msgid "没有这个群。收到过消息的群才会出现。"
 msgstr "没有这个群。收到过消息的群才会出现。"
 
@@ -16328,6 +16356,12 @@ msgstr "浏览设备目录"
 msgid "消息"
 msgstr "消息"
 
+#: src/components/shell/pages.ts
+#: src/pages/MessagesPage.tsx
+msgctxt "导航"
+msgid "消息"
+msgstr "消息"
+
 #: src/pages/health/model.ts
 msgid "消息可能无法收发"
 msgstr "消息可能无法收发"
@@ -16352,6 +16386,10 @@ msgstr "消息送达"
 #: src/pages/health/Board.tsx
 msgid "消息送达率"
 msgstr "消息送达率"
+
+#: src/pages/settings/notice.tsx
+msgid "消息里有人等我回"
+msgstr "消息里有人等我回"
 
 #: src/components/shell/Frame.tsx
 #: src/pages/OverviewPage.tsx
@@ -16399,7 +16437,7 @@ msgstr "添加市场"
 msgid "添加标签"
 msgstr "添加标签"
 
-#: src/pages/FeishuPage.tsx
+#: src/pages/messages/watch.tsx
 msgid "添加群"
 msgstr "添加群"
 
@@ -16407,7 +16445,7 @@ msgstr "添加群"
 msgid "添加评论"
 msgstr "添加评论"
 
-#: src/pages/FeishuPage.tsx
+#: src/pages/messages/watch.tsx
 msgid "添加重点群"
 msgstr "添加重点群"
 
@@ -16794,11 +16832,11 @@ msgstr "现在没有在等的条件"
 msgid "现在没有能坐总台的设备"
 msgstr "现在没有能坐总台的设备"
 
-#: src/pages/FeishuPage.tsx
+#: src/pages/messages/watch.tsx
 msgid "现在没有能用的设备或模型"
 msgstr "现在没有能用的设备或模型"
 
-#: src/pages/FeishuPage.tsx
+#: src/pages/MessagesPage.tsx
 msgid "现在没有能用的设备或模型，新消息先排着，恢复后接着整理。"
 msgstr "现在没有能用的设备或模型，新消息先排着，恢复后接着整理。"
 
@@ -17038,7 +17076,7 @@ msgstr "用飞书扫一下，在手机上确认。名字和头像也在那里定
 msgid "由 {0} 来写，和给对话起名的是同一个。累计 {1} token。"
 msgstr "由 {0} 来写，和给对话起名的是同一个。累计 {1} token。"
 
-#: src/pages/FeishuPage.tsx
+#: src/pages/messages/watch.tsx
 msgid "由 Alex 判断"
 msgstr "由 Alex 判断"
 
@@ -17046,7 +17084,7 @@ msgstr "由 Alex 判断"
 msgid "由它答，或者派出去再跟到底"
 msgstr "由它答，或者派出去再跟到底"
 
-#: src/pages/feishu/message.tsx
+#: src/pages/messages/said.tsx
 msgid "由应用代发"
 msgstr "由应用代发"
 
@@ -17058,7 +17096,7 @@ msgstr "由机器人发到群里"
 msgid "由档位里排好的顺序决定"
 msgstr "由档位里排好的顺序决定"
 
-#: src/pages/FeishuPage.tsx
+#: src/pages/messages/watch.tsx
 msgid "由谁来看"
 msgstr "由谁来看"
 
@@ -17109,7 +17147,7 @@ msgstr "留哪一条？"
 msgid "留在 {node} 并发送"
 msgstr "留在 {node} 并发送"
 
-#: src/pages/FeishuPage.tsx
+#: src/pages/messages/watch.tsx
 msgid "留意什么"
 msgstr "留意什么"
 
@@ -17366,6 +17404,11 @@ msgstr "看全文"
 msgid "看全部"
 msgstr "看全部"
 
+#. placeholder {0}: of.length
+#: src/pages/messages/said.tsx
+msgid "看全部 {0} 条"
+msgstr "看全部 {0} 条"
+
 #: src/pages/knowledge/Library.tsx
 msgid "看全部知识"
 msgstr "看全部知识"
@@ -17403,6 +17446,10 @@ msgstr "看原图"
 #: src/pages/knowledge/Wishes.tsx
 msgid "看原话"
 msgstr "看原话"
+
+#: src/pages/MessagesPage.tsx
+msgid "看原话，{rest} 条"
+msgstr "看原话，{rest} 条"
 
 #: src/components/items/Asks.tsx
 #: src/components/items/Next.tsx
@@ -17554,14 +17601,14 @@ msgstr "知识库"
 
 #: src/components/nodes/RepositoryWork.tsx
 #: src/components/topics/TopicNotes.tsx
-#: src/pages/FeishuPage.tsx
 #: src/pages/health/Patrol.tsx
+#: src/pages/MessagesPage.tsx
 #: src/pages/NodesPage.tsx
 #: src/pages/projects/Work.tsx
 msgid "知道了"
 msgstr "知道了"
 
-#: src/pages/FeishuPage.tsx
+#: src/pages/MessagesPage.tsx
 msgid "知道就行"
 msgstr "知道就行"
 
@@ -17747,11 +17794,11 @@ msgid "示例"
 msgstr "示例"
 
 #: src/components/items/kinds.ts
-#: src/pages/feishu/message.tsx
+#: src/pages/messages/said.tsx
 msgid "视频"
 msgstr "视频"
 
-#: src/pages/feishu/message.tsx
+#: src/pages/messages/said.tsx
 msgid "视频会议"
 msgstr "视频会议"
 
@@ -17804,7 +17851,7 @@ msgid "私有评论"
 msgstr "私有评论"
 
 #: src/components/shell/pages.ts
-#: src/pages/FeishuPage.tsx
+#: src/pages/MessagesPage.tsx
 #: src/pages/settings/personal.tsx
 msgid "私聊"
 msgstr "私聊"
@@ -17825,7 +17872,7 @@ msgstr "私聊和群里的机器人"
 msgid "私聊和群里看到的名字，以后可以在飞书里改。"
 msgstr "私聊和群里看到的名字，以后可以在飞书里改。"
 
-#: src/pages/FeishuPage.tsx
+#: src/pages/messages/watch.tsx
 msgid "私聊我的"
 msgstr "私聊我的"
 
@@ -18112,6 +18159,11 @@ msgstr "等你 1 件，没做完"
 #: src/components/browser/BrowserPanel.tsx
 msgid "等你：{asks}"
 msgstr "等你：{asks}"
+
+#: src/components/shell/pages.ts
+#: src/pages/MessagesPage.tsx
+msgid "等你回"
+msgstr "等你回"
 
 #: src/components/chat/Process.tsx
 #: src/components/chat/Talk.tsx
@@ -18406,7 +18458,7 @@ msgstr "系统授权"
 msgid "系统没让 Alex 读这个浏览器"
 msgstr "系统没让 Alex 读这个浏览器"
 
-#: src/pages/feishu/message.tsx
+#: src/pages/messages/said.tsx
 msgid "系统消息"
 msgstr "系统消息"
 
@@ -18444,7 +18496,7 @@ msgstr "纠正以前"
 msgid "纠正内容和范围"
 msgstr "纠正内容和范围"
 
-#: src/pages/feishu/message.tsx
+#: src/pages/messages/said.tsx
 msgid "红包"
 msgstr "红包"
 
@@ -18857,7 +18909,7 @@ msgstr "置顶「{title}」"
 msgid "群「{0}」"
 msgstr "群「{0}」"
 
-#: src/pages/feishu/message.tsx
+#: src/pages/messages/said.tsx
 msgid "群分享"
 msgstr "群分享"
 
@@ -19195,7 +19247,7 @@ msgstr "补权限的二维码"
 msgid "补话"
 msgstr "补话"
 
-#: src/pages/feishu/message.tsx
+#: src/pages/messages/said.tsx
 msgid "表情包"
 msgstr "表情包"
 
@@ -19241,11 +19293,6 @@ msgstr "要不要记下来"
 #: src/components/items/Next.tsx
 msgid "要你做的就是上面这件。办好了点「完成」，有话要说就去对话里答复。"
 msgstr "要你做的就是上面这件。办好了点「完成」，有话要说就去对话里答复。"
-
-#: src/components/shell/pages.ts
-#: src/pages/FeishuPage.tsx
-msgid "要你回"
-msgstr "要你回"
 
 #: src/components/home/Now.tsx
 #: src/pages/OverviewPage.tsx
@@ -19351,9 +19398,10 @@ msgstr "让 Agent 找相关仓库"
 msgid "让 Agent 操作别的程序"
 msgstr "让 Agent 操作别的程序"
 
-#: src/pages/FeishuPage.tsx
-msgid "让 Alex 替你看飞书"
-msgstr "让 Alex 替你看飞书"
+#. placeholder {0}: s.App.Name
+#: src/pages/messages/watch.tsx
+msgid "让 Alex 替你看{0}"
+msgstr "让 Alex 替你看{0}"
 
 #: src/components/desktop/DesktopSetup.tsx
 msgid "让它弹出来问"
@@ -19737,7 +19785,7 @@ msgstr "该设备没有可导入的技能。"
 msgid "该飞书消息已撤回 · 正文已隐藏"
 msgstr "该飞书消息已撤回 · 正文已隐藏"
 
-#: src/pages/feishu/message.tsx
+#: src/pages/messages/said.tsx
 msgid "语音"
 msgstr "语音"
 
@@ -20696,9 +20744,9 @@ msgstr "还没填完"
 msgid "还没开始"
 msgstr "还没开始"
 
-#: src/pages/FeishuPage.tsx
-msgid "还没接上你的飞书"
-msgstr "还没接上你的飞书"
+#: src/pages/MessagesPage.tsx
+msgid "还没接上消息来源"
+msgstr "还没接上消息来源"
 
 #: src/components/MergeProject.tsx
 #: src/pages/projects/Remove.tsx
@@ -20709,7 +20757,7 @@ msgstr "还没提交的改动留在目录里。"
 msgid "还没有"
 msgstr "还没有"
 
-#: src/pages/FeishuPage.tsx
+#: src/pages/messages/watch.tsx
 msgid "还没有。加上以后，闲聊略过，要紧的放进「知道就行」。"
 msgstr "还没有。加上以后，闲聊略过，要紧的放进「知道就行」。"
 
@@ -21138,7 +21186,7 @@ msgstr "这个浏览器"
 #: src/components/desktop/DesktopSetup.tsx
 #: src/components/nodes/SystemConsents.tsx
 #: src/components/terminal/Deck.tsx
-#: src/pages/FeishuPage.tsx
+#: src/pages/MessagesPage.tsx
 msgid "这个浏览器不让写剪贴板"
 msgstr "这个浏览器不让写剪贴板"
 
@@ -21442,9 +21490,9 @@ msgstr "这台设备限定了目录，目录里的文件会直接改，不会先
 msgid "这台设备限定了目录，目录里的文件会直接改，不会先问。Claude 只改 {edits} 里的，别处只能读；不能运行命令。"
 msgstr "这台设备限定了目录，目录里的文件会直接改，不会先问。Claude 只改 {edits} 里的，别处只能读；不能运行命令。"
 
-#: src/pages/feishu/message.tsx
-msgid "这张卡片读不出内容，请在飞书里看。"
-msgstr "这张卡片读不出内容，请在飞书里看。"
+#: src/pages/messages/said.tsx
+msgid "这张卡片读不出内容，请打开原会话看。"
+msgstr "这张卡片读不出内容，请打开原会话看。"
 
 #: src/components/chat/DeviceFile.tsx
 msgid "这张图后来改过，这是现在的样子。"
@@ -21934,7 +21982,7 @@ msgstr "选「完全放开」后，托管项目不会自动检查和交付，可
 msgid "选一个别的设备打得开的地址"
 msgstr "选一个别的设备打得开的地址"
 
-#: src/pages/FeishuPage.tsx
+#: src/pages/messages/watch.tsx
 msgid "选一个群"
 msgstr "选一个群"
 
@@ -22147,7 +22195,7 @@ msgstr "那台设备上要有 git 和 Go 1.27 以上。"
 msgid "那条对话"
 msgstr "那条对话"
 
-#: src/pages/feishu/message.tsx
+#: src/pages/messages/said.tsx
 msgid "邮件"
 msgstr "邮件"
 
@@ -22203,6 +22251,10 @@ msgstr "都是干净的，直接删掉，不进废纸篓。没交给 Git 的依�
 #: src/components/home/DeskActions.tsx
 msgid "都看过了"
 msgstr "都看过了"
+
+#: src/pages/MessagesPage.tsx
+msgid "都知道了"
+msgstr "都知道了"
 
 #: src/components/shell/pages.ts
 msgid "配对"
@@ -22365,7 +22417,7 @@ msgid "重新连接"
 msgstr "重新连接"
 
 #: src/components/shell/pages.ts
-#: src/pages/FeishuPage.tsx
+#: src/pages/messages/watch.tsx
 msgid "重点群"
 msgstr "重点群"
 
@@ -22411,6 +22463,10 @@ msgstr "链接无效、已撤销或已过期。"
 #: src/review/main.tsx
 msgid "链接权限"
 msgstr "链接权限"
+
+#: src/pages/MessagesPage.tsx
+msgid "链接里的那件事不在这里了：已经收起，或者你在原会话里回过了。"
+msgstr "链接里的那件事不在这里了：已经收起，或者你在原会话里回过了。"
 
 #: src/pages/health/Board.tsx
 msgid "链路延迟"
@@ -22460,7 +22516,7 @@ msgstr "问过你"
 msgid "闲"
 msgstr "闲"
 
-#: src/pages/FeishuPage.tsx
+#: src/pages/messages/watch.tsx
 msgid "闲聊、客套和重复播报会略过。"
 msgstr "闲聊、客套和重复播报会略过。"
 
@@ -22775,7 +22831,6 @@ msgstr "额度用完"
 #: src/components/home/SaidRow.tsx
 #: src/components/nodes/HubDialog.tsx
 #: src/components/shell/pages.ts
-#: src/pages/FeishuPage.tsx
 #: src/pages/settings/feishuScan.tsx
 #: src/pages/SettingsPage.tsx
 msgid "飞书"
@@ -22871,14 +22926,6 @@ msgstr "飞书连接"
 #: src/pages/settings/feishu.tsx
 msgid "飞书连接异常，需要排查或重连"
 msgstr "飞书连接异常，需要排查或重连"
-
-#: src/pages/FeishuPage.tsx
-msgid "飞书那边断开了，正在重连。已经整理好的还在。"
-msgstr "飞书那边断开了，正在重连。已经整理好的还在。"
-
-#: src/pages/settings/notice.tsx
-msgid "飞书里有人等我回"
-msgstr "飞书里有人等我回"
 
 #: src/pages/settings/assistant.tsx
 msgid "飞书里机器人的头像是应用图标，要到 open.feishu.cn 的应用里换「应用图标」，再发布一个版本才会生效。"

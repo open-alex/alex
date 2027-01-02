@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/open-alex/alex/internal/domain"
+	"github.com/open-alex/alex/internal/larkarchive"
 	"github.com/open-alex/alex/internal/store"
 )
 
@@ -130,5 +131,35 @@ func TestConversationsSayWhichProjectTheyAreIn(t *testing.T) {
 	}
 	if seen != len(want) {
 		t.Fatalf("listed %d of %d", seen, len(want))
+	}
+}
+
+// There is a page for messages once something is attached that they come from,
+// and he cannot put it there or away by what he stores.
+func TestMessagesAreInTheMenuOnceTheyComeFromSomewhere(t *testing.T) {
+	h := stagingHub(t)
+	if h.vault == nil {
+		h.vault, _ = store.NewVault(h.store, make([]byte, 32))
+	}
+	there := func(method string, body any) bool {
+		t.Helper()
+		var l struct{ Messages bool }
+		w := webCall(t, h, method, "/api/v1/settings/layout", body, nil)
+		if w.Code != http.StatusOK || json.Unmarshal(w.Body.Bytes(), &l) != nil {
+			t.Fatal(w.Code, w.Body)
+		}
+		return l.Messages
+	}
+	if there("GET", nil) || there("PUT", map[string]any{"messages": true}) || there("GET", nil) {
+		t.Fatal("a page for messages that come from nowhere")
+	}
+	for i, live := range []bool{false, true} { // what was only archived from a gateway is not sorted
+		s := store.PersonalSource{ID: string(rune('a' + i)), Epoch: "e", Days: 7, Binding: larkarchive.Binding{Pin: "p", Provider: "larkagentx", Account: string(rune('a' + i)), LiveOnly: live}}
+		if err := h.vault.SavePersonal(t.Context(), s, nil, h.now()); err != nil {
+			t.Fatal(err)
+		}
+		if there("GET", nil) != live || there("PUT", map[string]any{"projects": []string{"p"}}) != live {
+			t.Fatal("live", live)
+		}
 	}
 }

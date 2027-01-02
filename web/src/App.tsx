@@ -1,4 +1,3 @@
-import { FeishuPage } from "./pages/FeishuPage";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { Route, Switch, useLocation } from "wouter";
 import { Safe } from "@/components/Safe";
@@ -16,6 +15,7 @@ import { DesktopPage } from "@/pages/DesktopPage";
 import { DeviceBrowserPage } from "@/pages/DeviceBrowserPage";
 import { TerminalPage } from "@/pages/TerminalPage";
 import { KnowledgePage } from "@/pages/KnowledgePage";
+import { MessagesPage, WasFeishu } from "@/pages/MessagesPage";
 import { NowInSettings, SettingsPage } from "@/pages/SettingsPage";
 import { OldTelemetry, RunPage } from "@/pages/health/RunPage";
 
@@ -52,7 +52,8 @@ function Pages() {
         <Route path="/projects/:projectId" component={ProjectsPage} />
         <Route path="/results/:id?" component={OldResults} />
         <Route path="/missions/:id?" component={ItemsPage} />
-        <Route path="/feishu" component={FeishuPage} />
+        <Route path="/messages" component={MessagesPage} />
+        <Route path="/feishu" component={WasFeishu} />
         <Route path="/automations" component={AutomationsPage} />
         <Route path="/channels"><NowInSettings section="feishu" /></Route>
         <Route path="/profiles"><NowInSettings section="bots" /></Route>

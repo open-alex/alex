@@ -122,7 +122,7 @@ func (h *Hub) layoutHandler(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 		return
 	}
-	writeJSON(w, http.StatusOK, now)
+	writeJSON(w, http.StatusOK, answerLayout{now, hasMessages(ctx, h)})
 }
 
 type whichProject struct {

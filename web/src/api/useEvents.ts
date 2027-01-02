@@ -39,7 +39,7 @@ const EVENT_QUERY_KEYS: Record<string, string[]> = {
   "budget.resumed": ["budget", "triggers"],
   "meet.updated": ["meet", "look", "personalSettings", "thread"],
   "look.updated": ["look"],
-  "layout.updated": ["layout"],
+  "layout.updated": ["layout", "messages"],
   "mission.updated": ["results", "result", "timeline", "missions", "mission", "projects", "threads", "thread", "status", "publishing"],
   "mission.mailbox.dispatched": ["missions","mission","threads"],
   "project.updated": ["projects", "filing"],
