@@ -53,6 +53,7 @@ for (const width of [1440, 390]) {
     await capture(page, "how-you-" + width);
     const stopped = await unfoldHere(page, "核对报价单的税率");
     await expect(stopped.locator("[data-next]")).toContainText("停下了，没有在接着做");
+    await expect(button(stopped, "继续"), "不像是推荐他点的").toHaveAttribute("class", await button(stopped, "完成").getAttribute("class"));
     await expect(stopped.locator("[data-how]")).toHaveText("点「继续」，Alex 在原对话里接着做。已经办好点「完成」，不做了点「放下」。");
     await settledPanel(panel(page), { parentDialog: width === 390 });
     await fits(page);

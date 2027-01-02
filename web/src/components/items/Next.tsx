@@ -106,7 +106,7 @@ function State({ item, it, now, open, go, review, settle, owner }: Props) {
     case "stuck": {
       const release = item.results.length > 0 && item.desk?.state !== "failed";
       return <Panel tone={tone} title={line || t`没有做完`} note={item.desk?.quote || (item.desk?.source && item.desk.source !== item.title ? t`出自「${item.desk.source}」` : undefined) || (release ? t`做出来的都在，交付还差一步。` : t`可以从断开的地方接着做。`)}
-        foot={<>{act("continue", t`继续`, "primary")}{act("complete", t`完成`)}{act("shelve", t`放下`, "ghost")}{talk(t`打开对话`, "ghost")}</>}>
+        foot={<>{act("continue", t`继续`)}{act("complete", t`完成`)}{act("shelve", t`放下`, "ghost")}{talk(t`打开对话`, "ghost")}</>}>
         {it.mine && can(item, "continue") && how(can(item, "complete") ? t`点「继续」，Alex 在原对话里接着做。已经办好点「完成」，不做了点「放下」。` : t`点「继续」，Alex 在原对话里接着做。`)}
       </Panel>;
     }
