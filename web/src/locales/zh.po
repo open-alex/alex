@@ -94,6 +94,10 @@ msgstr "。{0} 在那个浏览器里没有登录"
 msgid "。{0} 的登录没带过来"
 msgstr "。{0} 的登录没带过来"
 
+#: src/pages/settings/personal.tsx
+msgid "。只有你点了提炼或建了委托的消息才会交给它，可能产生费用。"
+msgstr "。只有你点了提炼或建了委托的消息才会交给它，可能产生费用。"
+
 #: src/pages/settings/bot.tsx
 msgid "（会改）"
 msgstr "（会改）"
@@ -173,7 +177,7 @@ msgstr "{0} · 群「{1}」"
 
 #. placeholder {0}: tier.name
 #: src/components/chat/Composer.tsx
-#: src/pages/AutomationsPage.tsx
+#: src/components/models/tierOptions.ts
 msgid "{0} · 默认"
 msgstr "{0} · 默认"
 
@@ -2771,6 +2775,10 @@ msgstr "交给原事项"
 msgid "交给总台"
 msgstr "交给总台"
 
+#: src/pages/settings/personal.tsx
+msgid "交给谁"
+msgstr "交给谁"
+
 #: src/components/chat/FlowDialog.tsx
 msgid "交谈中"
 msgstr "交谈中"
@@ -3742,7 +3750,7 @@ msgstr "例如：每日工程晨报"
 msgid "依据"
 msgstr "依据"
 
-#: src/pages/AutomationsPage.tsx
+#: src/components/models/tierOptions.ts
 msgid "便宜快速"
 msgstr "便宜快速"
 
@@ -4221,10 +4229,6 @@ msgstr "先停下了，还没发"
 #: src/pages/AutomationsPage.tsx
 msgid "先停着"
 msgstr "先停着"
-
-#: src/pages/settings/personal.tsx
-msgid "先关上这里，在「查档案」上面选执行设备。"
-msgstr "先关上这里，在「查档案」上面选执行设备。"
 
 #: src/pages/settings/judge.tsx
 msgid "先关掉分类器"
@@ -4893,7 +4897,7 @@ msgstr "最多的一天"
 msgid "最多的三类，不算停止和额度"
 msgstr "最多的三类，不算停止和额度"
 
-#: src/pages/AutomationsPage.tsx
+#: src/components/models/tierOptions.ts
 msgid "最强推理"
 msgstr "最强推理"
 
@@ -5813,6 +5817,10 @@ msgstr "单位是分钟。先存着，没人 @ 它也自己接，这一步还没
 msgid "单独指定的地方"
 msgstr "单独指定的地方"
 
+#: src/pages/settings/personal.tsx
+msgid "单独指定谁来写"
+msgstr "单独指定谁来写"
+
 #: src/components/browser/BrowserPanel.tsx
 msgid "占满"
 msgstr "占满"
@@ -6593,6 +6601,11 @@ msgstr "只查"
 #: src/pages/settings/personal.tsx
 msgid "只查指定会话和已授权的历史时段。结果不加入档案，也不触发规则。需要采集设备在线并配置只读 MCP。"
 msgstr "只查指定会话和已授权的历史时段。结果不加入档案，也不触发规则。需要采集设备在线并配置只读 MCP。"
+
+#. placeholder {0}: devices.find((d) => d.ID === r.Executor)?.Name || r.Executor
+#: src/pages/settings/personal.tsx
+msgid "只用 {0}"
+msgstr "只用 {0}"
 
 #: src/pages/ProjectForm.tsx
 msgid "只用来归类对话和事项。每条对话的文件各放各的，互相看不到。要放在一起时，到项目的「仓库与目录」里建。"
@@ -10926,7 +10939,6 @@ msgstr "执行位置"
 #: src/pages/health/Use.tsx
 #: src/pages/settings/executors.tsx
 #: src/pages/settings/judge.tsx
-#: src/pages/settings/personal.tsx
 #: src/pages/SettingsPage.tsx
 msgid "执行器"
 msgstr "执行器"
@@ -11037,7 +11049,6 @@ msgid "执行记录"
 msgstr "执行记录"
 
 #: src/components/nodes/HubDialog.tsx
-#: src/pages/settings/personal.tsx
 msgid "执行设备"
 msgstr "执行设备"
 
@@ -11567,6 +11578,10 @@ msgstr "换新会话接着做"
 msgid "换行"
 msgstr "换行"
 
+#: src/pages/settings/personal.tsx
+msgid "换谁来提炼和拟稿"
+msgstr "换谁来提炼和拟稿"
+
 #: src/components/items/One.tsx
 #: src/components/items/Tabs.tsx
 msgid "换项目"
@@ -11833,8 +11848,8 @@ msgid "提取记录"
 msgstr "提取记录"
 
 #: src/pages/settings/personal.tsx
-msgid "提炼和委托会把选中的消息交给这台设备上的模型，可能产生费用。只写私有草稿，不调用工具，也不发消息。"
-msgstr "提炼和委托会把选中的消息交给这台设备上的模型，可能产生费用。只写私有草稿，不调用工具，也不发消息。"
+msgid "提炼和拟稿"
+msgstr "提炼和拟稿"
 
 #: src/pages/settings/personal.tsx
 msgid "提炼这条记录"
@@ -12926,7 +12941,7 @@ msgstr "日"
 msgid "日常"
 msgstr "日常"
 
-#: src/pages/AutomationsPage.tsx
+#: src/components/models/tierOptions.ts
 msgid "日常主力"
 msgstr "日常主力"
 
@@ -14127,6 +14142,7 @@ msgid "根目录 /"
 msgstr "根目录 /"
 
 #: src/components/chat/Composer.tsx
+#: src/pages/settings/personal.tsx
 msgid "档位"
 msgstr "档位"
 
@@ -14148,6 +14164,10 @@ msgstr "档位名称"
 #: src/components/models/ExecSheet.tsx
 msgid "档位里选「跟随执行器默认型号」时用它"
 msgstr "档位里选「跟随执行器默认型号」时用它"
+
+#: src/pages/settings/personal.tsx
+msgid "档案指定的模型"
+msgstr "档案指定的模型"
 
 #: src/components/items/Product.tsx
 msgid "检查"
@@ -16199,7 +16219,7 @@ msgstr "状态未知"
 msgid "独立事项"
 msgstr "独立事项"
 
-#: src/pages/AutomationsPage.tsx
+#: src/components/models/tierOptions.ts
 msgid "独立把关"
 msgstr "独立把关"
 
@@ -16255,6 +16275,12 @@ msgstr "现在接待的对话"
 msgid "现在提醒一次"
 msgstr "现在提醒一次"
 
+#. placeholder {0}: devices.find((d) => d.ID === w.Node)?.Name || w.Node
+#. placeholder {1}: [harnessDisplayName(w.Harness), w.Model].filter(Boolean).join(" · ")
+#: src/pages/settings/personal.tsx
+msgid "现在是 {0} 上的 {1}"
+msgstr "现在是 {0} 上的 {1}"
+
 #: src/components/nodes/DeviceDetail.tsx
 msgid "现在没有在做的"
 msgstr "现在没有在做的"
@@ -16270,6 +16296,10 @@ msgstr "现在没有在等的条件"
 #: src/pages/settings/assistant.tsx
 msgid "现在没有能坐总台的设备"
 msgstr "现在没有能坐总台的设备"
+
+#: src/pages/settings/personal.tsx
+msgid "现在没有能用的设备或模型"
+msgstr "现在没有能用的设备或模型"
 
 #: src/components/nodes/Devices.tsx
 msgid "现在没法派活。把其中一台打开，或者配对一台新的。"
@@ -16518,6 +16548,10 @@ msgstr "由机器人发到群里"
 #: src/components/chat/Composer.tsx
 msgid "由档位里排好的顺序决定"
 msgstr "由档位里排好的顺序决定"
+
+#: src/pages/settings/personal.tsx
+msgid "由谁来写"
+msgstr "由谁来写"
 
 #: src/pages/knowledge/records.ts
 msgid "画像候选"
@@ -18432,6 +18466,7 @@ msgid "自动选择设备 · 项目的目录"
 msgstr "自动选择设备 · 项目的目录"
 
 #: src/components/models/TierSheet.tsx
+#: src/pages/settings/personal.tsx
 msgid "自动选设备"
 msgstr "自动选设备"
 
@@ -18773,6 +18808,7 @@ msgstr "设为默认档位"
 #: src/components/nodes/RepositoryImport.tsx
 #: src/pages/health/Use.tsx
 #: src/pages/NewDirectory.tsx
+#: src/pages/settings/personal.tsx
 #: src/pages/settings/skills.tsx
 msgid "设备"
 msgstr "设备"
@@ -21985,6 +22021,10 @@ msgstr "额度暂停 {0}"
 #: src/pages/health/model.ts
 msgid "额度用完"
 msgstr "额度用完"
+
+#: src/pages/settings/personal.tsx
+msgid "额度用完会换这一档里的下一个。指定了设备，就只在那台上找，它离线超过 5 分钟就转给你核对。所选档案自带模型时，按档案的来。"
+msgstr "额度用完会换这一档里的下一个。指定了设备，就只在那台上找，它离线超过 5 分钟就转给你核对。所选档案自带模型时，按档案的来。"
 
 #: src/components/home/SaidRow.tsx
 #: src/components/nodes/HubDialog.tsx

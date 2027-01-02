@@ -742,6 +742,8 @@ export interface NodeInfo {
   Restarts?: boolean;
   /** 它自己说由什么管着：none 是前台跑的，关掉终端就停。旧程序不说。 */
   Service?: "systemd" | "launchd" | "guard" | "none";
+  /** 本人能用哪些方式连上它，只在连着时有。closed 是它限定了目录，none 是它那里没有，old 是它那一版还不会。 */
+  Ways?: Partial<Record<"terminal" | "browser", "open" | "closed" | "none" | "old">>;
   LastSeenAt: string;
   /** 那台设备上的 Alex 程序和电脑什么时候启动的，是它上次连上时报的。旧程序不报。 */
   StartedAt?: string;

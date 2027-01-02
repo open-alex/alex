@@ -113,7 +113,7 @@ func TestALiveSourceKeepsToWhatCameAfterItWasTurnedOn(t *testing.T) {
 	do := func(action_ string) { action(archiveRequest{ID: id, Action: action_}) }
 	delegate := func(from string) {
 		t.Helper()
-		r := archiveRequest{ID: id, Action: "preview-rule", Harness: domain.HarnessCC, Executor: d.id, Key: domain.ComputeHash(id, "message", from), Scope: "chat", Hours: 24, Rule: store.PersonalRule{Instruction: "答复草稿", Hourly: 5}}
+		r := archiveRequest{ID: id, Action: "preview-rule", Key: domain.ComputeHash(id, "message", from), Scope: "chat", Hours: 24, Rule: store.PersonalRule{Executor: d.id, Instruction: "答复草稿", Hourly: 5}}
 		trial := action(r).Trial
 		if trial == nil || trial.Matches != 1 {
 			t.Fatal(trial)

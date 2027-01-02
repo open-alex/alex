@@ -22,7 +22,7 @@ func TestPersonalRulePreviewScopeAndVersion(t *testing.T) {
 	if e := h.vault.SavePersonal(ctx, s, []larkarchive.Record{example, reply}, h.now()); e != nil {
 		t.Fatal(e)
 	}
-	q := archiveRequest{Action: "preview-rule", ID: s.ID, Executor: d.id, Harness: domain.HarnessCC, Key: domain.ComputeHash(s.ID, "message", example.ID), Scope: "reply", Hours: 2, Rule: store.PersonalRule{Sender: "forged", Chat: "outside", Instruction: "prepare reply", Hourly: 2, Label: "work"}}
+	q := archiveRequest{Action: "preview-rule", ID: s.ID, Key: domain.ComputeHash(s.ID, "message", example.ID), Scope: "reply", Hours: 2, Rule: store.PersonalRule{Executor: d.id, Sender: "forged", Chat: "outside", Instruction: "prepare reply", Hourly: 2, Label: "work"}}
 	preview, e := personalAction(ctx, h, q)
 	if e != nil || preview.Trial == nil || preview.Trial.Matches != 1 || preview.Trial.Rule.Sender != "peer" || preview.Trial.Rule.Chat != "real" || preview.Trial.Rule.Anchor != "approved" {
 		t.Fatal(preview, e)
