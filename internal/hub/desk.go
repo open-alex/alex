@@ -248,6 +248,7 @@ func deskShortcut(ctx context.Context, h *Hub, req SendRequest, places []place, 
 	said, just := talks(within, h, near)
 	words := bothEnds(req.Prompt, 200)
 	q := decide.DeskRoute(said, just, words)
+	q.Also = append(q.Also, decide.SeenThrough(words))
 	cuts := decide.Boundaries(req.Prompt)
 	if len(cuts) > 0 {
 		q.Also = append(q.Also, decide.Divide(q, req.Prompt, cuts))
@@ -299,6 +300,12 @@ func deskShortcut(ctx context.Context, h *Hub, req SendRequest, places []place, 
 	}
 	if len(decide.Parts(req.Prompt, cuts, v.Also[decide.Split])) > 0 {
 		record.Reason = "split"
+		return place{}, "", v
+	}
+	// A goal is mostly a matter of its own, and two of them begin with the same words. So
+	// the desk reads it, and passes it on if it is about what another conversation has.
+	if decide.Through(v.Also["through"]) {
+		record.Reason = "desk"
 		return place{}, "", v
 	}
 	settled := decide.Settled(v.Answer, k >= 0 && near[k].running)

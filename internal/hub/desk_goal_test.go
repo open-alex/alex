@@ -10,8 +10,8 @@ import (
 	"github.com/open-alex/alex/internal/store"
 )
 
-// seenThrough is a goal set at the desk, with two pieces of work handed out for it.
-func seenThrough(t *testing.T) (r *deskRig, goal domain.MissionID, said string, work []domain.ThreadID) {
+// goalAtDesk is a goal set at the desk, with two pieces of work handed out for it.
+func goalAtDesk(t *testing.T) (r *deskRig, goal domain.MissionID, said string, work []domain.ThreadID) {
 	t.Helper()
 	r = newDeskRig(t, domain.HarnessCC)
 	r.says("负责到底：两处毛病分头修好并上线", nil)
@@ -34,7 +34,7 @@ func (r *deskRig) pursues() {
 
 // A goal waits for what it handed out, and begins no round of its own meanwhile.
 func TestAGoalAtTheDeskWaitsForWhatItHandedOut(t *testing.T) {
-	r, goal, said, work := seenThrough(t)
+	r, goal, said, work := goalAtDesk(t)
 	r.pursues()
 	g := pursuitOf(t.Context(), r.h, goal)
 	if g == nil || g.State != goalHeld || !strings.Contains(g.Reason, "2 件") {
@@ -71,7 +71,7 @@ func TestAGoalAtTheDeskWaitsForWhatItHandedOut(t *testing.T) {
 // Once the conversation has left the desk, it still hears how its work ended, and whoever
 // sits there now does not do the same a second time.
 func TestAGoalThatLeftTheDeskHearsOfItsWork(t *testing.T) {
-	r, goal, _, work := seenThrough(t)
+	r, goal, _, work := goalAtDesk(t)
 	first := r.desk
 	r.pursues()
 	r.says("另一件不相干的事：看看天气", nil)

@@ -139,6 +139,9 @@ func goalOfThread(ctx context.Context, h *Hub, th domain.Thread) *threadGoal {
 	if rev.AuthorID == alexAuthor {
 		return nil // he has not set it
 	}
+	if c, err := h.store.Control(ctx, m.ID); err != nil || onlyPutOff(ctx, h, c, m.ID, rev.Goal) {
+		return nil // nor is that one: with a button to go on it was taken for what he had asked for just now
+	}
 	out := &threadGoal{Mission: m.ID, Goal: rev.Goal, Status: string(m.Status), Revision: m.CurrentRevisionNo}
 	if views, err := milestoneViews(ctx, h, []domain.MissionID{m.ID}); err == nil {
 		out.Standards = views[m.ID]

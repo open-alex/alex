@@ -128,6 +128,9 @@ func callOffDue(ctx context.Context, h *Hub, mid domain.MissionID, c store.Missi
 // onlyPutOff tells whether a mission is there for nothing but what the owner put
 // off in a conversation.
 func onlyPutOff(ctx context.Context, h *Hub, c store.MissionControl, mid domain.MissionID, goal string) bool {
-	tr, _, err := h.store.LastWait(ctx, mid)
-	return c.PutOff && err == nil && tr.Prompt == goal
+	if !c.PutOff {
+		return false
+	}
+	is, err := h.store.IsWait(ctx, mid, goal)
+	return err == nil && is
 }

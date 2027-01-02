@@ -56,9 +56,10 @@ type ClassifierTrial struct {
 }
 
 type classifierState struct {
-	mu   sync.Mutex // guards the setting, which a trial changes too
-	slow map[string]time.Time
-	late int // sentences in a row that hearPlace had no answer for in time
+	mu     sync.Mutex // guards the setting, which a trial changes too
+	slow   map[string]time.Time
+	late   int // sentences in a row that hearPlace had no answer for in time
+	lateAt time.Time
 }
 
 // rests tells whether something that hung is left alone for now.
@@ -88,7 +89,16 @@ func (s *classifierState) tooLate(late bool) bool {
 		return false
 	}
 	s.late++
+	s.lateAt = time.Now()
 	return s.late > 1
+}
+
+// justLate tells whether the sentence before got no answer in time, a moment ago. What can
+// do without one does not ask then.
+func (s *classifierState) justLate() bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.late > 0 && time.Since(s.lateAt) < time.Minute
 }
 
 const (
