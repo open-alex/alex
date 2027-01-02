@@ -137,7 +137,7 @@ function Said({ r }: { r: Entry }) {
   return (
     <Stack className="gap-1">
       {look && <Text size="xs" tone="faint">{look}</Text>}
-      {!!body && (r.Look ? <div className="md max-h-80 overflow-auto [overflow-wrap:anywhere]"><MarkdownMessage evidence content={body} /></div>
+      {!!body && (r.Look ? <Stack className="md max-h-80 overflow-auto [overflow-wrap:anywhere]"><MarkdownMessage evidence content={body} /></Stack>
         : <Text block className="max-h-48 overflow-auto leading-6 whitespace-pre-wrap [overflow-wrap:anywhere]">{body}</Text>)}
       {r.Cut ? <Text size="xs" tone="soft">{t`只存下了前面一部分，全文请在飞书里看。`}</Text> : r.Look === "card" && !body && <Text size="xs" tone="soft">{t`这张卡片读不出内容，请在飞书里看。`}</Text>}
     </Stack>

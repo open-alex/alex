@@ -548,7 +548,10 @@ test("LarkAgentX 核对后才归档，重复消息只保留一条，未授权不
     await expect(page.getByRole("dialog")).not.toContainText('"tag"');
     for (const width of [1440, 390]) {
       await page.setViewportSize({ width, height: 860 });
-      await page.getByText("还差 2 项", { exact: true }).scrollIntoViewIfNeeded();
+      await expect(async () => {
+        await find("oc_room");
+        await page.getByText("还差 2 项", { exact: true }).scrollIntoViewIfNeeded({ timeout: 1000 });
+      }).toPass({ timeout: 15000 });
       await capture(page, "lark-readable-" + width);
       expect(await page.getByRole("dialog").evaluate(el => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
     }
