@@ -1,13 +1,36 @@
 import { t } from "@lingui/core/macro";
-import { useQuery } from "@tanstack/react-query";
-import { api, type NodeInfo, type Project, type RepositoryMapData } from "@/api/client";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { api, type NodeInfo, type Project, type RepositoryMapData, type RepositoryRemoval } from "@/api/client";
 
 /** 某个仓库的地址。 */
 export const repoAt = (id: string) => "/nodes?view=repo&repo=" + encodeURIComponent(id);
 
+export const removing = (r: RepositoryRemoval) => r.State === "waits" || r.State === "runs";
+/** 后台还有没做完的。 */
+const working = (map?: RepositoryMapData) => !!map && (!!map.Scanning || !!map.Removals?.some(removing));
+
+/** 交给后台，马上就回来。做到哪由清单带回来，离开这一页也照做。 */
+export function useBackground() {
+  const qc = useQueryClient();
+  // 先停下正在读的那次：它是交出去之前的样子，晚到了会盖掉这一份。
+  const put = async (next: (was?: RepositoryMapData) => RepositoryMapData | undefined) => {
+    await qc.cancelQueries({ queryKey: ["repositoryMap"] });
+    qc.setQueryData<RepositoryMapData>(["repositoryMap"], next);
+  };
+  const remove = async (input: Parameters<typeof api.removeRepositories>[0]) => {
+    const { Removals } = await api.removeRepositories(input);
+    await put((was) => was && { ...was, Removals });
+  };
+  return {
+    scan: async (input: Record<string, unknown>) => { const map = await api.changeRepositoryMap({ ...input, Action: "scan", Later: true }); await put(() => map); },
+    remove: (Items: { Node: string; Path: string; Seen: string }[]) => remove({ Items }),
+    seenFailed: () => remove({ SeenFailed: true }),
+  };
+}
+
 /** 扫到的和项目里登记过的仓库，合成一份清单。 */
 export function useRepositories() {
-  const inventory = useQuery({ queryKey: ["repositoryMap"], queryFn: api.repositoryMap, retry: false, gcTime: 0, refetchInterval: (q) => (q.state.data?.Scanning ? 2000 : false) });
+  const inventory = useQuery({ queryKey: ["repositoryMap"], queryFn: api.repositoryMap, retry: false, gcTime: 0, refetchInterval: (q) => (working(q.state.data) ? 1000 : false) });
   const projects = useQuery({ queryKey: ["projects"], queryFn: api.projects, retry: false });
   return { inventory, projects, repos: repositories(inventory.data?.Groups ?? [], projects.data ?? []) };
 }

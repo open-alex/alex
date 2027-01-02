@@ -24,7 +24,7 @@ msgstr "---\n"
 "Check the acceptance records first."
 
 #: src/components/home/AwayLine.tsx
-#: src/components/nodes/RepositoryChange.tsx
+#: src/components/nodes/RepositoryWork.tsx
 #: src/components/shell/filed.ts
 #: src/components/shell/Tree.tsx
 #: src/pages/settings/assistant.tsx
@@ -217,7 +217,7 @@ msgstr "{0} sessions"
 msgid "{0} 个子任务未完成"
 msgstr "{0, plural, one {{0} subtask} other {{0} subtasks}} not finished"
 
-#. placeholder {0}: left.length
+#. placeholder {0}: list.length
 #. placeholder {1}: clean.length
 #: src/components/nodes/RepositoryChange.tsx
 msgid "{0} 个工作树，{1} 个干净"
@@ -922,6 +922,10 @@ msgstr "{elsewhere} in Missions"
 msgid "{events} 次 · {threads} 条对话"
 msgstr "{events} occurrences · {threads} chats"
 
+#: src/components/nodes/RepositoryWork.tsx
+msgid "{failed} 个没删成"
+msgstr "{failed} not deleted"
+
 #: src/pages/NodesPage.tsx
 msgid "{failed} 台没刷新成，其余的都刷新了"
 msgstr "{failed} devices could not refresh. The rest did."
@@ -1030,6 +1034,10 @@ msgstr "{n} services need your OK"
 #: src/pages/settings/executors.tsx
 msgid "{n} 个模型"
 msgstr "{n} models"
+
+#: src/components/nodes/RepositoryWork.tsx
+msgid "{n} 个目录没删成"
+msgstr "{n} directories not deleted"
 
 #: src/pages/settings/skills.tsx
 msgid "{n} 个资源文件"
@@ -1412,6 +1420,18 @@ msgstr "“{0}” is now part of “{1}”"
 #: src/components/nodes/DeviceSessions.tsx
 msgid "「{0}」归到哪个项目"
 msgstr "Project of “{0}”"
+
+#. placeholder {0}: dirOf(place.Path)
+#. placeholder {1}: reason(err)
+#: src/components/nodes/RepositoryChange.tsx
+msgid "「{0}」没切成：{1}"
+msgstr "“{0}” was not switched: {1}"
+
+#. placeholder {0}: dirOf(place.Path)
+#. placeholder {1}: reason(err)
+#: src/components/nodes/RepositoryChange.tsx
+msgid "「{0}」没移成：{1}"
+msgstr "“{0}” was not moved: {1}"
 
 #. placeholder {0}: g.name
 #: src/components/shell/Tree.tsx
@@ -1977,6 +1997,11 @@ msgstr "Last checked {0} · {1} added"
 #: src/components/items/Tabs.tsx
 msgid "上次检查没有通过"
 msgstr "The last check did not pass"
+
+#. placeholder {0}: map.ScanProblem
+#: src/components/nodes/RepositoryWork.tsx
+msgid "上次没扫成：{0}"
+msgstr "The last scan failed: {0}"
 
 #: src/components/nodes/NodeVersion.tsx
 msgid "上次没有重启成"
@@ -7934,6 +7959,10 @@ msgstr "Save as a mission"
 msgid "它一直不接话，多半是应用收不到没有 @ 的消息：到飞书开放平台给这个应用开通「获取群组中所有消息」（im:message.group_msg），再发布一个版本。"
 msgstr "If it never speaks up, the app most likely does not receive messages without a mention: on the Feishu open platform, grant this app the permission to get all messages in groups (im:message.group_msg), then publish a version."
 
+#: src/components/nodes/RepositoryWork.tsx
+msgid "它们都还在原处。处理好原因以后，到仓库里再删一次。"
+msgstr "They are all still in place. Once the cause is dealt with, delete them again from the repository."
+
 #: src/components/OwnerAsk.tsx
 msgid "它会接着做。还有话就等它再问你，或者到对话里说。"
 msgstr "It will go on from there. To add something, wait until it asks you again, or say it in the conversation."
@@ -8051,7 +8080,6 @@ msgstr "With full access an executor can run commands and read and write every f
 #: src/components/items/Next.tsx
 #: src/components/nodes/Devices.tsx
 #: src/components/nodes/PairNodeDialog.tsx
-#: src/components/nodes/RepositoryChange.tsx
 #: src/lib/items.ts
 #: src/pages/ItemsPage.tsx
 #: src/pages/settings/feishuSetup.tsx
@@ -8668,7 +8696,15 @@ msgstr "Scheduled task created"
 msgid "已删掉「{0}」"
 msgstr "Deleted “{0}”"
 
-#: src/components/nodes/RepositoryChange.tsx
+#: src/components/nodes/RepositoryWork.tsx
+msgid "已删除 {n} 个，{failed} 个没删成"
+msgstr "{n} deleted, {failed} not deleted"
+
+#: src/components/nodes/RepositoryWork.tsx
+msgid "已删除 {n} 个目录"
+msgstr "{n} directories deleted"
+
+#: src/components/nodes/RepositoryWork.tsx
 msgid "已删除工作树"
 msgstr "Worktree deleted"
 
@@ -9205,8 +9241,8 @@ msgstr "Taken out of the project"
 msgid "已移到 {0}"
 msgstr "Moved to {0}"
 
-#. placeholder {0}: s.Trash
-#: src/components/nodes/RepositoryChange.tsx
+#. placeholder {0}: gone[0].Trash
+#: src/components/nodes/RepositoryWork.tsx
 msgid "已移进废纸篓：{0}"
 msgstr "Moved to the trash: {0}"
 
@@ -10824,6 +10860,11 @@ msgstr "Found by scan"
 msgid "扫描哪些设备"
 msgstr "Devices to scan"
 
+#. placeholder {0}: all - over
+#: src/components/nodes/RepositoryWork.tsx
+msgid "扫描完接着删除 {0} 个目录"
+msgstr "{0} directories will be deleted after the scan"
+
 #: src/components/chat/chatUtils.ts
 msgid "扫描已授权仓库"
 msgstr "Scan authorized repositories"
@@ -10871,10 +10912,6 @@ msgstr "Scans Git repositories on the devices; copies of the same remote are mer
 #: src/components/nodes/DeviceSessions.tsx
 msgid "扫描过了，没有发现会话。"
 msgstr "Scanned. No sessions were found."
-
-#: src/components/nodes/RepositoryScanDialog.tsx
-msgid "扫描还在进行，完成后清单自动更新。"
-msgstr "The scan goes on. The list updates itself when it is done."
 
 #: src/pages/settings/feishu.tsx
 msgid "扫码就能建好机器人，权限一起配好。不需要公网域名，也不用另装软件。"
@@ -11525,8 +11562,8 @@ msgstr "Post reply"
 msgid "提交图"
 msgstr "Commit graph"
 
-#. placeholder {0}: s.Kept
-#: src/components/nodes/RepositoryChange.tsx
+#. placeholder {0}: gone[0].Kept
+#: src/components/nodes/RepositoryWork.tsx
 msgid "提交留在分支 {0}"
 msgstr "its commits are on the branch {0}"
 
@@ -12140,6 +12177,10 @@ msgstr "Set aside"
 #: src/components/chat/HandoverCard.tsx
 msgid "放了很久的这些，还做不做"
 msgstr "Left for a long time. Still wanted?"
+
+#: src/components/nodes/RepositoryChange.tsx
+msgid "放到后台"
+msgstr "Continue in background"
 
 #: src/components/shell/Nav.tsx
 msgid "放到菜单里"
@@ -13740,7 +13781,7 @@ msgstr "Make the title a conclusion that stands on its own. Only you can see it.
 msgid "校验并安装"
 msgstr "Verify and install"
 
-#. placeholder {0}: left.length
+#. placeholder {0}: list.length
 #: src/components/nodes/RepositoryChange.tsx
 msgid "核对了 {seen} / {0}"
 msgstr "{seen} of {0} checked"
@@ -14022,10 +14063,13 @@ msgstr "Getting the code ready…"
 msgid "正在切换…"
 msgstr "Switching…"
 
-#. placeholder {0}: picked.length
-#: src/components/nodes/RepositoryChange.tsx
-msgid "正在删除，还剩 {0} 个"
-msgstr "Deleting, {0} left"
+#: src/components/nodes/RepositoryWork.tsx
+msgid "正在删除，做完 {over} / {all}"
+msgstr "Deleting, {over} of {all} done"
+
+#: src/components/nodes/RepositoryView.tsx
+msgid "正在删除…"
+msgstr "Deleting…"
 
 #: src/components/chat/ChangesView.tsx
 #: src/components/chat/TalkInfo.tsx
@@ -14055,6 +14099,19 @@ msgstr "Getting the code…"
 #: src/components/home/Timeline.tsx
 msgid "正在取更早的"
 msgstr "Getting earlier messages"
+
+#: src/components/nodes/RepositoryChange.tsx
+msgid "正在后台删除，可以先做别的"
+msgstr "Deleting in the background. You can carry on with other things"
+
+#. placeholder {0}: waiting.length
+#: src/components/nodes/RepositoryView.tsx
+msgid "正在后台删除，还剩 {0} 个"
+msgstr "Deleting in the background, {0} left"
+
+#: src/components/nodes/RepositoryView.tsx
+msgid "正在后台扫描，可以先做别的"
+msgstr "Scanning in the background. You can carry on with other things"
 
 #: src/components/chat/threadActivity.ts
 msgid "正在启动"
@@ -14104,7 +14161,7 @@ msgstr "Opening the terminal"
 msgid "正在执行 {step}"
 msgstr "Running {step}"
 
-#: src/components/nodes/RepositoryView.tsx
+#: src/components/nodes/RepositoryWork.tsx
 msgid "正在扫描，完成后清单自动更新"
 msgstr "Scanning. The list updates itself when it is done"
 
@@ -14561,6 +14618,15 @@ msgstr "Not finished: {why}"
 msgid "没做成：{0}"
 msgstr "Failed: {0}"
 
+#. placeholder {0}: going.Why
+#: src/components/nodes/RepositoryView.tsx
+msgid "没删成：{0}"
+msgstr "Not deleted: {0}"
+
+#: src/components/nodes/RepositoryWork.tsx
+msgid "没删成的目录"
+msgstr "Directories not deleted"
+
 #. placeholder {0}: (e as Error).message
 #: src/pages/AutomationsPage.tsx
 msgid "没删掉：{0}"
@@ -14628,6 +14694,11 @@ msgstr "Could not copy. Select it by hand"
 #: src/pages/projects/Work.tsx
 msgid "没归项目"
 msgstr "No project"
+
+#. placeholder {0}: map.ScanProblem
+#: src/components/nodes/RepositoryWork.tsx
+msgid "没扫成：{0}"
+msgstr "The scan failed: {0}"
 
 #: src/pages/ItemsPage.tsx
 msgid "没找到这件事"
@@ -15515,7 +15586,7 @@ msgstr "No plugins in the manifest"
 msgid "清单刚变过，这一下没算，请再按一次"
 msgstr "The list just changed, so that press did not count. Press again."
 
-#: src/components/nodes/RepositoryView.tsx
+#: src/components/nodes/RepositoryWork.tsx
 msgid "清单已更新，项目关联保持不变。"
 msgstr "List updated. Project links are unchanged."
 
@@ -16553,6 +16624,7 @@ msgstr "Knowledge"
 msgid "知识库"
 msgstr "Knowledge base"
 
+#: src/components/nodes/RepositoryWork.tsx
 #: src/components/topics/TopicNotes.tsx
 #: src/pages/health/Patrol.tsx
 #: src/pages/NodesPage.tsx
@@ -17254,6 +17326,10 @@ msgstr "Wait for a condition, then start"
 #: src/pages/knowledge/Sources.tsx
 msgid "等着写的"
 msgstr "Waiting to be written"
+
+#: src/components/nodes/RepositoryView.tsx
+msgid "等着删除"
+msgstr "Waiting to be deleted"
 
 #: src/components/MeetPortrait.tsx
 msgid "等着开始"
@@ -20870,10 +20946,6 @@ msgstr "All ended"
 #: src/components/nodes/RepositoryChange.tsx
 msgid "都是干净的，直接删掉，不进废纸篓。没交给 Git 的依赖、构建产物和 .env 一起删。"
 msgstr "All of them are clean and are deleted for good, not moved to the trash, with the dependencies, build output and .env that Git ignores."
-
-#: src/components/nodes/RepositoryChange.tsx
-msgid "都清理完了"
-msgstr "All cleaned up"
 
 #: src/components/home/DeskActions.tsx
 msgid "都看过了"

@@ -1,9 +1,9 @@
 import { t } from "@lingui/core/macro";
 import { useQueryClient } from "@tanstack/react-query";
 import { BookMarked, FolderGit2, Plus } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useLocation, useSearch } from "wouter";
-import { api, type NodeInfo, type Project, type RepoSelection } from "@/api/client";
+import { api, type NodeInfo, type Project, type RepositoryRemoval, type RepoSelection } from "@/api/client";
 import { Button } from "@/components/kit/button";
 import { Confirm, Dialog } from "@/components/kit/dialog";
 import { Checkbox, Chips, Find } from "@/components/kit/form";
@@ -20,7 +20,8 @@ import { nodeAt } from "./NodeVersion";
 import { RepositoryTasks, type RepositoryTask } from "./RepositoryChange";
 import { RepositoryImport } from "./RepositoryImport";
 import { RepositoryScanDialog } from "./RepositoryScanDialog";
-import { repoAt, repositoryTree, selections, useRepositories, type Repository } from "./repositories";
+import { RepositoryWork, useWorkDone } from "./RepositoryWork";
+import { removing, repoAt, repositoryTree, selections, useRepositories, type Repository } from "./repositories";
 
 const LIST = "/nodes?view=repo";
 export type RepoPanel = "scan" | "import" | "clear" | "link" | undefined;
@@ -46,6 +47,10 @@ export function RepositoryView({ nodes, panel, show }: { nodes: NodeInfo[]; pane
   const total = repos.reduce((n, r) => n + r.Locations.length, 0), partial = state?.Nodes?.filter((n) => n.Data.Limited || n.Data.Problem) ?? [];
   const toggle = (id: string) => { const next = new Set(batch); if (!next.delete(id)) next.add(id); setBatch(next); };
   const back = () => navigate(LIST + (by === "all" ? "" : "&by=" + by), { replace: true });
+  // 打开着的那个删光了，就回到清单。
+  const had = useRef<string>(undefined);
+  useWorkDone(inventory.data, () => { void refresh(); if (asked && had.current === asked && !found) back(); });
+  useEffect(() => { had.current = found?.ID ?? (asked ? had.current : undefined); }, [asked, found]);
   const form = (project?: Project, initial?: RepoSelection[]) => { show(undefined); edit({ project, initial }); };
 
   const row = (r: Repository, device?: NodeInfo, project?: Project) => {
@@ -87,7 +92,7 @@ export function RepositoryView({ nodes, panel, show }: { nodes: NodeInfo[]; pane
           {batch && <Flex className="w-full min-h-7 pl-2"><Text size="xs" tone="soft">{t`已选 ${picked.length} 个仓库`}</Text><Grow /><Button variant="primary" disabled={!picked.length} onClick={() => show("link")}>{t`加入项目`}</Button></Flex>}
         </Tools>}
         list={<>
-          {inventory.data?.Scanning && <Text block role="status" size="xs" tone="soft" className="px-2 pb-2">{t`正在扫描，完成后清单自动更新`}</Text>}
+          <RepositoryWork map={inventory.data} name={(r) => nodes.find((n) => n.ID === r.Node)?.Name ?? r.Node} />
           {body()}
           {!!repos.length && state && <Stack className="mt-3 gap-0.5 px-2">
             <Text size="xs" tone="soft">{t`${repos.length} 个仓库 · ${total} 个工作目录`}</Text>
@@ -95,7 +100,7 @@ export function RepositoryView({ nodes, panel, show }: { nodes: NodeInfo[]; pane
             {!!partial.length && <Flex className="k-head"><Button variant="ghost" onClick={() => show("scan")}><Mark tone="warn" />{t`${partial.map((n) => n.Name).join(t`、`)} 扫描不完整`}</Button></Flex>}
           </Stack>}
         </>}
-        detail={shown ? <RepositoryDetail key={shown.ID} repo={shown} nodes={nodes} gone={back} edit={form} add={batch ? undefined : () => show("link")} />
+        detail={shown ? <RepositoryDetail key={shown.ID} repo={shown} nodes={nodes} removals={inventory.data?.Removals ?? []} gone={back} edit={form} add={batch ? undefined : () => show("link")} />
           : asked && state && projects.data ? <Empty icon={<BookMarked />} title={t`当前清单中没有此仓库。`} action={<Button onClick={back}>{t`返回清单`}</Button>} /> : null} />
 
       {panel === "link" && (
@@ -111,9 +116,9 @@ export function RepositoryView({ nodes, panel, show }: { nodes: NodeInfo[]; pane
       )}
       {panel === "import" && projects.data && <RepositoryImport nodes={nodes} projects={list} onClose={() => show(undefined)} />}
       {panel === "scan" && state && (
-        <RepositoryScanDialog nodes={nodes} state={state} close={(done) => {
+        <RepositoryScanDialog nodes={nodes} state={state} close={(begun) => {
           show(undefined);
-          if (done) { toast(t`清单已更新，项目关联保持不变。`); setBatch(undefined); setFilter(""); }
+          if (begun) { toast(t`正在后台扫描，可以先做别的`); setBatch(undefined); setFilter(""); }
         }} />
       )}
       <Confirm open={panel === "clear"} onOpenChange={(to) => show(to ? "clear" : undefined)} danger title={t`清除仓库清单？`} yes={t`清除清单`} note={t`同时停止定时更新。现有项目和设备上的仓库都不受影响。`}
@@ -127,7 +132,7 @@ export function RepositoryView({ nodes, panel, show }: { nodes: NodeInfo[]; pane
   );
 }
 
-function RepositoryDetail({ repo, nodes, gone, edit, add }: { repo: Repository; nodes: NodeInfo[]; gone: () => void; edit: (p: Project) => void; add?: () => void }) {
+function RepositoryDetail({ repo, nodes, removals, gone, edit, add }: { repo: Repository; nodes: NodeInfo[]; removals: RepositoryRemoval[]; gone: () => void; edit: (p: Project) => void; add?: () => void }) {
   const qc = useQueryClient(), refresh = useRefreshWork(), [, navigate] = useLocation(), [target, setTarget] = useState<Project>(), [task, start] = useState<RepositoryTask>(), [pulling, setPulling] = useState("");
   const places = repo.Locations, tools = [...new Set(places.flatMap((l) => l.Tools ?? []))];
   const unlink = async (project: Project) => {
@@ -136,6 +141,9 @@ function RepositoryDetail({ repo, nodes, gone, edit, add }: { repo: Repository; 
     if (!places.length && repo.projects.length === 1) gone();
     await Promise.all([refresh(), qc.invalidateQueries({ queryKey: ["projectPolicies"] })]);
   };
+  const here = useRef(true);
+  useEffect(() => { here.current = true; return () => { here.current = false; }; }, []);
+  const removal = (l: Repository["Locations"][number]) => removals.find((r) => r.Node === l.Node && r.Path === l.Path && r.State !== "done");
   const again = () => qc.invalidateQueries({ queryKey: ["repositoryMap"] });
   const pull = async (l: Repository["Locations"][number]) => {
     setPulling(l.Node + l.Path);
@@ -147,21 +155,21 @@ function RepositoryDetail({ repo, nodes, gone, edit, add }: { repo: Repository; 
   };
   const online = (l: Repository["Locations"][number]) => nodes.find((n) => n.ID === l.Node)?.Status === "online";
   const copy = (l: Repository["Locations"][number]) => {
-    const device = nodes.find((n) => n.ID === l.Node)?.Name || l.Name, tree = !!l.Main && l.Path !== l.Main, why = l.DiscoveryOnly ? t`设备没有放开这个目录` : online(l) ? "" : t`设备离线`, off = { disabled: !!why };
+    const device = nodes.find((n) => n.ID === l.Node)?.Name || l.Name, tree = !!l.Main && l.Path !== l.Main, why = l.DiscoveryOnly ? t`设备没有放开这个目录` : online(l) ? "" : t`设备离线`, going = removal(l), leaves = !!going && removing(going), off = { disabled: !!why || leaves };
     return (
       <Row key={l.Node + l.Path} hooks={{ "data-copy": l.Path }} title={tree ? l.Path.split("/").pop()! : device} opens={tree ? t`打开设备 ${device}` : undefined} onOpen={() => navigate(nodeAt(l.Node))}
-        note={<Text size="xs" tone="soft" className="wrap-anywhere">{[tree && device, l.Path, l.Branch || t`无分支`, l.Sessions > 0 && t`${l.Sessions} 个会话`].filter(Boolean).join(" · ")}</Text>}
-        value={pulling === l.Node + l.Path ? t`正在拉取…` : l.DiscoveryOnly ? t`仅发现，未授权执行` : t`已授权执行`}
+        note={<Text size="xs" tone="soft" className="wrap-anywhere">{[tree && device, l.Path, l.Branch || t`无分支`, l.Sessions > 0 && t`${l.Sessions} 个会话`].filter(Boolean).join(" · ")}{going?.State === "failed" && <Text size="xs" tone="warn"> · {t`没删成：${going.Why}`}</Text>}</Text>}
+        value={going?.State === "runs" ? t`正在删除…` : leaves ? t`等着删除` : pulling === l.Node + l.Path ? t`正在拉取…` : l.DiscoveryOnly ? t`仅发现，未授权执行` : t`已授权执行`}
         menu={[
           { label: t`切换分支`, ...off, note: why || undefined, onSelect: () => start({ do: "branch", place: l }) },
-          { label: t`拉取最新`, disabled: !!why || !!pulling, onSelect: () => void pull(l) },
+          { label: t`拉取最新`, disabled: !!why || leaves || !!pulling, onSelect: () => void pull(l) },
           { label: t`改名或移动`, ...off, onSelect: () => start({ do: "move", place: l }) },
           { label: t`删除`, danger: true, divider: true, ...off, onSelect: () => start({ do: "delete", place: l }) },
         ]} />
     );
   };
   const own = places.filter((l) => l.Path === l.Main || !l.Main), extra = places.filter((l) => l.Main && l.Path !== l.Main);
-  const tidy = extra.filter((l) => !l.DiscoveryOnly && online(l));
+  const waiting = extra.filter((l) => { const r = removal(l); return !!r && removing(r); }), tidy = extra.filter((l) => !l.DiscoveryOnly && online(l) && !waiting.includes(l));
   return (
     <>
       <Detail title={repo.Name}
@@ -179,7 +187,7 @@ function RepositoryDetail({ repo, nodes, gone, edit, add }: { repo: Repository; 
           <Sec bare name={t`在哪些设备上`} note={places.length ? t`${new Set(places.map((l) => l.Node)).size} 台设备 · ${places.length} 个目录` : undefined}>
             {!places.length && <Text block tone="soft">{t`当前清单未扫描到该仓库，已保存的关联仍然保留。`}</Text>}
             {!!own.length && <Rows label={t`在哪些设备上`}>{own.map(copy)}</Rows>}
-            {!!extra.length && <Fold name={t`附加工作树`} note={extra.length} start={!own.length || extra.length < 3}>{extra.length > 1 && <Flex className="py-1"><Button disabled={!tidy.length} onClick={() => start({ do: "tidy", places: tidy })}>{t`清理工作树`}</Button></Flex>}<Rows label={t`附加工作树`}>{extra.map(copy)}</Rows></Fold>}
+            {!!extra.length && <Fold name={t`附加工作树`} note={extra.length} start={!own.length || extra.length < 3}>{extra.length > 1 && <Flex className="py-1"><Button disabled={!tidy.length} onClick={() => start({ do: "tidy", places: tidy })}>{t`清理工作树`}</Button>{!!waiting.length && <Text size="xs" tone="soft" role="status">{t`正在后台删除，还剩 ${waiting.length} 个`}</Text>}</Flex>}<Rows label={t`附加工作树`}>{extra.map(copy)}</Rows></Fold>}
           </Sec>
         </Stack>
       </Detail>
@@ -189,7 +197,7 @@ function RepositoryDetail({ repo, nodes, gone, edit, add }: { repo: Repository; 
         // 没有远端的仓库按所在目录认，搬走就是另一行了。
         const left = task.do === "move" && repo.Remote ? 1 : places.filter((l) => !away.includes(l)).length;
         await again();
-        if (!left && !repo.projects.length) gone();
+        if (!left && !repo.projects.length && here.current) gone();
       }} />}
     </>
   );

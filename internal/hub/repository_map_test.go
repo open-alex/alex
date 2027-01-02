@@ -2,6 +2,7 @@ package hub
 
 import (
 	"context"
+	"encoding/json"
 	"github.com/open-alex/alex/internal/domain"
 	"github.com/open-alex/alex/internal/protocol"
 	"github.com/open-alex/alex/internal/store"
@@ -9,6 +10,7 @@ import (
 	"net/http"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestRepositoryMapMultipleNodes(t *testing.T) {
@@ -175,6 +177,52 @@ func TestScanOutlivesThePage(t *testing.T) {
 	got, err := h.repoState(t.Context())
 	if err != nil || got.Revision != s.Revision+1 || len(got.Nodes) != 1 || len(got.Nodes[0].Data.Copies) != 1 {
 		t.Fatalf("%+v %v", got, err)
+	}
+}
+
+// The window closes at once. What the scan finds comes with the list, and so does why it found nothing.
+func TestScanAnswersBeforeTheDevices(t *testing.T) {
+	h := newTestHub(t)
+	url, token := addDevice(t, h, "studio")
+	oldDevice(t, url, "studio", token, map[string]string{
+		protocol.MethodRepositoryMap: `{"Roots":1,"Copies":[{"Path":"/work/app","Main":"/work/app"}]}`,
+	})
+	scan := func(nodes ...string) (int, map[string]any) {
+		t.Helper()
+		s, err := h.repoState(t.Context())
+		if err != nil {
+			t.Fatal(err)
+		}
+		w := webCall(t, h, http.MethodPost, "/api/v1/projects/map", map[string]any{"Action": "scan", "Later": true, "Revision": s.Revision, "Nodes": nodes}, nil)
+		var got map[string]any
+		_ = json.Unmarshal(w.Body.Bytes(), &got)
+		return w.Code, got
+	}
+	h.removals.turn.Lock()
+	code, got := scan("studio")
+	if code != http.StatusOK || got["Scanning"] != true || got["Groups"] != nil {
+		t.Fatal(code, got)
+	}
+	// Something else is written down before its turn comes.
+	s := repositoryState{}
+	if err := h.saveRepoState(t.Context(), &s); err != nil {
+		t.Fatal(err)
+	}
+	h.removals.turn.Unlock()
+	waitForCondition(t, 10*time.Second, func() bool { return !h.scanning.Load() }, "it never came to an end")
+	if s, err := h.repoState(t.Context()); err != nil || s.Revision != 2 || len(s.Nodes) != 1 || len(s.Nodes[0].Data.Copies) != 1 {
+		t.Fatalf("%+v %v", s, err)
+	}
+	if code, _ = scan(); code != http.StatusConflict || h.scanning.Load() {
+		t.Fatal("no device was picked", code)
+	}
+	if code, _ = scan("studio", "studio"); code != http.StatusOK {
+		t.Fatal(code)
+	}
+	waitForCondition(t, 10*time.Second, func() bool { return !h.scanning.Load() }, "it never came to an end")
+	w := webCall(t, h, http.MethodGet, "/api/v1/projects/map", nil, nil)
+	if !strings.Contains(w.Body.String(), `"ScanProblem":"重复选择设备"`) {
+		t.Fatal(w.Body)
 	}
 }
 
