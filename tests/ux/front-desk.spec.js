@@ -2,7 +2,7 @@ import { join } from "node:path";
 import { openFixtureDatabase } from "./fixture-db.js";
 import { test, expect, capture } from "./fixture.js";
 import { decider, useDecider } from "./decider.js";
-import { mine, answers, place, openBar, unfoldHere, here, inPanel, panel, shutBar } from "./home.js";
+import { mine, answers, place, openBar, unfoldHere, here, inPanel, panel, shutBar, openMade } from "./home.js";
 import { seek, showAll } from "./sidebar.js";
 import { choose, inGroup, nextStep, openItem } from "./items.js";
 
@@ -58,6 +58,7 @@ for (const [entry, width] of [["local", 1440], ["domain", 390]]) {
       // 派出两件，接待位的转述和唤醒不再多算一件。
       await page.goto("/c/" + first.thread);
       await openBar(page);
+      await openMade(page);
       await expect(here(page)).toHaveCount(2);
       for (const title of ["写值班手册", "对三月账单"]) await expect(here(page, title)).toHaveCount(1);
       await expect(page.locator("[data-timeline]")).not.toContainText("派出的事做完了 2 件。");
