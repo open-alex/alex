@@ -701,9 +701,10 @@ export interface NodeHarness {
 }
 
 export interface NodeUpgradeRun {
-  state: "running" | "done" | "failed" | "timeout" | "cancelled";
+  /** waiting 是等手上的做完再开始，能取消。 */
+  state: "waiting" | "running" | "done" | "failed" | "timeout" | "cancelled";
   /** 校验和安装是设备收到最后一帧后一口气做完的，中间插不进别的，所以算一步。 */
-  step: "download" | "install" | "restart" | "reconnect";
+  step: "download" | "settle" | "install" | "restart" | "reconnect";
   reason?: "busy" | "jobs" | "changed" | "refused" | "offline" | "slow" | "failed" | "old" | "unconfirmed";
   /** 设备拒绝时自己给的原因。 */
   detail?: string;
@@ -714,8 +715,16 @@ export interface NodeUpgradeRun {
   restart?: boolean;
   /** 本人确认过会打断在跑的任务。开始换程序时才打断。 */
   interrupts?: boolean;
+  /** 设备开着「自动跟上新版」，自己开始的。 */
+  auto?: boolean;
+  /** 等的时候：还有几件要先做完，里面有没有在等本人批准的。 */
+  left?: number;
+  asks?: boolean;
   elapsed_ms: number;
 }
+
+/** 设备在对话之外做的一种活。holds 是升级要等它做完的，别的会停下来、回头重做。 */
+export interface NodeWork { kind: string; name: string; detail?: string; holds?: boolean; count: number; since: string }
 
 /** 本人某个浏览器里的一份资料，可以导入 Alex 的浏览器。 */
 export interface BrowserSource { id: string; browser: string; profile?: string; blocked?: boolean }
@@ -764,6 +773,12 @@ export interface NodeInfo {
   Refused?: { Why: string; Stranger: boolean };
   /** 从设备页发起的上一次升级走到哪了。Hub 重启后不留。 */
   Upgrade?: NodeUpgradeRun;
+  /** 对话之外正在做的，只在连着时有。 */
+  Doing?: NodeWork[];
+  /** 那台的程序太旧，后台在做什么可能没报全。 */
+  Partial?: boolean;
+  /** 发了新版，空闲时自己升级。 */
+  Follow?: boolean;
   /** 随总台一起跑的那台。这一项和下面两项只在连着时有。 */
   InHub?: boolean;
   /** 认得从网页发起的重启。 */

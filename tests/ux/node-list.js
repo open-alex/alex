@@ -66,5 +66,5 @@ export async function attach(site, device, program, onPart) {
       }
     };
   });
-  return () => conn.close();
+  return Object.assign(() => conn.close(), { /** 设备说自己手上在做什么 */ tell: (activities) => send({ method: "node.activity", params: { activities } }) });
 }

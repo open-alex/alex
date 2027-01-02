@@ -359,7 +359,7 @@ func TestUpgradeSaysWhatWasInTheWay(t *testing.T) {
 	r.agreed = map[string]bool{}
 	r.start()
 	r.mac.send(protocol.WireMessage{ID: r.waits(), Error: &protocol.WireError{Code: protocol.CodeInUse}}, nil)
-	r.shows(domain.UpgradeFailed, domain.UpgradeInstall, "jobs")
+	r.shows(domain.UpgradeFailed, domain.UpgradeSettle, "jobs")
 	chat(t, r.h, "跑一遍数据", nil)
 	r.mac.dispatched(1)
 	r.start()

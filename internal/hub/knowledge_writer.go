@@ -183,7 +183,7 @@ func comesBack(err error) bool {
 // The owner sees in the settings who that is. An attempt counts before it is made.
 func askWriter(ctx context.Context, h *Hub, prompt string) (string, error) {
 	c, node, ok := titleCandidate(ctx, h)
-	if !ok {
+	if !ok || h.slots.leaving(node) { // the only one that can is being upgraded
 		return "", errNobodyWrites
 	}
 	if err := spendCall(ctx, h, learningConfig(ctx, h).Limit); err != nil {

@@ -12,6 +12,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"syscall"
 	"time"
 
 	"github.com/coder/websocket"
@@ -48,6 +49,7 @@ func (d *Daemon) spareRoot() string {
 func spareGit(ctx context.Context, dir string, args ...string) (string, error) {
 	cmd := gitCommand(ctx, SafeGitArgs(append([]string{"-C", dir}, args...)...)...)
 	cmd.Env = append(os.Environ(), "GIT_TERMINAL_PROMPT=0", "GIT_ALLOW_PROTOCOL=https:ssh:file", "GIT_SSH_COMMAND="+cmp.Or(os.Getenv("GIT_SSH_COMMAND"), "ssh -o BatchMode=yes -o ConnectTimeout=10"))
+	cmd.Cancel = func() error { return cmd.Process.Signal(syscall.SIGTERM) } // it takes its lock files along, and the next one is not kept out
 	cmd.WaitDelay = 2 * time.Second
 	var out, bad strings.Builder
 	cmd.Stdout, cmd.Stderr = &out, &bad

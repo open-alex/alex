@@ -92,7 +92,7 @@ assert expected == selected, (selected, expected)
 	commitAll(t, repo)
 	check(beforeClaude, "permission-receipt mobile-composer")
 	for _, missing := range []string{"", strings.Repeat("0", 40), "--output=bad"} {
-		check(missing, "front-desk project-spares aside panes web-terminal browser approval-card claude-approval work-flow slots stop takeover meet node-upgrade node-version classifier no-device stream rereads managed-preview usage usage-work mobile-composer composer composer-hints palette appearance away patrol skin limits uncommitted arbitrary permission-receipt partial-table mission-autonomy task-session timeline chat-smooth reading settings restart live-tail phone-reading continue-trial")
+		check(missing, "front-desk project-spares aside panes web-terminal browser approval-card claude-approval work-flow slots stop takeover meet device-works node-upgrade node-version classifier no-device stream rereads managed-preview usage usage-work mobile-composer composer composer-hints palette appearance away patrol skin limits uncommitted arbitrary permission-receipt partial-table mission-autonomy task-session timeline chat-smooth reading settings restart live-tail phone-reading continue-trial")
 	}
 	workflow := read(t, "../../.github/workflows/ci.yml")
 	for _, part := range []string{"github.event.pull_request.base.sha", `--ci-base "${BASE_SHA:-$(git merge-base origin/main HEAD)}"`,

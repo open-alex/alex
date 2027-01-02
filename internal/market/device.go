@@ -21,8 +21,8 @@ import (
 )
 
 const rootToken = "${CLAUDE_PLUGIN_ROOT}"
-const Method = "node.market"
-const RunMethod = "node.market.run"
+const Method = protocol.MethodMarket
+const RunMethod = protocol.MethodMarketRun
 const Official = "https://github.com/open-alex/alex-ext"
 
 type Query struct {

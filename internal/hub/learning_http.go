@@ -2,6 +2,7 @@ package hub
 
 import (
 	"cmp"
+	"context"
 	"encoding/json"
 	"net/http"
 	"slices"
@@ -14,12 +15,20 @@ import (
 
 type learningView struct {
 	learningSettings
-	Shared                                         bool
-	Model                                          string
-	Pending, Failed, Done, Excluded, Calls, Tokens int
-	Points                                         []store.LearnPoint
-	Projects                                       []struct{ ID, Name string }
-	Preview                                        *store.LearnPreview
+	learningNumbers
+	Shared   bool
+	Model    string
+	Tokens   int
+	Points   []store.LearnPoint
+	Projects []struct{ ID, Name string }
+	Preview  *store.LearnPreview
+}
+
+type learningNumbers struct{ Pending, Failed, Done, Excluded, Calls int }
+
+func learningCounts(ctx context.Context, h *Hub) (n learningNumbers, err error) {
+	err = h.store.Reader().QueryRowContext(ctx, `SELECT count(*) FILTER(WHERE state='pending'),count(*) FILTER(WHERE state='pending' AND retry>0),count(*) FILTER(WHERE state='done'),count(*) FILTER(WHERE state='excluded'),coalesce((SELECT value FROM system_state WHERE key=?),0) FROM learn_sources`, "learning-calls:"+h.todayDateStr()).Scan(&n.Pending, &n.Failed, &n.Done, &n.Excluded, &n.Calls)
+	return n, err
 }
 
 func learningHandler(h *Hub, w http.ResponseWriter, r *http.Request) {
@@ -124,7 +133,7 @@ func learningHandler(h *Hub, w http.ResponseWriter, r *http.Request) {
 	for _, p := range projects {
 		v.Projects = append(v.Projects, struct{ ID, Name string }{p.ID, p.Name})
 	}
-	err = h.store.Reader().QueryRowContext(ctx, `SELECT count(*) FILTER(WHERE state='pending'),count(*) FILTER(WHERE state='pending' AND retry>0),count(*) FILTER(WHERE state='done'),count(*) FILTER(WHERE state='excluded'),coalesce((SELECT value FROM system_state WHERE key=?),0) FROM learn_sources`, "learning-calls:"+h.todayDateStr()).Scan(&v.Pending, &v.Failed, &v.Done, &v.Excluded, &v.Calls)
+	v.learningNumbers, err = learningCounts(ctx, h)
 	if err != nil {
 		fail()
 		return

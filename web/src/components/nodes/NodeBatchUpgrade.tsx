@@ -7,7 +7,7 @@ import { Button, Spinner } from "@/components/kit/button";
 import { Dialog } from "@/components/kit/dialog";
 import { CheckField } from "@/components/kit/form";
 import { Flex, Stack, Text } from "@/components/kit/layout";
-import { getUpgradePlan, installUpgrade, type Plan } from "./NodeUpgrade";
+import { getUpgradePlan, installUpgrade, waitUpgrade, type Plan } from "./NodeUpgrade";
 import { behind, buildLabel } from "./NodeVersion";
 
 type Batch = { nodes: NodeInfo[]; alex: VersionInfo };
@@ -16,7 +16,7 @@ function skipReason(plan: Plan, alex: VersionInfo) {
   if (plan.target.commit !== alex.commit || plan.target.version !== alex.version) return t`总台已更新，请刷新页面`;
   switch (plan.state) {
     case "ready": return plan.packages[0]?.sha256 ? "" : t`缺少安装包`;
-    case "busy": return t`设备忙，已跳过`;
+    case "busy": return plan.waits ? "" : t`需要手动升级`;
     case "installing": return t`正在升级`;
     case "offline": return t`设备离线`;
     case "current": return t`已是最新版本`;
@@ -53,9 +53,9 @@ function BatchDialog({ nodes, alex, close }: Batch & { close: () => void }) {
   const count = selected.length;
   const install = useMutation({
     mutationFn: async () => {
-      // 每台单独确认原提交和包摘要，不传打断授权。总台会再检查一次设备是否空闲。
-      const results = await Promise.allSettled(selected.map(({ node, plan }) =>
-        installUpgrade(node.ID, plan.commit, plan.packages[0])));
+      // 每台单独确认原提交和包摘要，不传打断授权。在忙的等它做完，这里不提供强停。
+      const results = await Promise.allSettled(selected.map(({ node, plan }) => plan.state === "busy" ? waitUpgrade(node.ID)
+        : installUpgrade(node.ID, plan.commit, plan.packages[0])));
       const sent = new Set(accepted), failed: string[] = [];
       results.forEach((result, i) => {
         const node = selected[i].node;
@@ -74,7 +74,7 @@ function BatchDialog({ nodes, alex, close }: Batch & { close: () => void }) {
   const target = buildLabel(alex.version, alex.commit);
 
   return <Dialog open hold onOpenChange={(open) => { if (!open && !install.isPending) close(); }}
-    title={t`批量升级`} note={t`升级到 ${target}。所选设备会短暂断开并重启，忙碌设备会跳过。`}
+    title={t`批量升级`} note={t`升级到 ${target}。空闲的马上升，会短暂断开并重启。在忙的等它做完再升，不打断。`}
     foot={<>
       <Button variant="ghost" disabled={install.isPending} onClick={close}>{t`取消`}</Button>
       <Button disabled={install.isPending || plans.isFetching} onClick={() => { install.reset(); void plans.refetch(); }}>{t`重新核对`}</Button>
@@ -88,7 +88,7 @@ function BatchDialog({ nodes, alex, close }: Batch & { close: () => void }) {
       {rows.map(({ node, plan, reason }) => {
         const why = accepted.has(node.ID) ? t`已提交升级` : reason;
         return <Flex key={node.ID} className="items-start justify-between gap-3">
-          <CheckField name={node.Name} note={plan?.version || node.Version || t`版本未知`} disabled={locked || !!why} checked={!why && !excluded.has(node.ID)}
+          <CheckField name={node.Name} note={[plan?.version || node.Version || t`版本未知`, !why && plan?.state === "busy" && t`在忙，等做完再升`].filter(Boolean).join(" · ")} disabled={locked || !!why} checked={!why && !excluded.has(node.ID)}
             onChange={(on) => {
               const next = new Set(excluded);
               if (on) next.delete(node.ID); else next.add(node.ID);

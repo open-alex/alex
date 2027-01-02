@@ -13,6 +13,7 @@ import { useAvailability } from "@/components/models/availability";
 import { CatalogDialog } from "@/components/models/CatalogDialog";
 import { ExecSheet } from "@/components/models/ExecSheet";
 import { cannotAsk, formatRelativeTime, healthBadgeMeta, healthNote, unrestrictedHere } from "@/components/models/modelUtils";
+import { Switch } from "@/components/kit/form";
 import { toast } from "@/components/shell/Toast";
 import { isUnread, Reading, Unread } from "@/components/Unread";
 import { stateLine, useWorkStatus } from "@/lib/workStatus";
@@ -26,7 +27,7 @@ import { LabelChips } from "./LabelChips";
 import { labelList } from "./labels";
 import { DiagDialog, LabelsDialog, NameDialog } from "./NodeForms";
 import { RestartDialog, ServiceDialog } from "./NodeRestart";
-import { UpgradeDialog, UpgradeProgress, upgrading } from "./NodeUpgrade";
+import { followReleases, UpgradeDialog, UpgradeProgress, upgrading, waiting, WorkRow } from "./NodeUpgrade";
 import { busy, nodeState, NodeVersion, runnerName, startedWords, startTime } from "./NodeVersion";
 import { repoAt, useRepositories } from "./repositories";
 
@@ -39,6 +40,7 @@ export function DeviceDetail({ node: n, nodes, alex, onRemoved }: { node: NodeIn
   const online = n.Status === "online", { tone, name } = nodeState(n), close = () => setAsk(undefined);
   const again = () => { for (const key of ["nodes", "node", "tiers"]) void qc.invalidateQueries({ queryKey: [key] }); };
   const save = async (body: Parameters<typeof api.updateNode>[1]) => { await api.updateNode(n.ID, body); again(); };
+  const follow = useMutation({ mutationFn: (on: boolean) => followReleases(n.ID, on), onSuccess: () => qc.invalidateQueries({ queryKey: ["nodes"] }), onError: (e: Error) => toast(e.message, { bad: true }) });
   const current = !!alex && online && n.Version === alex.version && n.Commit === alex.commit;
   const mine = owner && !n.InHub, started = startedWords(n), labels = labelList(n.Labels);
   return (
@@ -49,7 +51,7 @@ export function DeviceDetail({ node: n, nodes, alex, onRemoved }: { node: NodeIn
           <Facts of={[[online ? t`心跳` : t`最后在线`, formatRelativeTime(n.LastSeenAt)], !n.Refused && [t`版本`, <NodeVersion key="version" node={n} alex={alex} />], online && [t`并发`, `${n.ActiveSlots ?? 0} / ${n.SlotCap ?? "—"}`]]} />
         </Flex>}
         acts={<>
-          {owner && !current && !upgrading(n) && <Button aria-label={t`升级 ${n.Name} 上的 Alex`} onClick={() => setAsk("upgrade")}>{t`升级`}</Button>}
+          {owner && !current && !upgrading(n) && !waiting(n) && <Button aria-label={t`升级 ${n.Name} 上的 Alex`} onClick={() => setAsk("upgrade")}>{t`升级`}</Button>}
           <Menu label={t`${n.Name}，更多操作`} items={[
             { label: t`名称和别名`, onSelect: () => setAsk("name") },
             { label: t`编辑标签…`, onSelect: () => setAsk("labels") },
@@ -61,14 +63,18 @@ export function DeviceDetail({ node: n, nodes, alex, onRemoved }: { node: NodeIn
             { label: t`移除设备`, danger: true, divider: true, onSelect: () => setAsk("remove") },
           ]} />
         </>}>
-        <UpgradeProgress node={n} />
+        <UpgradeProgress node={n} onNow={(restart) => setAsk(restart ? "restart" : "upgrade")} />
         {n.Refused && <Notice tone={n.Refused.Stranger ? "warn" : "bad"}><NodeVersion node={n} alex={alex} /></Notice>}
         {mine && online && n.Service === "none" && (
           <Notice data-node-service={n.Name} title={t`关掉终端就会断开`} act={<Button onClick={() => setAsk("service")} aria-label={t`把 ${n.Name} 装成后台服务`}>{t`装成后台服务`}</Button>}>{t`它是在终端里前台跑的，重启设备后也不会自己连回来。`}</Notice>
         )}
         <Stack className="gap-8">
           {owner && !n.Refused && <Connect of={n} />}
-          {online && <Sec name={t`正在做`}>{busy(n) ? <Jobs of={n} /> : <Row title={<Text tone="soft">{t`现在没有在做的`}</Text>} />}</Sec>}
+          {online && <Sec name={t`正在做`}>
+            {busy(n) ? <Jobs of={n} /> : !n.Doing?.length && <Row title={<Text tone="soft">{t`现在没有在做的`}</Text>} />}
+            {n.Doing?.map((it) => <WorkRow key={it.kind} of={it} />)}
+            {n.Partial && <Row title={<Text size="xs" tone="soft">{t`这台设备上的程序较旧，后台在做的可能没列全。`}</Text>} />}
+          </Sec>}
           <Repos of={n} />
           <Runners of={n} nodes={nodes} again={again} />
           <Recent of={n} />
@@ -76,6 +82,8 @@ export function DeviceDetail({ node: n, nodes, alex, onRemoved }: { node: NodeIn
           <Sec name={t`设备资料`}>
             <Row title={t`启动`} note={started ? <><Text size="xs" tone="soft" data-node-started={n.Name}>{started}</Text>{n.BootedAt && <Text size="xs" tone="soft"> · {t`设备 ${startTime(n.BootedAt)} 开机`}</Text>}</> : t`连上后才知道`} />
             <Row hooks={{ "data-node-labels": "" }} title={t`标签`} note={labels.length ? <LabelChips of={labels} /> : t`还没有标签`} control={[<Button key="edit" aria-label={t`编辑标签`} onClick={() => setAsk("labels")}>{t`编辑`}</Button>]} />
+            {mine && <Row hooks={{ "data-node-follow": n.Name }} title={t`自动跟上新版`} note={t`发了新版，空闲两分钟后自己升级，不打断任何事。要先允许远程升级。`}
+              control={[<Switch key="follow" label={t`自动跟上新版`} checked={follow.isPending ? follow.variables : !!n.Follow} disabled={follow.isPending} onChange={(on) => follow.mutate(on)} />]} />}
             {owner && <ConsentRow of={n} />}
           </Sec>
         </Stack>

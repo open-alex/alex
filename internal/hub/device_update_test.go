@@ -227,7 +227,18 @@ func TestDeviceUpgradeQueuesAcrossSwitch(t *testing.T) {
 			}
 			switch outcome {
 			case "refused":
-				mac.send(protocol.WireMessage{ID: id, Error: &protocol.WireError{Code: protocol.CodeBusy}}, nil)
+				// An older program says only that it is busy, so it is asked a few times more.
+				for range blindTries + 1 {
+					mac.send(protocol.WireMessage{ID: id, Error: &protocol.WireError{Code: protocol.CodeBusy}}, nil)
+					select {
+					case id = <-final:
+						continue
+					case err := <-reply:
+						reply <- err
+					case <-time.After(6 * time.Second):
+						t.Fatal("neither asked again nor given up")
+					}
+				}
 			case "confirmed":
 				mac.send(protocol.WireMessage{ID: id, Result: json.RawMessage(`{"ok":true}`)}, nil)
 			case "lost":
@@ -263,7 +274,7 @@ func TestDeviceUpgradeQueuesAcrossSwitch(t *testing.T) {
 			}
 			wantTurn(t, one, "第一条", domain.PermBypass)
 			wantTurn(t, two, "第二条", domain.PermDefault)
-			if h.slots.beginSwitch(mac.id, h.nodes.conn(mac.id)) {
+			if plan, _ := planRestart(ctx, h, mac.id); plan.State == "ready" {
 				t.Fatal("accepted update while running")
 			}
 			mac.noMore(2)

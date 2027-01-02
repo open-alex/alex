@@ -61,6 +61,7 @@ const REQUIRED = {
   "discovery.spec.js": 6,
   "current-chat.spec.js": 2,
   "node-version.spec.js": 4,
+  "device-works.spec.js": 3,
   "node-upgrade.spec.js": 9,
   "node-restart.spec.js": 4,
   "moved.spec.js": 3,

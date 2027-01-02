@@ -335,12 +335,6 @@ msgstr "{0} sessions"
 msgid "{0} 再试"
 msgstr "tries again at {0}"
 
-#. placeholder {0}: Math.floor(seconds / 60)
-#. placeholder {1}: seconds % 60
-#: src/components/nodes/NodeUpgrade.tsx
-msgid "{0} 分 {1} 秒"
-msgstr "{0} min {1} s"
-
 #. placeholder {0}: c.wait_minutes
 #: src/pages/settings/bot.tsx
 msgid "{0} 分钟"
@@ -789,6 +783,11 @@ msgstr "{0}. Confirm once there is a result."
 msgid "{0}。算做完以后它们留在设备上不动，不会检查也不会提交。"
 msgstr "{0}. If you call it done, they stay on the device as they are, unchecked and uncommitted."
 
+#. placeholder {0}: it.name
+#: src/components/nodes/NodeUpgrade.tsx
+msgid "{0}（{count} 件）"
+msgstr "{0} ({count})"
+
 #. placeholder {0}: info.target
 #: src/components/home/Steps.tsx
 msgid "{0}（点击查看 Diff）"
@@ -1057,6 +1056,10 @@ msgstr "{hours} h"
 msgid "{hours} 小时 {0} 分钟"
 msgstr "{hours} h {0} min"
 
+#: src/components/nodes/NodeUpgrade.tsx
+msgid "{hours} 小时 {minutes} 分"
+msgstr "{hours} h {minutes} min"
+
 #: src/pages/health/Use.tsx
 msgid "{hours} 小时额度"
 msgstr "{hours}-hour quota"
@@ -1090,6 +1093,11 @@ msgstr "{min}m ago"
 #: src/components/shell/twigs.ts
 msgid "{minutes} 分"
 msgstr "{minutes} min"
+
+#. placeholder {0}: seconds % 60
+#: src/components/nodes/NodeUpgrade.tsx
+msgid "{minutes} 分 {0} 秒"
+msgstr "{minutes} min {0} s"
 
 #: src/lib/workStatus.ts
 #: src/pages/health/Daily.tsx
@@ -2148,6 +2156,10 @@ msgstr "Last checked {0} · {1} added"
 msgid "上次检查没有通过"
 msgstr "The last check did not pass"
 
+#: src/components/nodes/NodeUpgrade.tsx
+msgid "上次没传完，会自己再试。"
+msgstr "The last transfer broke off. It tries again by itself."
+
 #. placeholder {0}: map.ScanProblem
 #: src/components/nodes/RepositoryWork.tsx
 msgid "上次没扫成：{0}"
@@ -2419,6 +2431,10 @@ msgstr "No project"
 #: src/pages/settings/executors.tsx
 msgid "不想用的从这里移除，所有设备都不再用它接新任务"
 msgstr "Remove what you do not want to use. No device will take new work with it"
+
+#: src/components/nodes/NodeUpgrade.tsx
+msgid "不打断在跑的。你在这台上的对话照常做，任务和定时的先排着。"
+msgstr "Nothing that runs is cut off. Your conversations here go on as usual, tasks and scheduled work wait in line."
 
 #: src/components/TriggerDrawer.tsx
 msgid "不指定"
@@ -4155,6 +4171,10 @@ msgstr "When work is done"
 #: src/lib/items.ts
 msgid "做完或者答复了，有空再看，不看也行"
 msgstr "Finished or answered. Read it when you like, or not at all"
+
+#: src/components/nodes/NodeUpgrade.tsx
+msgid "做完才会升级或重启"
+msgstr "An upgrade or restart waits for it"
 
 #: src/pages/knowledge/records.ts
 #: src/pages/knowledge/Sources.tsx
@@ -5930,12 +5950,20 @@ msgid "升级会短暂断开这台设备。原配对和设置保留，旧程序�
 msgstr "This device will disconnect briefly. Your pairing and settings stay in place. A backup of the old program will have the .previous suffix."
 
 #: src/components/nodes/NodeBatchUpgrade.tsx
-msgid "升级到 {target}。所选设备会短暂断开并重启，忙碌设备会跳过。"
-msgstr "Update to {target}. Selected devices will briefly disconnect and restart. Busy devices will be skipped."
+msgid "升级到 {target}。空闲的马上升，会短暂断开并重启。在忙的等它做完再升，不打断。"
+msgstr "Upgrade to {target}. Idle devices upgrade at once, with a short disconnect and a restart. Busy ones upgrade when their work is done, nothing is cut off."
+
+#: src/components/nodes/NodeUpgrade.tsx
+msgid "升级在等你批准其中一步。"
+msgstr "The upgrade waits for you to approve one of the steps."
 
 #: src/components/nodes/NodeUpgrade.tsx
 msgid "升级失败，设备仍是原来的版本"
 msgstr "Update failed. The device keeps its version"
+
+#: src/components/nodes/NodeUpgrade.tsx
+msgid "升级或重启时停下，之后重做"
+msgstr "Stops for an upgrade or restart and is done again afterwards"
 
 #: src/components/nodes/NodeUpgrade.tsx
 msgid "升级设备上的 Alex"
@@ -6298,6 +6326,10 @@ msgstr "Use the folders your coding tools worked in"
 msgid "又来了 {came} 件"
 msgstr "{came} more came in"
 
+#: src/components/nodes/DeviceDetail.tsx
+msgid "发了新版，空闲两分钟后自己升级，不打断任何事。要先允许远程升级。"
+msgstr "Upgrades by itself after two idle minutes when there is a new release, and cuts nothing off. Remote upgrades have to be allowed first."
+
 #. placeholder {0}: new URL(c.endpoint).hostname
 #: src/pages/settings/judge.tsx
 msgid "发到 {0}"
@@ -6448,6 +6480,11 @@ msgstr "Cancel"
 msgid "取消 {0} 的升级"
 msgstr "Cancel the update of {0}"
 
+#. placeholder {0}: node.Name
+#: src/components/nodes/NodeUpgrade.tsx
+msgid "取消 {0} 的重启"
+msgstr "Cancel the restart of {0}"
+
 #: src/components/home/DeskActions.tsx
 msgid "取消全选"
 msgstr "Clear selection"
@@ -6498,6 +6535,10 @@ msgstr "Cancel switch"
 #: src/components/nodes/RepositoryView.tsx
 msgid "取消选择"
 msgstr "Deselect"
+
+#: src/components/nodes/NodeUpgrade.tsx
+msgid "取消重启"
+msgstr "Cancel restart"
 
 #: src/pages/settings/skills.tsx
 msgid "受管的 Claude 和 Pi 会收到下列资源的完整文本。总计最多 128 KiB，含脚本的技能只按文件读取。"
@@ -7317,6 +7358,10 @@ msgstr "Name and description"
 msgid "名称里不能有等号和逗号"
 msgstr "A name cannot contain an equals sign or a comma"
 
+#: src/components/nodes/NodeVersion.tsx
+msgid "后台在忙"
+msgstr "Background work"
+
 #: src/components/home/Steps.tsx
 msgid "后台运行"
 msgstr "Running in background"
@@ -7959,6 +8004,10 @@ msgstr "Just say it in a conversation, for example “remind me at 9 tomorrow mo
 #: src/pages/settings/look.tsx
 msgid "在左栏里直接拖，或选中一项按 Alt+上下方向键，也能排。"
 msgstr "You can also drag items in the sidebar, or focus one and press Alt+Up or Alt+Down."
+
+#: src/components/nodes/NodeBatchUpgrade.tsx
+msgid "在忙，等做完再升"
+msgstr "Busy, upgrades when done"
 
 #: src/pages/settings/feishu.tsx
 msgid "在手机上派活、审批、看进展"
@@ -9777,7 +9826,9 @@ msgid "已移除 {off} 项"
 msgstr "{off} removed"
 
 #. placeholder {0}: elapsed(a.CreatedAt, Date.now())
+#. placeholder {0}: spent(run.elapsed_ms)
 #: src/components/home/Need.tsx
+#: src/components/nodes/NodeUpgrade.tsx
 msgid "已等 {0}"
 msgstr "waiting {0}"
 
@@ -10276,6 +10327,14 @@ msgstr "Running “{0}”"
 #: src/pages/settings/groups.tsx
 msgid "开着"
 msgstr "Open"
+
+#: src/components/nodes/NodeUpgrade.tsx
+msgid "开着 {terminals} 个终端，升级后还在。"
+msgstr "Open terminals: {terminals}. They are still there after the upgrade."
+
+#: src/components/nodes/NodeUpgrade.tsx
+msgid "开着 {terminals} 个终端，重启后还在。"
+msgstr "Open terminals: {terminals}. They are still there after the restart."
 
 #: src/components/terminal/Deck.tsx
 msgid "开着的终端"
@@ -11251,6 +11310,10 @@ msgid "打断 {name} 上在跑的任务，现在重启？"
 msgstr "Interrupt what is running on {name} and restart now?"
 
 #: src/components/nodes/NodeUpgrade.tsx
+msgid "打断后，回来会自己接着做"
+msgstr "If cut off, it goes on by itself afterwards"
+
+#: src/components/nodes/NodeUpgrade.tsx
 msgid "打断并升级"
 msgstr "Interrupt and upgrade"
 
@@ -12169,6 +12232,10 @@ msgstr "Commit"
 #: src/components/WaitContext.tsx
 msgid "提交 {0} ·"
 msgstr "Commit {0} ·"
+
+#: src/components/nodes/NodeUpgrade.tsx
+msgid "提交、撤回这类事不能打断，做完马上继续。新来的排在后面，现在还能取消。"
+msgstr "Commits, undos and the like must not be cut off. It goes on right after them. New work waits in line, and you can still cancel."
 
 #: src/components/chat/ChangesView.tsx
 msgid "提交仍保留在分支 {saved} 上。"
@@ -13806,6 +13873,10 @@ msgstr "Tells you only if there is news"
 msgid "有新消息，没整理出来，请看原话"
 msgstr "New messages that could not be sorted, please read them"
 
+#: src/components/nodes/NodeUpgrade.tsx
+msgid "有新版，正在自动升级"
+msgstr "New release, upgrading automatically"
+
 #: src/components/shell/twigs.ts
 msgid "有新结果"
 msgstr "New result"
@@ -14798,6 +14869,7 @@ msgstr "Saving…"
 #: src/components/items/Rounds.tsx
 #: src/components/nodes/DeviceDetail.tsx
 #: src/components/nodes/NodeCapacity.tsx
+#: src/components/nodes/NodeUpgrade.tsx
 #: src/components/shell/pages.ts
 #: src/lib/workStatus.ts
 #: src/shell/CommandPalette.tsx
@@ -15097,6 +15169,10 @@ msgstr "Waiting for"
 #: src/components/nodes/NodeUpgrade.tsx
 msgid "正在等你批准「{0}」。这次请求会作废，不会当成同意，接着做到这一步会重新问你。"
 msgstr "Waiting for you to approve “{0}”. This request lapses and does not count as a yes. You are asked again when the task gets back to this step."
+
+#: src/components/nodes/NodeUpgrade.tsx
+msgid "正在等手上的事收尾"
+msgstr "Waiting for current work to finish"
 
 #: src/components/nodes/NodeUpgrade.tsx
 msgid "正在等设备重启后重新连上"
@@ -15781,6 +15857,10 @@ msgstr "No device is online, so no directory can be made now. Choose “Decide l
 #: src/components/shell/Tree.tsx
 msgid "没有失败的对话"
 msgstr "No failed conversations"
+
+#: src/components/nodes/NodeUpgrade.tsx
+msgid "没有存上，请再试一次。"
+msgstr "Not saved. Please try again."
 
 #: src/components/nodes/PairNodeDialog.tsx
 msgid "没有安装包"
@@ -16780,6 +16860,15 @@ msgid "现在不用它"
 msgstr "Not in use"
 
 #: src/components/nodes/NodeUpgrade.tsx
+msgid "现在升级"
+msgstr "Upgrade now"
+
+#. placeholder {0}: node.Name
+#: src/components/nodes/NodeUpgrade.tsx
+msgid "现在升级 {0}"
+msgstr "Upgrade {0} now"
+
+#: src/components/nodes/NodeUpgrade.tsx
 msgid "现在升级（打断后自动接着做）"
 msgstr "Upgrade now (tasks resume afterwards)"
 
@@ -16885,6 +16974,16 @@ msgstr "Run now"
 #: src/pages/settings/bot.tsx
 msgid "现在这版"
 msgstr "Current"
+
+#: src/components/nodes/NodeRestart.tsx
+#: src/components/nodes/NodeUpgrade.tsx
+msgid "现在重启"
+msgstr "Restart now"
+
+#. placeholder {0}: node.Name
+#: src/components/nodes/NodeUpgrade.tsx
+msgid "现在重启 {0}"
+msgstr "Restart {0} now"
 
 #: src/components/nodes/NodeRestart.tsx
 msgid "现在重启（打断后自动接着做）"
@@ -18091,6 +18190,14 @@ msgstr "Second task"
 msgid "第二步，配对并连上："
 msgstr "Step 2, pair and connect:"
 
+#: src/components/nodes/NodeUpgrade.tsx
+msgid "等 {left} 件做完后升级"
+msgstr "Upgrades when current work is done ({left} left)"
+
+#: src/components/nodes/NodeUpgrade.tsx
+msgid "等 {left} 件做完后重启"
+msgstr "Restarts when current work is done ({left} left)"
+
 #: src/components/home/Matters.tsx
 msgid "等上线"
 msgstr "Waiting for release"
@@ -18166,6 +18273,7 @@ msgstr "Waiting for your reply"
 #: src/components/chat/TalkTop.tsx
 #: src/components/home/DoingRow.tsx
 #: src/components/home/Steps.tsx
+#: src/components/nodes/NodeUpgrade.tsx
 msgid "等你批准"
 msgstr "Waiting for you"
 
@@ -18204,6 +18312,22 @@ msgstr "Waiting for your word"
 #: src/components/home/Ways.tsx
 msgid "等你选：{0}"
 msgstr "Your choice: {0}"
+
+#: src/components/nodes/NodeUpgrade.tsx
+msgid "等做完再升级"
+msgstr "Upgrade when done"
+
+#: src/components/nodes/NodeRestart.tsx
+msgid "等做完再重启"
+msgstr "Restart when done"
+
+#: src/components/nodes/NodeVersion.tsx
+msgid "等做完升级"
+msgstr "Upgrades when done"
+
+#: src/components/nodes/NodeVersion.tsx
+msgid "等做完重启"
+msgstr "Restarts when done"
 
 #: src/components/items/Tabs.tsx
 msgid "等到条件后自动接着做"
@@ -18298,6 +18422,10 @@ msgstr "Awaiting retry"
 msgid "等我"
 msgstr "Waiting for me"
 
+#: src/components/nodes/NodeUpgrade.tsx
+msgid "等收尾"
+msgstr "Finish work"
+
 #: src/lib/items.ts
 msgid "等时间、等别的事，或者先停着"
 msgstr "Waiting for a time or another item, or paused"
@@ -18333,6 +18461,14 @@ msgstr "Waiting to be deleted"
 #: src/components/MeetPortrait.tsx
 msgid "等着开始"
 msgstr "waiting to start"
+
+#: src/components/nodes/NodeUpgrade.tsx
+msgid "等空闲后升级"
+msgstr "Upgrades when idle"
+
+#: src/components/nodes/NodeUpgrade.tsx
+msgid "等空闲后重启"
+msgstr "Restarts when idle"
 
 #: src/components/chat/threadActivity.ts
 msgid "等额度"
@@ -19097,6 +19233,10 @@ msgstr "Auto stopped <0>{what}</0>"
 msgid "自动模式拦下了 <0>{what}</0>：{why}"
 msgstr "Auto stopped <0>{what}</0>: {why}"
 
+#: src/components/nodes/DeviceDetail.tsx
+msgid "自动跟上新版"
+msgstr "Keep up with new releases"
+
 #: src/components/models/TierSheet.tsx
 msgid "自动选择设备"
 msgstr "Choose device automatically"
@@ -19496,6 +19636,14 @@ msgstr "The device ID will be {previewId}"
 msgid "设备：{effectiveNode} · 执行器：{0}"
 msgstr "Device: {effectiveNode} · executor: {0}"
 
+#: src/components/nodes/NodeUpgrade.tsx
+msgid "设备一直在做停不得的事，没有换程序，在跑的任务也没有打断。等它做完再试。"
+msgstr "The device kept doing something that must not be cut off. The program was not replaced and no task was interrupted. Try again when it is done."
+
+#: src/components/nodes/NodeUpgrade.tsx
+msgid "设备一直在做停不得的事，没有重启，在跑的任务也没有打断。等它做完再试。"
+msgstr "The device kept doing something that must not be cut off. It was not restarted and no task was interrupted. Try again when it is done."
+
 #: src/components/nodes/HubDialog.tsx
 msgid "设备上的 alex 命令"
 msgstr "The alex command on a device"
@@ -19542,10 +19690,6 @@ msgstr "Check name registered on the device"
 msgid "设备已解绑。清除提示后，设备上的文件仍需手动删除。继续吗？"
 msgstr "This device is unpaired. Dismissing this notice leaves the files on the device for manual removal. Continue?"
 
-#: src/components/nodes/NodeBatchUpgrade.tsx
-msgid "设备忙，已跳过"
-msgstr "Busy, skipped"
-
 #: src/components/desktop/DesktopPanel.tsx
 msgid "设备截屏和压缩"
 msgstr "Capture and encode there"
@@ -19577,14 +19721,6 @@ msgstr "The device could not remove the plugin files. Check the device and retry
 #: src/components/nodes/NodeUpgrade.tsx
 msgid "设备未连接。可以先下载程序，重启设备上的 Alex 后再核对版本。"
 msgstr "Device offline. You can download the program now and check the version once Alex restarts."
-
-#: src/components/nodes/NodeUpgrade.tsx
-msgid "设备正在做停不得的事（项目检查或提交、撤回改动，或者替别人回答），没有换程序，在跑的任务也没有打断。等它做完再试。"
-msgstr "The device is doing something that cannot be cut off: a project check or commit, undoing changes, or answering someone else. The program was not replaced, and no running task was interrupted. Try again once that is done."
-
-#: src/components/nodes/NodeUpgrade.tsx
-msgid "设备正在做停不得的事（项目检查或提交、撤回改动，或者替别人回答），没有重启，在跑的任务也没有打断。等它做完再试。"
-msgstr "The device is doing something that must not be cut off (a project check or commit, undoing changes, or answering for someone else). It was not restarted and no task was interrupted. Try again once that is done."
 
 #: src/components/nodes/NodeUpgrade.tsx
 msgid "设备没有在限定时间内回应。"
@@ -21388,6 +21524,11 @@ msgstr "Repositories on this device"
 msgid "这台设备上的代码"
 msgstr "Code on this device"
 
+#: src/components/nodes/DeviceDetail.tsx
+#: src/components/nodes/NodeUpgrade.tsx
+msgid "这台设备上的程序较旧，后台在做的可能没列全。"
+msgstr "The program on this device is older, so background work may not all be listed."
+
 #: src/components/items/Dialogs.tsx
 msgid "这台设备不在线"
 msgstr "This device is offline"
@@ -21406,20 +21547,28 @@ msgid "这台设备与总台共用程序，请随总台一起更新。"
 msgstr "This device shares the Hub’s program. Update it with the Hub."
 
 #: src/components/nodes/NodeUpgrade.tsx
-msgid "这台设备刚有了任务，没有重启。看过现在的情况再来一次。"
-msgstr "This device has just been given a task and was not restarted. Look at how things are now and try again."
+msgid "这台设备刚有了任务，没有重启。可以选「等做完再重启」。"
+msgstr "This device has just got work to do and was not restarted. You can choose “Restart when done”."
 
 #: src/components/nodes/NodeRestart.tsx
 msgid "这台设备和总台是同一个进程，要重启就重启总台。"
 msgstr "This device runs in the same process as the Hub. To restart it, restart the Hub."
+
+#: src/components/nodes/NodeUpgrade.tsx
+msgid "这台设备手上的事不能打断。现在升级会先传程序，等它收尾后再换。"
+msgstr "What this device is doing must not be cut off. Upgrading now sends the program first and replaces it once that work is finished."
+
+#: src/components/nodes/NodeRestart.tsx
+msgid "这台设备手上的事不能打断。现在重启会先等它收尾。"
+msgstr "What this device is doing must not be cut off. Restarting now waits for it to finish first."
 
 #: src/components/chat/Composer.tsx
 msgid "这台设备无法使用所选执行器，发送时需先选设备。"
 msgstr "This device cannot run the selected executor. Choose a device when sending."
 
 #: src/components/nodes/NodeUpgrade.tsx
-msgid "这台设备有任务要做，没有换程序。等它空闲后再升级。"
-msgstr "This device has work to do, so the program was not replaced. Update it once it is idle."
+msgid "这台设备有任务要做，没有换程序。可以选「等做完再升级」。"
+msgstr "This device has work to do, so the program was not replaced. You can choose “Upgrade when done”."
 
 #: src/components/nodes/NodeRestart.tsx
 msgid "这台设备正在升级或重启，进度写在它的最上面。"
@@ -21450,20 +21599,28 @@ msgid "这台设备要更新"
 msgstr "This device needs an update"
 
 #: src/components/nodes/NodeUpgrade.tsx
-msgid "这台设备还在干活。可以等它空闲，也可以现在就升级：打断在跑的，重启后在原会话里自动接着做。"
-msgstr "This device is at work. Wait until it is idle, or upgrade now: running tasks are interrupted and go on in the same session after the restart."
+msgid "这台设备还在干活。可以等它做完再升级，也可以现在就升级：打断在跑的，重启后在原会话里自动接着做。"
+msgstr "This device is at work. Upgrade it when the work is done, or now: what runs is cut off and goes on in the same session after the restart."
 
 #: src/components/nodes/NodeRestart.tsx
-msgid "这台设备还在干活。可以等它空闲，也可以现在就重启：打断在跑的，重启后在原会话里自动接着做。"
-msgstr "This device is still working. Wait until it is idle, or restart it now: running tasks are interrupted and go on in their own sessions afterwards."
+msgid "这台设备还在干活。可以等它做完再重启，也可以现在就重启：打断在跑的，重启后在原会话里自动接着做。"
+msgstr "This device is at work. Restart it when the work is done, or now: what runs is cut off and goes on in the same session after the restart."
 
 #: src/components/nodes/NodeUpgrade.tsx
-msgid "这台设备还有任务、排队或审批，等它空闲后再升级。"
-msgstr "Wait until the device has no running or queued tasks or pending approvals."
+msgid "这台设备还有任务或审批，等它空闲后再升级。"
+msgstr "This device still has tasks or approvals. Upgrade it once it is idle."
 
 #: src/components/nodes/NodeRestart.tsx
-msgid "这台设备还有任务、排队或审批，等它空闲后再重启。"
-msgstr "This device still has tasks, queued work or approvals. Restart it once it is idle."
+msgid "这台设备还有任务或审批，等它空闲后再重启。"
+msgstr "This device still has tasks or approvals. Restart it once it is idle."
+
+#: src/components/nodes/NodeUpgrade.tsx
+msgid "这台设备还有任务或审批。选「等做完再升级」，等它空闲后再升级，不用守着。"
+msgstr "This device still has tasks or approvals. Choose “Upgrade when done” and it upgrades once it is idle, without you watching."
+
+#: src/components/nodes/NodeRestart.tsx
+msgid "这台设备还有任务或审批。选「等做完再重启」，等它空闲后再重启，不用守着。"
+msgstr "This device still has tasks or approvals. Choose “Restart when done” and it restarts once it is idle, without you watching."
 
 #: src/pages/settings/personal.tsx
 msgid "这台设备还没有只读来源。请在设备程序目录的 feishu-sources.json 登记 LarkAgentX 只读插件，凭据只保存在设备上。"
@@ -22344,6 +22501,10 @@ msgstr "Go on by themselves after the restart ({goes})"
 #: src/components/nodes/NodeVersion.tsx
 msgid "重启后还没连回来"
 msgstr "It has not reconnected since the restart"
+
+#: src/components/nodes/NodeUpgrade.tsx
+msgid "重启在等你批准其中一步。"
+msgstr "The restart waits for you to approve one of the steps."
 
 #: src/components/nodes/DeviceDetail.tsx
 #: src/components/nodes/NodeRestart.tsx

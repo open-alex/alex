@@ -13,59 +13,13 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
-	"sync"
-	"sync/atomic"
 	"syscall"
-	"time"
 
 	"github.com/coder/websocket"
 	"github.com/open-alex/alex/internal/domain"
 	"github.com/open-alex/alex/internal/protocol"
 	"github.com/open-alex/alex/internal/version"
 )
-
-// A wait group also covers work not represented by a session, e.g. undo,
-// checks, commits and background answers. New jobs start under Daemon.mu.
-type nodeJobs struct {
-	sync.WaitGroup
-	active atomic.Int64
-	begins atomic.Int64 // those of them that hand a turn to its executor
-}
-
-func (j *nodeJobs) Go(work func()) {
-	j.active.Add(1)
-	j.WaitGroup.Go(func() {
-		defer j.active.Add(-1)
-		work()
-	})
-}
-
-// begin is Go for a turn on its way to its executor. It can be cut off like the turn.
-func (j *nodeJobs) begin(work func()) {
-	j.begins.Add(1)
-	j.active.Add(1)
-	j.WaitGroup.Go(func() {
-		defer j.begins.Add(-1) // after active, so that others never counts it
-		defer j.active.Add(-1)
-		work()
-	})
-}
-
-// others counts what nobody goes on with after a restart.
-func (j *nodeJobs) others() int64 {
-	begins := j.begins.Load()
-	return j.active.Load() - begins
-}
-
-// settle gives short work, like a look at the changes of a turn, the time to end. It is
-// called by the reader, so nothing new comes in meanwhile.
-func (j *nodeJobs) settle(ctx context.Context) {
-	for until := time.Now().Add(jobsSettle); j.others() > 0 && time.Now().Before(until) && ctx.Err() == nil; {
-		time.Sleep(20 * time.Millisecond)
-	}
-}
-
-const jobsSettle = 3 * time.Second
 
 var ErrProgramUpdated = errors.New("restart after updating this device")
 
@@ -110,11 +64,12 @@ func (d *Daemon) receiveProgram(ctx context.Context, c *websocket.Conn, msg prot
 		d.update.discard()
 		return d.report(ctx, c, msg.ID, errors.New("invalid update frame"))
 	}
-	if q.Interrupt && !q.Cancel {
+	last := !q.Cancel && len(q.Block) == 0
+	if last {
 		d.jobs.settle(ctx)
 	}
-	// This is serialized with incoming dispatches. Recheck before every
-	// block including the final empty block, which replaces the program.
+	// This is serialized with incoming dispatches. What runs here goes on while the blocks
+	// come in, and only the final empty one, which replaces the program, has to wait for it.
 	d.mu.Lock()
 	switch {
 	case d.updatePlatform(version.Current()) == "" || d.conn != c || d.nodeID == "":
@@ -122,7 +77,10 @@ func (d *Daemon) receiveProgram(ctx context.Context, c *websocket.Conn, msg prot
 	case q.Cancel:
 		d.update.discard()
 	default:
-		if err = d.mayEnd(q.Interrupt); err == nil {
+		if last {
+			err = d.mayEnd(q.Interrupt)
+		}
+		if err == nil {
 			err = d.update.receive(exe, q, version.Current())
 		}
 	}
@@ -130,16 +88,16 @@ func (d *Daemon) receiveProgram(ctx context.Context, c *websocket.Conn, msg prot
 	if inPlace {
 		err = nil
 	}
-	replaced := err == nil && !q.Cancel && len(q.Block) == 0
+	replaced := err == nil && last
 	if replaced {
 		d.closed = true
 	}
 	d.mu.Unlock()
 	if err != nil {
-		d.update.discard()
-		if code := whyNotEnd(err); code != 0 {
+		if code := whyNotEnd(err); code != 0 { // what came over is kept: the Hub asks again, or takes it back
 			return d.writeWire(ctx, c, protocol.WireMessage{ID: msg.ID, Error: wireError(code, err)})
 		}
+		d.update.discard()
 		return d.report(ctx, c, msg.ID, rejectedUpdate(err))
 	}
 	reply := d.report(ctx, c, msg.ID, nil)

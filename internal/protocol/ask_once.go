@@ -13,6 +13,8 @@ type AskOnceParams struct {
 	Prompt  string             `json:"prompt"`
 	// Seconds is for what takes longer than sorting a sentence, such as writing one.
 	Seconds int `json:"seconds,omitempty"`
+	// For is what the question is about, as it is put on record. The device only tells it again.
+	For domain.SessionID `json:"for,omitempty"`
 }
 
 type AskOnceResult struct {

@@ -15,9 +15,11 @@ import (
 	"slices"
 	"strings"
 	"time"
+
+	"github.com/open-alex/alex/internal/protocol"
 )
 
-const Method = "node.feishuArchive"
+const Method = protocol.MethodLarkArchive
 
 var ErrSource = errors.New("personal source unavailable or binding changed")
 

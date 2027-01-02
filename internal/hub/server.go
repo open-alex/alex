@@ -148,7 +148,7 @@ func New(st *store.Store, vault *store.Vault, cfg Config) *Hub {
 	h.nodes.SetOnNodeChange(func(ctx context.Context, nodeID domain.NodeID, online bool) {
 		if online {
 			h.circuit.Reconnected(nodeID)
-			h.upgradeOf(nodeID) // it counts as back even if no page is open
+			h.upgradeOf(ctx, nodeID) // it counts as back even if no page is open
 			go importWords(context.WithoutCancel(ctx), h, nodeID)
 		} else {
 			h.health.disconnected(nodeID, h.now())
@@ -165,6 +165,7 @@ func New(st *store.Store, vault *store.Vault, cfg Config) *Hub {
 		excuseRestart(h, was, before, p)
 	}
 	h.nodes.onWays = func(id domain.NodeID) { h.bus.Publish("node.updated", map[string]any{"node_id": id}) }
+	h.nodes.onDoing = h.nodes.onWays
 	h.nodes.onStranger = func(id domain.NodeID) { h.bus.Publish("node.updated", map[string]any{"node_id": id, "online": false}) }
 	h.nodes.onAnswer = func(ctx context.Context, conn *nodeConn, id string, refused *protocol.WireError) {
 		answerHeard(ctx, h, conn, domain.ApprovalID(id), refused)

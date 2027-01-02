@@ -175,20 +175,13 @@ func (d *Daemon) stageProgram(ctx context.Context, c *websocket.Conn, msg protoc
 		d.update.discard()
 		return nil
 	}
-	if offer.Interrupt {
-		d.jobs.settle(ctx)
-	}
 	d.mu.Lock()
-	switch {
-	case err != nil:
-	case d.updatePlatform(version.Current()) == "" || d.conn != c || d.nodeID == "":
+	if err == nil && (d.updatePlatform(version.Current()) == "" || d.conn != c || d.nodeID == "") {
 		err = errors.New("updates disabled")
-	default:
-		err = d.mayEnd(offer.Interrupt)
 	}
 	d.mu.Unlock()
-	// Only this reader accepts dispatches. The final empty frame checks
-	// idleness again under d.mu. Do not block heartbeat writes during I/O.
+	// What runs here goes on meanwhile. The final empty frame checks under d.mu whether the
+	// program may end. Do not block heartbeat writes during I/O.
 	if err == nil {
 		if begin {
 			d.update.discard()
@@ -201,12 +194,8 @@ func (d *Daemon) stageProgram(ctx context.Context, c *websocket.Conn, msg protoc
 	if err != nil {
 		s.discard()
 		d.update.discard()
-		code := whyNotEnd(err)
 		if errors.Is(err, errNeedFull) {
-			code = protocol.CodeNeedFull
-		}
-		if code != 0 {
-			return d.writeWire(ctx, c, protocol.WireMessage{ID: msg.ID, Error: wireError(code, err)})
+			return d.writeWire(ctx, c, protocol.WireMessage{ID: msg.ID, Error: wireError(protocol.CodeNeedFull, err)})
 		}
 		return d.report(ctx, c, msg.ID, rejectedUpdate(err))
 	}

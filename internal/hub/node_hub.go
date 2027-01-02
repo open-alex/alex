@@ -64,6 +64,9 @@ type nodeConn struct {
 	service         string    // see protocol.ServiceNone
 	started         time.Time // when its program was, by its own clock
 	transferring    bool
+	tells           bool                // it reports activities. Of any other only what the Hub itself asked for is known
+	activities      []protocol.Activity // all that it is at, its turns too
+	telling         bool                // the pages are about to hear of a change
 	nodeID          domain.NodeID
 	key             string // hash of the credentials it was let in with
 	conn            *websocket.Conn
@@ -109,6 +112,7 @@ type rpcReply struct {
 type rpcWaiter struct {
 	nodeID domain.NodeID
 	ch     chan rpcReply
+	work   *protocol.Activity // for a device that does not tell
 }
 
 // NodeHub manages authenticated WSS connections from registered Nodes,
@@ -127,6 +131,7 @@ type NodeHub struct {
 	onLeftOut  func(ctx context.Context, ev protocol.NodeEventParams)
 	onStranger func(nodeID domain.NodeID)
 	onWays     func(nodeID domain.NodeID) // it can be reached in other ways than before
+	onDoing    func(nodeID domain.NodeID) // it is at something else than before, apart from its turns
 	silence    time.Duration
 	patience   time.Duration // how long it may take a device to look through a checkout, while everything else waits
 	clock      func() time.Time
@@ -316,6 +321,7 @@ func (nh *NodeHub) finishRegistration(ctx context.Context, nc *nodeConn, p proto
 	nc.sample, nc.sampled, nc.built = p.Sample, since, p.BuildDate
 	nc.registered = true
 	nc.reportedActive = p.ActiveSessionIDs
+	nc.tells, nc.activities = p.TellsActivity, p.Activities
 	delete(nh.refused, nodeID)
 	delete(nh.strangers, nodeID)
 	nc.since = since
@@ -374,6 +380,7 @@ func (nh *NodeHub) describe(n *domain.Node) {
 	defer nh.mu.RUnlock()
 	if c := nh.conns[n.ID]; c != nil {
 		n.InHub, n.Restarts, n.Service, n.Ways = c.inHub, c.restarts, c.service, maps.Clone(c.ways)
+		n.Doing, n.Partial = worksOf(nh.at(c)), c.registered && !c.tells
 	}
 }
 
@@ -581,13 +588,29 @@ func (nh *NodeHub) handleMessage(ctx context.Context, nc *nodeConn, nodeID domai
 		nh.mu.Lock()
 		nc.reportedActive, nc.load = hp.ActiveSessionIDs, hp.Load
 		nc.sample, nc.sampled = hp.Resources, sampled
+		changed := nc.isAt(hp.Activities)
 		nh.mu.Unlock()
+		if changed {
+			nh.tellDoing(nc)
+		}
 		_ = nh.store.SetNodeStatus(ctx, nodeID, domain.NodeOnline)
 		if nc.replayThrough == 0 {
 			nh.notifyReconcile(ctx, nodeID, hp.ActiveSessionIDs)
 		}
 		if msg.ID != "" {
 			_ = nc.send(ctx, protocol.WireMessage{ID: msg.ID, Result: json.RawMessage(`{"ok":true}`)})
+		}
+
+	case protocol.MethodNodeActivity:
+		var p protocol.NodeActivity
+		if json.Unmarshal(msg.Params, &p) != nil {
+			return
+		}
+		nh.mu.Lock()
+		changed := nc.isAt(p.Activities)
+		nh.mu.Unlock()
+		if changed {
+			nh.tellDoing(nc)
 		}
 
 	case protocol.MethodNodeHarnesses:
@@ -645,6 +668,7 @@ func (nh *NodeHub) byLoad(ctx context.Context) ([]domain.Node, error) {
 	for i := range nodes {
 		s := nh.slots.Status(nodes[i].ID)
 		nodes[i].ActiveSlots, nodes[i].SlotCap = s.Active+s.Queued, s.SlotCap
+		nodes[i].GivesWay = nh.slots.givesWay(nodes[i].ID)
 	}
 	return nodes, err
 }
@@ -895,6 +919,7 @@ func (nh *NodeHub) callOn(ctx context.Context, nodeID domain.NodeID, expected *n
 	if err != nil {
 		return nil, err
 	}
+	nh.noteWork(call, params)
 	if err := nh.sendChecked(ctx, call.conn, call.id, method, params); err != nil {
 		nh.dropPendingRPC(call.id)
 		return nil, err
