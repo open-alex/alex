@@ -298,6 +298,7 @@
   "**定时 · %d**": "**Scheduled · %d**",
   "**当前情况与下一步**\n\n%s": "**Where it stands and what comes next**\n\n%s",
   "**思考过程**　": "**Thought process**　",
+  "这台设备现在没有可用的显示器，打开盖子或接上显示器再试": "This device has no display to show right now. Open its lid or connect a display, then try again",
   "**输入**\n\n```text\n%s\n```": "**Input**\n\n```text\n%s\n```",
   "**输出**\n\n```text\n%s\n```": "**Output**\n\n```text\n%s\n```",
   "- 原因 · %s\n\n": "- Reason · %s\n\n",

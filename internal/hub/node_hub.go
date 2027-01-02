@@ -126,6 +126,7 @@ type NodeHub struct {
 	onBack     func(was domain.Node, before store.NodeSince, p protocol.NodeRegisterParams) // on a new socket
 	onLeftOut  func(ctx context.Context, ev protocol.NodeEventParams)
 	onStranger func(nodeID domain.NodeID)
+	onWays     func(nodeID domain.NodeID) // it can be reached in other ways than before
 	silence    time.Duration
 	patience   time.Duration // how long it may take a device to look through a checkout, while everything else waits
 	clock      func() time.Time
@@ -610,7 +611,7 @@ func (nh *NodeHub) handleMessage(ctx context.Context, nc *nodeConn, nodeID domai
 		browserWrote(nh.relay, nodeID, msg.Params)
 
 	case protocol.MethodDesktopFrame:
-		desktopWrote(nh.relay, nodeID, msg.Params)
+		nh.desktopWrote(nodeID, msg.Params)
 
 	case protocol.MethodNodeMCPProxy:
 		var req protocol.MCPProxyRequest

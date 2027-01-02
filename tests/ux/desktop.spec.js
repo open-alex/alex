@@ -1,4 +1,4 @@
-import { readFile, readdir, stat } from "node:fs/promises";
+import { readFile, readdir, rm, stat, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { test, expect as patient, capture } from "./fixture.js";
 import { attach } from "./node-list.js";
@@ -159,6 +159,53 @@ test.describe("手机", () => {
     await expect(page.getByRole("button", { name: "⌘", exact: true })).toHaveAttribute("aria-pressed", "false");
     await shows(page, "orange");
   });
+});
+
+/** 那台设备的系统从现在起怎么说，空的是一切正常 */
+const system = (home, says) => says ? writeFile(join(home, "desktop.log.state"), says) : rm(join(home, "desktop.log.state"));
+
+test("系统撤了授权：点开说明原因，设备页那一行跟着变；正在看时撤掉也一样", async ({ page, context, request, hubHome }) => {
+  const { id } = await turnOn(request), beside = await context.newPage();
+  await beside.goto("/nodes/" + id);
+  await expect(row(beside).getByRole("button", { name: "打开桌面" })).toBeVisible();
+
+  await system(hubHome, "not-allowed");
+  await page.goto("/nodes/" + id);
+  await row(page).getByRole("button", { name: "打开桌面" }).click();
+  await expect(section(page).getByRole("alert")).toContainText("还没有允许 Alex 看屏幕");
+  // 旁边那一页没有刷新过。
+  await expect(row(beside)).toHaveAttribute("data-way", "asks");
+  await expect(row(beside)).toContainText("还差那台设备的系统同意");
+  await expect(row(beside).getByRole("button", { name: "打开桌面" })).toHaveCount(0);
+
+  // 重新允许以后，在这一页重试就行。
+  await system(hubHome);
+  await section(page).getByRole("button", { name: "重试" }).click();
+  await shows(page, "blue");
+  await expect(row(beside)).toHaveAttribute("data-way", "open");
+
+  await system(hubHome, "not-allowed");
+  await expect(section(page).getByRole("alert")).toContainText("还没有允许 Alex 看屏幕");
+  await expect(row(beside)).toHaveAttribute("data-way", "asks");
+  await capture(page, "no-longer-allowed");
+});
+
+test("合上盖子没有显示器：说清楚怎么办，接上以后入口自己回来", async ({ page, context, request, hubHome }) => {
+  const { id } = await turnOn(request), beside = await context.newPage();
+  await beside.goto("/nodes/" + id);
+  await page.goto(`/nodes/${id}/desktop`);
+  await shows(page, "blue");
+  await system(hubHome, "no-display");
+  await expect(section(page).getByRole("alert")).toContainText("现在没有可用的显示器，打开盖子或接上显示器");
+  await expect(row(beside)).toHaveAttribute("data-way", "dark");
+  await expect(row(beside)).toContainText("打开盖子或接上显示器就能用");
+  await expect(row(beside)).not.toContainText("没有图形桌面");
+  await expect(row(beside).getByRole("button", { name: /打开桌面|去允许/ })).toHaveCount(0);
+  await capture(beside, "no-display");
+  await system(hubHome);
+  await expect(row(beside).getByRole("button", { name: "打开桌面" })).toBeVisible();
+  await section(page).getByRole("button", { name: "重试" }).click();
+  await shows(page, "blue");
 });
 
 test("用不了的设备说明为什么，不给入口", async ({ page, request, site }) => {

@@ -262,6 +262,50 @@ func TestAWayOfTheirOwnAndBack(t *testing.T) {
 	}
 }
 
+// A display that sleeps is given the time to wake, and one that does not is said to be missing.
+func TestADisplayThatSleeps(t *testing.T) {
+	old := wakesIn
+	wakesIn = 600 * time.Millisecond
+	t.Cleanup(func() { wakesIn = old })
+	for name, wakes := range map[string]bool{"wakes": true, "stays dark": false} {
+		t.Run(name, func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "screen")
+			if err := os.WriteFile(path+".state", []byte(NoDisplay), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			over, seen := make(chan string, 1), make(chan struct{}, 1)
+			v := newVisit(&pretender{log: io.Discard, shows: "rest", path: path}, func([]byte) {
+				select {
+				case seen <- struct{}{}:
+				default:
+				}
+			}, func([]byte) {}, func(why string) { over <- why })
+			defer v.end("left")
+			key, _ := ecdh.P256().GenerateKey(rand.Reader)
+			v.lock, _, _ = meet(key.PublicKey().Bytes())
+			v.view(asks{W: 960, H: 600})
+			v.view(asks{W: 480, H: 300}) // the page was made smaller meanwhile
+			if wakes {
+				_ = os.Remove(path + ".state")
+			}
+			select {
+			case why := <-over:
+				if wakes || why != NoDisplay {
+					t.Errorf("it ended: %q", why)
+				}
+			case <-seen:
+				v.mu.Lock()
+				defer v.mu.Unlock()
+				if !wakes || v.room.w != 480 {
+					t.Errorf("a picture, for %d", v.room.w)
+				}
+			case <-time.After(5 * time.Second):
+				t.Error("nothing came of it")
+			}
+		})
+	}
+}
+
 // One looks at a time, the last that came, and whoever is in front of the device is told.
 func TestTheLastPageHasIt(t *testing.T) {
 	var notices []bool

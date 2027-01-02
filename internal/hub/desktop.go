@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"maps"
 	"net/http"
 	"time"
 
@@ -35,12 +36,16 @@ var desktopWay = way{
 }
 
 // desktopWrote comes from a device, in the loop that reads its connection.
-func desktopWrote(r *switchboard, node domain.NodeID, raw json.RawMessage) {
+func (nh *NodeHub) desktopWrote(node domain.NodeID, raw json.RawMessage) {
 	var f protocol.DesktopFrame
 	if json.Unmarshal(raw, &f) != nil {
 		return
 	}
-	switch p := r.to(protocol.WayDesktop, node, f.Viewer); {
+	if f.Way != "" {
+		nh.stands(node, protocol.WayDesktop, f.Way)
+		return
+	}
+	switch p := nh.relay.to(protocol.WayDesktop, node, f.Viewer); {
 	case p == nil:
 	case f.Over != "":
 		p.end(f.Over)
@@ -54,9 +59,13 @@ func desktopWrote(r *switchboard, node domain.NodeID, raw json.RawMessage) {
 func desktopRoutes(h *Hub, mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/v1/nodes/{node}/desktop", func(w http.ResponseWriter, r *http.Request) {
 		node := domain.NodeID(r.PathValue("node"))
-		if err := h.nodes.reach(node, protocol.WayDesktop); err != nil {
-			unreachable(w, err)
-			return
+		switch h.nodes.way(node, protocol.WayDesktop) {
+		case protocol.WayAsks, protocol.WayDark: // that may be over. The device looks again, and says why if it is not
+		default:
+			if err := h.nodes.reach(node, protocol.WayDesktop); err != nil {
+				unreachable(w, err)
+				return
+			}
 		}
 		grant(h, w, pass{way: protocol.WayDesktop, node: node, about: string(node)}, nil)
 	})
@@ -94,17 +103,20 @@ func desktopRoutes(h *Hub, mux *http.ServeMux) {
 	})
 }
 
-// stands takes a device's word for a way that has changed since it registered.
+// stands takes a device's word for a way that has changed since it registered, and has the
+// pages read it again.
 func (nh *NodeHub) stands(node domain.NodeID, name, state string) {
 	nh.mu.Lock()
-	defer nh.mu.Unlock()
-	if nc := nh.conns[node]; nc != nil && state != "" {
-		ways := map[string]string{name: state}
-		for other, was := range nc.ways {
-			if other != name {
-				ways[other] = was
-			}
-		}
-		nc.ways = ways
+	nc := nh.conns[node]
+	if nc == nil || state == "" || nc.ways[name] == state {
+		nh.mu.Unlock()
+		return
+	}
+	ways := maps.Clone(nc.ways)
+	ways[name] = state
+	nc.ways = ways
+	nh.mu.Unlock()
+	if nh.onWays != nil {
+		nh.onWays(node)
 	}
 }
