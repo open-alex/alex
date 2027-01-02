@@ -422,10 +422,18 @@ func inProject(ctx context.Context, h *Hub, may spots, id string, spares bool) (
 	if len(folders) == 0 {
 		return may, nil
 	}
+	var elsewhere []spareRepo
+	if spares {
+		elsewhere = sparesOf(ctx, h, p)
+	}
 	for _, r := range p.Repositories {
 		main := func(f store.ProjectFolder) bool { return f.RepositoryID == r.ID && may.has(f.NodeID) }
-		if r.Primary && slices.ContainsFunc(folders, main) {
+		other := func(s spareRepo) bool { return s.ID != r.ID }
+		if r.Primary && (slices.ContainsFunc(folders, main) || slices.ContainsFunc(elsewhere, func(s spareRepo) bool {
+			return !other(s) && slices.ContainsFunc(s.ready(ctx, h), may.has)
+		})) {
 			folders = slices.DeleteFunc(slices.Clone(folders), func(f store.ProjectFolder) bool { return !main(f) })
+			elsewhere = slices.DeleteFunc(elsewhere, other)
 		}
 	}
 	at := spots{}
@@ -454,12 +462,13 @@ func inProject(ctx context.Context, h *Hub, may spots, id string, spares bool) (
 			at[f.NodeID] = spot{dir: f.Path}
 		}
 	}
-	if spares {
-		if s, ok := spareOf(ctx, h, p); ok && (first == "" || first == s.ID) {
-			for _, n := range s.ready(ctx, h) {
-				if _, has := at[n]; !has && may.has(n) {
-					at[n] = spot{spare: &s}
-				}
+	for _, s := range elsewhere {
+		if len(at) > 0 && first != s.ID {
+			continue
+		}
+		for _, n := range s.ready(ctx, h) {
+			if _, has := at[n]; !has && may.has(n) {
+				first, at[n] = s.ID, spot{spare: &s}
 			}
 		}
 	}

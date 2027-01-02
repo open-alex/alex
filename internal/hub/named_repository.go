@@ -132,12 +132,16 @@ func namedRepositories(ctx context.Context, h *Hub, node domain.NodeID, cwd, wor
 		called[r.Called] = append(called[r.Called], r)
 	}
 	own, inOwn := spareWorkAt(ctx, h, node, cwd)
-	var here, closed, there, asleep []string
+	spare := readyOn(ctx, h, node)
+	var here, closed, ready, there, asleep []string
 	for _, name := range names {
 		var mine []repoLocation
-		standing, other := false, called[name]
+		standing, other, fetch := false, called[name], ""
 		for _, r := range called[name] {
 			standing = standing || inOwn && r.ID == own.Repository
+			if slices.ContainsFunc(spare, func(s spareRepo) bool { return s.ID == r.ID }) {
+				fetch = r.ID
+			}
 			for _, c := range r.Locations {
 				if c.Node != node {
 					continue
@@ -151,7 +155,7 @@ func namedRepositories(ctx context.Context, h *Hub, node domain.NodeID, cwd, wor
 		online, away := whoHasIt(h, called[name])
 		mine = inUse(mine)
 		switch {
-		case standing || len(here)+len(closed)+len(there)+len(asleep) == 5:
+		case standing || len(here)+len(closed)+len(ready)+len(there)+len(asleep) == 5:
 		case len(mine) > 0 && (!mine[0].DiscoveryOnly || len(online) == 0 || online[0].DiscoveryOnly):
 			var paths []string
 			for _, c := range mine[:min(len(mine), 5)] {
@@ -166,13 +170,15 @@ func namedRepositories(ctx context.Context, h *Hub, node domain.NodeID, cwd, wor
 			} else {
 				here = append(here, line)
 			}
+		case fetch != "" && len(called[name]) == 1:
+			ready = append(ready, "「"+name+"」（id "+fetch+"）")
 		case len(online) > 0:
 			there = append(there, "「"+name+"」不在这台设备能用的目录里，在线的 "+deviceNames(online)+" 上有")
 		default:
 			asleep = append(asleep, "「"+name+"」只在 "+deviceNames(away)+" 上，现在不在线")
 		}
 	}
-	if len(here)+len(closed)+len(there)+len(asleep) == 0 {
+	if len(here)+len(closed)+len(ready)+len(there)+len(asleep) == 0 {
 		return own.note(ctx, h)
 	}
 	text := "[仓库目录] 话里有和本人仓库清单里一样的名字，说的不是它就不用管。"
@@ -181,6 +187,9 @@ func namedRepositories(ctx context.Context, h *Hub, node domain.NodeID, cwd, wor
 	}
 	if len(closed) > 0 {
 		text += "这台设备上" + strings.Join(closed, "；") + "，不过只是发现了它，本人没有授权在那里执行。说的是它就先问他同不同意，同意了再进去。"
+	}
+	if len(ready) > 0 {
+		text += strings.Join(ready, "、") + "的代码在这台设备上也备好了。说的是它就用 " + goToRepositoryTool + " 取一份，name 写它的 id，不写 device，就在这里做，不用换设备。"
 	}
 	if len(there) > 0 {
 		text += strings.Join(there, "；") + "。说的是它就用 " + goToRepositoryTool + " 换过去接着做，不要让本人去授权，也不要让他自己换设备。"

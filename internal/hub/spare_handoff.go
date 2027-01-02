@@ -131,6 +131,9 @@ func spareContinuation(ctx context.Context, h *Hub, req *SendRequest, last domai
 			}); ok {
 				if req.spareFailed != "" {
 					req.NodeName = ""
+					if !s.Main { // the project would put it into another repository
+						return nil, nil
+					}
 					return inProject(ctx, h, anyOf(req.Nodes), s.Project, true)
 				}
 				return spots{to: {spare: &s}}, nil
