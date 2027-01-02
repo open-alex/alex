@@ -322,13 +322,18 @@ func (w spareWork) note(ctx context.Context, h *Hub) string {
 	if w.Key == "" {
 		return ""
 	}
-	if w.Remote != "" {
-		return "[任务仓库] " + w.Dir + " 是「" + w.Name + "」给这条对话单独准备的目录，分支 " + w.Branch + "，基线 " + shortSpare(w.Base) + "，当前提交 " + shortSpare(w.Head) + "。请提交到当前分支，不要自行推送。Alex 只为确认有写权限的私有仓库自动同步任务分支。未提交的文件只在本机。"
-	}
 	home := nameOfDevice(ctx, h, w.Home)
-	return "[仓库副本] " + w.Dir + " 是「" + w.Name + "」给这条对话单独准备的目录，分支 " + w.Branch + "，从 " + w.From + " 的 " + w.Base[:min(9, len(w.Base))] + " 开始。原仓库在 " + home + " 的 " + w.HomeDir +
-		"。改动提交到当前分支就行，不用推送：每一轮结束时 Alex 把提交送回 " + home + " 的同名分支。没提交的改动不会送回去，所以做完一定要提交。" +
-		"这里的 localhost 是这台设备，连不到 " + home + " 上的服务。要用 " + home + " 上的服务、数据或签名，或者要上线时，先提交，再用 " + goToRepositoryTool + "（name 写 " + w.Name + "，device 写 " + home + "）换回去做那一步。"
+	kind, back := "[仓库副本] ", "每一轮结束时 Alex 把提交送回 "+home+" 的同名分支。"
+	if w.Remote != "" {
+		kind, back = "[任务仓库] ", "每一轮结束时 Alex 把提交送回 "+home+" 的同名分支；确认是有写权限的私有仓库时，改为同步到远端的同名分支。"
+	}
+	at := ""
+	if w.Head != "" && w.Head != w.Base {
+		at = "，当前提交 " + shortSpare(w.Head)
+	}
+	return kind + w.Dir + " 是「" + w.Name + "」给这条对话单独准备的目录，分支 " + w.Branch + "，从 " + w.From + " 的 " + shortSpare(w.Base) + " 开始" + at + "。原仓库在 " + home + " 的 " + w.HomeDir +
+		"。改动和验证都在这里做，提交到当前分支，不要自行推送：" + back + "没提交的改动不会送回去，所以做完一定要提交。" +
+		"这里的 localhost 是这台设备，连不到 " + home + " 上的服务。只有要用 " + home + " 上的服务、数据或签名，或者要上线时，才先提交，再用 " + goToRepositoryTool + "（name 写 " + w.Name + "，device 写 " + home + "）换回去做那一步。"
 }
 
 func saySpare(ctx context.Context, h *Hub, tid domain.ThreadID, sid domain.SessionID, text string) {

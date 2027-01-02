@@ -48,7 +48,7 @@ func TestModelsPageReadsDevicesAndSettingsOnce(t *testing.T) {
 			t.Fatal(w.Code, w.Body)
 		}
 	})
-	if most := int64(2*5 + 8); n > most { // two for each device, and each setting once
+	if most := int64(2*5 + 9); n > most { // two for each device, who was given work last, and each setting once
 		t.Fatalf("%d queries, want %d at most", n, most)
 	}
 }

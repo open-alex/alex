@@ -1,6 +1,7 @@
 package hub
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -630,8 +631,11 @@ func (nh *NodeHub) handleMessage(ctx context.Context, nc *nodeConn, nodeID domai
 // byLoad lists the devices with what each has running or waiting to run.
 func (nh *NodeHub) byLoad(ctx context.Context) ([]domain.Node, error) {
 	nodes, err := nh.store.ListNodes(ctx)
+	given, e := nh.store.LastGiven(ctx)
+	err = cmp.Or(err, e)
 	nh.mu.RLock()
 	for i := range nodes {
+		nodes[i].LastGiven = given[nodes[i].ID]
 		if c := nh.conns[nodes[i].ID]; c != nil {
 			nodes[i].Load = c.load
 		}

@@ -24,9 +24,9 @@ func repositoryTools() []declaration {
 			Offer: ordinary, Load: onDemand, Who: ToolReader,
 			Label: ToolLabel{DisplayName: say.Later("换到有这个仓库的设备"), Category: "file", IsInternal: true},
 			Run:   BuiltinCall.GoToRepository,
-		}, "Go on with what the owner just asked on the device that has this repository. Use it when the repository he means is not on this device, or not open to you here, instead of asking him to authorize something or to pick a device. Alex finds the device and carries on there with the same request and what was said so far; end the turn after it. Also goes back to the device this conversation was on before, when Alex says that it is there again: give only device.", map[string]any{
+		}, "Go on with what the owner just asked on the device that has this repository. Use it when the repository he means is not on this device, or not open to you here, instead of asking him to authorize something or to pick a device. Where the owner lets this device work on it too, you get an up-to-date copy of the code here and go on in this turn. Otherwise Alex finds the device and carries on there with the same request and what was said so far; end the turn after it. Also goes back to the device this conversation was on before, when Alex says that it is there again: give only device.", map[string]any{
 			"name":   map[string]any{"type": "string", "description": "What the repository is called, or its id from alex_list_repositories."},
-			"device": map[string]any{"type": "string", "description": "Only to name the device: the one to go back to, or one of several that have the repository."},
+			"device": map[string]any{"type": "string", "description": "Leave it out to have the code wherever it can be had, here first. Name a device only to go back to it, or for what only that one has: its services, data, signing, a release, or files not committed there."},
 		}),
 		read(Builtin{
 			Name: "alex_list_projects", Tier: TierRead, DefaultAction: ActionAllow,

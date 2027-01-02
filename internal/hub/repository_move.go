@@ -377,6 +377,15 @@ func devicesFor(ctx context.Context, h *Hub, here domain.NodeID) map[string]stri
 		switch {
 		case n.ID == here:
 			out[string(n.ID)] = n.Name + "，就是这台"
+			var ready []string
+			for _, s := range allSpares(ctx, h) {
+				if slices.Contains(s.ready(ctx, h), here) {
+					ready = append(ready, "「"+s.Name+"」")
+				}
+			}
+			if len(ready) > 0 {
+				out[string(n.ID)] += "。" + strings.Join(ready, "、") + "的代码在这台也备好了：用 " + goToRepositoryTool + "，name 写它，不写 device，就在这里做，不用换设备"
+			}
 		case h.nodes.IsOnline(n.ID):
 			out[string(n.ID)] = n.Name + "，在线，上面的仓库用 " + goToRepositoryTool + " 换过去做"
 		default:

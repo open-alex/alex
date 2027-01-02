@@ -536,6 +536,25 @@ func (s *Store) ListNodes(ctx context.Context) ([]domain.Node, error) {
 	return loadByID(ctx, rows, s.GetNode)
 }
 
+// LastGiven tells when each device last got a session. It looks at the latest ones
+// only: a device that is not among them has waited longer than any that is.
+func (s *Store) LastGiven(ctx context.Context) (map[domain.NodeID]time.Time, error) {
+	rows, err := s.reader.QueryContext(ctx, `SELECT node_id, max(created_at) FROM (SELECT node_id, created_at FROM sessions ORDER BY rowid DESC LIMIT 200) GROUP BY node_id`)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = rows.Close() }()
+	given := map[domain.NodeID]time.Time{}
+	for rows.Next() {
+		var id, at string
+		if err := rows.Scan(&id, &at); err != nil {
+			return nil, err
+		}
+		given[domain.NodeID(id)] = parseTime(at)
+	}
+	return given, rows.Err()
+}
+
 // Release the ID query before loading each record, even on a single connection.
 func loadByID[ID ~string, T any](ctx context.Context, rows *sql.Rows, get func(context.Context, ID) (T, error)) ([]T, error) {
 	var ids []ID
