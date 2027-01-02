@@ -14,13 +14,15 @@ export type Source = {
     Checking: boolean; LastCheck: number; CheckedRecords: number; NeedsDirectory: boolean;
     GapCount: number; GapFrom?: string; GapTo?: string;
   };
-  Rules?: Delegation[]; Progress?: Record<string, Progress>;
+  Rules?: Delegation[]; Progress?: Record<string, Progress>; Called?: Record<string, string>;
 };
 export type Entry = {
   Review?: string; NoteID?: string; Revision?: string;
   Transfer: { ID: string; By: string; Room: string; Chat: string; Summary: string; Until: number; Receipt: string };
   Thread?: string; Due?: number; RuleID?: string; Key: string; Kind: string; ID: string; Chat: string; Sender: string; At: number;
   Text: string; Draft: string; Task: string; Metadata: boolean; Incoming: boolean;
+  ChatName?: string; ChatOpen?: string; SenderName?: string; Direct?: boolean;
+  Look?: string; Shown?: string; Cut?: boolean;
 };
 export type Citation = {
   Source: string; Name: string; NoteID: string; Key: string; Content: string; Object: string;

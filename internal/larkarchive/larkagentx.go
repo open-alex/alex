@@ -35,7 +35,8 @@ func readLarkAgentX(ctx context.Context, dir string, src *Config, q Request) (Pa
 	if src.HistoryDays != 0 || src.Calendar || src.Documents || len(src.DocIDs) != 0 ||
 		src.Service != "" || src.Definition != "" || src.ToolDigest != "" ||
 		src.URL != "" || src.TokenEnv != "" || src.TokenFile != "" ||
-		(q.Part != "" && q.Part != Changes) || (q.Pin == "" && q.Cursor != "") ||
+		(q.Part != "" && q.Part != Changes && q.Part != Names) ||
+		(q.Part == Names) != (len(q.Chats)+len(q.People) > 0) || len(q.Chats)+len(q.People) > NamesMost || (q.Pin == "" && q.Cursor != "") ||
 		!filepath.IsLocal(src.Socket) || filepath.Base(src.Socket) != src.Socket || !strings.HasSuffix(src.Socket, ".sock") {
 		return Page{}, ErrSource
 	}
@@ -76,6 +77,9 @@ func readLarkAgentX(ctx context.Context, dir string, src *Config, q Request) (Pa
 	if q.Pin == "" {
 		return Page{}, nil
 	}
+	if q.Part == Names {
+		return lxNamed(send, recv, src, q)
+	}
 	var b lxBatch
 	if send.Encode(map[string]string{"Op": "events_next", "Cursor": q.Cursor}) != nil || recv.Decode(&b) != nil {
 		return Page{}, ErrSource
@@ -106,6 +110,38 @@ func (b lxBatch) page(src *Config, q Request) (Page, error) {
 			return Page{}, ErrSource
 		}
 		p.Records = append(p.Records, r)
+	}
+	return p, nil
+}
+
+// Only what was asked about is taken, and nothing about a conversation outside
+// of the approved ones, whatever the plugin says.
+func lxNamed(send *json.Encoder, recv *json.Decoder, src *Config, q Request) (Page, error) {
+	for _, chat := range q.Chats {
+		if !src.Allows(Record{Kind: "message", Chat: chat}) {
+			return Page{}, ErrSource
+		}
+	}
+	var got struct {
+		Chats map[string]struct {
+			Name, Open string
+			Direct     bool
+		}
+		People map[string]string
+	}
+	if send.Encode(map[string]any{"Op": Names, "Chats": append([]string{}, q.Chats...), "People": append([]string{}, q.People...)}) != nil || recv.Decode(&got) != nil {
+		return Page{}, ErrSource
+	}
+	p := Page{Part: Names}
+	for _, id := range q.Chats {
+		if c, ok := got.Chats[id]; ok && len(c.Name) <= 1024 && (c.Open == "" || strings.HasPrefix(c.Open, "oc_") && len(c.Open) <= 128) {
+			p.Names = append(p.Names, Name{Kind: NameChat, ID: id, Name: c.Name, Open: c.Open, Direct: c.Direct})
+		}
+	}
+	for _, id := range q.People {
+		if name := got.People[id]; name != "" && len(name) <= 1024 {
+			p.Names = append(p.Names, Name{Kind: NamePerson, ID: id, Name: name})
+		}
 	}
 	return p, nil
 }

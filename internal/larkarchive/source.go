@@ -48,10 +48,11 @@ type Config struct {
 	ToolDigest string
 }
 type Request struct {
-	Watch             bool   `json:",omitempty"`
-	Part              string `json:",omitempty"`
-	Recover           bool   `json:",omitempty"`
-	List              bool   `json:",omitempty"`
+	Chats, People     []string `json:",omitempty"` // only to ask for their names
+	Watch             bool     `json:",omitempty"`
+	Part              string   `json:",omitempty"`
+	Recover           bool     `json:",omitempty"`
+	List              bool     `json:",omitempty"`
 	Name, Pin, Cursor string
 }
 type Record struct {
@@ -60,7 +61,24 @@ type Record struct {
 	At                                           int64
 	Deleted, Incoming, Live, Metadata            bool
 }
+
+// Name is what Feishu shows for a conversation or a person. Open is the number
+// of a conversation that the owner can copy in Feishu.
+type Name struct {
+	Kind, ID, Name string
+	Open           string `json:",omitempty"`
+	Direct         bool   `json:",omitempty"`
+}
+
+const (
+	Names      = "names"
+	NameChat   = "chat"
+	NamePerson = "person"
+	NamesMost  = 40 // in one question
+)
+
 type Page struct {
+	Names          []Name   `json:",omitempty"`
 	WithdrawnChats []string `json:",omitempty"`
 	Part           string   `json:",omitempty"`
 	Coverage       Coverage `json:",omitempty"`

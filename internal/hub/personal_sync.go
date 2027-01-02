@@ -55,6 +55,9 @@ func commitPersonalPage(ctx context.Context, h *Hub, s *store.PersonalSource, p 
 		// Feishu counts in whole seconds.
 		p.Records = slices.DeleteFunc(p.Records, func(r larkarchive.Record) bool { return r.At/1000 < s.Since/1000 })
 	}
+	for i := range p.Records {
+		p.Records[i].Text = larkarchive.Flat(p.Records[i].Text)
+	}
 	s.Cursor = p.Next
 	s.Gap = s.Gap || p.Gap
 	if p.Part != "" {

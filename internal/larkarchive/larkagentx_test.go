@@ -123,3 +123,34 @@ func TestLarkAgentXReplayAndGaps(t *testing.T) {
 		t.Fatal("crossed chat scope")
 	}
 }
+
+func TestLarkAgentXNamesOnlyWhatWasAsked(t *testing.T) {
+	ask := func(q Request, answer string) (Page, error) {
+		t.Helper()
+		a, b := net.Pipe()
+		defer func() { _ = a.Close() }()
+		go func() {
+			defer func() { _ = b.Close() }()
+			var req struct {
+				Op            string
+				Chats, People []string
+			}
+			if json.NewDecoder(b).Decode(&req) != nil || req.Op != Names || req.Chats == nil || req.People == nil {
+				return
+			}
+			_, _ = b.Write([]byte(answer))
+		}()
+		return lxNamed(json.NewEncoder(a), json.NewDecoder(a), &Config{Binding: Binding{Exclude: []string{"secret"}}}, q)
+	}
+	answer := `{"Chats":{"room":{"Name":"彩排群","Open":"oc_1","Direct":false},"secret":{"Name":"x"}},"People":{"peer":"小周","else":"y"}}`
+	p, e := ask(Request{Chats: []string{"room"}, People: []string{"peer", "quiet"}}, answer)
+	if e != nil || len(p.Names) != 2 || p.Names[0].Open != "oc_1" || p.Names[1].Name != "小周" {
+		t.Fatal(p, e)
+	}
+	if p, e = ask(Request{Chats: []string{"room"}}, `{"Chats":{"room":{"Name":"a","Open":"javascript:"}}}`); e != nil || len(p.Names) != 0 {
+		t.Fatal("took a number that is none of Feishu's", p, e)
+	}
+	if _, e = lxNamed(nil, nil, &Config{Binding: Binding{Exclude: []string{"secret"}}}, Request{Chats: []string{"secret"}}); e == nil {
+		t.Fatal("asked about an excluded conversation")
+	}
+}

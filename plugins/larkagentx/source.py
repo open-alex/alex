@@ -14,6 +14,8 @@ import sys
 
 PROTOCOL = "alex.larkagentx.messages.v1"
 LEASE = 15
+NAMES_MOST = 40
+TEXT_MOST = 32000
 
 
 def chatter(client, uid):
@@ -31,6 +33,108 @@ def identity(client):
     return uid, tenant
 
 
+def escaped(text):
+    return "".join("\\" + c if c in "\\*_`[]<#~|" else c for c in text)
+
+
+def rich(tree):
+    """Rich text as Markdown, with its lists, links, code and emphasis."""
+    from larkx.proto import gateway, proto_pb2
+    kinds = gateway._lark_all().entities.RichTextElement
+    parts = (tree.get("elements") or {}).get("dictionary") or {}
+    seen = set()
+
+    def number(tag):
+        return tag if isinstance(tag, int) else kinds.Tag.Value(tag)
+
+    def leaf(tag, prop):
+        if tag == 5:
+            return "@" + escaped(proto_pb2.AtProperty.FromString(prop).content.lstrip("@") or "有人")
+        if tag in (6, 17):
+            link = kinds.AnchorProperty.FromString(prop)
+            to = link.href or kinds.LinkProperty.FromString(prop).url
+            words = escaped(link.content or link.textContent or to).replace("\n", " ")
+            if to.startswith(("https://", "http://")):
+                return f"[{words}]({to.replace('(', '%28').replace(')', '%29').replace(' ', '%20')})"
+            return words
+        if tag == 10:
+            key = kinds.EmotionProperty.FromString(prop).key
+            return "[" + (key.removeprefix("Lark_Emoji_").rsplit("_", 1)[0] if key.startswith("Lark_Emoji_") else key or "表情") + "]"
+        if tag == 31:
+            return fence(kinds.CodeBlockProperty.FromString(prop).content)
+        if tag == 37:
+            return fence("\n".join("".join(c.content for c in line.contents)
+                                   for line in kinds.CodeBlockV2Property.FromString(prop).contents))
+        if tag == 2:
+            return "[图片]"
+        if tag in (18, 4):
+            return "[视频]"
+        return escaped(proto_pb2.TextProperty.FromString(prop).content)
+
+    def fence(code):
+        return "\n```\n" + code.rstrip("\n").replace("```", "'''") + "\n```\n"
+
+    def walk(key, depth=0, mark=""):
+        node = parts.get(key)
+        if key in seen or not isinstance(node, dict) or depth > 60:
+            return ""
+        seen.add(key)
+        tag = number(node.get("tag", 1))
+        below = node.get("childIds") or []
+        if tag == 32:
+            return "\n\n---\n\n"
+        if tag in (26, 27):
+            return "\n" + "".join(walk(k, depth + 1, f"{i}. " if tag == 27 else "- ") for i, k in enumerate(below, 1)) + "\n"
+        try:
+            words = "".join(walk(k, depth + 1) for k in below) if below else leaf(tag, node.get("property") or b"")
+        except Exception:
+            words = "[读不出的内容]"
+        if tag == 28:
+            return (mark or "- ") + words.strip("\n").replace("\n", "\n   ") + "\n"
+        if tag == 29:
+            return "\n\n> " + words.strip("\n").replace("\n", "\n> ") + "\n\n"
+        if tag in (23, 24, 25, 44, 45, 46):
+            return "\n\n**" + words.strip().replace("**", "") + "**\n\n"
+        if tag == 40:
+            return "\n" + words.strip(" ·")
+        if tag == 41:
+            return words.strip("\n").replace("\n", " ") + " · "
+        style = node.get("style") or {}
+        # Markdown takes emphasis only around words, never around a space.
+        if words.strip() and words == words.strip() and "\n" not in words:
+            if tag == 7 or style.get("fontWeight") == "bold":
+                words = f"**{words}**"
+            if tag == 8 or style.get("fontStyle") == "italic":
+                words = f"*{words}*"
+            if "lineThrough" in str(style.get("textDecoration", "")):
+                words = f"~~{words}~~"
+        return words + "\n" if tag == 3 else words
+
+    roots = list(tree.get("elementIds") or [])
+    roots += sorted((k for k in parts if k not in roots), key=lambda k: int(k) if str(k).isdigit() else 0)
+    return "".join(walk(k) for k in roots).strip()
+
+
+def readable(msg):
+    """The words of a message, with what the SDK leaves out of its summary."""
+    text, data, kind = msg.get("content") or "", msg.get("content_data"), msg.get("msg_type")
+    if isinstance(data, dict) and kind in (2, 14):
+        try:
+            if kind == 2:
+                body = rich(data.get("richText") or {}) or escaped(data.get("text") or "")
+                text = "\n\n".join(p for p in ("[富文本] " + (f"**{escaped(data['title'])}**" if data.get("title") else ""), body) if p.strip())
+            else:
+                head = data.get("cardHeader") or {}
+                title = head.get("title") or head.get("mainTitle") or ""
+                # Alex reads the card. The summary of the SDK stops in the middle of it.
+                body = data.get("jsonCard") or escaped(data.get("cardDesc") or "") or rich(data.get("richtext") or {})
+                text = " ".join(p for p in ("[卡片]", title, body) if p)
+        except Exception:
+            text = msg.get("content") or ""
+    # One long message must not count as a missed one.
+    return text.encode()[:TEXT_MOST].decode(errors="ignore")
+
+
 class Feed:
     """One verified account, one in-memory stream. Only the server loop writes it."""
 
@@ -45,6 +149,7 @@ class Feed:
         self.manifest = dict(Protocol=PROTOCOL, Name=config["Name"], Account=owner,
                              Tenant=tenant, Chats=self.chats, Exclude=self.exclude)
         self.serial = asyncio.Lock()
+        self.naming = asyncio.Lock()
         self.task = None
         self.lease = None
         self.epoch = None
@@ -81,9 +186,9 @@ class Feed:
                 sender = str(msg.get("from_id") or "")
                 mid = str(msg.get("msg_id") or "")
                 at = int(msg["create_time"]) * 1000
-                text = msg.get("content") or ""
+                text = readable(msg)
                 if (not sender or not mid or len(sender) > 128 or len(mid) > 128
-                        or not 0 < at < 2**63 or len(text.encode()) > 32768):
+                        or not 0 < at < 2**63):
                     raise ValueError("invalid message")
                 role = "self" if sender == self.owner else self.types.get(sender)
                 if not role:
@@ -172,6 +277,34 @@ class Feed:
                 self.gap = True
             return dict(Epoch=self.epoch, Start=start, Head=self.head, Items=batch, Gap=self.gap)
 
+    def names(self, chats, people):
+        """What Feishu shows for these conversations and people. Only looked up, nothing is marked read."""
+        chats = [c for c in chats if c not in self.exclude and (not self.chats or c in self.chats)]
+        found, peers = {}, {}
+        if chats:
+            got = self.client.api("chats.PullChatsByIdsRequest", {"chatIds": chats}) or {}
+            got = {str(k): v for k, v in (got.get("chats") or {}).items()}
+            try:
+                opened = self.client.translate_open_chat_ids(chats)
+            except Exception:
+                opened = {}
+            for cid in chats:
+                chat = got.get(cid) or {}
+                direct = chat.get("type") in (1, "P2P")
+                if direct:  # It has no name of its own, only the two who are in it.
+                    pair = [u for u in str(chat.get("key") or "").split(":") if u]
+                    peers[cid] = next((u for u in pair if u != self.owner), self.owner if pair else "")
+                found[cid] = dict(Name=str(chat.get("name") or "")[:200], Open=str(opened.get(cid) or ""), Direct=direct)
+        called = {}
+        wanted = list(dict.fromkeys(u for u in (*people, *peers.values()) if u))
+        if wanted:
+            got = self.client.api("chatters.PullChattersByIdsRequest", {"chatterIds": wanted}) or {}
+            for uid, who in (got.get("chatters") or {}).items():
+                called[str(uid)] = str(who.get("alias") or who.get("name") or "")[:200]
+        for cid, uid in peers.items():
+            found[cid]["Name"] = called.get(uid, "")
+        return dict(Chats=found, People={u: called[u] for u in people if called.get(u)})
+
     async def handle(self, reader, writer):
         async def send(obj):
             writer.write(json.dumps(obj, ensure_ascii=False).encode() + b"\n")
@@ -189,6 +322,17 @@ class Feed:
                 if (isinstance(req, dict) and set(req) == {"Op", "Cursor"}
                         and req["Op"] == "events_next" and isinstance(req["Cursor"], str)):
                     await send(await self.events(req["Cursor"]))
+                elif isinstance(req, dict) and set(req) == {"Op", "Chats", "People"} and req["Op"] == "names":
+                    chats, people = req["Chats"], req["People"]
+                    if (not isinstance(chats, list) or not isinstance(people, list) or not 0 < len(chats) + len(people) <= NAMES_MOST
+                            or any(not isinstance(v, str) or not v for v in (*chats, *people))):
+                        return
+                    async with self.naming:
+                        try:
+                            named = await asyncio.to_thread(self.names, chats, people)
+                        except Exception:
+                            return  # Never expose upstream exception text, URLs or account data.
+                    await send(named)
         except (ValueError, OSError, TimeoutError):
             pass
         finally:

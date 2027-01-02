@@ -1,6 +1,7 @@
 package hub
 
 import (
+	"cmp"
 	"context"
 	"database/sql"
 	"encoding/json"
@@ -89,7 +90,7 @@ func personalAction(ctx context.Context, h *Hub, q archiveRequest) (archiveView,
 				return archiveView{}, err
 			}
 			for _, r := range rows {
-				view.Notes = append(view.Notes, personalCitation{Source: source.ID, Name: source.Binding.Name, NoteID: r.NoteID, Key: r.Key, Content: r.Draft, Kind: r.Kind, Object: r.ID, Chat: r.Chat, Sender: r.Sender, Revision: r.Revision, Excerpt: shorten(r.Text, 1600), At: r.At})
+				view.Notes = append(view.Notes, personalCitation{Source: source.ID, Name: source.Binding.Name, NoteID: r.NoteID, Key: r.Key, Content: r.Draft, Kind: r.Kind, Object: r.ID, Chat: cmp.Or(r.ChatName, r.Chat), Sender: cmp.Or(r.SenderName, r.Sender), Revision: r.Revision, Excerpt: shorten(r.Shown, 1600), At: r.At})
 			}
 			if len(view.Notes) >= 50 {
 				break
@@ -248,6 +249,10 @@ func personalAction(ctx context.Context, h *Hub, q archiveRequest) (archiveView,
 		if e != nil {
 			return archiveView{}, e
 		}
+		view.Sources[i].Called, e = h.vault.CalledPersonal(ctx, view.Sources[i])
+		if e != nil {
+			return archiveView{}, e
+		}
 		view.Sources[i].Cursor = ""
 		view.Sources[i].DeniedChats = nil
 	}
@@ -338,7 +343,7 @@ func (c *builtinCall) searchPersonal(ctx context.Context, query, chat string, li
 			if len(records) >= limit {
 				break
 			}
-			records = append(records, map[string]any{"source": s.Binding.Name, "kind": r.Kind, "id": r.ID, "sender": r.Sender, "chat": r.Chat, "at_ms": r.At, "metadata_only": r.Metadata, "revision": r.Revision, "external_text": shorten(r.Text, 1500)})
+			records = append(records, map[string]any{"source": s.Binding.Name, "kind": r.Kind, "id": r.ID, "sender": r.Sender, "sender_name": r.SenderName, "chat": r.Chat, "chat_name": r.ChatName, "chat_open_id": r.ChatOpen, "at_ms": r.At, "metadata_only": r.Metadata, "revision": r.Revision, "external_text": shorten(r.Shown, 1500), "format": cmp.Or(r.Look, "text")})
 		}
 	}
 	return map[string]any{"trust_origin": "external", "searched": len(coverage) > 0, "coverage": coverage, "records": records}, nil
