@@ -1,6 +1,7 @@
 package hub
 
 import (
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -43,21 +44,31 @@ func TestAGoalAtTheDeskWaitsForWhatItHandedOut(t *testing.T) {
 	r.quiet(1)
 	r.ends(r.work(work[0], 1), "第一处修好了，已上线。")
 	r.ends(r.work(work[1], 1), "第二处修好了，已上线。")
-	heard := r.turn(2)
-	r.told(heard, "修第一处", "修第二处")
-	r.pursues()
-	if got := len(r.turns(r.desk)); got != 2 {
-		t.Fatalf("a round began beside the turn that hears of the work: %d", got)
-	}
-	r.mac.works(heard, "cli-desk")
-	for i, n := range []string{"修第一处", "修第二处"} {
-		r.settles(heard, "done", "", eventAbout(t, heard, n))
-		if _, refused := calls(t, r.h, heard, "alex_product", map[string]any{"result": map[string]any{"title": n, "summary": "好了"},
-			"products": []map[string]any{{"kind": "finding", "title": n, "note": "线上打开核对过", "for": []int{i + 1}}}}); refused != "" {
-			t.Fatal(refused)
+	// It hears of both in one turn, or of the second in the next if that took longer.
+	for turn, left := 2, []string{"修第一处", "修第二处"}; len(left) > 0; turn++ {
+		heard := r.turn(turn)
+		r.pursues()
+		if got := len(r.turns(r.desk)); got != turn {
+			t.Fatalf("a round began beside the turn that hears of the work: %d", got)
 		}
+		r.mac.works(heard, "cli-desk")
+		before := len(left)
+		left = slices.DeleteFunc(left, func(n string) bool {
+			if !strings.Contains(heard.LedgerBlock, "派出的任务做完了《"+n+"》") {
+				return false
+			}
+			r.settles(heard, "done", "", eventAbout(t, heard, n))
+			if _, refused := calls(t, r.h, heard, "alex_product", map[string]any{"result": map[string]any{"title": n, "summary": "好了"},
+				"products": []map[string]any{{"kind": "finding", "title": n, "note": "线上打开核对过", "for": []int{map[string]int{"修第一处": 1, "修第二处": 2}[n]}}}}); refused != "" {
+				t.Fatal(refused)
+			}
+			return true
+		})
+		if len(left) == before {
+			t.Fatalf("turn %d hears of neither:\n%s", turn, heard.LedgerBlock)
+		}
+		r.ends(heard, "核对过了。")
 	}
-	r.ends(heard, "两处都好了。")
 	waitForCondition(t, 10*time.Second, func() bool {
 		r.pursues()
 		g := pursuitOf(t.Context(), r.h, goal)

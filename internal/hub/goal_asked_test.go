@@ -77,6 +77,7 @@ func TestWaitsAreNoGoal(t *testing.T) {
 	r.mac.begins(next)
 	asks(t, r.h, next, map[string]any{"action": "cancel_wait"})
 	asks(t, r.h, next, map[string]any{"action": "wait", "until": "time", "seconds": 600, "then": "看一眼部署"})
+	r.settles(next, "done", "", eventAbout(t, next, "改成看部署")) // or the desk begins a turn for it by itself
 	r.ends(next, "改好了。")
 	none := func() {
 		t.Helper()
