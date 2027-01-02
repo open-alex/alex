@@ -143,8 +143,11 @@ export async function unread(page, n) {
 }
 /** 这一条自己的选单：桌面指过去才有那个按钮，手机一直在。 */
 export async function act(page, row, name) {
-  if (page.viewportSize().width >= 768) await row.hover();
-  await row.locator("[data-ask]").click();
+  // 清单还在展开时，这一行会从鼠标底下挪走，按钮就收起来了。和人一样，跟过去再点。
+  await expect(async () => {
+    if (page.viewportSize().width >= 768) await row.hover({ timeout: 2000 });
+    await row.locator("[data-ask]").click({ timeout: 1000 });
+  }).toPass();
   await page.getByRole("menuitem", { name }).click();
 }
 
