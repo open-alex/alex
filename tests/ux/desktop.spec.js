@@ -81,6 +81,22 @@ test("默认关着，打开以后看得到也点得到，直连和中转都能�
   await page.getByRole("menuitem", { name: /切换应用/ }).click();
   await expect.poll(async () => (await did(hubHome)).join("\n")).toMatch(/key MetaLeft true\nkey Tab true\nkey Tab false\nkey MetaLeft false/);
 
+  // 原始大小比窗口大，鼠标移到边上就看那一边；全屏时工具栏收在上面，移过去才出来。
+  const size = async () => (await page.locator(".rd-screen").boundingBox()).width, fits = await size();
+  await page.getByRole("button", { name: "桌面，更多操作" }).click();
+  await page.getByRole("menuitemcheckbox", { name: "原始大小" }).click();
+  await expect.poll(size).not.toBe(fits);
+  await page.getByRole("button", { name: "桌面，更多操作" }).click();
+  await page.getByRole("menuitemcheckbox", { name: "适应窗口" }).click();
+  await expect.poll(size).toBe(fits);
+  await page.getByRole("button", { name: "全屏", exact: true }).click();
+  await expect(section(page)).toHaveAttribute("data-full", "true");
+  await expect.poll(size).toBeGreaterThan(fits);
+  await page.mouse.move(box.x + box.width / 2, 2);
+  await capture(page, "full-screen");
+  await page.getByRole("button", { name: "退出全屏" }).click();
+  await expect.poll(size).toBe(fits);
+
   // 那边关掉，这一页马上停下，并说明为什么。
   await request.post(`/api/v1/nodes/${ID}/desktop/setup`, { data: { open: false } });
   await expect(section(page).getByRole("alert")).toContainText("这台设备的远程桌面已经关闭");

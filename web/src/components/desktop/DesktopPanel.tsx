@@ -126,8 +126,8 @@ export function DesktopPanel({ device, name, lead }: { device: string; name: str
   }, []);
 
   const say: Lane["say"] = (what) => lane.current?.say(what), type = () => box.current?.focus({ preventScroll: true });
-  // 选完菜单，键盘还是那边的。菜单自己会先把焦点还给按钮。
-  const back = (act: () => void) => () => { act(); if (!phone) window.setTimeout(type, 80); };
+  // 选完菜单，键盘还是那边的。菜单自己会先把焦点还给按钮；这时又点开了别的，就不抢。
+  const back = (act: () => void) => () => { act(); if (!phone) window.setTimeout(() => root.current?.querySelector(".rd-top [data-state=open]") || type(), 80); };
   const took = numbers && numbers.net + numbers.there + numbers.here, live = link.at === "live", called = numbers?.route === "direct" ? t`直连` : t`中转`;
   const screens = seen?.screens ?? [], nameOf = (it: (typeof screens)[number], i: number) => it.builtin ? t`内建显示屏` : screens.length > 1 ? t`显示器 ${i + 1}` : t`显示器`;
   const blind = live && !shown && !mayDecode();
