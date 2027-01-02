@@ -22,6 +22,7 @@ import shlex
 import shutil
 import signal
 import sqlite3
+import ssl
 import subprocess
 import sys
 import tempfile
@@ -45,6 +46,7 @@ STOPPING = 30  # 一个服务收到停止后最多这么多秒退干净。launch
 ARCH = {"x86_64": "amd64", "aarch64": "arm64"}.get(os.uname().machine, os.uname().machine)
 HERE = f"alex-{sys.platform}-{ARCH}"
 PLATFORMS = {"alex-darwin-amd64", "alex-darwin-arm64", "alex-linux-amd64", "alex-linux-arm64"}
+SIGNED_AS = "io.github.open-alex.alex"  # macOS 按它和证书认程序。改了，每台 Mac 都要重新放行一次
 DIRECT = urllib.request.build_opener(urllib.request.ProxyHandler({}))
 
 
@@ -69,11 +71,15 @@ def load_site(path):
     raw = json.loads(path.read_text())
     absent = [key for key in ("program", "home", "url", "records", "launch_agents", "services", "devices", "wait_seconds") if key not in raw]
     require(not absent, f"登记文件缺 {'、'.join(absent)}")
-    site = SimpleNamespace(url=raw["url"].rstrip("/"), services=raw["services"], devices=raw["devices"], wait_seconds=raw["wait_seconds"], remotes=raw.get("remotes") or [], ssh_seconds=raw.get("ssh_seconds", 60))
+    site = SimpleNamespace(url=raw["url"].rstrip("/"), services=raw["services"], devices=raw["devices"], wait_seconds=raw["wait_seconds"], remotes=raw.get("remotes") or [], ssh_seconds=raw.get("ssh_seconds", 60), signing=None)
     for key in ("program", "home", "records", "launch_agents"):
         value = Path(raw[key]).expanduser()
         require(value.is_absolute(), f"登记文件里的 {key} 要写完整路径")
         setattr(site, key, value)
+    if raw.get("signing"):
+        site.signing = Path(raw["signing"]).expanduser()
+        require(site.signing.is_absolute(), "登记文件里的 signing 要写完整路径")
+        require(sys.platform == "darwin", "只有 macOS 能给程序签名，登记文件里去掉 signing")
     return site
 
 
@@ -161,6 +167,54 @@ def place(source, target, clone=False):
         os.fsync(new.fileno())
     os.chmod(draft, (target if target.exists() else source).stat().st_mode & 0o777)
     os.replace(draft, target)
+
+
+def signed(site, evidence, program, name):
+    """给 Mac 程序签上固定的身份，返回签好的那份；没登记 signing，或者不是 Mac 程序，就是原来那份。
+
+    Go 自带的临时签名每次构建都变，macOS 会当成另一个程序，已经允许的文件夹要重新允许。
+    检查认的是原来那份的摘要，所以不改它。签名里有时间，再签一次摘要就变，所以签好的留着接着用。"""
+    if not site.signing or not name.startswith("alex-darwin-"):
+        return program
+    folder = evidence / "signed"
+    target = folder / f"{name}-{digest(program)[:16]}"
+    try:
+        chain, certificate = site.signing / "alex-signing.keychain-db", site.signing / "alex-signing.cer.pem"
+        leaf = hashlib.sha1(ssl.PEM_cert_to_DER_cert(certificate.read_text())).hexdigest()
+        wanted = f'identifier "{SIGNED_AS}" and certificate leaf = H"{leaf}"'
+        if not target.exists():
+            folder.mkdir(mode=0o700, exist_ok=True)
+            # 密码走标准输入，不进进程列表。锁着就去签，系统会弹窗等人。
+            opened = subprocess.run(["security", "-i"], input=f'unlock-keychain -p {(site.signing / "unlock").read_text().strip()} "{chain}"\n',
+                                    capture_output=True, text=True, timeout=30, start_new_session=True)
+            require(opened.returncode == 0, "打不开放私钥的钥匙串")
+            with tempfile.TemporaryDirectory(dir=folder) as trial:
+                draft = Path(trial) / "alex"
+                shutil.copy2(program, draft)
+                codesign("--force", "--sign", leaf, "--keychain", chain, "--identifier", SIGNED_AS, "--timestamp=none", draft)
+                os.replace(draft, target)
+        codesign("--verify", "--strict", f"-R={wanted}", target)
+        # 满足这条要求还不够：macOS 记住的是程序自己写的那条，两条要一样。
+        require(f"designated => {wanted}" in codesign("--display", "-r-", target).splitlines(), "签出来的身份和证书对不上")
+    except (Stop, OSError, ValueError, subprocess.TimeoutExpired) as error:
+        raise Stop(f"{name} 没有签好名：{error}。私钥和证书在登记文件的 signing 目录里，做法见 docs/release.md 的「给 Mac 程序签名」")
+    return target
+
+
+def codesign(*arguments):
+    done = finish(["codesign", *arguments], 60)
+    require(done.returncode == 0, done.stdout.strip()[-300:] or "codesign 没有说原因")
+    return done.stdout
+
+
+def same(site, one, other):
+    """是不是同一个程序。签过名的看 CDHash：同一个程序再签一次，摘要会变，它不变。"""
+    if digest(one) == digest(other):
+        return True
+    if not site.signing:
+        return False
+    found = [re.findall(r"^CDHash=(\w+)$", finish(["codesign", "-dvvv", path], 60).stdout, re.M) for path in (one, other)]
+    return bool(found[0]) and found[0] == found[1]
 
 
 def note(folder, record, **changes):
@@ -568,6 +622,9 @@ def rehearse(site, new, commit, trial):
 
 def check(site, evidence, last, keep, interrupt, without_linux, quick, keep_tasks):
     program, commit = candidate(evidence, quick)
+    program = signed(site, evidence, program, HERE)
+    for path in packages(evidence, commit)[0]:  # 别的平台的也先签好：签不了就现在停，正式站还没有动
+        signed(site, evidence, path, path.name)
     try:
         now = look(site)
     except NO_ANSWER:
@@ -580,7 +637,7 @@ def check(site, evidence, last, keep, interrupt, without_linux, quick, keep_task
         same_home(site, name)
     installed = commit_of(site.program)
     require(broken or installed == now.commit, "正式站运行的版本和磁盘上的程序不一样，先查清楚再发布")
-    if digest(program) == digest(site.program) and not (broken and shortfall(site, commit, site.devices, last.get("feishu"))[1]):
+    if same(site, program, site.program) and not (broken and shortfall(site, commit, site.devices, last.get("feishu"))[1]):
         say(f"正式站已经是 {commit[:8]}，不用换。")
         return None
     ancestor = finish(["git", "-C", REPO, "merge-base", "--is-ancestor", installed, commit])
@@ -899,16 +956,16 @@ def stage_packages(site, evidence, commit):
     target = site.home / "releases"
     target.mkdir(mode=0o700, exist_ok=True)
     for path in placed:
-        current = target / path.name
+        current, source = target / path.name, signed(site, evidence, path, path.name)
         # 保留上一个平台包供差分，重试同一版不能冲掉它。做不到仍可发全量。
         with contextlib.suppress(OSError):
-            if not current.is_symlink() and current.is_file() and digest(current) != digest(path):
+            if not current.is_symlink() and current.is_file() and not same(site, current, source):
                 with tempfile.TemporaryDirectory(dir=target) as folder:
                     prior = Path(folder) / "previous"
                     os.link(current, prior, follow_symlinks=False)
                     os.replace(prior, target / (path.name + ".previous"))
-        place(path, current)
-        os.chmod(target / path.name, 0o700)
+        place(source, current)
+        os.chmod(current, 0o700)
     return [path.name for path in placed], refused, ""
 
 
@@ -969,6 +1026,7 @@ def main():
         elif last.get("phase") == "switching":
             note(halfway, last, phase="done", finished_at=clock())
         program, commit = candidate(evidence, args.quick)
+        program = signed(site, evidence, program, HERE)
         left = []
         try:
             update_devices(site, program, commit, args.interrupt, args.quick, args.keep_tasks)
