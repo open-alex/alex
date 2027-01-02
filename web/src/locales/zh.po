@@ -487,6 +487,16 @@ msgstr "{0} 时"
 msgid "{0} 条"
 msgstr "{0} 条"
 
+#. placeholder {0}: p.Passed
+#: src/pages/settings/personal.tsx
+msgid "{0} 条不是这类事"
+msgstr "{0} 条不是这类事"
+
+#. placeholder {0}: p.Capped
+#: src/pages/settings/personal.tsx
+msgid "{0} 条到上限没处理"
+msgstr "{0} 条到上限没处理"
+
 #. placeholder {0}: th.topic.n
 #. placeholder {0}: topic?.n ?? 1
 #: src/components/topics/TopicBar.tsx
@@ -1627,6 +1637,10 @@ msgstr "## 发布前\n"
 msgid "0 表示不限额"
 msgstr "0 表示不限额"
 
+#: src/pages/settings/personal.tsx
+msgid "1 天"
+msgstr "1 天"
+
 #: src/pages/settings/feishuSetup.tsx
 msgid "1. 新建企业自建应用，在「添加应用能力」里启用「机器人」"
 msgstr "1. 新建企业自建应用，在「添加应用能力」里启用「机器人」"
@@ -1660,9 +1674,17 @@ msgstr "25 项通过，没有失败"
 msgid "3. 在「事件与回调」里选「使用长连接接收事件」，订阅这些事件，再创建版本并发布"
 msgstr "3. 在「事件与回调」里选「使用长连接接收事件」，订阅这些事件，再创建版本并发布"
 
+#: src/pages/settings/personal.tsx
+msgid "30 天"
+msgstr "30 天"
+
 #: src/pages/health/Patrol.tsx
 msgid "30 天内不再提醒，可以在「已收起」里恢复"
 msgstr "30 天内不再提醒，可以在「已收起」里恢复"
+
+#: src/pages/settings/personal.tsx
+msgid "7 天"
+msgstr "7 天"
 
 #: src/pages/health/Use.tsx
 msgid "72 天热力图"
@@ -1928,6 +1950,14 @@ msgstr "一次委托已使用"
 #: src/components/items/GoalBar.tsx
 msgid "一直推到做完"
 msgstr "一直推到做完"
+
+#: src/pages/settings/personal.tsx
+msgid "一直有效"
+msgstr "一直有效"
+
+#: src/pages/settings/personal.tsx
+msgid "一直有效，直到你停掉"
+msgstr "一直有效，直到你停掉"
 
 #: src/pages/settings/groups.tsx
 msgid "一行一个"
@@ -2356,6 +2386,10 @@ msgstr "不改了"
 #: src/components/topics/TopicMenu.tsx
 msgid "不是一件事"
 msgstr "不是一件事"
+
+#: src/pages/settings/personal.tsx
+msgid "不是这类事，没写"
+msgstr "不是这类事，没写"
 
 #: src/components/home/NoNeed.tsx
 #: src/components/items/Next.tsx
@@ -2796,6 +2830,14 @@ msgstr "产物"
 msgid "人格"
 msgstr "人格"
 
+#: src/pages/settings/personal.tsx
+msgid "什么情况"
+msgstr "什么情况"
+
+#: src/pages/settings/personal.tsx
+msgid "什么情况才处理"
+msgstr "什么情况才处理"
+
 #: src/components/TriggerDrawer.tsx
 msgid "什么时候提醒"
 msgstr "什么时候提醒"
@@ -3177,6 +3219,10 @@ msgstr "以后默认在「{name}」里做"
 #: src/components/OwnerAsk.tsx
 msgid "以机器人的名义发在他那句下面。你定的不再检查，只拦密钥和口令。"
 msgstr "以机器人的名义发在他那句下面。你定的不再检查，只拦密钥和口令。"
+
+#: src/pages/settings/personal.tsx
+msgid "任何人"
+msgstr "任何人"
 
 #: src/review/main.tsx
 msgid "任何拿到链接的人都能免登录标注，昵称未经验证。只分享这一版及该链接下的讨论。"
@@ -3689,6 +3735,10 @@ msgstr "使用自定义: {id}"
 #: src/pages/SettingsPage.tsx
 msgid "使用范围"
 msgstr "使用范围"
+
+#: src/pages/settings/personal.tsx
+msgid "例：有人问缓存迁移的进度，或者催我审批"
+msgstr "例：有人问缓存迁移的进度，或者催我审批"
 
 #: src/components/items/Dialogs.tsx
 msgid "例如 main 或 origin/main"
@@ -5481,6 +5531,10 @@ msgstr "到期"
 #: src/pages/SettingsPage.tsx
 msgid "到期再提醒一次"
 msgstr "到期再提醒一次"
+
+#: src/pages/settings/personal.tsx
+msgid "到次数上限，没处理"
+msgstr "到次数上限，没处理"
 
 #. placeholder {0}: tr.prompt
 #: src/pages/AutomationsPage.tsx
@@ -7309,6 +7363,11 @@ msgstr "命令行"
 #: src/pages/settings/personal.tsx
 msgid "和 {0}"
 msgstr "和 {0}"
+
+#. placeholder {0}: it.Name
+#: src/pages/settings/personal.tsx
+msgid "和 {0} 的私聊"
+msgstr "和 {0} 的私聊"
 
 #. placeholder {0}: twin + 1
 #: src/components/models/TierSheet.tsx
@@ -10658,6 +10717,18 @@ msgstr "所属对话：{0}"
 msgid "所属项目"
 msgstr "所属项目"
 
+#: src/pages/settings/personal.tsx
+msgid "所有人和机器人的新消息"
+msgstr "所有人和机器人的新消息"
+
+#: src/pages/settings/personal.tsx
+msgid "所有人的新消息"
+msgstr "所有人的新消息"
+
+#: src/pages/settings/personal.tsx
+msgid "所有会话"
+msgstr "所有会话"
+
 #: src/pages/settings/groups.tsx
 msgid "所有机器人静默"
 msgstr "所有机器人静默"
@@ -11895,6 +11966,10 @@ msgstr "插话"
 msgid "搜一件事、一页，或者你说过的话"
 msgstr "搜一件事、一页，或者你说过的话"
 
+#: src/pages/settings/personal.tsx
+msgid "搜人名或邮箱前缀"
+msgstr "搜人名或邮箱前缀"
+
 #: src/components/nodes/RepositoryView.tsx
 msgid "搜仓库、项目、远端或设备"
 msgstr "搜仓库、项目、远端或设备"
@@ -11984,6 +12059,10 @@ msgstr "搜索飞书消息"
 #: src/pages/knowledge/Sources.tsx
 msgid "搜索飞书私有知识"
 msgstr "搜索飞书私有知识"
+
+#: src/pages/settings/personal.tsx
+msgid "搜群名、人名或 oc_ 编号"
+msgstr "搜群名、人名或 oc_ 编号"
 
 #: src/pages/SettingsPage.tsx
 msgid "搜设置"
@@ -12747,6 +12826,10 @@ msgstr "新建事项"
 msgid "新建场景委托"
 msgstr "新建场景委托"
 
+#: src/pages/settings/personal.tsx
+msgid "新建委托"
+msgstr "新建委托"
+
 #: src/components/TriggerDrawer.tsx
 #: src/pages/AutomationsPage.tsx
 msgid "新建定时任务"
@@ -13019,6 +13102,10 @@ msgstr "昨天"
 msgid "昨天到现在"
 msgstr "昨天到现在"
 
+#: src/pages/settings/personal.tsx
+msgid "是不是你说的情况，要等新消息来了由模型判断。"
+msgstr "是不是你说的情况，要等新消息来了由模型判断。"
+
 #: src/pages/settings/feishu.tsx
 msgid "是你说的就点「这是我」，以后只听这个账号的。不是你说的别点，自己再私聊一句，它答了你，这条提示就会消失。"
 msgstr "是你说的就点「这是我」，以后只听这个账号的。不是你说的别点，自己再私聊一句，它答了你，这条提示就会消失。"
@@ -13230,8 +13317,8 @@ msgid "替代了哪一条"
 msgstr "替代了哪一条"
 
 #: src/pages/settings/personal.tsx
-msgid "替你盯着某个人或话题，写好草稿等你看"
-msgstr "替你盯着某个人或话题，写好草稿等你看"
+msgid "替你盯着某个群、某个人或某类事，写好草稿等你看"
+msgstr "替你盯着某个群、某个人或某类事，写好草稿等你看"
 
 #: src/components/nodes/PairNodeDialog.tsx
 msgid "替换已有的「{name}」"
@@ -13342,9 +13429,6 @@ msgid "有效到{0}"
 msgstr "有效到{0}"
 
 #: src/pages/settings/personal.tsx
-msgid "有效小时"
-msgstr "有效小时"
-
 #: src/review/main.tsx
 msgid "有效期"
 msgstr "有效期"
@@ -13744,6 +13828,10 @@ msgstr "机器人停用着"
 #: src/pages/settings/feishuSetup.tsx
 msgid "机器人名字"
 msgstr "机器人名字"
+
+#: src/pages/settings/personal.tsx
+msgid "机器人和数字员工发的也算"
+msgstr "机器人和数字员工发的也算"
 
 #: src/pages/settings/bot.tsx
 msgid "机器人在飞书里的名字和头像，扫码时再定，以后在飞书里改。"
@@ -14650,6 +14738,10 @@ msgstr "正在让服务退出"
 msgid "正在试 20 句"
 msgstr "正在试 20 句"
 
+#: src/pages/settings/personal.tsx
+msgid "正在读会话"
+msgstr "正在读会话"
+
 #: src/components/home/Steps.tsx
 #: src/components/MeetPortrait.tsx
 #: src/components/nodes/NodeDirectories.tsx
@@ -14838,6 +14930,10 @@ msgstr "每日预算"
 msgid "每条对话的文件各放各的，互相看不到。建一个目录，或者选一个已有的，就能放在一起。"
 msgstr "每条对话的文件各放各的，互相看不到。建一个目录，或者选一个已有的，就能放在一起。"
 
+#: src/pages/settings/personal.tsx
+msgid "每条都处理"
+msgstr "每条都处理"
+
 #: src/pages/health/Board.tsx
 msgid "每核负载"
 msgstr "每核负载"
@@ -14883,6 +14979,10 @@ msgstr "比 Alex 新"
 #: src/components/nodes/NodeVersion.tsx
 msgid "比 Alex 旧，要更新"
 msgstr "比 Alex 旧，要更新"
+
+#: src/pages/settings/personal.tsx
+msgid "比如告警、巡检、工单通知。"
+msgstr "比如告警、巡检、工单通知。"
 
 #: src/pages/settings/judge.tsx
 msgid "比较同一入口里最多 10 条对话的标题、首句和结论。归类只影响显示。"
@@ -15536,6 +15636,14 @@ msgstr "没有达到 3 次的话题。"
 #: src/pages/settings/capability.tsx
 msgid "没有还没导入的"
 msgstr "没有还没导入的"
+
+#: src/pages/settings/personal.tsx
+msgid "没有这个人。档案里发过消息的才会出现。"
+msgstr "没有这个人。档案里发过消息的才会出现。"
+
+#: src/pages/settings/personal.tsx
+msgid "没有这个会话。档案里收到过消息的才会出现。"
+msgstr "没有这个会话。档案里收到过消息的才会出现。"
 
 #: src/components/shell/TabStrip.tsx
 msgid "没有这个名字的标签"
@@ -16550,6 +16658,10 @@ msgid "由档位里排好的顺序决定"
 msgstr "由档位里排好的顺序决定"
 
 #: src/pages/settings/personal.tsx
+msgid "由模型逐条判断，每小时最多看 60 条，不符合的不写草稿。留空就每条都处理。"
+msgstr "由模型逐条判断，每小时最多看 60 条，不符合的不写草稿。留空就每条都处理。"
+
+#: src/pages/settings/personal.tsx
 msgid "由谁来写"
 msgstr "由谁来写"
 
@@ -16748,6 +16860,14 @@ msgstr "目标每改一次就多一版，旧的都留着。"
 msgid "目标群和机器人"
 msgstr "目标群和机器人"
 
+#: src/pages/settings/personal.tsx
+msgid "盯哪个会话"
+msgstr "盯哪个会话"
+
+#: src/pages/settings/personal.tsx
+msgid "盯所有会话时，要选定一个人。"
+msgstr "盯所有会话时，要选定一个人。"
+
 #: src/lib/permission.ts
 msgid "直接动手，有风险的一步会先检查"
 msgstr "直接动手，有风险的一步会先检查"
@@ -16803,10 +16923,9 @@ msgstr "看 Alex 打开的网页，也可以自己操作"
 msgid "看「{0}」"
 msgstr "看「{0}」"
 
-#. placeholder {0}: r.Label || who || r.Sender
 #: src/pages/settings/personal.tsx
-msgid "看「{0}」的处理记录"
-msgstr "看「{0}」的处理记录"
+msgid "看「{named}」的处理记录"
+msgstr "看「{named}」的处理记录"
 
 #. placeholder {0}: s.lines
 #. placeholder {1}: s.total
@@ -17719,6 +17838,10 @@ msgstr "等待连接"
 #: src/pages/health/model.ts
 msgid "等待重试"
 msgstr "等待重试"
+
+#: src/pages/settings/personal.tsx
+msgid "等恢复同步后再建"
+msgstr "等恢复同步后再建"
 
 #: src/shell/CommandPalette.tsx
 msgid "等我"
@@ -18680,6 +18803,10 @@ msgstr "要修改"
 msgid "要先在设置的「分类器」里加一个本机地址。"
 msgstr "要先在设置的「分类器」里加一个本机地址。"
 
+#: src/pages/settings/personal.tsx
+msgid "要再选一个人"
+msgstr "要再选一个人"
+
 #: src/pages/knowledge/Wishes.tsx
 msgid "要当成这个项目的要求吗？"
 msgstr "要当成这个项目的要求吗？"
@@ -19111,10 +19238,6 @@ msgstr "话题还没试过，只给建议"
 msgid "询问"
 msgstr "询问"
 
-#: src/pages/settings/personal.tsx
-msgid "该人在此会话的全部新消息"
-msgstr "该人在此会话的全部新消息"
-
 #: src/pages/settings/skills.tsx
 msgid "该设备没有可导入的技能。"
 msgstr "该设备没有可导入的技能。"
@@ -19425,6 +19548,10 @@ msgstr "读过 {0} 条，跳过 {1} 条，还有 {2} 条没读，其中 {3} 条�
 #: src/components/browser/BrowserPanel.tsx
 msgid "读页面"
 msgstr "读页面"
+
+#: src/pages/settings/personal.tsx
+msgid "谁发的"
+msgstr "谁发的"
 
 #: src/pages/health/Use.tsx
 msgid "谁发起的"
@@ -20160,6 +20287,10 @@ msgstr "还没有在它上面扫到仓库。"
 msgid "还没有委托。在下面找到那个人的一条消息，从它开始。"
 msgstr "还没有委托。在下面找到那个人的一条消息，从它开始。"
 
+#: src/pages/settings/personal.tsx
+msgid "还没有委托。点「新建委托」，选好盯哪里、什么情况才处理。"
+msgstr "还没有委托。点「新建委托」，选好盯哪里、什么情况才处理。"
+
 #: src/pages/ItemsPage.tsx
 msgid "还没有完成的"
 msgstr "还没有完成的"
@@ -20465,6 +20596,10 @@ msgstr "这一项要一台一台改"
 #: src/pages/settings/personal.tsx
 msgid "这个人在本会话的新消息"
 msgstr "这个人在本会话的新消息"
+
+#: src/pages/settings/personal.tsx
+msgid "这个人的新消息"
+msgstr "这个人的新消息"
 
 #: src/components/nodes/NodeForms.tsx
 msgid "这个名称已经有了"
@@ -21220,6 +21355,10 @@ msgstr "选「完全放开」后，托管项目不会自动检查和交付，可
 #: src/components/nodes/PairNodeDialog.tsx
 msgid "选一个别的设备打得开的地址"
 msgstr "选一个别的设备打得开的地址"
+
+#: src/pages/settings/personal.tsx
+msgid "选一个群或私聊"
+msgstr "选一个群或私聊"
 
 #: src/components/MergeProject.tsx
 #: src/pages/knowledge/dialogs.tsx

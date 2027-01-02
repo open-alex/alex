@@ -122,6 +122,7 @@ func TestPersonalRecoveryKeepsLiveAndHistorySeparate(t *testing.T) {
 	step := func() store.PersonalSource {
 		t.Helper()
 		syncPersonal(ctx, h, load())
+		processPersonalDraft(ctx, h, load())
 		return load()
 	}
 	first := step()

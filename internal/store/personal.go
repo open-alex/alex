@@ -432,6 +432,11 @@ func (v *Vault) PersonalTaskAt(ctx context.Context, s PersonalSource, r Personal
 	if !ok {
 		return ErrPersonalChanged
 	}
+	if to == "passed" {
+		if _, e = tx.ExecContext(ctx, "UPDATE personal_work SET claimed=-abs(claimed) WHERE source=? AND object=?", s.ID, r.Key); e != nil {
+			return e
+		}
+	}
 	if e = v.indexPersonal(ctx, tx, s.ID, r.Key, r); e != nil {
 		return e
 	}

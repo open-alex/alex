@@ -1,9 +1,11 @@
 package store
 
 import (
+	"cmp"
 	"context"
 	"crypto/cipher"
 	"database/sql"
+	"slices"
 	"strings"
 	"time"
 
@@ -240,4 +242,21 @@ func (b nameBook) mention(query string) bool {
 		}
 	}
 	return false
+}
+
+// PersonalKnown are the conversations, people and bots of the archive that have
+// a name to pick them by.
+func (v *Vault) PersonalKnown(ctx context.Context, s PersonalSource) ([]larkarchive.Name, error) {
+	list, e := v.personalNames(ctx, s.ID, "SELECT object,data FROM personal_names WHERE source=?", s.ID)
+	if e != nil {
+		return nil, e
+	}
+	list = slices.DeleteFunc(list, func(n larkarchive.Name) bool {
+		return n.Name == "" || n.Kind == larkarchive.NameApp || n.Kind == larkarchive.NamePerson && n.ID == s.Binding.Account ||
+			n.Kind == larkarchive.NameChat && !s.Permits(larkarchive.Record{Kind: "message", Chat: n.ID})
+	})
+	slices.SortFunc(list, func(a, b larkarchive.Name) int {
+		return cmp.Or(strings.Compare(a.Name, b.Name), strings.Compare(a.ID, b.ID))
+	})
+	return list, nil
 }

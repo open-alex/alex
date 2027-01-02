@@ -1,11 +1,14 @@
 import { t } from "@lingui/core/macro";
-import { Search, X } from "lucide-react";
+import { ChevronDown, Search, X } from "lucide-react";
 import { createContext, useContext, useId, useRef, useState, type ComponentProps, type ReactNode } from "react";
 import { cn } from "cn";
 import { Checkbox as Box } from "@/components/ui/checkbox";
+import { Button as Plain } from "@/components/ui/button";
+import { Command, CommandEmpty, CommandInput, CommandItem, CommandList } from "@/components/ui/command";
 import { Field as Base, FieldContent, FieldDescription, FieldError, FieldLabel } from "@/components/ui/field";
 import { Input as Line } from "@/components/ui/input";
 import { InputGroup, InputGroupAddon, InputGroupButton, InputGroupInput } from "@/components/ui/input-group";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Slider } from "@/components/ui/slider";
 import { Switch as Flip } from "@/components/ui/switch";
@@ -125,6 +128,29 @@ export function Pick({ label, of, value, onChange, id, wide, disabled, placehold
 export function PickField({ name, note, error, of, value, onChange, disabled, placeholder, tall, label, hooks }: Own & Omit<ComponentProps<typeof Pick>, "label" | "id" | "wide"> & { tall?: boolean; label?: string }) {
   const id = useId();
   return <Field {...{ name, note, error, tall }} id={id}><Pick id={id} label={label ?? (typeof name === "string" ? name : "")} {...{ of, value, onChange, disabled, placeholder, hooks }} wide /></Field>;
+}
+
+/** One of so many that it is found by typing a part of its name. */
+export function LookupField({ name, note, error, of, value, onChange, disabled, placeholder, hint, none }: Own & { of: readonly Option[]; value?: string; onChange: (value: string) => void; disabled?: boolean; placeholder?: string; hint: string; /** Said when nothing has that name */ none: string }) {
+  const id = useId(), [open, setOpen] = useState(false), now = of.find((it) => it.value === value);
+  return (
+    <Field {...{ name, note, error }} id={id}>
+      <Popover modal open={open} onOpenChange={setOpen}>
+        <PopoverTrigger asChild>
+          <Plain id={id} type="button" variant="outline" role="combobox" aria-expanded={open} aria-label={typeof name === "string" ? name : undefined} disabled={disabled} className="h-8 w-full min-w-0 justify-between px-2.5 font-normal"><span className={cn("truncate", !now && "text-muted-foreground")}>{now?.label ?? placeholder}</span><ChevronDown className="size-4 opacity-50" /></Plain>
+        </PopoverTrigger>
+        <PopoverContent align="start" className="w-(--radix-popover-trigger-width) gap-0 p-0">
+          <Command>
+            <CommandInput placeholder={hint} aria-label={hint} />
+            <CommandList>
+              <CommandEmpty className="py-4 text-xs text-muted-foreground">{none}</CommandEmpty>
+              {of.map((it) => <CommandItem key={it.value} value={given(it.value)} keywords={[it.label, it.note ?? ""]} disabled={it.disabled} data-checked={it.value === value} onSelect={() => { onChange(it.value); setOpen(false); }}><span className="min-w-0 truncate">{it.label}</span>{it.note && <span className="shrink-0 text-xs text-faint">{it.note}</span>}</CommandItem>)}
+            </CommandList>
+          </Command>
+        </PopoverContent>
+      </Popover>
+    </Field>
+  );
 }
 
 /** One of two or three, all in view. It changes a value or how a list is shown, never the page. */
