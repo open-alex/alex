@@ -343,8 +343,8 @@ func TestDeskWrapIssuedReferences(t *testing.T) {
 	}
 	mac.answers(second, "请定开放日，音响由我订。")
 	now := wrapRows(t, h)["确定开放时间"]
-	if now.ID != old.ID || !now.Since.Equal(old.Since) || now.State != resultOwner || len(now.History) != 1 || now.Reply == old.Reply || now.History[0].Reply != old.Reply || now.Quote == "" {
-		t.Fatalf("lost identity, owner or provenance: %+v", now)
+	if now.ID != old.ID || !now.Since.Equal(old.Since) || now.State != resultFailed || len(now.History) != 1 || now.Reply == old.Reply || now.History[0].Reply != old.Reply {
+		t.Fatalf("lost identity or provenance, or still his although it was put down as its own: %+v", now)
 	}
 	if err := h.store.SettleRemainder(t.Context(), first.ThreadID, old.ID, "complete", old.Version); err == nil {
 		t.Fatal("stale tab settled newer version")
@@ -356,7 +356,7 @@ func TestDeskWrapIssuedReferences(t *testing.T) {
 	asks(t, h, other, map[string]any{"action": "wrap", "pending": []string{ref + "! 假回执"}})
 	mac.answers(other, "无关")
 	rows := wrapRows(t, h)
-	if len(rows) != 3 || rows[ref+"! 假回执"].State != resultFailed || rows["确定开放时间"].State != resultOwner {
+	if len(rows) != 3 || rows[ref+"! 假回执"].State != resultFailed || rows["确定开放时间"].State != resultFailed {
 		t.Fatalf("foreign reference accepted: %+v", rows)
 	}
 	last := start(4, first.ThreadID)

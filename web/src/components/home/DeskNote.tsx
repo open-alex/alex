@@ -11,6 +11,9 @@ import "./desk-note.css";
 
 type Actions = ReturnType<typeof useDeskActions>;
 
+/** A title of more than two lines here says what is asked by itself. The line of the answer that is nearest to it only says so again. */
+const SAYS_IT = 40;
+
 export function DeskNote({ item, actions, rail }: { item: DeskMatter; actions: Actions; rail?: boolean }) {
   const path = (reply?: string) => "/c/" + item.thread_id + (reply ? "?reply=" + encodeURIComponent(reply) : "");
   return (
@@ -20,7 +23,7 @@ export function DeskNote({ item, actions, rail }: { item: DeskMatter; actions: A
           <span title={item.title}>{item.title}</span>
           <time dateTime={item.since} title={waitTime(item.since)}>{clockTime(item.since)}</time>
           {item.source && item.source !== item.title && !item.same && <small className="desk-source" title={item.source}>{item.source}</small>}
-          {item.quote && item.quote !== item.title && <q title={item.quote}>{plain(item.quote)}</q>}
+          {item.quote && item.quote !== item.title && item.title.length <= SAYS_IT && <q title={item.quote}>{plain(item.quote)}</q>}
           {!item.classified && item.detail && <small title={item.detail}>{item.detail}</small>}
         </>}
       </Link>

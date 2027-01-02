@@ -109,6 +109,28 @@ test("只能查看的副本里还没有改动时，做到一半也不占一条�
   }
 });
 
+test("正做着的副本和原目录撞上了，运行中不打扰他，做完还撞着才说", async ({ page, request, site }) => {
+  const why = "你的目录里同一处也改过了，合不到一起";
+  const diff = { isolated: true, worktree_path: "/copies/words", repo_root: "/work/words", copy_state: "modified", files: [], diff: "", clash: ["en.po"], why: { "en.po": why } };
+  const device = await connect(site.hub, "words-studio", await pair(request, "words-studio"), { answers: { "hub.turn_changes": () => diff } });
+  try {
+    const { thread_id } = await (await request.post("/api/v1/chat/send", { data: { prompt: "补翻译", harness: "fake", node: "words-studio", cwd: diff.repo_root } })).json();
+    const turn = await device.turn();
+    device.report(turn, "session.started", { worktree_path: diff.worktree_path });
+    const asked = page.waitForResponse((r) => r.url().includes("/worktree/diff"));
+    await page.goto("/c/" + thread_id);
+    expect((await (await asked).json()).clash).toEqual(["en.po"]);
+    await expect(page.getByRole("button", { name: "停止执行" }).first()).toBeVisible();
+    await page.waitForTimeout(500);
+    await expect(page.locator("[data-copy-notice]")).toHaveCount(0);
+    device.report(turn, "assistant.message", { text: "补好了" });
+    device.report(turn, "session.completed", {});
+    await expect(page.locator("[data-copy-notice]")).toContainText("en.po 无法应用 · " + why);
+  } finally {
+    device.leave();
+  }
+});
+
 test("设备只允许查看副本时，对话和首页都不提供放回操作", async ({ page, request, site }) => {
   const note = "页面上放不回你的目录，要交付就到这条对话里说一声";
   const copy = {

@@ -5,6 +5,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"strconv"
 	"strings"
 	"time"
 
@@ -23,6 +24,7 @@ type DeskRemainder struct {
 	Made                                            bool   // the turn of the latest wording made something that he can look at
 	Unread                                          bool   // nobody has looked yet whether its latest wording rests because he decided so
 	Answer                                          string // the question of its turn that he has answered
+	Picked                                          bool   // with one of its options, and not by leaving it
 	Own                                             bool   // its latest wording is of what the conversation does itself, also where he was asked for something before
 }
 
@@ -77,6 +79,10 @@ const rootOf = `coalesce(g.root,d.id)`
 // compared once more; a manual split or an executor's reference stays final.
 const comparedNow = 2
 
+// namedSame marks what the executor itself put down as the latest of an earlier one, by its
+// number or in the same words. Nobody had to find that out by comparing them.
+const namedSame = 3
+
 func (s *Store) RecordWrap(ctx context.Context, tid domain.ThreadID, turn SpokenTurn, items []DeskRemainder) error {
 	tx, err := s.writer.BeginTx(ctx, nil)
 	if err != nil {
@@ -127,7 +133,7 @@ func (s *Store) RecordWrap(ctx context.Context, tid domain.ThreadID, turn Spoken
 			return err
 		}
 		if n, _ := res.RowsAffected(); n == 1 && root != "" {
-			if _, err = tx.ExecContext(ctx, `INSERT INTO desk_groups(item,root,reviewed) VALUES(?,?,?)`, id, root, comparedNow); err != nil {
+			if _, err = tx.ExecContext(ctx, `INSERT INTO desk_groups(item,root,reviewed) VALUES(?,?,?)`, id, root, namedSame); err != nil {
 				return err
 			}
 		}
@@ -146,13 +152,15 @@ func (s *Store) MissingWrap(ctx context.Context, tid domain.ThreadID, turn Spoke
 }
 
 // DeskRemainders projects the oldest identity and timestamp with the latest
-// wording. A pending update cannot downgrade a request to the owner, but his decision to
-// leave it does. Only the latest wording counts for that. A turn is not
+// wording. A pending one that was only found to be like a request to the owner cannot downgrade
+// it. One that the executor put down for it does, as it is told to, and so does his decision to
+// leave it. Only the latest wording counts for that. A turn is not
 // unaccounted for where its sentence was recalled, or moved or handed to another conversation.
 func (s *Store) DeskRemainders(ctx context.Context, tid domain.ThreadID) ([]DeskRemainder, error) {
 	rows, err := s.reader.QueryContext(ctx, `SELECT d.id,d.thread_id,d.input,d.turn,CASE WHEN d.kind='pending' AND l.rests=1 THEN '`+RemainderLeft+`' ELSE d.kind END,d.title,d.created_at,t.title,
  `+rootOf+`,coalesce(g.reviewed,0)>=?2,coalesce(a.id,''),coalesce(v.choice,''),
- d.input<>'' AND EXISTS(SELECT 1 FROM products p WHERE p.message_id=d.input),d.kind='pending' AND l.item IS NULL,`+answeredBy+`
+ d.input<>'' AND EXISTS(SELECT 1 FROM products p WHERE p.message_id=d.input),d.kind='pending' AND l.item IS NULL,`+answeredBy+`,
+ EXISTS(SELECT 1 FROM owner_choices c WHERE c.id=`+answeredBy+` AND c.state='picked'),coalesce(g.reviewed,0)>=`+strconv.Itoa(namedSame)+`
  FROM desk_remainders d JOIN threads t ON d.thread_id=t.id LEFT JOIN desk_groups g ON g.item=d.id
  LEFT JOIN desk_left l ON l.item=d.id AND l.answer=`+answeredBy+`
  LEFT JOIN instructions i ON i.id=d.turn
@@ -170,7 +178,8 @@ func (s *Store) DeskRemainders(ctx context.Context, tid domain.ThreadID) ([]Desk
 	for rows.Next() {
 		var d DeskRemainder
 		var at string
-		if err = rows.Scan(&d.Version, &d.Thread, &d.Input, &d.Turn, &d.Kind, &d.Title, &at, &d.Source, &d.ID, &d.Reviewed, &d.Reply, &d.Verdict, &d.Made, &d.Unread, &d.Answer); err != nil {
+		var named bool
+		if err = rows.Scan(&d.Version, &d.Thread, &d.Input, &d.Turn, &d.Kind, &d.Title, &at, &d.Source, &d.ID, &d.Reviewed, &d.Reply, &d.Verdict, &d.Made, &d.Unread, &d.Answer, &d.Picked, &named); err != nil {
 			return nil, err
 		}
 		d.At = parseTime(at)
@@ -178,11 +187,11 @@ func (s *Store) DeskRemainders(ctx context.Context, tid domain.ThreadID) ([]Desk
 		if k, ok := positions[d.ID]; ok {
 			old := items[k]
 			d.At = old.At
-			if old.Kind == "need_owner" && d.Kind == "pending" {
+			if old.Kind == "need_owner" && d.Kind == "pending" && !named {
 				d.Kind = old.Kind
 			}
 			d.History = old.History
-			if old.Title != d.Title {
+			if old.Title != d.Title && old.Kind != "missing" { // that one is his own sentence, and no wording of this
 				d.History = append(d.History, DeskVersion{old.Version, old.Title, old.Reply})
 			}
 			items[k] = d
