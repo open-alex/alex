@@ -144,12 +144,52 @@ func TestALiveSourceKeepsToWhatCameAfterItWasTurnedOn(t *testing.T) {
 	}
 	down = false
 
-	// What was missed holds the delegation back until he turns it on again.
-	now.Add(2000)
+	// What was missed is noted with its time. The delegation stays, and goes on
+	// with what is said from then.
+	sync("before", false)
+	cut := now.Load()
+	now.Add(90 * 1000)
 	sync("three", true, message("after-a-gap", now.Load()-1000))
-	sync("four", false)
-	if s := source(); !s.Gap || drafts.Load() != 1 {
-		t.Fatal(s.Gap, drafts.Load())
+	sync("four", false, message("said-meanwhile", now.Load()-1000))
+	if s := source(); s.Gap || len(s.Rules) != 1 || len(s.Breaks) != 1 || s.Breaks[0] != (store.PersonalBreak{From: cut, To: now.Load()}) || drafts.Load() != 1 {
+		t.Fatal(s.Gap, s.Rules, s.Breaks, drafts.Load())
+	}
+	now.Add(2000)
+	sync("five-a", false, message("asked-after-it", now.Load()-1000))
+	if drafts.Load() != 2 {
+		t.Fatal("did not go on by itself", drafts.Load())
+	}
+
+	// The plugin says so on every page of a line that lost something once.
+	now.Add(120 * 1000)
+	sync("well", false)
+	now.Add(600 * 1000)
+	sync("a", true)
+	if source().Cursor != "a" {
+		t.Fatal("gave up a line that only began anew")
+	}
+	sync("b", true)
+	if source().Cursor != "" {
+		t.Fatal("kept a line that never counts as whole again")
+	}
+	now.Add(2000)
+	sync("c", false)
+	now.Add(2000)
+	sync("d", false, message("asked-on-the-new-line", now.Load()-1000))
+	if s := source(); len(s.Breaks) != 2 || s.Breaks[1].To != now.Load()-2000 || s.Broken || drafts.Load() != 3 {
+		t.Fatal(s.Breaks, s.Broken, drafts.Load())
+	}
+
+	// One that was held back by an earlier Alex goes on as well.
+	held := source()
+	held.Gap = true
+	if e := h.vault.SavePersonal(ctx, held, nil, h.now()); e != nil {
+		t.Fatal(e)
+	}
+	now.Add(600 * 1000)
+	sync("e", false)
+	if s := source(); s.Gap || len(s.Rules) != 1 || s.Breaks[len(s.Breaks)-1].To != now.Load() {
+		t.Fatal(s.Gap, s.Rules, s.Breaks)
 	}
 	do("pause")
 	now.Add(3600 * 1000)
