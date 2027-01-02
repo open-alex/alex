@@ -21,7 +21,7 @@ const lastOf = (m: Matter) => m.Messages[m.Messages.length - 1]!;
 const whoOf = (m: Matter) => lastOf(m).SenderName || t`未知发送人`;
 const roomOf = (m: Matter) => m.Kind === "dm" ? t`私聊` : lastOf(m).ChatName || t`未知的群`;
 const titleOf = (m: Matter) => m.Failed ? t`有新消息，没整理出来，请看原话` : m.Title;
-const From = ({ m }: { m: Matter }) => <span className="inline-flex shrink-0" title={m.App.Name}><ChannelLogo channel={m.App.ID} size="xs" variant="glyph" /><span className="sr-only">{m.App.Name}</span></span>;
+const From = ({ m }: { m: Matter }) => <Flex title={m.App.Name} className="shrink-0"><ChannelLogo channel={m.App.ID} size="xs" variant="glyph" /><Text className="sr-only">{m.App.Name}</Text></Flex>;
 type Settle = (of: Matter[], done: boolean) => void;
 
 /** The page was called after the one app it was for. */
@@ -96,7 +96,7 @@ function Waits({ m, at, busy, settle }: { m: Matter; at: boolean; busy: boolean;
   return (
     <Stack ref={box} as="article" data-matter={m.Kind} aria-label={titleOf(m)} className={cn("gap-3 rounded-xl bg-raise p-4 max-md:p-3.5", at && "ring-1 ring-ring")}>
       <Stack className="gap-1">
-        <Flex className="gap-2 text-xs text-muted-foreground"><From m={m} /><span className="min-w-0 truncate">{whoOf(m)} · {roomOf(m)}{m.Kind === "at" && ` · ${t`@你`}`}</span><Grow /><Text size="xs" tone="faint" className="shrink-0 tabular-nums">{when(m.At)}</Text></Flex>
+        <Flex className="gap-2"><From m={m} /><Text size="xs" tone="soft" clip>{whoOf(m)} · {roomOf(m)}{m.Kind === "at" && ` · ${t`@你`}`}</Text><Grow /><Text size="xs" tone="faint" className="shrink-0 tabular-nums">{when(m.At)}</Text></Flex>
         <Title level={3} className="text-base/6 [overflow-wrap:anywhere]">{titleOf(m)}</Title>
         {open ? <Stack className="pt-1"><Talk of={m.Messages} /></Stack> : !!quote.length && <Text block tone="soft" className="line-clamp-2 leading-[22px] [overflow-wrap:anywhere]">{quote.map((it) => `「${it}」`).join("")}</Text>}
         {long && <Button variant="ghost" size="xs" className="-ml-2 self-start text-muted-foreground" aria-expanded={!!open} onClick={() => setOpen(!open)}>{open ? t`收起原话` : t`看原话，${rest} 条`}</Button>}
@@ -127,10 +127,10 @@ function News({ m, at, alone, busy, settle }: { m: Matter; at: boolean; alone: b
   const [open, setOpen] = useState(at || !!m.Failed), box = useLedTo(at), people = new Set(m.Messages.map((it) => it.Sender)).size;
   return (
     <Stack ref={box} as="article" data-matter={m.Kind} aria-label={titleOf(m)} className={cn("border-b py-2 last:border-b-0", at && "bg-fill")}>
-      <button type="button" aria-expanded={open} onClick={() => setOpen(!open)} className="flex cursor-pointer flex-col gap-0.5 rounded-md text-left outline-none focus-visible:ring-2 focus-visible:ring-ring">
-        <span className="flex gap-3"><Text className="leading-[22px] [overflow-wrap:anywhere]">{titleOf(m)}</Text><Text size="xs" tone="faint" className="ml-auto shrink-0 leading-[22px] tabular-nums">{when(m.At)}</Text></span>
+      <Stack as="button" aria-expanded={open} onClick={() => setOpen(!open)} className="cursor-pointer gap-0.5 rounded-md text-left outline-none focus-visible:ring-2 focus-visible:ring-ring">
+        <Flex as="span" className="items-start gap-3"><Text className="leading-[22px] [overflow-wrap:anywhere]">{titleOf(m)}</Text><Grow /><Text size="xs" tone="faint" className="shrink-0 leading-[22px] tabular-nums">{when(m.At)}</Text></Flex>
         <Text size="xs" tone="faint">{people > 1 ? t`${people} 人 · ${m.Messages.length} 条` : t`${whoOf(m)} · ${m.Messages.length} 条`}</Text>
-      </button>
+      </Stack>
       {open && <Stack className="mt-2 gap-2 rounded-lg bg-raise p-3"><Talk of={m.Messages} first={4} />{!alone && <Button variant="ghost" size="xs" disabled={busy} className="-ml-2 self-start text-muted-foreground" onClick={() => settle([m], true)}>{t`知道了`}</Button>}</Stack>}
     </Stack>
   );
