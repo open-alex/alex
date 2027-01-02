@@ -1,10 +1,12 @@
 package hub
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
 	"net/http"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -16,10 +18,11 @@ import (
 	"github.com/open-alex/alex/internal/say"
 )
 
-// terminals is what the Hub knows of those on the devices. Nothing of what is typed or
+// terminals is what the Hub knows of those on the devices, by their word. Nothing of what is typed or
 // written there is stored or logged.
 type terminals struct {
-	opening singleflight.Group
+	opening singleflight.Group // what takes a conversation over
+	changed func()
 
 	mu sync.Mutex
 	on map[domain.NodeID]map[string]protocol.TerminalInfo
@@ -29,12 +32,14 @@ func newTerminals() *terminals {
 	return &terminals{on: map[domain.NodeID]map[string]protocol.TerminalInfo{}}
 }
 
+var errNoTerminals = say.Errorf("这台设备限定了工作目录，没有开放终端")
+
 // terminalWay shows a terminal. What is typed and drawn there comes as bytes, and what the
 // page and the device say of it as text.
 var terminalWay = way{
 	most:  4 * protocol.TerminalWindow, // more than a device sends ahead
 	alone: true,
-	shut:  say.Errorf("这台设备限定了工作目录，没有开放网页终端"),
+	shut:  errNoTerminals,
 	meet: func(ctx context.Context, h *Hub, p *page) (func(bool, []byte) error, func(bool), error) {
 		tell := func(ctx context.Context, f protocol.TerminalFrame) error {
 			f.ID, f.Viewer = p.about, p.viewer
@@ -70,110 +75,192 @@ var terminalWay = way{
 }
 
 // terminalWrote comes from a device, in the loop that reads its connection.
-func terminalWrote(r *switchboard, node domain.NodeID, raw json.RawMessage) {
+func (nh *NodeHub) terminalWrote(node domain.NodeID, raw json.RawMessage) {
 	var f protocol.TerminalFrame
 	if json.Unmarshal(raw, &f) != nil {
 		return
 	}
-	p := r.to(protocol.WayTerminal, node, f.Viewer)
-	if p == nil || p.about != f.ID {
-		return
+	if f.Info != nil && f.Info.ID == f.ID {
+		nh.terminals.add(node, *f.Info)
 	}
-	it := relayed{raw: f.Data}
-	if f.Replay != nil || f.Ended != nil {
-		it.text = true
-		it.raw, _ = json.Marshal(map[string]any{"replay": f.Replay, "ended": f.Ended})
+	p := nh.relay.to(protocol.WayTerminal, node, f.Viewer)
+	switch {
+	case p == nil || p.about != f.ID:
+	case f.Replay != nil || f.Ended != nil:
+		said, _ := json.Marshal(map[string]any{"replay": f.Replay, "ended": f.Ended})
+		p.give(relayed{text: true, raw: said})
+	case f.Data != nil:
+		p.give(relayed{raw: f.Data})
 	}
-	p.give(it)
+	if f.Ended != nil {
+		nh.terminals.gone(node, f.ID)
+	}
 }
 
-// registered takes a device's own word for which terminals it has.
+// registered takes a device's own word for which terminals it has. Of one that is away they
+// are still on the list: they go on there.
 func (t *terminals) registered(node domain.NodeID, list []protocol.TerminalInfo) {
 	all := make(map[string]protocol.TerminalInfo, len(list))
 	for _, info := range list {
 		all[info.ID] = info
 	}
-	t.mu.Lock()
-	t.on[node] = all
-	t.mu.Unlock()
+	t.change(func() { t.on[node] = all })
 }
 
 func (t *terminals) add(node domain.NodeID, info protocol.TerminalInfo) {
+	t.change(func() {
+		if t.on[node] == nil {
+			t.on[node] = map[string]protocol.TerminalInfo{}
+		}
+		t.on[node][info.ID] = info
+	})
+}
+
+func (t *terminals) gone(node domain.NodeID, id string) { t.change(func() { delete(t.on[node], id) }) }
+
+func (t *terminals) change(how func()) {
 	t.mu.Lock()
-	defer t.mu.Unlock()
-	if t.on[node] == nil {
-		t.on[node] = map[string]protocol.TerminalInfo{}
+	how()
+	t.mu.Unlock()
+	if t.changed != nil {
+		t.changed()
 	}
-	t.on[node][info.ID] = info
 }
 
-func (t *terminals) gone(node domain.NodeID, id string) {
-	t.mu.Lock()
-	defer t.mu.Unlock()
-	delete(t.on[node], id)
+type terminalThere struct {
+	protocol.TerminalInfo
+	Node domain.NodeID `json:"node"`
 }
 
-// away forgets those of a device that is no longer connected. They go on, and it names
-// them when it is back.
-func (t *terminals) away(node domain.NodeID) {
+func (t *terminals) all() (list []terminalThere) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
-	delete(t.on, node)
-}
-
-func (t *terminals) of(node domain.NodeID, sid domain.SessionID) (list []protocol.TerminalInfo) {
-	t.mu.Lock()
-	defer t.mu.Unlock()
-	for _, info := range t.on[node] {
-		if info.SessionID == sid {
-			list = append(list, info)
+	for node, on := range t.on {
+		for _, info := range on {
+			list = append(list, terminalThere{info, node})
 		}
 	}
+	slices.SortFunc(list, func(a, b terminalThere) int { return cmp.Or(a.StartedAt.Compare(b.StartedAt), cmp.Compare(a.ID, b.ID)) })
 	return list
 }
 
-func (t *terminals) find(id string) (domain.NodeID, bool) {
+func (t *terminals) find(id string) (terminalThere, bool) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
-	for node, all := range t.on {
-		if _, ok := all[id]; ok {
-			return node, true
+	for node, on := range t.on {
+		if info, ok := on[id]; ok {
+			return terminalThere{info, node}, true
 		}
 	}
-	return "", false
+	return terminalThere{}, false
 }
 
+// A terminal belongs to a device. It can be opened where a conversation works, and then it is
+// listed with that, but the conversation goes on without it. For one that takes the
+// conversation over see terminal_takeover.go.
 func webTerminalRoutes(h *Hub, mux *http.ServeMux) {
-	mux.HandleFunc("POST /api/v1/threads/{thread}/terminal", func(w http.ResponseWriter, r *http.Request) {
-		var body struct {
-			ID    string `json:"id"` // back to one that was open, and never open another
-			Shell bool   `json:"shell"`
-			Cols  int    `json:"cols"`
-			Rows  int    `json:"rows"`
+	mux.HandleFunc("GET /api/v1/terminals", func(w http.ResponseWriter, r *http.Request) {
+		if !onHisPage(h, r) {
+			http.Error(w, say.T(terminalIsHis), http.StatusForbidden)
+			return
 		}
-		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		type item struct {
+			terminalThere
+			Away   bool            `json:"away,omitempty"`
+			Thread domain.ThreadID `json:"thread,omitempty"`
+			Title  string          `json:"title,omitempty"` // of that
+		}
+		list := []item{}
+		for _, it := range h.nodes.terminals.all() {
+			if _, err := h.store.GetNode(r.Context(), it.Node); err != nil { // it was removed since
+				continue
+			}
+			one := item{terminalThere: it, Away: !h.nodes.IsOnline(it.Node)}
+			if it.SessionID != "" {
+				if th, err := conversationOf(r.Context(), h, it.SessionID); err == nil {
+					one.Thread, one.Title = th.ID, th.Title
+				}
+			}
+			list = append(list, one)
+		}
+		w.Header().Set("Cache-Control", "no-store")
+		writeJSON(w, http.StatusOK, list)
+	})
+	mux.HandleFunc("POST /api/v1/terminals", func(w http.ResponseWriter, r *http.Request) {
+		var in struct {
+			Node   domain.NodeID   `json:"node"`
+			Thread domain.ThreadID `json:"thread"` // instead of a device: where that works
+			size
+		}
+		if json.NewDecoder(r.Body).Decode(&in) != nil || (in.Node == "") == (in.Thread == "") {
 			http.Error(w, "invalid json", http.StatusBadRequest)
 			return
 		}
-		if body.ID != "" {
-			res, status, err := backToTerminal(r.Context(), h, domain.ThreadID(r.PathValue("thread")), body.ID)
+		ctx, p, way := context.WithoutCancel(r.Context()), protocol.TerminalOpen{Cols: in.Cols, Rows: in.Rows}, protocol.WayTerminal
+		p.Shell = true
+		if in.Thread != "" {
+			sess, err := worksIn(ctx, h, in.Thread)
 			if err != nil {
-				http.Error(w, err.Error(), status)
+				http.Error(w, err.Error(), http.StatusConflict)
 				return
 			}
-			w.Header().Set("Cache-Control", "no-store")
-			writeJSON(w, http.StatusOK, res)
+			way, in.Node, p.SessionID, p.Dir = protocol.WayTakeover, sess.NodeID, sess.ID, cmp.Or(sess.WorktreePath, sess.CWD)
+		}
+		if err := h.nodes.reach(in.Node, way); err != nil {
+			unreachable(w, err)
 			return
 		}
-		res, err := openTerminal(context.WithoutCancel(r.Context()), h, domain.ThreadID(r.PathValue("thread")), protocol.TerminalOpen{
-			TerminalInfo: protocol.TerminalInfo{Shell: body.Shell}, Cols: body.Cols, Rows: body.Rows,
-		})
+		info, err := openTerminal(ctx, h, in.Node, p)
 		if err != nil {
 			http.Error(w, err.Error(), http.StatusConflict)
 			return
 		}
-		w.Header().Set("Cache-Control", "no-store")
-		writeJSON(w, http.StatusOK, res)
+		grantTerminal(h, w, in.Node, info.ID)
+	})
+	// Back to one that is open. It never opens another.
+	mux.HandleFunc("POST /api/v1/terminals/{terminal}/open", func(w http.ResponseWriter, r *http.Request) {
+		var in struct {
+			Node domain.NodeID `json:"node"` // the page knows where it was, which the Hub does not after a restart
+		}
+		_ = json.NewDecoder(r.Body).Decode(&in)
+		it, ok := h.nodes.terminals.find(r.PathValue("terminal"))
+		switch {
+		case !h.nodes.IsOnline(cmp.Or(it.Node, in.Node)):
+			unreachable(w, errDeviceAway)
+		case !ok:
+			http.Error(w, say.T("这个终端已经结束了"), http.StatusGone)
+		default:
+			grantTerminal(h, w, it.Node, it.ID)
+		}
+	})
+	mux.HandleFunc("PUT /api/v1/terminals/{terminal}", func(w http.ResponseWriter, r *http.Request) {
+		var in struct {
+			Name string `json:"name"`
+		}
+		if json.NewDecoder(r.Body).Decode(&in) != nil {
+			http.Error(w, "invalid json", http.StatusBadRequest)
+			return
+		}
+		it, ok := h.nodes.terminals.find(r.PathValue("terminal"))
+		if !ok {
+			http.Error(w, say.T("这个终端已经结束了"), http.StatusGone)
+			return
+		}
+		if err := h.nodes.reach(it.Node, protocol.WayTerminal); err != nil {
+			unreachable(w, err)
+			return
+		}
+		name := strings.Join(strings.Fields(in.Name), " ")
+		if all := []rune(name); len(all) > maxTerminalName {
+			name = string(all[:maxTerminalName])
+		}
+		if err := h.nodes.tell(r.Context(), it.Node, protocol.MethodTerminalFrame, protocol.TerminalFrame{ID: it.ID, Name: &name}); err != nil {
+			unreachable(w, errDeviceAway)
+			return
+		}
+		it.Name = name // the device says so as well
+		h.nodes.terminals.add(it.Node, it.TerminalInfo)
+		writeJSON(w, http.StatusOK, it)
 	})
 	mux.HandleFunc("POST /api/v1/terminals/{terminal}/end", func(w http.ResponseWriter, r *http.Request) {
 		if err := endTerminal(context.WithoutCancel(r.Context()), h, r.PathValue("terminal")); err != nil {
@@ -184,172 +271,71 @@ func webTerminalRoutes(h *Hub, mux *http.ServeMux) {
 	})
 }
 
-type openedTerminal struct {
-	ID       string `json:"id,omitempty"`
-	Ticket   string `json:"ticket,omitempty"`
-	Stopping bool   `json:"stopping,omitempty"` // the turn that ran has not ended yet, ask again
+const maxTerminalName = 40
+
+// size is how much of a terminal fits on the page.
+type size struct {
+	Cols int `json:"cols"`
+	Rows int `json:"rows"`
 }
 
-func backToTerminal(ctx context.Context, h *Hub, tid domain.ThreadID, id string) (res openedTerminal, status int, err error) {
+func grantTerminal(h *Hub, w http.ResponseWriter, node domain.NodeID, id string) {
+	grant(h, w, pass{way: protocol.WayTerminal, node: node, about: id}, map[string]any{"id": id, "node": node})
+}
+
+// worksIn is the session that the owner would go on in, in a conversation.
+func worksIn(ctx context.Context, h *Hub, tid domain.ThreadID) (domain.Session, error) {
 	last, err := h.store.GetLatestSessionByThread(ctx, tid)
 	if err != nil {
-		return res, http.StatusNotFound, err
+		return last, say.Errorf("这条对话还没有开始，没有可以打开的目录")
 	}
-	node, ok := h.nodes.terminals.find(id)
-	switch {
-	case !ok && !h.nodes.IsOnline(last.NodeID):
-		return res, http.StatusServiceUnavailable, errDeviceAway
-	case !ok:
-		return res, http.StatusGone, say.Errorf("这个终端已经结束了")
-	}
-	res.ID = id
-	res.Ticket, err = h.nodes.relay.ticket(pass{way: protocol.WayTerminal, node: node, about: id}, time.Now())
-	return res, http.StatusInternalServerError, err
+	return goesOnIn(ctx, h, SendRequest{by: speaker{Name: theOwner}}, last)
 }
 
-// openTerminal finds the terminal of a conversation or opens one. The one that goes on
-// with the conversation takes it over first, and that stops the turn that runs.
-func openTerminal(ctx context.Context, h *Hub, tid domain.ThreadID, p protocol.TerminalOpen) (openedTerminal, error) {
-	kind := "conversation "
-	if p.Shell {
-		kind = "shell "
+func conversationOf(ctx context.Context, h *Hub, sid domain.SessionID) (th domain.Thread, err error) {
+	sess, err := h.store.GetSession(ctx, sid)
+	if err != nil {
+		return th, err
 	}
-	got, err, _ := h.nodes.terminals.opening.Do(kind+string(tid), func() (any, error) {
-		last, err := h.store.GetLatestSessionByThread(ctx, tid)
-		if err != nil {
-			return openedTerminal{}, say.Errorf("这条对话还没有开始，没有可以打开的目录")
-		}
-		sess, err := goesOnIn(ctx, h, SendRequest{by: speaker{Name: theOwner}}, last)
-		if err != nil {
-			return openedTerminal{}, err
-		}
-		for _, info := range h.nodes.terminals.of(sess.NodeID, sess.ID) {
-			if info.Shell == p.Shell {
-				return openedTerminal{ID: info.ID}, nil
-			}
-		}
-		if err = h.nodes.reach(sess.NodeID, protocol.WayTerminal); err != nil {
-			return openedTerminal{}, err
-		}
-		was := sess.Status
-		if !p.Shell {
-			if !strings.Contains(sess.CLIResumeCmd, " node resume ") {
-				return openedTerminal{}, say.Errorf("这个执行器的对话还不能在网页终端里接着做")
-			}
-			if sess, err = h.DetachSession(ctx, sess.ID, "web terminal"); err != nil {
-				return openedTerminal{}, err
-			}
-			turns, err := h.store.LiveTurns(ctx, tid)
-			if err != nil {
-				return openedTerminal{}, err
-			}
-			for _, turn := range turns {
-				if turn.State == "sent" && turn.Item.SessionID == sess.ID {
-					return openedTerminal{Stopping: true}, nil
-				}
-			}
-		}
-		p.ID, p.SessionID, p.Dir = string(domain.NewID("term")), sess.ID, sess.CWD
-		if sess.WorktreePath != "" {
-			p.Dir = sess.WorktreePath
-		}
-		raw, err := h.nodes.callRPC(ctx, sess.NodeID, protocol.MethodTerminalOpen, p, 25*time.Second)
-		if err != nil {
-			if !p.Shell && was != domain.SessionDetachedExternal {
-				_, _ = handBack(ctx, h, sess.ID)
-			}
-			var said *protocol.WireError
-			if errors.As(err, &said) && said.Ours {
-				err = said
-			}
-			return openedTerminal{}, err
-		}
-		info := p.TerminalInfo
-		_ = json.Unmarshal(raw, &info)
-		h.nodes.terminals.add(sess.NodeID, info)
-		deviceLog.Printf("the owner opened terminal %s of %s on %q (shell=%v)", info.ID, sess.ID, sess.NodeID, p.Shell)
-		h.bus.Publish("thread.updated", map[string]any{"thread_id": tid})
-		return openedTerminal{ID: info.ID}, nil
-	})
-	res := got.(openedTerminal)
-	if err != nil || res.ID == "" {
-		return res, err
-	}
-	node, ok := h.nodes.terminals.find(res.ID)
-	if !ok {
-		return res, say.Errorf("终端刚刚结束了，请重新打开")
-	}
-	res.Ticket, err = h.nodes.relay.ticket(pass{way: protocol.WayTerminal, node: node, about: res.ID}, time.Now())
-	return res, err
+	return h.store.GetThread(ctx, sess.ThreadID)
 }
 
-// endTerminal closes one and waits until its program is gone: whoever goes on with the
+// openTerminal has a device start one.
+func openTerminal(ctx context.Context, h *Hub, node domain.NodeID, p protocol.TerminalOpen) (protocol.TerminalInfo, error) {
+	p.ID = string(domain.NewID("term"))
+	info := p.TerminalInfo
+	raw, err := h.nodes.callRPC(ctx, node, protocol.MethodTerminalOpen, p, 25*time.Second)
+	if err != nil {
+		var said *protocol.WireError
+		if errors.As(err, &said) && said.Ours {
+			err = said
+		}
+		return info, err
+	}
+	_ = json.Unmarshal(raw, &info)
+	h.nodes.terminals.add(node, info)
+	deviceLog.Printf("the owner opened terminal %s on %q (of %q, takes over=%v)", info.ID, node, info.SessionID, info.TakesOver())
+	return info, nil
+}
+
+// endTerminal closes one and waits until its program is gone: whoever goes on with its
 // conversation would otherwise write to the same record.
 func endTerminal(ctx context.Context, h *Hub, id string) error {
-	node, ok := h.nodes.terminals.find(id)
+	it, ok := h.nodes.terminals.find(id)
 	if !ok {
 		return nil
 	}
-	if err := h.nodes.tell(ctx, node, protocol.MethodTerminalFrame, protocol.TerminalFrame{ID: id, End: true}); err != nil {
-		return err
+	away := say.Errorf("设备断开了，不知道终端停了没有，连上后再试")
+	if h.nodes.tell(ctx, it.Node, protocol.MethodTerminalFrame, protocol.TerminalFrame{ID: id, End: true}) != nil {
+		return away
 	}
 	for end := time.Now().Add(10 * time.Second); time.Now().Before(end); time.Sleep(50 * time.Millisecond) {
-		if at, there := h.nodes.terminals.find(id); !there || at != node {
-			if !h.nodes.IsOnline(node) {
-				return say.Errorf("设备断开了，不知道终端停了没有，连上后再试")
-			}
+		if _, there := h.nodes.terminals.find(id); !there {
 			return nil
+		}
+		if !h.nodes.IsOnline(it.Node) {
+			return away
 		}
 	}
 	return say.Errorf("终端里的程序没有停下，请在终端里退出它再试")
-}
-
-// endTakeoverTerminals is for a conversation that goes back to Alex while its program is
-// still open on the page.
-func endTakeoverTerminals(ctx context.Context, h *Hub, sid domain.SessionID) error {
-	sess, err := h.store.GetSession(ctx, sid)
-	if err != nil {
-		return err
-	}
-	for _, info := range h.nodes.terminals.of(sess.NodeID, sid) {
-		if !info.Shell {
-			if err := endTerminal(ctx, h, info.ID); err != nil {
-				return err
-			}
-		}
-	}
-	return nil
-}
-
-// terminalOver is told by the device, also about one that ended while the Hub was away.
-// Who leaves the program is done with it, so the conversation goes back to Alex. One that
-// was cut off says nothing of the kind.
-func terminalOver(ctx context.Context, h *Hub, ev protocol.NodeEventParams, th domain.Thread, sess domain.Session) {
-	var e protocol.TerminalEnded
-	if json.Unmarshal(ev.Payload, &e) != nil {
-		return
-	}
-	h.nodes.terminals.gone(sess.NodeID, e.ID)
-	deviceLog.Printf("terminal %s of %s ended (code %d, cut=%v)", e.ID, sess.ID, e.Code, e.Cut)
-	h.bus.Publish("thread.updated", map[string]any{"thread_id": th.ID})
-	if e.Shell || e.Cut {
-		return
-	}
-	go func() { // what waits here goes out then, over the connection that is being read now
-		if _, err := handBack(context.WithoutCancel(ctx), h, sess.ID); err != nil {
-			deviceLog.Printf("%s could not go back to Alex after its terminal: %v", sess.ID, err)
-		}
-	}()
-}
-
-// leaveSession has the device let go of a conversation that goes on in a terminal. One
-// that does not answer keeps nobody waiting for long: the program there says so itself.
-func leaveSession(ctx context.Context, h *Hub, sess domain.Session) {
-	switch h.nodes.way(sess.NodeID, protocol.WayTerminal) {
-	case protocol.WayAway, protocol.WayOld:
-		return
-	}
-	if _, err := h.nodes.callRPC(ctx, sess.NodeID, protocol.MethodLeaveSession, protocol.LeaveSession{SessionID: sess.ID}, 12*time.Second); err != nil {
-		deviceLog.Printf("%q did not let go of %s: %v", sess.NodeID, sess.ID, err)
-	}
 }

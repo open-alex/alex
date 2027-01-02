@@ -49,7 +49,7 @@ type nodeConn struct {
 	outsiders       bool
 	forks           bool
 	oneTool         bool
-	ways            map[string]string // see waysOf
+	ways            map[string]string // see reported
 	desk            bool
 	wraps           bool
 	steerFiles      bool
@@ -304,7 +304,7 @@ func (nh *NodeHub) finishRegistration(ctx context.Context, nc *nodeConn, p proto
 	nc.outsiders = p.Outsiders
 	nc.forks = p.Forks
 	nc.oneTool = p.OneTool
-	nc.ways = waysOf(p)
+	nc.ways = reported(p)
 	nh.terminals.registered(nodeID, p.Terminals)
 	nc.desk = p.Desk
 	nc.wraps, nc.steerFiles = p.Wraps, p.SteerFiles
@@ -348,7 +348,6 @@ func (nh *NodeHub) detachConn(nodeID domain.NodeID, nc *nodeConn) bool {
 	}
 	if cur, ok := nh.conns[nodeID]; ok && cur == nc {
 		delete(nh.conns, nodeID)
-		nh.terminals.away(nodeID)
 		nh.relay.away(nodeID)
 		for id, w := range nh.pendingRPC {
 			if w.nodeID == nodeID {
@@ -417,7 +416,6 @@ func (nh *NodeHub) DisconnectNode(nodeID domain.NodeID) bool {
 		delete(nh.signing, nodeID)
 	} else {
 		delete(nh.conns, nodeID)
-		nh.terminals.away(nodeID)
 		nh.relay.away(nodeID)
 		for id, w := range nh.pendingRPC {
 			if w.nodeID == nodeID {
@@ -606,7 +604,7 @@ func (nh *NodeHub) handleMessage(ctx context.Context, nc *nodeConn, nodeID domai
 		nh.take(ctx, nc, ev)
 
 	case protocol.MethodTerminalFrame:
-		terminalWrote(nh.relay, nodeID, msg.Params)
+		nh.terminalWrote(nodeID, msg.Params)
 
 	case protocol.MethodBrowserFrame:
 		browserWrote(nh.relay, nodeID, msg.Params)

@@ -144,6 +144,7 @@ func New(st *store.Store, vault *store.Vault, cfg Config) *Hub {
 	h.feishuLive = newFeishuLiveManager(h)
 	h.nodes = NewNodeHub(st, h.gateway, h.slots, h.processNodeEvent)
 	h.nodes.clock = h.now
+	h.nodes.terminals.changed = func() { h.bus.Publish("terminals.updated", nil) }
 	h.nodes.SetOnNodeChange(func(ctx context.Context, nodeID domain.NodeID, online bool) {
 		if online {
 			h.circuit.Reconnected(nodeID)
@@ -1882,6 +1883,7 @@ func routes(h *Hub) *http.ServeMux {
 
 	terminalRoutes(h, mux)
 	webTerminalRoutes(h, mux)
+	takeoverRoutes(h, mux)
 	browserRoutes(h, mux)
 	relayRoutes(h, mux)
 	browserImportRoutes(h, mux)

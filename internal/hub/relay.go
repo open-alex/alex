@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"maps"
 	"net/http"
 	"strings"
 	"sync"
@@ -22,7 +23,7 @@ import (
 // of it is stored or logged.
 //
 // A new way takes: a constant and a field of NodeRegisterParams in which devices say whether
-// they offer it, a line in waysOf and in allWays, and a route that calls grant.
+// they offer it, a line in reported and in allWays, and a route that calls grant.
 
 const (
 	ticketFor   = 30 * time.Second
@@ -30,7 +31,7 @@ const (
 	pagePing    = 20 * time.Second
 )
 
-var allWays = map[string]way{protocol.WayTerminal: terminalWay, protocol.WayBrowser: browserWay}
+var allWays = map[string]way{protocol.WayTerminal: terminalWay, protocol.WayBrowser: browserWay, protocol.WayTakeover: {shut: errNoTerminals}}
 
 type way struct {
 	most  int   // bytes that wait for a page that does not take them
@@ -186,16 +187,29 @@ func (r *switchboard) leave(p *page) (last bool) {
 	return true
 }
 
-// waysOf is how a device can be reached, by its own word when it registered. Older ones say
+// reported is how a device can be reached, by its own word when it registered. Older ones say
 // nothing of what came after them.
-func waysOf(p protocol.NodeRegisterParams) map[string]string {
-	all := map[string]string{protocol.WayTerminal: p.Terminal, protocol.WayBrowser: p.Browser}
+func reported(p protocol.NodeRegisterParams) map[string]string {
+	all := map[string]string{protocol.WayTerminal: p.Terminal, protocol.WayTakeover: p.Terminal, protocol.WayBrowser: p.Browser}
+	if p.Terminal == protocol.WayOpen && !p.Shells {
+		all[protocol.WayTerminal] = protocol.WayOld
+	}
 	for name, state := range all {
 		if state == "" {
 			all[name] = protocol.WayOld
 		}
 	}
 	return all
+}
+
+// waysOf is how a device can be reached now, by way. It is empty for one that is away.
+func (nh *NodeHub) waysOf(node domain.NodeID) map[string]string {
+	nh.mu.RLock()
+	defer nh.mu.RUnlock()
+	if nc := nh.conns[node]; nc != nil {
+		return maps.Clone(nc.ways)
+	}
+	return map[string]string{}
 }
 
 // way says whether the owner can reach a device in some way now: one of protocol.WayOpen and

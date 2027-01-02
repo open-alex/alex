@@ -18,7 +18,6 @@ import (
 type Spec struct {
 	protocol.TerminalInfo
 	Socket string   `json:"socket"`
-	Dir    string   `json:"dir"`
 	Args   []string `json:"args"`
 	Cols   int      `json:"cols"`
 	Rows   int      `json:"rows"`
@@ -32,7 +31,10 @@ func (s Spec) Save(path string) error {
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		return err
 	}
-	return os.WriteFile(path, raw, 0o600)
+	if err = os.WriteFile(path+".new", raw, 0o600); err != nil {
+		return err
+	}
+	return os.Rename(path+".new", path) // whoever reads it meanwhile finds the one or the other
 }
 
 func Load(path string) (s Spec, err error) {
@@ -56,10 +58,12 @@ const (
 	Started = 'S' // {viewer, replay}
 	Output  = 'O'
 	Ended   = 'E' // {code, cut}
+	Front   = 'F' // {name} the program in front has changed, empty for the shell itself
 )
 
 type Note struct {
 	Viewer string `json:"viewer,omitempty"`
+	Name   string `json:"name,omitempty"`
 	Cols   int    `json:"cols,omitempty"`
 	Rows   int    `json:"rows,omitempty"`
 	N      int64  `json:"n,omitempty"`

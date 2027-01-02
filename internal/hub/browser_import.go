@@ -72,39 +72,44 @@ func browserImportRoutes(h *Hub, mux *http.ServeMux) {
 		w.Header().Set("Cache-Control", "no-store")
 		writeJSON(w, http.StatusOK, json.RawMessage(got))
 	})
-	// Bring what he chose from a browser of his, on any of his devices, into the one the
-	// conversation shows. The box is made where it lands and filled where it comes from,
-	// so the Hub passes on only what it cannot read.
 	mux.HandleFunc("POST /api/v1/threads/{thread}/browser/import", func(w http.ResponseWriter, r *http.Request) {
-		var in struct {
-			From domain.NodeID   `json:"from"`
-			Want json.RawMessage `json:"want"`
-		}
-		if json.NewDecoder(http.MaxBytesReader(w, r.Body, 64<<10)).Decode(&in) != nil || in.From == "" || len(in.Want) == 0 {
-			http.Error(w, say.T("没有说从哪里导入什么"), http.StatusBadRequest)
-			return
-		}
 		last, err := h.store.GetLatestSessionByThread(r.Context(), domain.ThreadID(r.PathValue("thread")))
 		if err != nil {
 			http.Error(w, say.T("这条对话还没有开始，没有可以导入的浏览器"), http.StatusConflict)
 			return
 		}
-		into := last.NodeID
-		var key protocol.BrowserTakeResult
-		if err = h.onDevice(r, into, protocol.MethodBrowserKey, struct{}{}, &key, listPatience); err != nil {
-			httpImportError(w, err)
-			return
-		}
-		var sealed protocol.BrowserTakeResult
-		if err = h.onDevice(r, in.From, protocol.MethodBrowserTake, protocol.BrowserTakeParams{Want: in.Want, To: key.Sealed}, &sealed, takePatience); err != nil {
-			httpImportError(w, err)
-			return
-		}
-		var brought json.RawMessage
-		if err = h.onDevice(r, into, protocol.MethodBrowserBring, protocol.BrowserBringParams{Key: key.Sealed, Sealed: sealed.Sealed}, &brought, listPatience); err != nil {
-			httpImportError(w, err)
-			return
-		}
-		writeJSON(w, http.StatusOK, json.RawMessage(brought))
+		bringSignIns(h, w, r, last.NodeID)
 	})
+	mux.HandleFunc("POST /api/v1/devices/{device}/browser/import", func(w http.ResponseWriter, r *http.Request) {
+		bringSignIns(h, w, r, domain.NodeID(r.PathValue("device")))
+	})
+}
+
+// bringSignIns brings what he chose from a browser of his, on any of his devices, into the
+// one that Alex has on this one. The box is made where it lands and filled where it comes
+// from, so the Hub passes on only what it cannot read.
+func bringSignIns(h *Hub, w http.ResponseWriter, r *http.Request, into domain.NodeID) {
+	var in struct {
+		From domain.NodeID   `json:"from"`
+		Want json.RawMessage `json:"want"`
+	}
+	if json.NewDecoder(http.MaxBytesReader(w, r.Body, 64<<10)).Decode(&in) != nil || in.From == "" || len(in.Want) == 0 {
+		http.Error(w, say.T("没有说从哪里导入什么"), http.StatusBadRequest)
+		return
+	}
+	var key, sealed protocol.BrowserTakeResult
+	if err := h.onDevice(r, into, protocol.MethodBrowserKey, struct{}{}, &key, listPatience); err != nil {
+		httpImportError(w, err)
+		return
+	}
+	if err := h.onDevice(r, in.From, protocol.MethodBrowserTake, protocol.BrowserTakeParams{Want: in.Want, To: key.Sealed}, &sealed, takePatience); err != nil {
+		httpImportError(w, err)
+		return
+	}
+	var brought json.RawMessage
+	if err := h.onDevice(r, into, protocol.MethodBrowserBring, protocol.BrowserBringParams{Key: key.Sealed, Sealed: sealed.Sealed}, &brought, listPatience); err != nil {
+		httpImportError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, brought)
 }

@@ -236,6 +236,7 @@ type NodeRegisterParams struct {
 	Forks            bool                 `json:"forks,omitempty"`       // knows DispatchCommandParams.Fork
 	Terminal         string               `json:"terminal,omitempty"`    // a word of WayOpen and its like, as is the next
 	Browser          string               `json:"browser,omitempty"`
+	Shells           bool                 `json:"shells,omitempty"`      // opens a terminal without a conversation
 	Terminals        []TerminalInfo       `json:"terminals,omitempty"`   // those that are there now
 	OneTool          bool                 `json:"one_tool,omitempty"`    // keeps to DispatchCommandParams.OnlyTool
 	Desk             bool                 `json:"desk,omitempty"`        // knows DispatchCommandParams.Desk
