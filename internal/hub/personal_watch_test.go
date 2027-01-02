@@ -2,6 +2,7 @@ package hub
 
 import (
 	"encoding/json"
+	"fmt"
 	"strings"
 	"testing"
 	"time"
@@ -66,7 +67,10 @@ func TestWatchedMessagesBecomeMatters(t *testing.T) {
 	say("group", "zhou", "before he turned it on", toMe)
 	say("room", "robot", "from before")
 	say("dm1", "zhou", "from before")
-	names := []larkarchive.Name{{Kind: "chat", ID: "group", Name: "推进群"}, {Kind: "chat", ID: "room", Name: "巡检群"}, {Kind: "chat", ID: "dm1", Name: "小周", Direct: true}, {Kind: "person", ID: "zhou", Name: "小周", Is: "user"}, {Kind: "person", ID: "robot", Name: "巡检", Is: "bot"}}
+	names := []larkarchive.Name{{Kind: "chat", ID: "group", Name: "推进群"}, {Kind: "chat", ID: "room", Name: "巡检群"}, {Kind: "chat", ID: "dm1", Name: "小周", Direct: true}, {Kind: "person", ID: "me", Name: "李本人", Is: "user"}, {Kind: "person", ID: "zhou", Name: "小周", Is: "user"}, {Kind: "person", ID: "robot", Name: "巡检", Is: "bot"}}
+	if e := h.vault.SeedPersonalNames(ctx, source()); e != nil { // asks for his own name too
+		t.Fatal(e)
+	}
 	if e := h.vault.SavePersonalNames(ctx, source(), names, names, now.Now()); e != nil {
 		t.Fatal(e)
 	}
@@ -185,6 +189,52 @@ func TestWatchedMessagesBecomeMatters(t *testing.T) {
 	}
 	if read(15*time.Minute) != 1 || len(matters()) != 2 || matters()[0].ID != direct || matters()[1].Need {
 		t.Fatalf("%+v", matters())
+	}
+
+	// Somebody else is called there. That is not him, whatever the model takes it for.
+	// Quoting him is.
+	room := func(text, title string, more ...func(*larkarchive.Record)) store.PersonalMatter {
+		t.Helper()
+		said := say("room", "zhou", text, more...)
+		answer = func(p string) string {
+			var in struct {
+				Me       string
+				Messages []struct {
+					N    int
+					Text string
+				}
+			}
+			if e := json.Unmarshal([]byte(p[strings.LastIndexByte(p, '\n')+1:]), &in); e != nil || in.Me != "李本人" {
+				t.Error("the model is not told who he is", in.Me, e)
+			}
+			for _, m := range in.Messages {
+				if m.Text == text {
+					return fmt.Sprintf(`{"matters":[{"title":%q,"need":true,"messages":[%d],"replies":[{"text":"好"}]}]}`, title, m.N)
+				}
+			}
+			return `{"matters":[]}`
+		}
+		if read(16*time.Minute) != 1 {
+			t.Fatal("not read")
+		}
+		for _, m := range matters() {
+			if m.Messages[0].ID == said {
+				return m
+			}
+		}
+		t.Fatal("it is gone", text)
+		return store.PersonalMatter{}
+	}
+	if m := room("@贺某某 get one", "有人 @ 我"); m.Need || len(m.Replies) != 0 {
+		t.Fatalf("took somebody else for him: %+v", m)
+	} else if _, e := personalAction(ctx, h, archiveRequest{Action: "matter-done", ID: "s", MatterID: m.ID}); e != nil {
+		t.Fatal(e)
+	}
+	mine := say("room", "me", "I will look")
+	if m := room("how is it going", "问进展", func(r *larkarchive.Record) { r.Parent = mine }); !m.Need || len(m.Replies) != 1 {
+		t.Fatalf("an answer to him waits for him: %+v", m)
+	} else if _, e := personalAction(ctx, h, archiveRequest{Action: "matter-done", ID: "s", MatterID: m.ID}); e != nil {
+		t.Fatal(e)
 	}
 
 	// He puts one away, and takes it back.

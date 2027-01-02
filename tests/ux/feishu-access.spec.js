@@ -525,6 +525,20 @@ test.describe("从域名进来", () => {
       expect(await page.locator("main").evaluate(el => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
       await page.getByRole("button", { name: "飞书", exact: true }).click();
       await expect(rows).toHaveCount(1);
+
+      // Somebody else is called in a group he watches. Nobody waits for him there.
+      await feishu.says(...Array.from({ length: 29 }, (_, i) => ({ content: `闲聊 ${i}` })), { content: "要紧：@小王 割接单得补一个" });
+      const other = page.locator("[data-matter=room]");
+      await expect(other).toHaveCount(1, { timeout: 60_000 });
+      const under = (name) => page.locator(".k-group", { has: page.getByRole("button", { name }) }).locator("[data-matter]");
+      await expect(under(/^知道就行/)).toHaveAttribute("data-matter", "room");
+      await expect(under(/^要你回/)).toHaveAttribute("data-matter", "at");
+      await page.setViewportSize({ width: 1440, height: 900 });
+      await other.getByRole("button").first().click();
+      await expect(page.locator("article").getByText("要紧：@小王 割接单得补一个", { exact: true })).toBeVisible();
+      await expect(page.getByText("可以这样回")).toHaveCount(0);
+      await expect(page.getByRole("button", { name: "知道了" })).toBeVisible();
+      await capture(page, "feishu-room-other");
     } finally {
       await feishu.stop();
     }

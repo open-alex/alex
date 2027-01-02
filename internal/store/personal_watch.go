@@ -212,6 +212,7 @@ func (v *Vault) dropWatched(ctx context.Context, tx *sql.Tx, s PersonalSource, n
 // conversation, what was said around it, and what is open there.
 type WatchBatch struct {
 	Kind, Chat, Want string
+	Me               string           // what Feishu calls the owner, as others write it after an @
 	Around           []PersonalRecord // in the order it was said
 	New              map[string]bool  // by object
 	Open             []PersonalMatter
@@ -268,6 +269,7 @@ func (v *Vault) NextWatched(ctx context.Context, s PersonalSource, now time.Time
 	if e != nil {
 		return nil, e
 	}
+	b.Me = book[[2]string{larkarchive.NamePerson, s.Binding.Account}].Name
 	fresh, e := v.records(ctx, a, book, `SELECT r.object,r.data FROM personal_queue q JOIN personal_records r ON r.source=q.source AND r.object=q.object
  WHERE q.source=? AND q.kind=? AND q.lane=? AND r.data IS NOT NULL ORDER BY q.at,q.object LIMIT ?`, s.ID, b.Kind, lane, aroundMost)
 	if e != nil {

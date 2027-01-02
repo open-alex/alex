@@ -6,7 +6,8 @@ import (
 )
 
 // fakeMatters makes one matter of what each person newly said. Of a group that is
-// only watched it keeps what calls itself 要紧.
+// only watched it keeps what calls itself 要紧, and takes everybody called there for
+// the owner, as a model did.
 func fakeMatters(p string) string {
 	type reply struct {
 		When string `json:"when"`
@@ -41,7 +42,7 @@ func fakeMatters(p string) string {
 		i, ok := by[m.Who]
 		if !ok {
 			i, by[m.Who] = len(out), len(out)
-			out = append(out, matter{Need: !room})
+			out = append(out, matter{Need: !room || strings.Contains(m.Text, "@")})
 			if i < len(in.Open) {
 				out[i].ID = in.Open[i].ID
 			}
