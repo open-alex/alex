@@ -1,5 +1,5 @@
 import { t } from "@lingui/core/macro";
-import { ArrowLeft, ArrowRight, Ellipsis, Globe, Keyboard, Maximize2, Minimize2, MousePointer2, Plus, RotateCw, X } from "lucide-react";
+import { ArrowLeft, ArrowRight, Download, Ellipsis, Globe, Keyboard, Maximize2, Minimize2, MousePointer2, Plus, RotateCw, X } from "lucide-react";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type MouseEvent } from "react";
 import { useKeyboard } from "@/components/chat/useKeyboard";
 import { Button, IconButton, Spinner } from "@/components/kit/button";
@@ -7,6 +7,7 @@ import { usePhone } from "@/components/look/Look";
 import { Item, Menu } from "@/components/look/Menu";
 import { toast } from "@/components/shell/Toast";
 import { goTo, short } from "./address";
+import { ImportSignIns } from "./ImportSignIns";
 import { keyOf, mods } from "./keys";
 import { useBrowser, type Picture, type Step, type Tab } from "./useBrowser";
 import "./browser.css";
@@ -16,6 +17,19 @@ const PAUSE = 15_000;
 const ZOOMS = [0.5, 0.67, 0.8, 0.9, 1, 1.1, 1.25, 1.5];
 const zoomBy = (now: number, by: number) => ZOOMS[Math.min(Math.max(ZOOMS.indexOf(now) + by, 0), ZOOMS.length - 1)]!;
 const BUTTONS = ["left", "middle", "right"];
+
+/** 导入之后说清带进来了什么，哪些没进来。 */
+function broughtWords(got: import("@/api/client").BrowserBrought): string {
+  const bits: string[] = [];
+  if (got.sites.length) bits.push(t`${got.sites.length} 个站点的登录`);
+  if (got.logins) bits.push(t`${got.logins} 个密码`);
+  if (got.history) bits.push(t`浏览记录`);
+  if (got.marks) bits.push(t`书签`);
+  let text = bits.length ? t`已导入：${bits.join("、")}` : t`没有可导入的`;
+  if (got.failed.length) text += t`。${got.failed.join("、")} 没成功`;
+  if (got.without) text += t`。${got.without}`;
+  return text;
+}
 
 const doing = (step: Step) => {
   const what = step.target && step.name === "browser_navigate" ? short(step.target) : step.target;
@@ -47,6 +61,7 @@ export function BrowserPanel({ thread, busy, full, onFull, onClose, onGiven, giv
   const [room, setRoom] = useState({ w: 0, h: 0 });
   const [zoom, setZoom] = useState(1);
   const [typing, setTyping] = useState(false);
+  const [importing, setImporting] = useState(false);
   useKeyboard(root, phone, typing);
 
   const { seen, link, say, copy, again } = useBrowser(thread, useCallback(({ bitmap, w, h }: Picture) => {
@@ -239,7 +254,7 @@ export function BrowserPanel({ thread, busy, full, onFull, onClose, onGiven, giv
         {onFull && <IconButton label={full ? t`和对话并排` : t`占满`} icon={full ? <Minimize2 /> : <Maximize2 />} onClick={onFull} />}
         <IconButton label={t`收起浏览器`} icon={<X />} onClick={onClose} />
       </>} />
-      <Bar key={tab?.id ?? ""} tab={tab} locked={drives} say={say} zoom={zoom} onZoom={setZoom} onDone={() => box.current?.focus({ preventScroll: true })}
+      <Bar key={tab?.id ?? ""} tab={tab} locked={drives} say={say} zoom={zoom} onZoom={setZoom} onDone={() => box.current?.focus({ preventScroll: true })} onImport={() => setImporting(true)}
         keys={phone ? () => box.current?.focus({ preventScroll: true }) : undefined} />
       <div ref={stage} className="bw-stage" data-blank={!tab || undefined}>
         {tab && (
@@ -258,7 +273,7 @@ export function BrowserPanel({ thread, busy, full, onFull, onClose, onGiven, giv
             {seen?.dialog && <Asked key={seen.dialog.message} it={seen.dialog} onAnswer={(yes, text) => say({ do: "answer", yes, text })} />}
           </div>
         )}
-        {!tab && link.at === "live" && <p className="bw-empty"><Globe />{t`还没有打开网页。在上面写网址，或者让 Alex 去看`}</p>}
+        {!tab && link.at === "live" && <div className="bw-empty"><Globe /><p>{t`还没有打开网页。在上面写网址，或者让 Alex 去看`}</p><Button variant="secondary" onClick={() => setImporting(true)}><Download />{t`从你的浏览器导入登录`}</Button></div>}
         {tab?.crashed && <div className="bw-empty">{t`这个网页崩溃了`}<Button onClick={() => say({ do: "reload" })}>{t`重新加载`}</Button></div>}
         {link.at !== "live" && (
           <div className="bw-note" role={link.at === "failed" ? "alert" : "status"}>
@@ -274,6 +289,7 @@ export function BrowserPanel({ thread, busy, full, onFull, onClose, onGiven, giv
           <div className="bw-note" onMouseDown={stay} data-note="held" role="status"><span>{seen?.owed ? t`你在操作，Alex 等着` : t`你在操作`}</span><Button variant="primary" onClick={give}>{t`交还给 Alex`}</Button></div>
         ) : null)}
       </div>
+      <ImportSignIns thread={thread} open={importing} onOpenChange={setImporting} onDone={(got) => toast(broughtWords(got))} />
     </section>
   );
 }
@@ -300,7 +316,7 @@ function Tabs({ tabs, at, say, tools }: { tabs: Tab[]; at?: string; say: (what: 
   );
 }
 
-function Bar({ tab, locked, say, zoom, onZoom, onDone, keys }: { tab?: Tab; locked: boolean; say: (what: { do: string; url?: string }) => void; zoom: number; onZoom: (to: number) => void; onDone: () => void; keys?: () => void }) {
+function Bar({ tab, locked, say, zoom, onZoom, onDone, onImport, keys }: { tab?: Tab; locked: boolean; say: (what: { do: string; url?: string }) => void; zoom: number; onZoom: (to: number) => void; onDone: () => void; onImport: () => void; keys?: () => void }) {
   const [text, setText] = useState<string>();
   const [open, setOpen] = useState(false);
   const more = useRef<HTMLButtonElement>(null), field = useRef<HTMLInputElement>(null);
@@ -335,6 +351,7 @@ function Bar({ tab, locked, say, zoom, onZoom, onDone, keys }: { tab?: Tab; lock
         <Item icon="plus" name={t`放大`} sub={`${Math.round(zoom * 100)}%`} onPick={() => to(1)} />
         <Item icon="down" name={t`缩小`} onPick={() => to(-1)} />
         {zoom !== 1 && <Item icon="back" name={t`恢复原来大小`} onPick={() => { onZoom(1); setOpen(false); }} />}
+        <Item icon={<Download />} name={t`导入登录`} onPick={() => { onImport(); setOpen(false); }} />
         {tab && !blank && <Item icon="globe" name={t`在自己的浏览器里打开`} onPick={() => { window.open(tab.url, "_blank", "noopener"); setOpen(false); }} />}
       </Menu>
     </form>

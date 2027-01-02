@@ -49,6 +49,11 @@ func startChrome(program, profile string, hear func(message)) (*chrome, error) {
 	if agent := userAgent(program); agent != "" {
 		args = append(args, "--user-agent="+agent)
 	}
+	return runChrome(program, args, hear)
+}
+
+// runChrome starts it with just these flags.
+func runChrome(program string, args []string, hear func(message)) (*chrome, error) {
 	if os.Geteuid() == 0 { // Chrome does not start for root otherwise
 		args = append(args, "--no-sandbox")
 	}

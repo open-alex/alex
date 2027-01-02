@@ -6,16 +6,20 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"net"
 	"net/http"
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"sync"
 	"syscall"
 	"time"
 
 	"github.com/coder/websocket"
+
+	"github.com/open-alex/alex/internal/say"
 
 	"github.com/open-alex/alex/internal/version"
 )
@@ -34,6 +38,8 @@ const (
 type keeper struct {
 	dir    string
 	chrome *chrome
+	places *places
+	hidden string // the page that only the keeper uses, see putLogins
 	began  time.Time
 
 	mu      sync.Mutex
@@ -95,6 +101,7 @@ type tab struct {
 	id          string
 	talk        *talk
 	title, url  string
+	visited     string // what was last counted as opened
 	session     string
 	want        string // where he wants to go, said before the page could be spoken to
 	loading     bool
@@ -150,6 +157,10 @@ func Keep(ctx context.Context, dir, socket string) error {
 	k := &keeper{dir: dir, began: time.Now(), talks: map[string]*talk{}, tabs: map[string]*tab{}, mine: map[string]*tab{},
 		byAgent: map[string]*tab{}, routes: map[string]*agent{}, quits: make(chan struct{})}
 	k.recall()
+	if k.places, err = openPlaces(dir); err != nil {
+		return err
+	}
+	defer func() { _ = k.places.db.Close() }()
 	if k.chrome, err = startChrome(program, profile, k.hear); err != nil {
 		return err
 	}
@@ -217,6 +228,19 @@ func (k *keeper) routesOf(ctx context.Context) http.Handler {
 		_ = json.NewEncoder(w).Encode(about{Build: build(), Busy: busy})
 	})
 	mux.HandleFunc("POST /quit", func(http.ResponseWriter, *http.Request) { k.once.Do(func() { close(k.quits) }) })
+	mux.HandleFunc("POST /import", func(w http.ResponseWriter, r *http.Request) {
+		var t Taken
+		if json.NewDecoder(r.Body).Decode(&t) != nil {
+			http.Error(w, "", http.StatusBadRequest)
+			return
+		}
+		got, err := k.bring(t)
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusInternalServerError)
+			return
+		}
+		_ = json.NewEncoder(w).Encode(got)
+	})
 	mux.HandleFunc("POST /step/{talk}", func(w http.ResponseWriter, r *http.Request) {
 		var s Step
 		if json.NewDecoder(r.Body).Decode(&s) != nil {
@@ -331,7 +355,7 @@ func (k *keeper) open(t *talk, url string) (string, error) {
 	}
 }
 
-// made is the answer to a page that was asked for. Those who had to hold back what they
+// made is the answer to a page that was asked for, by the keeper for itself without t. Those who had to hold back what they
 // heard of a new page can know now whose it is.
 func (k *keeper) made(t *talk, got message) {
 	k.mu.Lock()
@@ -339,7 +363,11 @@ func (k *keeper) made(t *talk, got message) {
 	k.making--
 	var at target
 	if got.Error == nil && json.Unmarshal(got.Result, &at) == nil && at.ID != "" {
-		k.own(at, t)
+		if t == nil {
+			k.hidden = at.ID
+		} else {
+			k.own(at, t)
+		}
 	}
 	for _, of := range k.talks {
 		for a := range of.agents {
@@ -390,6 +418,9 @@ func (k *keeper) own(at target, t *talk) *tab {
 
 // whose tells a page's conversation: who opened it has it. With k.mu held.
 func (k *keeper) whose(at target) *tab {
+	if at.ID == k.hidden {
+		return nil
+	}
 	if b := k.tabs[at.ID]; b != nil {
 		return b
 	}
@@ -505,6 +536,7 @@ func (k *keeper) onPage(b *tab, m message) {
 		if json.Unmarshal(m.Params, &p) != nil || p.Frame.Parent != "" {
 			return
 		}
+		b.visited = ""
 		k.ways(b)
 		k.name(b)
 	case "Page.navigatedWithinDocument":
@@ -536,6 +568,12 @@ func (k *keeper) name(b *tab) {
 		defer k.mu.Unlock()
 		if b.title != got.Info.Title || b.url != got.Info.URL {
 			b.title, b.url = got.Info.Title, got.Info.URL
+			if at := (Place{URL: b.url, Title: b.title, Last: time.Now()}); strings.HasPrefix(b.url, "http") {
+				if b.visited != b.url {
+					b.visited, at.Count = b.url, 1
+				}
+				go k.places.visit(at)
+			}
 			k.touch(b.talk)
 		}
 	})
@@ -754,6 +792,47 @@ func (k *keeper) signInAgain() {
 	for _, c := range cookies { // one that is not taken does not keep out the others
 		_ = k.chrome.ask("", "Storage.setCookies", map[string]any{"cookies": []any{c}}, nil)
 	}
+}
+
+// Brought is what came of an import.
+type Brought struct {
+	Sites   []string `json:"sites"`  // whose cookies are all there now
+	Failed  []string `json:"failed"` // or not
+	History int      `json:"history"`
+	Marks   int      `json:"marks"`
+	Logins  int      `json:"logins"`
+	Without string   `json:"without,omitempty"` // why there are no passwords
+}
+
+// bring puts in what he took from another browser.
+func (k *keeper) bring(t Taken) (Brought, error) {
+	out, good := Brought{Sites: []string{}, Failed: []string{}, History: len(t.History), Marks: len(t.Marks), Without: t.Without}, map[string]bool{}
+	for _, c := range t.Cookies {
+		host, _ := c["domain"].(string)
+		site := siteOf(host)
+		ok := k.chrome.ask("", "Storage.setCookies", map[string]any{"cookies": []any{c}}, nil) == nil
+		if before, seen := good[site]; seen {
+			ok = ok && before
+		}
+		good[site] = ok
+	}
+	for _, site := range slices.Sorted(maps.Keys(good)) {
+		if good[site] {
+			out.Sites = append(out.Sites, site)
+		} else {
+			out.Failed = append(out.Failed, site)
+		}
+	}
+	k.keepSignIns()
+	if len(t.Logins) > 0 {
+		if err := k.putLogins(t.Logins); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			out.Without = say.T("浏览器没能存下密码")
+		} else {
+			out.Logins = len(t.Logins)
+		}
+	}
+	return out, k.places.add(t)
 }
 
 // replace writes a file so that nobody ever reads half of it.

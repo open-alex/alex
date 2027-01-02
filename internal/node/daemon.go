@@ -21,6 +21,7 @@ import (
 	"github.com/coder/websocket"
 
 	"github.com/open-alex/alex/internal/adapter"
+	"github.com/open-alex/alex/internal/browser"
 	"github.com/open-alex/alex/internal/capability"
 	"github.com/open-alex/alex/internal/connector"
 	"github.com/open-alex/alex/internal/domain"
@@ -98,6 +99,7 @@ type Daemon struct {
 	views      map[string]*browserView           // by viewer
 	outsiders  map[domain.ThreadID]*outsiderTurn // the last one of each conversation
 	onUndo     func(step string, i int) error    // a test stops an undo half way
+	boxes      browser.Boxes                     // open boxes for an import coming in
 }
 
 func NewDaemon(ctx context.Context, cfg DaemonConfig) (*Daemon, error) {
@@ -743,6 +745,16 @@ func (d *Daemon) handleWire(ctx context.Context, c *websocket.Conn, msg protocol
 		d.toTerminal(msg.Params)
 	case protocol.MethodBrowserFrame:
 		d.toBrowser(context.WithoutCancel(ctx), msg.Params)
+	case protocol.MethodBrowserSources:
+		go answer(ctx, d, c, msg, d.browserSources)
+	case protocol.MethodBrowserSites:
+		go answer(ctx, d, c, msg, d.browserSites(context.WithoutCancel(ctx)))
+	case protocol.MethodBrowserKey:
+		go answer(ctx, d, c, msg, d.browserKey)
+	case protocol.MethodBrowserTake:
+		d.finishes(func() { answer(ctx, d, c, msg, d.browserTake(context.WithoutCancel(ctx))) })
+	case protocol.MethodBrowserBring:
+		d.finishes(func() { answer(ctx, d, c, msg, d.browserBring(context.WithoutCancel(ctx))) })
 	case protocol.MethodAskOnce:
 		d.finishes(func() { d.serveAskOnce(ctx, c, msg) }) // it has an executor of its own
 	case protocol.MethodAnswerOutsider:

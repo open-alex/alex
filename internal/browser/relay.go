@@ -90,6 +90,15 @@ func (k *keeper) fromAgent(a *agent, m message) {
 		}
 		a.say(got)
 	}
+	if m.Method == "Page.navigate" || m.Method == "Target.createTarget" {
+		var p struct {
+			URL string `json:"url"`
+		}
+		if _ = json.Unmarshal(m.Params, &p); inside(p.URL) {
+			answer(message{Error: json.RawMessage(`{"code":-32000,"message":"Pages of the browser itself are not open to you."}`)})
+			return
+		}
+	}
 	session := of
 	if session == "" {
 		session = a.root

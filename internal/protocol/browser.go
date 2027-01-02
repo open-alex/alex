@@ -31,3 +31,32 @@ type BrowserFrame struct {
 	Text   json.RawMessage `json:"text,omitempty"`   // in both directions, see package browser
 	Data   []byte          `json:"data,omitempty"`   // a picture
 }
+
+// The import of the owner's own sign-ins from a browser of his into the one of Alex.
+// Listing and taking run on the device that has his browser; the box is made and opened
+// on the device whose browser receives it, so what crosses the Hub is shut to it.
+const (
+	MethodBrowserSources = "browser.sources" // his browsers on the device
+	MethodBrowserSites   = "browser.sites"   // of whom one of them keeps something
+	MethodBrowserKey     = "browser.key"     // the receiving device opens a box
+	MethodBrowserTake    = "browser.take"    // the giving device fills and seals it
+	MethodBrowserBring   = "browser.bring"   // the receiving device opens and puts it in
+)
+
+type BrowserSitesParams struct {
+	Source string `json:"source"`
+}
+
+type BrowserTakeParams struct {
+	Want json.RawMessage `json:"want"` // browser.Want
+	To   []byte          `json:"to"`   // the receiving device's public key
+}
+
+type BrowserTakeResult struct {
+	Sealed []byte `json:"sealed"`
+}
+
+type BrowserBringParams struct {
+	Key    []byte `json:"key"`    // the public key the box was made for
+	Sealed []byte `json:"sealed"` // what the giving device shut
+}

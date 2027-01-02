@@ -198,6 +198,7 @@ var doors = map[string]door{
 	"POST /api/v1/sessions/{session}/handback":       {who: whoseItIs, say: threadIsHis},
 	"POST /api/v1/threads/{thread}/terminal":         {who: ownerSettingsPage, say: terminalIsHis}, // a command line on the device
 	"POST /api/v1/threads/{thread}/browser":          {who: ownerSettingsPage, say: browserIsHis},  // signed in as he is
+	"POST /api/v1/threads/{thread}/browser/import":   {who: ownerSettingsPage, say: browserIsHis},  // bring his own sign-ins over
 	"POST /api/v1/terminals/{terminal}/end":          {who: ownerSettingsPage, say: terminalIsHis},
 	"POST /api/v1/sessions/{session}/undo":           {who: whoseItIs, say: threadIsHis},
 	"POST /api/v1/sessions/{session}/worktree/merge": {who: whoseItIs, say: threadIsHis},
