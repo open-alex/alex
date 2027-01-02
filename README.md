@@ -1,235 +1,248 @@
 <h1 align="center">
 <picture>
   <source media="(max-width: 640px)" srcset="docs/readme/hero-phone.en.svg">
-  <source media="(prefers-color-scheme: dark)" srcset="docs/readme/hero.en.dark.svg">
-  <img alt="Alex. Say it once and stop babysitting. Animation: one sentence picks the chat, the device and the model. They meet in one run, which is checked and then committed." src="docs/readme/hero.en.light.svg" width="100%">
+  <img alt="Alex. Close the tabs in your head. Your coding agents, on your own machines. Animation: eleven things on your mind, such as whether CI is green, are drawn into Alex one by one, until only the one you have to decide is left." src="docs/readme/hero.en.svg" width="100%">
 </picture>
 </h1>
 
 <p align="center">
-  <a href="README.zh-CN.md">简体中文</a> ·
-  <a href="#quickstart">Quickstart</a> ·
-  <a href="docs/guide.md">Guide</a> ·
-  <a href="docs/deploy.md">Deploy</a> ·
-  <a href="SECURITY.md">Security</a>
+  <a href="https://open-alex.github.io/alex/"><img alt="Website" src="https://img.shields.io/badge/website-open--alex.github.io-ff9d4d?style=flat-square&labelColor=0d1117"></a>
+  <img alt="Works with Claude Code, Codex and Antigravity" src="https://img.shields.io/badge/works_with-Claude_Code_·_Codex_·_Antigravity-339cff?style=flat-square&labelColor=0d1117">
+  <img alt="macOS and Linux" src="https://img.shields.io/badge/runs_on-macOS_·_Linux-2ed3b7?style=flat-square&labelColor=0d1117">
+  <a href="LICENSE"><img alt="Apache-2.0" src="https://img.shields.io/badge/license-Apache--2.0-a08cff?style=flat-square&labelColor=0d1117"></a>
 </p>
 
-Alex is a self-hosted home for the coding agents you already use: Claude Code, Codex and Antigravity, working on your own machines. Say one sentence on the web, in a client or over IM. Sorting, queueing, handing over, remembering, checking and following up are its job. There is no Alex cloud: records, code and logins stay on your machines.
+<p align="center">
+  <a href="https://open-alex.github.io/alex/"><b>Website</b></a> ·
+  <a href="README.zh-CN.md">简体中文</a> ·
+  <a href="#quickstart">Quickstart</a> ·
+  <a href="#architecture">Architecture</a> ·
+  <a href="#plugins">Plugins</a> ·
+  <a href="docs/how-it-works.md">How it works</a>
+</p>
 
-## What is different from a typical ADE
+Alex is a self-hosted chief of staff for the coding agents you already use. Say one sentence. Alex finds the right chat, machine and model, keeps the work going, checks the result and remembers what matters. **It comes back to you for one thing: the decision.**
 
-A typical ADE puts its effort into running many agents at once: a worktree per task, while watching them, nudging them and verifying them is mostly left to you. Alex puts its effort at the other end: **you should not have to babysit.**
+There is no Alex cloud. Records, code and logins stay on your machines.
 
-- **[One way of choosing](#one-way-of-choosing)**: what can be settled, code settles; what has to be understood, a small model picks from the options; the costlier a mistake, the surer it has to be.
-- **[No sorting](#no-sorting)**: no project to pick and no session to open. A sentence finds its chat and its device.
-- **[No babysitting](#no-babysitting)**: another model takes over when one stops, evidence says whether work is done, and you are only asked what only you can decide.
-- **[No overstepping](#no-overstepping)**: when the meaning is unclear it asks, and neither programs nor other people can widen your permissions.
-- **[A knowledge base](#a-knowledge-base-that-gets-to-know-you)**: what is kept is files you can see, and what matters comes along with your next job. What it learns about you comes with your own words as evidence.
+## Cognitive offloading, not cognitive transfer
 
-## One way of choosing
+Agents took the typing. In return you got the watching, the nudging, the checking and the remembering. That is *transfer*: the load changed shape and stayed in your head.
 
-Alex has to judge all the time: which chat a sentence belongs to, what to stop, whether to change the executor, which device, whether an answer may go into a group. It does all of it the same way:
+Alex is built for *[offloading](https://doi.org/10.1016/j.tics.2016.07.002)*: the load leaves, and something you can trust holds it.
 
-1. **What can be settled, code settles.** A quote, a chat id, a button or the open chat go straight there. Devices that are offline, lack the directory or the executor are struck out first.
-2. **What has to be understood, a small model picks.** It sees no tools, writes nothing for you and can only choose among what it was offered. There are no keyword lists in the code.
-3. **The cost of a mistake sets the bar.** Not sure enough, and Alex asks or leaves things as they are.
-
+<p>
 <picture>
-  <source media="(max-width: 640px)" srcset="docs/readme/select-phone.en.svg">
-  <source media="(prefers-color-scheme: dark)" srcset="docs/readme/select.en.dark.svg">
-  <img alt="Animation: three sentences arrive. Code strikes out an archived chat, offline devices and finished work, and a small model scores what is left. A reply needs even odds, a device 85%, stopping work 95%. The last one reaches 58%, so nothing is stopped and Alex shows buttons." src="docs/readme/select.en.light.svg" width="100%">
+  <source media="(max-width: 640px)" srcset="docs/readme/shift-phone.en.svg">
+  <source media="(prefers-color-scheme: dark)" srcset="docs/readme/shift.en.dark.svg">
+  <img alt="Animation in two columns. Transfer: agents write the code, while splitting, watching, nudging, checking and remembering pile up on you. Offloading: the same five land with Alex, and you keep one thing, deciding." src="docs/readme/shift.en.light.svg" width="100%">
 </picture>
+</p>
 
-| The question | How sure | If not |
+| On your mind | Transferred | Offloaded to Alex |
 | --- | --- | --- |
-| Which chat is this for | better than even | buttons to choose from |
-| Talking into work that is running | 70% | buttons |
-| What to stop | 95% | buttons |
-| Another executor for this | 95% | no change, and if it looks likely it asks |
-| Which device or project you named | 85% | as if you named none: facts and load decide |
-| Whether a step waiting for approval is off | 70% | it keeps waiting for you |
-| Whether an answer may go into a group | 93% on every check | it is not sent |
+| Which chat, which machine, which model? | You pick, every time | Facts narrow it down, a small model picks from what is left, and it asks when it is not sure |
+| Is it stuck? | You keep looking | Out of quota or signed out? The next model takes over with a handover note |
+| Did it really fix it? | You take its word, or read it all | Your check runs on its own, in a clean copy. A failure goes back with its output |
+| What is still open? | You keep a list in your head | Receipts come from the records, and "finish everything that is open" is one sentence |
+| Do I have to explain it all again? | You type it again | Your first words and the memories that matter come along |
+| Should we do it this way? | You | **Still you.** Two to four options, each with its consequence, one tap |
 
-This small model is called the classifier. Connect a local Ollama or llama.cpp, an OpenAI-compatible address, or a model from Claude or Codex. It takes a built-in test first, and one that stops the wrong thing is never asked about stopping.
+The last row is the point. Alex carries the upkeep and never the judgment: when a mistake would be costly and the meaning is unclear, it asks instead of guessing.
 
-<sub>Measured with a self-hosted 8B classifier: 20 of 20 built-in test sentences right at a median of 0.31 s, and a median of 0.84 s over 32 everyday sentences, seven in ten under a second (December 2026). The classifier is off until you connect one on the Models page. Without it, a sentence that points nowhere goes on with the chat you last spoke in within a day, or starts a new one.</sub>
-
-## No sorting
-
-There is no project, directory or chat to pick first. What you point at goes straight there. The rest goes to the chat you mean, or starts a new one, and when Alex is not sure it asks with buttons.
-
-<picture>
-  <source media="(max-width: 640px)" srcset="docs/readme/route-phone.en.svg">
-  <source media="(prefers-color-scheme: dark)" srcset="docs/readme/route.en.dark.svg">
-  <img alt="Animation: five sentences come in from the web, a client and IM. One quotes a message and goes straight there. Three go where they are meant to. For the last one Alex is not sure and shows two buttons." src="docs/readme/route.en.light.svg" width="100%">
-</picture>
-
-- **It knows what "that one" means.** A new chat starts with the last few things you said elsewhere within a day, and how each of them stands.
-- **One Alex behind every door.** What you say on the web, in a client or over IM lands on one timeline. Come back after a while and you first see what got done, what did not and what waits for you.
-- **Chats hear about each other.** If another chat is changing files in the same repository, the executor is told which ones before it starts.
-
-### Many machines, used like one
-
-Give your devices labels such as `display=yes`, `gpu=a100` or `net=corp`. A job brings its conditions, Alex checks them one by one, and of the devices left the one with the smallest share in use gets the job. You can also just say "on the one with a screen".
-
-<picture>
-  <source media="(max-width: 640px)" srcset="docs/readme/devices-phone.en.svg">
-  <source media="(prefers-color-scheme: dark)" srcset="docs/readme/devices.en.dark.svg">
-  <img alt="Animation: three jobs arrive in turn. Online, labels and directory, executor and load are checked. Devices that do not fit fade and say what they lack. The least busy of the rest takes the job." src="docs/readme/devices.en.light.svg" width="100%">
-</picture>
-
-- **Parallel work follows the hardware.** Every 2 cores with 4 GiB of memory make one slot, and you can change that. Background work such as schedules leaves one slot free for you.
-- **Waiting for approval frees the slot.** While one job waits for your yes, the next one runs.
-- **No fights over a repository.** When two chats change the same Git repository at once, the second gets its own worktree. Merging it back is your call.
-- **It says no early.** If no device fits, you hear before the start whether a label, a directory or a sign-in is missing.
-
-## No babysitting
-
-### It picks up where it broke off
-
-Each kind of work has its own tier. You decide which executors and models are in a tier and in what order. When one is rate limited, out of quota, signed out or cannot reach its model, the next one takes over.
-
-<picture>
-  <source media="(max-width: 640px)" srcset="docs/readme/models-phone.en.svg">
-  <source media="(prefers-color-scheme: dark)" srcset="docs/readme/models.en.dark.svg">
-  <img alt="Animation: four kinds of work and their four tiers. Say Codex in the everyday tier runs out of quota after step five and leaves a handover note. Claude Code goes on from step six until the checks pass." src="docs/readme/models.en.light.svg" width="100%">
-</picture>
-
-| Tier | Good for |
-| --- | --- |
-| Strongest | Architecture, hard bugs |
-| Everyday | Code and fixes. The default for new chats |
-| Second opinion | A review by a model from another maker |
-| Quick and cheap | The default for schedules and chat titles |
-
-Pick the tier in the composer, or just say "let Codex do this".
-
-- **The handover note comes from the record, not from a model.** It holds your first request, the last turns, the changed files, the steps taken and the attachments.
-- **No guessing about half-done steps.** If nobody can tell whether the last step went through, Alex asks you to look instead of having it done twice.
-- **Nobody left? It waits.** In auto and ask mode, if the executor said when its quota is back, Alex goes on by itself at that time.
-- **Restarts do not end the work.** After an upgrade, a reboot or a crash the device goes on in the same session. Where it has to be checked first, it stops and asks.
-- **Compaction does not lose your words.** After an executor compacts its context, the next message brings your first request and what you said since, verbatim, not a model's summary.
-
-### A reply is not a delivery
-
-A model saying "fixed" does not make it fixed. Once a project has a check command, the device runs it on its own in a clean copy of the change. A failure goes back with its output, a pass is committed, and you get a receipt.
-
-<picture>
-  <source media="(max-width: 640px)" srcset="docs/readme/loop-phone.en.svg">
-  <source media="(prefers-color-scheme: dark)" srcset="docs/readme/loop.en.dark.svg">
-  <img alt="Animation: a request is worked on, fails its first check, goes back with the output, passes the second check, is committed, sleeps while CI runs, wakes up and ends with a receipt." src="docs/readme/loop.en.light.svg" width="100%">
-</picture>
-
-- **Only this job's changes are committed.** Other files that were uncommitted before it began are not swept in.
-- **Waiting costs no tokens.** For CI, a commit, a time or another piece of work, Alex writes down the condition and wakes the same session when it is met.
-- **The Hub writes the receipts from its records.** What was done, which step failed and what it waits for can all be traced.
-
-> [!NOTE]
-> Automatic checks have to be switched on: register the directory in `workspace-grant.json` on the device, and run the chat in auto or ask mode. The default, full access, only records which files changed until you press "check and commit". Your own check command currently runs on a Mac only. The rules are in the [design of hosted delivery](docs/design/hosting-loop.md) (Chinese).
-
-### It comes to you only when it needs you
-
-- **One sentence clears the backlog.** "Finish everything that is not done": unfinished, interrupted, answered but unconfirmed and noted but not started work is handed out one by one, two at a time at most, in auto mode at the widest, and ends with a receipt written from the records.
-- **When it needs a decision, it offers choices.** Two to four ways, each with its consequence. One tap and the same session goes on. No device is held while it waits.
-- **Answer once, gone everywhere.** Approve, choose or confirm on the web, in a client or over IM. What you have not seen on the web reaches you in a private message, with quiet hours if you want them.
-
+<p>
 <picture>
   <source media="(max-width: 640px)" srcset="docs/readme/app-phone.en.webp">
   <source media="(prefers-color-scheme: dark)" srcset="docs/readme/app.en.dark.webp">
   <img alt="The Alex home page: chats grouped by project on the left, the timeline in the middle, and what waits for you or is in progress on the right." src="docs/readme/app.en.light.webp" width="100%">
 </picture>
+</p>
 
 <sub>The real app with made-up data.</sub>
 
-## No overstepping
+## What leaves your head
 
-- **Open by default, and only you widen it.** Your new chats start with full access, so an executor can do whatever your account can. Switch to auto or ask under the permission settings. Only your own click on the web page widens permissions, and a turn that Alex resumes later takes the narrower of then and now. A program on your own account that deliberately forges page requests cannot be stopped, see [permissions](docs/design/runtime-and-permissions.md) (Chinese).
-- **Other people's words cannot borrow your rights.** What cannot be proven to be yours can read a hosted project, not change it.
-- **Group chats get a room of their own.** Questions from a group are answered in an isolated setting that reads only the knowledge you ticked and the committed code. A local classifier checks each answer before it is sent, and without one nothing is answered. Asking in the group does not raise your own rights either.
+### Sorting
 
-## A knowledge base that gets to know you
+No project to pick, no session to open. What you point at goes straight there, the rest goes to the chat you mean. Your machines work like one: label them `display=yes` or `gpu=a100`, and a job finds the least busy one that fits.
 
-Say "remember that …", or let an executor write something down while it works. Either way it becomes a versioned Markdown file that you can search, edit and make Alex forget.
+<p>
+<picture>
+  <source media="(max-width: 640px)" srcset="docs/readme/route-phone.en.svg">
+  <source media="(prefers-color-scheme: dark)" srcset="docs/readme/route.en.dark.svg">
+  <img alt="Animation: five sentences come in from the web, a phone and IM. One quotes a message and goes straight there. Three go where they are meant to. For the last one Alex is not sure and shows two buttons." src="docs/readme/route.en.light.svg" width="100%">
+</picture>
+</p>
 
+### Watching
+
+A model hits its limit halfway. The next one in your list goes on from the step where it stopped, with a note made from the record, not from anyone's summary. Waiting for CI costs no tokens: Alex writes down the condition and wakes the same session when it is met.
+
+<p>
+<picture>
+  <source media="(max-width: 640px)" srcset="docs/readme/models-phone.en.svg">
+  <source media="(prefers-color-scheme: dark)" srcset="docs/readme/models.en.dark.svg">
+  <img alt="Animation: four kinds of work and their four tiers. Codex runs out of quota after step five and leaves a handover note. Claude Code goes on from step six until the checks pass." src="docs/readme/models.en.light.svg" width="100%">
+</picture>
+</p>
+
+### Checking
+
+"Fixed" is a claim. Once a project has a check command, the device runs it in a clean copy of the change. Only what passes is committed, and only the files this job touched.
+
+<p>
+<picture>
+  <source media="(max-width: 640px)" srcset="docs/readme/loop-phone.en.svg">
+  <source media="(prefers-color-scheme: dark)" srcset="docs/readme/loop.en.dark.svg">
+  <img alt="Animation: a request is worked on, fails its first check, goes back with the output, passes the second check, is committed, sleeps while CI runs, wakes up and ends with a receipt." src="docs/readme/loop.en.light.svg" width="100%">
+</picture>
+</p>
+
+<sub>Checks have to be switched on per project. <a href="docs/how-it-works.md#a-reply-is-not-a-delivery">How, and where they run today</a>.</sub>
+
+### Remembering
+
+Say "remember that …" and it becomes a versioned Markdown file you can read, edit and make Alex forget. The few entries that matter come along with your next job. Every entry says where it came from, and search needs no model and no network.
+
+<p>
 <picture>
   <source media="(max-width: 640px)" srcset="docs/readme/know-phone.en.svg">
   <source media="(prefers-color-scheme: dark)" srcset="docs/readme/know.en.dark.svg">
-  <img alt="Animation: a knowledge base of memories and documents. Two matching memories go to the executor with what you say. The executor then finds the release runbook and follows its links two hops to the rollback steps and the on-call list. Asked to remember something, the matching entry gets a second version and the old one is kept." src="docs/readme/know.en.light.svg" width="100%">
+  <img alt="Animation: two matching memories go to the executor with what you say. The executor finds the release runbook and follows its links two hops. Asked to remember something, the matching entry gets a second version and the old one is kept." src="docs/readme/know.en.light.svg" width="100%">
 </picture>
+</p>
 
-- **It comes along.** With what you say, Alex hands the executor the most relevant memories, three at most, together with your profile. Only your own, unexpired ones; where you corrected one later, the correction counts.
-- **The executor can dig.** It searches and reads the entries, and follows `[[links]]` between documents two hops out.
-- **It works without a model.** Full-text search that handles Chinese, plus links, on your machine. No model call, no network, no vector database.
-- **Sources stay apart.** Every entry says where it came from. What others had it write down is marked as external and cannot overwrite what you said.
-- **It can forget.** A forgotten entry is no longer used, with 24 hours to undo. You can purge it from the bin. The original chat and existing backups are not touched.
-- **Others read only what you allow.** A bot in a group reads the entries you ticked for it.
+The numbers, thresholds and limits behind all four are in [How it works](docs/how-it-works.md).
 
-Two more things are about you:
+## Architecture
 
-- **A profile with evidence.** If you agree, Alex reads on each device what you recently said to your coding tools, masks secrets and contact details first, and drafts a profile. You can open the evidence, edit the draft, and it is written only when you save. Old versions can be restored.
-- **Decisions keep your words.** Save something you said as a decision, with the premise it rests on. With the local topic classifier on, you are pointed back to it when a new message no longer fits the premise.
-
-## Also
-
-| | |
-| --- | --- |
-| Goals and schedules | Work that takes days is kept as a goal with steps and acceptance criteria. Schedules start jobs on time |
-| Skills | Import them from a device and switch them on. Versions are kept, access can be withdrawn |
-| MCP and hooks | Scanned on each device. A scan grants nothing |
-| Projects across repositories | One project, several repositories, with the related ones found from their dependencies |
-| Looking back | Executors can search your earlier chats, so you do not repeat yourself |
-| Usage | Cost by goal, chat, executor and device |
-
-## How it is built
-
+<p>
 <picture>
   <source media="(max-width: 640px)" srcset="docs/readme/plan-phone.en.svg">
   <source media="(prefers-color-scheme: dark)" srcset="docs/readme/plan.en.dark.svg">
-  <img alt="Animation: web, clients, IM and the terminal hand sentences to the Hub. The Hub handles routing, scheduling, delivery, permission and records, and runs nothing itself. The Node on each device dials out to the Hub and runs Claude Code, Codex and Antigravity locally." src="docs/readme/plan.en.light.svg" width="100%">
+  <img alt="Animation: web, phone, terminal and IM are channels that bring sentences to the Hub. The Hub routes, schedules, delivers, guards and records. The Node on each device dials out to the Hub and runs Claude Code, Codex and Antigravity. Skills, MCP, plugins and hooks plug in below." src="docs/readme/plan.en.light.svg" width="100%">
 </picture>
+</p>
 
-One binary, two roles. The **Hub** decides and records, a **Node** on each device does the work. On a single computer both start together.
+One binary, four parts with one job each:
 
-| We hold on to | So |
-| --- | --- |
-| Control apart from execution | The Hub runs no work. Devices dial out and open no port. Offline, they keep a journal and catch up in order |
-| Native executors, no agent loop of our own | The official command line tools run with your own logins and plans. Alex appends a short note and never overrides their system prompt. `alex node resume` takes a Claude Code or Codex chat back into the terminal at any time |
-| Facts first, models second | Code decides what is online, labelled and allowed. A model only picks among valid options |
-| Records outlive processes | Goals and conditions live in the database and survive a restart, another device or another model |
-| Executors never handle vault secrets | Secrets in the vault are encrypted and never reach an executor's environment |
+| Part | Its one job | What it never does |
+| --- | --- | --- |
+| **Channel** | Carries words in, and replies and choices out | Decide what a sentence means |
+| **Hub** | Decides and records: routing, scheduling, delivery, permission, knowledge | Run an agent |
+| **Node** | Works on a device. Dials out, and keeps a journal while offline | Open a port |
+| **Executor** | Claude Code, Codex or Antigravity, the official command line with your own login | See the secrets in the vault |
+
+**IM is a channel, not the foundation.** Web, phone and terminal work without it. Feishu / Lark is the one IM connected so far, with private chats, groups and cards to approve and choose. Say something in one channel and answer it in another: it is one timeline, and what you settled once is settled everywhere.
+
+There is no agent loop of our own. Alex adds a short note to the official tools and never overrides their system prompt, and `alex node resume` takes a Claude Code or Codex chat back to your terminal at any time.
+
+## Plugins
+
+Four ways to teach Alex something new. All of them start switched off, and installing never grants anything.
+
+| | You bring | It runs | You approve | When it changes |
+| --- | --- | --- | --- | --- |
+| **Skill** | `SKILL.md` with its text files | In the executor's context. Scripts never start by themselves | Switching it on | History, with a way back |
+| **MCP server** | A command or an HTTPS address | On the device you choose | Every tool: read-only, or ask each time | A changed tool loses its grant |
+| **Plugin** | A Git repository in the Claude Code or Codex plugin format | On the device you choose | Each service, then each tool | Pinned to a commit and a content hash |
+| **Hook** | One expression that says `pass` or `deny` | In a sandbox without files or network | A test run, then switching it on | History, with a way back |
+
+A plugin is a package of skills and MCP servers, so a repository made for Claude Code or Codex needs no edition for Alex. Alex takes those two parts, and lists the rest (agents, commands, native hooks) as skipped rather than running it quietly.
+
+A skill is a few lines:
+
+```markdown
+---
+name: daily-review
+description: Review what was delivered today
+---
+Start with the acceptance records, then list what is still open.
+```
+
+So is a rule. This hook keeps executors from sending private messages in your name through Alex:
+
+```python
+"deny" if text == "alex_im_user_dm" else "pass"
+```
+
+[Extend Alex](docs/extend.md) walks through all four, and says what hooks cannot see.
+
+## One core, shaped by you
+
+The mechanisms are the same for everyone and live in code. What goes into them is yours, and lives in settings and files.
+
+| | The core, same for everyone | Yours |
+| --- | --- | --- |
+| **Where a sentence goes** | Facts first, then a small model, then a question | Your projects, device names and choice of small model |
+| **Who does it** | Work falls through to the next in line | What is in each of the four tiers, and in what order |
+| **Where it runs** | Conditions, then the least busy device | Labels and how many jobs run at once |
+| **When it is done** | Independent check, commit, receipt | Your check command, and whether it ends in a commit, a pull request or a release |
+| **What is allowed** | Only your own click on the page widens it | Full access, auto or ask, and a grant for each tool |
+| **What it knows** | Versioned Markdown with sources | Your memories, profile and instructions |
+| **What it can do** | One gate in front of Alex's own and added tools | Your skills, MCP servers, plugins and hooks |
+
+How far do you have to go?
+
+1. **Settings.** Tiers, labels, checks, permissions, profile, schedules. No files.
+2. **Packages.** Skills, MCP servers, plugins, hooks. No Go.
+3. **Code.** Another executor or another IM. These are Go today: an executor implements one interface, and an IM does not have one yet. [What it would take](docs/extend.md#3-code).
 
 ## Quickstart
 
-You need Go 1.27.4, Node.js 24 or later, npm, Git, Make and Bash, on macOS or Linux. Try it first with a temporary home and a simulated executor, which calls no model:
+You need macOS or Linux with Go 1.27.4, Node.js 24 or later, npm, Git, Make and Bash, and Claude Code or Codex installed and signed in.
 
 ```sh
 git clone https://github.com/open-alex/alex.git && cd alex
-npm --prefix web ci
-make build
-export ALEX_HOME="$(mktemp -d)"
-./bin/alex hub init
-./bin/alex hub serve --addr 127.0.0.1:19740 --local-harnesses fake
-```
-
-Open <http://127.0.0.1:19740>. The app starts in Chinese, English is under 设置 → 语言 / Language.
-
-For real use, open another terminal without `ALEX_HOME`. The data goes to `~/.alex`, and Claude Code, Codex and Antigravity are picked up if they are installed and signed in:
-
-```sh
+npm --prefix web ci && make build
 ./bin/alex hub init
 ./bin/alex hub serve
 ```
 
-Open <http://127.0.0.1:9740>. New chats start with full access. To tighten that first, change it under the permission settings. To add a device, choose **Pair device** on the Devices page, run the command it shows on that machine, then give the device its labels.
+Open <http://127.0.0.1:9740> and say something. The app starts in Chinese, English is under 设置 → 语言 / Language.
 
-## Where to go next
+> [!IMPORTANT]
+> New chats start with full access: an executor can do what your account can. To tighten that first, choose auto or ask under the permission settings.
+
+**Add a machine.** On the Devices page choose **Pair device**, run the command it shows on that machine and give it labels.
+
+<details>
+<summary><b>Only looking? Try it without calling a model</b></summary>
+
+A temporary home and a simulated executor that repeats what you say:
+
+```sh
+export ALEX_HOME="$(mktemp -d)" ALEX_HUB=http://127.0.0.1:19740
+./bin/alex hub init
+./bin/alex hub serve --addr 127.0.0.1:19740 --local-harnesses fake &
+sleep 5
+./bin/alex chat send --harness fake --wait "hello"
+```
+
+The chat is then on <http://127.0.0.1:19740>. New chats on the page need a real executor.
+
+</details>
+
+## Where it stands
+
+Alex is young and moves fast. Before you rely on it:
+
+- It serves **one owner**. It is not a team product.
+- You build it from source. There are no packages yet.
+- Claude Code and Codex get all of Alex's tools. Antigravity runs jobs, without them.
+- Routing by meaning needs a small model, local or from Claude or Codex. Until you connect one, Alex goes by what you point at and the chat you last spoke in.
+- Your own check commands run on macOS only.
+- Some of the deeper documentation is in Chinese.
+
+## Read on
 
 | You want to | Read |
 | --- | --- |
+| See how it decides, hands over and checks | [How it works](docs/how-it-works.md) |
+| Add skills, tools, plugins and rules | [Extend Alex](docs/extend.md) |
 | Learn what each page does | [Guide](docs/guide.md) |
 | Use a domain, add devices | [Deploy](docs/deploy.md) (Chinese) |
 | Back up, move to another computer | [Backup](docs/backup.md) (Chinese) |
-| Update to a new version | [Release](docs/release.md) (Chinese) |
 | Open it to a network | [Security](SECURITY.md) |
 | Know why it is built this way | [Design](docs/design/philosophy-and-concepts.md) (Chinese) |
 | Contribute | [Contributing](CONTRIBUTING.md) |
