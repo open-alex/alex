@@ -287,6 +287,7 @@ type Node struct {
 	ActiveSlots     int
 	SlotCap         int
 	Load            float64       `json:",omitempty"` // of its processors, 1 is all of them; only where a device is chosen
+	LastGiven       time.Time     `json:"-"`          // when it was last given a session; only where a device is chosen
 	AutoSlotCap     int           `json:",omitempty"`
 	SlotSource      string        `json:",omitempty"`
 	Resources       NodeResources `json:",omitzero"`

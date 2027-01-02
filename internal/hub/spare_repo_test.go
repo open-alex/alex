@@ -3,6 +3,7 @@ package hub
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"strings"
 	"sync"
 	"testing"
@@ -201,6 +202,12 @@ func TestExecutorGetsTheRepositoryWhereItIs(t *testing.T) {
 	cmd := d.far.dispatched(1)
 	out, refused := calls(t, d.h, cmd, goToRepositoryTool, map[string]any{"name": "todo"})
 	dir, _ := out["dir"].(string)
+	if note, _ := out["note"].(string); !strings.Contains(note, "从 main 的 ") || !strings.Contains(note, "提交送回 mac 的同名分支") || !strings.Contains(note, "要上线时，才先提交") {
+		t.Errorf("the executor is not told how its work gets home and live: %s", note)
+	}
+	if here := devicesFor(t.Context(), d.h, d.far.id)[string(d.far.id)]; !strings.Contains(here, "「todo」的代码在这台也备好了") {
+		t.Errorf("the list sends it away for what it can have here: %s", here)
+	}
 	if refused != "" || !strings.HasPrefix(dir, "/spare/") {
 		t.Fatalf("%v %s", out, refused)
 	}
@@ -234,6 +241,41 @@ func TestBusyProcessorsCount(t *testing.T) {
 	a, b := domain.Node{ActiveSlots: 1, SlotCap: 9, Load: 3.7}, domain.Node{ActiveSlots: 2, SlotCap: 5, Load: 0.1}
 	if compareNodeLoad(a, b) <= 0 {
 		t.Error("a device whose processors are taken is preferred for its free turns")
+	}
+}
+
+// Devices that are equally free take turns. It used to be the first by name every time.
+func TestEquallyFreeDevicesTakeTurns(t *testing.T) {
+	h := newTestHub(t)
+	ctx := t.Context()
+	ready := []domain.NodeHarness{{Harness: domain.HarnessFake, Status: "ready"}}
+	for _, id := range []domain.NodeID{"a", "b", "c"} {
+		if err := h.store.UpsertNode(ctx, domain.Node{ID: id, Name: string(id), Harnesses: ready, CreatedAt: h.now()}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	got := ""
+	for i := range 6 {
+		nodes, err := h.nodes.byLoad(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		n, err := SelectNodeForTask(nodes, nil, SelectionRequest{Among: anyOf([]domain.NodeID{"a", "b", "c"}), Harness: domain.HarnessFake})
+		if err != nil {
+			t.Fatal(err)
+		}
+		got += n.Name
+		at := time.Date(2027, 1, 2, 12, i, 0, 0, time.UTC)
+		if _, err := h.store.CreateSession(ctx, domain.Session{ID: domain.SessionID(fmt.Sprint("ses_", i)), ThreadID: "thr_x", NodeID: n.ID, Harness: domain.HarnessFake, Status: domain.SessionCompleted, CreatedAt: at, UpdatedAt: at}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if got != "abcabc" {
+		t.Errorf("the work went to %s", got)
+	}
+	busy, idle := domain.Node{SlotCap: 4, ActiveSlots: 1}, domain.Node{SlotCap: 4, LastGiven: h.now()}
+	if compareNodeLoad(idle, busy) >= 0 {
+		t.Error("a busy device goes before an idle one because it has waited longer")
 	}
 }
 

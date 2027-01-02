@@ -97,13 +97,14 @@ func chooseDefaultHarness(harnesses []domain.NodeHarness) domain.HarnessKind {
 // Prefer the smaller fraction in use. A one-slot device with one active
 // turn must not win over a device with two active turns and room for more.
 // A negative load means keep the conversation on its current executor.
+// Of devices that are equally free, the one that has waited longest for work is next.
 func compareNodeLoad(a, b domain.Node) int {
 	if a.ActiveSlots >= 0 && b.ActiveSlots >= 0 {
 		if order := cmp.Compare(pressure(a), pressure(b)); order != 0 {
 			return order
 		}
 	}
-	return cmp.Compare(a.ActiveSlots, b.ActiveSlots)
+	return cmp.Or(cmp.Compare(a.ActiveSlots, b.ActiveSlots), a.LastGiven.Compare(b.LastGiven))
 }
 
 // pressure is how much of a device is in use: of its turns or of its processors,
