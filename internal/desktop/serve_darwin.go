@@ -90,28 +90,35 @@ func Serve(in io.Reader, out io.Writer) error {
 }
 
 // Ask has the system ask whoever sits in front of this Mac to let this program see the
-// screen and work the mouse and keyboard. Only he can say yes.
-func Ask() error {
+// screen and work the mouse and keyboard, or for only one of the two. Only he can say yes.
+func Ask(only string) error {
 	if err := load(); err != nil {
 		return err
 	}
-	if !mac.mayCapture() {
+	if only != "hands" && !mac.mayCapture() {
 		mac.askCapture()
 	}
-	if !mac.mayPost() {
-		pooled(func() {
-			mac.trustedAsk(uintptr(dict(named("ApplicationServices", "kAXTrustedCheckOptionPrompt"), uintptr(number(true)))))
-		})
-		mac.askPost()
+	if only != "screen" {
+		askHands()
 	}
 	return nil
+}
+
+func askHands() {
+	if mac.mayPost() {
+		return
+	}
+	pooled(func() {
+		mac.trustedAsk(uintptr(dict(named("ApplicationServices", "kAXTrustedCheckOptionPrompt"), uintptr(number(true)))))
+	})
+	mac.askPost()
 }
 
 // Here is how this Mac stands.
 func Here() Standing {
 	s := Standing{State: State()}
 	if s.State != Unsupported {
-		s.Types, s.Displays = mac.mayPost(), displaysHere()
+		s.Sees, s.Types, s.Displays = mac.mayCapture(), mac.mayPost(), displaysHere()
 	}
 	return s
 }

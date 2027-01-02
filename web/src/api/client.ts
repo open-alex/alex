@@ -729,7 +729,10 @@ export interface BrowserBrought { sites: string[]; failed: string[]; history: nu
 export type DesktopWay = "open" | "off" | "asks" | "dark" | "closed" | "none" | "unfit" | "old";
 export interface DesktopStanding { way: DesktopWay; /** 鼠标和键盘能不能用 */ types?: boolean; /** 要在系统设置里允许的那个程序 */ program?: string; /** macOS 的版本 */ system?: string }
 /** closed 是设备限定了目录，none 是它那里没有，old 是它那一版还不会。takeover 是接着一条对话的终端，旧设备也会。 */
-export type Ways = Partial<Record<"terminal" | "takeover" | "browser", "open" | "closed" | "none" | "old">> & { desktop?: DesktopWay };
+export type Ways = Partial<Record<"terminal" | "takeover" | "browser", "open" | "closed" | "none" | "old">> & { desktop?: DesktopWay; /** 那台设备的系统有没有要它允许的 */ consents?: "open" | "none" | "old" };
+/** 一项系统授权。program 是要在系统设置里允许的那个程序。 */
+export interface Consent { name: "files" | "screen" | "hands" | "control"; state: "given" | "missing" | "unknown"; program: string }
+export interface Consents { consents: Consent[] | null; /** macOS 的版本 */ system?: string }
 export interface TerminalSize { cols: number; rows: number }
 export interface TerminalTicket { id: string; node: string; ticket: string }
 /** 设备上开着的一个终端。 */
@@ -2285,6 +2288,9 @@ export const api = {
   /** 打开或者关掉；ask 是让那边的系统弹出来问。什么都不给就只看看现在怎样。 */
   setDesktop: (device: string, body: { open?: boolean; ask?: boolean } = {}) =>
     reqJSON<DesktopStanding>(`/api/v1/nodes/${encodeURIComponent(device)}/desktop/setup`, { method: "POST", headers: webHeaders, body: JSON.stringify(body) }),
+  /** 那台设备的系统允许了 Alex 什么。ask 会在那台设备的屏幕上打开系统设置；不给就只看看。 */
+  consents: (device: string, ask?: Consent["name"]) =>
+    reqJSON<Consents>(`/api/v1/nodes/${encodeURIComponent(device)}/consents`, { method: "POST", headers: webHeaders, body: JSON.stringify({ ask }) }),
   browserSources: (device: string) => reqJSON<BrowserSource[] | null>(`/api/v1/devices/${encodeURIComponent(device)}/browser/sources`, { headers: webHeaders }).then((it) => it ?? []),
   browserSites: (device: string, source: string) =>
     reqJSON<BrowserSite[] | null>(`/api/v1/devices/${encodeURIComponent(device)}/browser/sites?source=${encodeURIComponent(source)}`, { headers: webHeaders }).then((it) => it ?? []),

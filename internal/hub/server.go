@@ -1884,6 +1884,7 @@ func routes(h *Hub) *http.ServeMux {
 	browserRoutes(h, mux)
 	relayRoutes(h, mux)
 	desktopRoutes(h, mux)
+	consentRoutes(h, mux)
 	browserImportRoutes(h, mux)
 	triggerRoutes(h, mux)
 	publishingRoutes(h, mux)

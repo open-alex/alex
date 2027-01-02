@@ -9,6 +9,7 @@ import { Flex, Grow, Stack, Text } from "@/components/kit/layout";
 import { Notice } from "@/components/kit/page";
 import { Code, Fold, Mark, Row, Rows, Tag } from "@/components/kit/parts";
 import { AllowUpdate } from "./NodeRestart";
+import { ConsentList } from "./SystemConsents";
 import { buildHint, buildLabel, runnerName } from "./NodeVersion";
 import {
   BOOTSTRAP_PLATFORMS,
@@ -157,13 +158,14 @@ export function PairNodeDialog({ open, onOpenChange, pairing, nodes }: { open: b
       </Stack>
     );
     if (progress === "connected") {
-      const found = pairing.matchedNode?.Harnesses ?? [];
+      const found = pairing.matchedNode?.Harnesses ?? [], joined = pairing.matchedNode;
       return (
         <Stack className="gap-3" role="status">
           <Tag tone="good" value={1}>{t`${pending.name} 已连接上线`}</Tag>
           {found.length
             ? <Rows label={t`认出来的执行器`}>{found.map((h) => <Row key={h.Harness} title={runnerName(h.Harness)} value={t`${h.Capabilities?.catalog?.models?.length ?? 0} 个模型`} />)}</Rows>
             : <Text tone="soft">{t`还没有认出执行器。在那台设备上装好 Codex、Claude Code 或 Antigravity，再到设备页点「刷新目录」。`}</Text>}
+          {joined?.Ways?.consents === "open" && <Stack className="gap-1.5 pt-2"><Text strong>{t`系统授权`}</Text><ConsentList of={joined} /></Stack>}
         </Stack>
       );
     }

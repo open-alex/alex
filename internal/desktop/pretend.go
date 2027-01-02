@@ -2,9 +2,12 @@ package desktop
 
 import (
 	"embed"
+	"errors"
 	"fmt"
 	"io"
 	"os"
+	"slices"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -38,6 +41,23 @@ func PretendState(path string) string {
 		return string(raw)
 	}
 	return Ready
+}
+
+// PretendAllowed is whether a test has given one of the consents of a Mac. It writes those
+// that are given next to what was done, and without that all are.
+func PretendAllowed(path, what string) bool {
+	raw, err := os.ReadFile(path + ".allowed") // #nosec G304 -- a test says which
+	return err != nil || slices.Contains(strings.Fields(string(raw)), what)
+}
+
+// PretendAsk notes what the system would have asked for.
+func PretendAsk(path, what string) error {
+	f, err := os.OpenFile(path, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600) // #nosec G304 -- a test says which
+	if err != nil {
+		return err
+	}
+	_, err = fmt.Fprintf(f, "ask %s\n", what)
+	return errors.Join(err, f.Close())
 }
 
 type pretender struct {
