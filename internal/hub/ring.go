@@ -125,6 +125,12 @@ func callOffDue(ctx context.Context, h *Hub, mid domain.MissionID, c store.Missi
 	return c, err
 }
 
+// onlyAWait says the same for whoever has not read how the mission stands.
+func onlyAWait(ctx context.Context, h *Hub, mid domain.MissionID, revs []domain.MissionRevision) bool {
+	c, err := h.store.Control(ctx, mid)
+	return err == nil && onlyPutOff(ctx, h, c, mid, revs[len(revs)-1].Goal)
+}
+
 // onlyPutOff tells whether a mission is there for nothing but what the owner put
 // off in a conversation.
 func onlyPutOff(ctx context.Context, h *Hub, c store.MissionControl, mid domain.MissionID, goal string) bool {

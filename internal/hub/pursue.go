@@ -149,7 +149,7 @@ type aim struct {
 // goes on as it is, with the room that this sentence gives it.
 func beginPursuit(ctx context.Context, h *Hub, a aim) bool {
 	m, revs, err := h.store.GetMission(ctx, a.Mission)
-	if err != nil || m.Status != domain.MissionActive || len(revs) == 0 || a.Tier == domain.PermPlan {
+	if err != nil || m.Status != domain.MissionActive || len(revs) == 0 || a.Tier == domain.PermPlan || onlyAWait(ctx, h, m.ID, revs) {
 		return false
 	}
 	h.pursuits.Lock()
@@ -290,6 +290,10 @@ func (r *pursuit) advance(ctx context.Context, h *Hub) {
 	m, revs, err := h.store.GetMission(ctx, r.Mission)
 	if err != nil || len(revs) == 0 || m.Status == domain.MissionCompleted || m.Status == domain.MissionArchived {
 		return // it was closed, and its record says how far it had got
+	}
+	if r.active() && onlyAWait(ctx, h, m.ID, revs) { // begun when the page still offered that
+		pausePursuit(ctx, h, r.Mission, say.T("这只是之前登记的等待，不是目标。"))
+		return
 	}
 	th, err := h.store.GetThread(ctx, r.Thread)
 	if err != nil {
