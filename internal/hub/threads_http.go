@@ -14,7 +14,6 @@ import (
 
 	"github.com/open-alex/alex/internal/domain"
 	"github.com/open-alex/alex/internal/feishu"
-	"github.com/open-alex/alex/internal/protocol"
 	"github.com/open-alex/alex/internal/say"
 	"github.com/open-alex/alex/internal/store"
 )
@@ -328,15 +327,12 @@ func threadHandlers(h *Hub, mux *http.ServeMux) {
 			if latestSess != nil {
 				shown := *latestSess
 				shown.PermissionMode = asLeft(r.Context(), h, shown)
-				his := shown.ID
 				if own, err := goesOnIn(r.Context(), h, SendRequest{by: speaker{Name: theOwner}}, shown); err == nil {
-					his = own.ID
 					shown.CLIResumeCmd = own.CLIResumeCmd // whoever takes the conversation over goes on where the owner was
 				}
 				payload["session"] = shown
 				if onHisPage(h, r) {
-					payload["terminal"] = map[string]any{"access": h.nodes.way(shown.NodeID, protocol.WayTerminal), "open": h.nodes.terminals.of(shown.NodeID, his)}
-					payload["browser"] = h.nodes.way(shown.NodeID, protocol.WayBrowser)
+					payload["ways"] = h.nodes.waysOf(shown.NodeID)
 				}
 				runs := h.windowTools(r.Context(), *latestSess, window)
 				if r.URL.Query().Get("steps") == "brief" {

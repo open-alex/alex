@@ -12,6 +12,7 @@ import { Button as Base } from "@/components/ui/button";
 import { Issue } from "@/components/MissionActions";
 import { openHere, type TerminalView } from "@/lib/openHere";
 import { toast } from "@/components/shell/Toast";
+import { whyNot } from "@/components/terminal/terminals";
 
 /** 复制好了说一声。浏览器不让复制就照实说，命令就写在旁边，能自己选中。 */
 export const copyCommand = (command: string) =>
@@ -32,7 +33,7 @@ export function TakeOver({ thread, open, onClose }: { thread: { id: string }; op
   const [pathname, navigate] = useLocation();
   const nodes = useQuery({ queryKey: ["nodes"], queryFn: api.nodes, enabled: open });
   const detail = useQuery({ queryKey: ["thread", thread.id, ""], queryFn: ({ signal }) => api.threadDetail(thread.id, "", signal), enabled: open, refetchInterval: open && 3000 });
-  const sess = detail.data?.session, command = sess?.CLIResumeCmd ?? "", access = detail.data?.terminal?.access;
+  const sess = detail.data?.session, command = sess?.CLIResumeCmd ?? "", ways = detail.data?.ways;
   const node = nodes.data?.find((n) => n.ID === sess?.NodeID)?.Name ?? sess?.NodeID ?? "";
   const busy = detail.data?.handover?.state === "going" || ["starting", "queued", "running", "waiting_approval"].includes(detail.data?.thread.Status ?? "");
   const tells = command.includes(" node resume "), waiting = detail.data?.followups?.filter((w) => w.status !== "apart").length ?? 0;
@@ -52,10 +53,7 @@ export function TakeOver({ thread, open, onClose }: { thread: { id: string }; op
     there();
   };
   const no = act.isPending || !detail.data;
-  const closed = access === "away" ? t`「${node}」现在不在线，连上后才能在网页里打开。`
-    : access === "old" ? t`「${node}」上的 Alex 版本太旧，更新后才能在网页里打开。`
-      : access === "closed" ? t`「${node}」限定了工作目录，没有开放网页终端。`
-        : !access ? t`只有本人能在网页里打开终端。` : "";
+  const closed = detail.data && !ways ? t`只有本人能在网页里打开终端。` : whyNot(ways, "takeover");
   const problem = act.error ?? detail.error;
   return (
     <Dialog
@@ -68,7 +66,7 @@ export function TakeOver({ thread, open, onClose }: { thread: { id: string }; op
         <Way icon={<SquareTerminal />} name={t`在这里接管`} disabled={no || !!closed || !tells} onClick={() => act.mutate(() => here("term"))}
           sub={closed || (!tells ? t`这个执行器的对话还不能在网页终端里接着做。` : busy ? t`停下这一轮，在网页里打开原来的会话。没做完的不会自动接着做，退出后交还给 Alex。` : t`在网页里打开原来的会话，Alex 先不往里写。退出后交还给 Alex。`)} />
         <Way icon={<Monitor />} name={t`只开命令行`} disabled={no || !!closed} onClick={() => act.mutate(() => here("shell"))}
-          sub={closed || t`在同一个目录里跑命令，对话照常进行。别和 Alex 同时改一个文件。`} />
+          sub={closed || t`在对话旁边开一个终端，目录是同一个，对话照常进行。别和 Alex 同时改一个文件。`} />
         {!busy && tells
           ? <Way icon={<Copy />} name={t`复制命令`} disabled={no} onClick={() => act.mutate(() => copyCommand(command))} sub={<>{t`在「${node}」的终端里运行。运行之前，这里照常能用。`}<code className="mt-1.5 block font-mono text-xs break-all select-all">{command}</code></>} />
           : <Way icon={<Copy />} name={t`转到自己的终端`} disabled={no} onClick={() => act.mutate(move)} sub={busy ? t`停下这一轮，停好后给出命令。要回来说，点「交还给 Alex」。` : t`Alex 不再往里写，直到你点「交还给 Alex」。`} />}

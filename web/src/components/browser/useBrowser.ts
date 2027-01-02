@@ -23,8 +23,8 @@ export interface Seen {
 export interface Place { url: string; title?: string; folder?: string; marked?: boolean }
 export interface Picture { bitmap: ImageBitmap; w: number; h: number }
 
-/** 连着一条对话的浏览器。画面交给 draw，画完设备才发下一张。断了自己接回。 */
-export function useBrowser(thread: string, draw: (it: Picture) => void) {
+/** 连着一条对话的浏览器，或者设备自己的，at 见 api.openBrowser。画面交给 draw，画完设备才发下一张。断了自己接回。 */
+export function useBrowser(at: string, draw: (it: Picture) => void) {
   const [seen, setSeen] = useState<Seen>();
   const [link, setLink] = useState<Link>({ at: "opening" });
   const line = useRef<Line>(undefined), copied = useRef<(text: string) => void>(undefined), found = useRef<(it: Place[]) => void>(undefined);
@@ -50,7 +50,7 @@ export function useBrowser(thread: string, draw: (it: Picture) => void) {
     let gone = false;
     const it = line.current = connect({
       way: "browser",
-      ticket: async () => (await api.openBrowser(thread)).ticket,
+      ticket: async () => (await api.openBrowser(at)).ticket,
       open: (send) => size.current && send(JSON.stringify(size.current)),
       link: setLink,
       hear: async (data, live) => {
@@ -76,7 +76,7 @@ export function useBrowser(thread: string, draw: (it: Picture) => void) {
       it.close();
       line.current = undefined;
     };
-  }, [thread]);
+  }, [at]);
 
   return { seen, link, say, copy, find, again: useCallback(() => line.current?.again(), []) };
 }

@@ -810,6 +810,11 @@ msgstr "{0}/{1} with evidence"
 msgid "{0}/{1} 能用带资源文件的技能"
 msgstr "{0}/{1} can use skills that come with files"
 
+#. placeholder {0}: formatRelativeTime(it.started_at)
+#: src/components/nodes/Connect.tsx
+msgid "{0}开的"
+msgstr "Opened {0}"
+
 #. placeholder {0}: formatRelativeTime(page.scanned)
 #: src/components/nodes/DeviceSessions.tsx
 msgid "{0}扫描"
@@ -1157,6 +1162,14 @@ msgstr "{name} has not registered this directory, so nothing can be checked ther
 msgid "{name} 留在菜单里"
 msgstr "Keep {name} in the menu"
 
+#: src/pages/DeviceBrowserPage.tsx
+msgid "{name} 的浏览器"
+msgstr "Browser of {name}"
+
+#: src/pages/TerminalPage.tsx
+msgid "{name} 的终端"
+msgstr "Terminals of {name}"
+
 #. placeholder {0}: files.length
 #: src/components/home/Ran.tsx
 msgid "{name} 等 {0} 个文件"
@@ -1423,6 +1436,11 @@ msgstr "What you asked in “{title}”"
 msgid "「{0}」"
 msgstr "“{0}”"
 
+#. placeholder {0}: names[now]
+#: src/components/terminal/Deck.tsx
+msgid "「{0}」，更多操作"
+msgstr "“{0}”, more actions"
+
 #. placeholder {0}: one.name
 #: src/components/shell/filed.ts
 msgid "「{0}」{text}"
@@ -1438,6 +1456,11 @@ msgstr "“{0}” is no longer listed here"
 #: src/pages/projects/Place.tsx
 msgid "「{0}」在 {1} 上"
 msgstr "“{0}” is on {1}"
+
+#. placeholder {0}: it.title
+#: src/components/nodes/Connect.tsx
+msgid "「{0}」在这里继续"
+msgstr "“{0}” goes on here"
 
 #. placeholder {0}: done.display_name || name
 #: src/pages/settings/feishuSetup.tsx
@@ -1508,6 +1531,10 @@ msgstr "Conversations in “{0}”"
 msgid "「{0}」里的相关对话都会带上这一条。"
 msgstr "Related conversations in “{0}” will use it."
 
+#: src/pages/TerminalPage.tsx
+msgid "「{name}」上没有开着的终端"
+msgstr "No terminal is open on “{name}”"
+
 #: src/components/shell/Tree.tsx
 msgid "「{name}」的更多操作"
 msgstr "More for “{name}”"
@@ -1515,18 +1542,6 @@ msgstr "More for “{name}”"
 #: src/components/items/Tabs.tsx
 msgid "「{name}」要改的"
 msgstr "What to change in “{name}”"
-
-#: src/components/chat/TakeOver.tsx
-msgid "「{node}」上的 Alex 版本太旧，更新后才能在网页里打开。"
-msgstr "Alex on {node} is too old. Update it to open a terminal on this page."
-
-#: src/components/chat/TakeOver.tsx
-msgid "「{node}」现在不在线，连上后才能在网页里打开。"
-msgstr "{node} is offline. A terminal can open here once it is back."
-
-#: src/components/chat/TakeOver.tsx
-msgid "「{node}」限定了工作目录，没有开放网页终端。"
-msgstr "{node} is limited to certain directories and does not offer a web terminal."
 
 #: src/pages/projects/Place.tsx
 msgid "「{project}」不再关联这个仓库，在各台设备上的目录一起移除。"
@@ -1719,7 +1734,7 @@ msgstr "Before Alex commits for a project, what you said about that change, the 
 msgid "Alex 查到的"
 msgstr "Found out by Alex"
 
-#: src/components/browser/useBeside.tsx
+#: src/components/beside/useBeside.tsx
 msgid "Alex 正在用浏览器"
 msgstr "Alex is using the browser"
 
@@ -1739,7 +1754,7 @@ msgstr "Alex title generation"
 msgid "Alex 的名字和头像"
 msgstr "Alex's name and picture"
 
-#: src/components/browser/useBeside.tsx
+#: src/components/beside/useBeside.tsx
 msgid "Alex 等你在浏览器里操作"
 msgstr "Alex needs you in the browser"
 
@@ -1957,6 +1972,10 @@ msgstr "Last three months"
 msgid "三档有什么不同"
 msgstr "How the three levels differ"
 
+#: src/components/terminal/Screen.tsx
+msgid "上"
+msgstr "Up"
+
 #: src/components/kit/page.tsx
 msgid "上一件"
 msgstr "Previous"
@@ -2113,6 +2132,10 @@ msgstr "Release"
 #: src/components/home/Publishing.tsx
 msgid "上线检查中"
 msgstr "Checking release"
+
+#: src/components/terminal/Screen.tsx
+msgid "下"
+msgstr "Down"
 
 #: src/shell/CommandPalette.tsx
 msgid "下一个等你处理的对话"
@@ -2948,6 +2971,11 @@ msgstr "Taken out of “{0}”"
 msgid "从「{0}」开出来的"
 msgstr "Opened from \"{0}\""
 
+#. placeholder {0}: it.title
+#: src/components/nodes/Connect.tsx
+msgid "从「{0}」开的"
+msgstr "Opened from “{0}”"
+
 #. placeholder {0}: of.from.title
 #: src/components/chat/Branch.tsx
 msgid "从「{0}」的这里分出来"
@@ -3750,6 +3778,7 @@ msgstr "Quick and cheap"
 #: src/components/models/ModelDefaults.tsx
 #: src/components/nodes/NodeCapacity.tsx
 #: src/components/nodes/NodeForms.tsx
+#: src/components/terminal/TerminalAsk.tsx
 #: src/components/TriggerDrawer.tsx
 #: src/pages/health/Use.tsx
 #: src/pages/knowledge/dialogs.tsx
@@ -4550,6 +4579,14 @@ msgstr "Closed {0} tabs"
 #: src/pages/settings/profile.tsx
 msgid "关于你"
 msgstr "About you"
+
+#: src/components/terminal/Deck.tsx
+msgid "关掉"
+msgstr "Close"
+
+#: src/components/terminal/Deck.tsx
+msgid "关掉「{name}」"
+msgstr "Close “{name}”"
 
 #: src/pages/knowledge/Sources.tsx
 msgid "关掉以后条目还在，只是不带进对话。"
@@ -5814,6 +5851,7 @@ msgid "单独指定的地方"
 msgstr "Places with their own choice"
 
 #: src/components/browser/BrowserPanel.tsx
+#: src/components/terminal/BesideTerminal.tsx
 msgid "占满"
 msgstr "Full width"
 
@@ -6044,7 +6082,7 @@ msgstr "Remove the quote"
 msgid "去掉这一条"
 msgstr "Leave this out"
 
-#: src/components/browser/useBeside.tsx
+#: src/components/beside/useBeside.tsx
 msgid "去操作"
 msgstr "Go there"
 
@@ -6582,6 +6620,10 @@ msgstr "In groups it can only use tools that are allowed as read only under MCP 
 msgid "只有本人能在网页里打开终端。"
 msgstr "Only the owner can open a terminal on this page."
 
+#: src/pages/TerminalPage.tsx
+msgid "只有本人能打开终端"
+msgstr "Only the owner can open a terminal"
+
 #: src/pages/settings/judge.tsx
 msgid "只有通过话题测试的本机模型才能自动归类。其他情况只给建议。"
 msgstr "Only a local model that passes the topic test can group automatically. Otherwise, you'll only get suggestions."
@@ -6883,6 +6925,10 @@ msgstr "Directories to choose from"
 msgid "台、项"
 msgstr "devices, runs"
 
+#: src/components/terminal/Screen.tsx
+msgid "右"
+msgstr "Right"
+
 #: src/components/shell/SplitItems.tsx
 msgid "右边开一条新对话"
 msgstr "New conversation to the right"
@@ -7081,6 +7127,7 @@ msgid "名片"
 msgstr "Contact card"
 
 #: src/components/nodes/NodeForms.tsx
+#: src/components/terminal/TerminalAsk.tsx
 #: src/components/TriggerDrawer.tsx
 msgid "名称"
 msgstr "Name"
@@ -7285,8 +7332,6 @@ msgstr "Successful commands {0}"
 msgid "命令未成功 {0} 次"
 msgstr "Unsuccessful commands {0}"
 
-#: src/components/chat/TalkTop.tsx
-#: src/components/chat/WebTerminal.tsx
 #: src/components/nodes/HubDialog.tsx
 #: src/pages/settings/tiers.tsx
 msgid "命令行"
@@ -7362,6 +7407,7 @@ msgid "和它有关的版本一起忘记，不能撤销。原对话保留。"
 msgstr "Related versions are forgotten too, and this cannot be undone. The original conversation stays."
 
 #: src/components/browser/BrowserPanel.tsx
+#: src/components/terminal/BesideTerminal.tsx
 msgid "和对话并排"
 msgstr "Next to the conversation"
 
@@ -7423,6 +7469,10 @@ msgstr "What to change"
 msgid "四"
 msgstr "Thu"
 
+#: src/components/nodes/BackTo.tsx
+msgid "回到"
+msgstr "Back to"
+
 #: src/pages/projects/Remove.tsx
 msgid "回到「没归项目」，正在跑的接着跑。建项目时自动带的「启动」事项没用过的话，一起删掉。"
 msgstr "They go back to “No project”, and whatever is running keeps running. The setup item made with the project is deleted if it was never used."
@@ -7441,8 +7491,8 @@ msgstr "Back to the latest"
 msgid "回到列表"
 msgstr "Back to the list"
 
-#: src/components/chat/WebTerminal.tsx
 #: src/components/items/Tabs.tsx
+#: src/pages/ChatPage.tsx
 #: src/review/main.tsx
 msgid "回到对话"
 msgstr "Back to the chat"
@@ -7541,6 +7591,10 @@ msgstr "Answer"
 #: src/pages/settings/bot.tsx
 msgid "回答的时候"
 msgstr "When it answers"
+
+#: src/components/terminal/Screen.tsx
+msgid "回车"
+msgstr "Enter"
 
 #: src/components/chat/Composer.tsx
 msgid "回车发送，Shift+回车换行"
@@ -7643,6 +7697,10 @@ msgstr "Search all"
 msgid "在别的工具里聊的，只能看"
 msgstr "Said in another tool. Read only"
 
+#: src/components/terminal/Deck.tsx
+msgid "在别的设备上新开"
+msgstr "New terminal on another device"
+
 #: src/components/chat/Composer.tsx
 msgid "在副本里改"
 msgstr "Work in a copy"
@@ -7667,9 +7725,9 @@ msgstr "In the original conversation"
 msgid "在发布里，状态不明"
 msgstr "In the release list, state unknown"
 
-#: src/components/chat/TakeOver.tsx
-msgid "在同一个目录里跑命令，对话照常进行。别和 Alex 同时改一个文件。"
-msgstr "Run commands in the same directory while the conversation goes on. Avoid editing a file that Alex is editing."
+#: src/components/chat/TalkTop.tsx
+msgid "在同一个目录里跑命令，对话照常进行"
+msgstr "Run commands in the same directory while the conversation goes on"
 
 #: src/pages/settings/groups.tsx
 #: src/pages/SettingsPage.tsx
@@ -7692,6 +7750,10 @@ msgstr "On which device"
 #: src/pages/projects/Place.tsx
 msgid "在哪里做"
 msgstr "Where to work"
+
+#: src/components/chat/TakeOver.tsx
+msgid "在对话旁边开一个终端，目录是同一个，对话照常进行。别和 Alex 同时改一个文件。"
+msgstr "Opens a terminal beside the conversation, in the same directory. The conversation goes on. Don't edit the same file as Alex at the same time."
 
 #: src/pages/ItemsPage.tsx
 msgid "在对话里交代一件事，做的过程和结果都会列在这里。也可以先写下目标。"
@@ -7835,6 +7897,10 @@ msgstr "Runs in the foreground of this terminal and disconnects when you close i
 msgid "在这台设备上能做到哪一步"
 msgstr "How far they can go on this device"
 
+#: src/components/terminal/BesideTerminal.tsx
+msgid "在这条对话干活的目录里开一个终端，对话照常进行"
+msgstr "Open a terminal in the directory this conversation works in. The conversation goes on."
+
 #: src/pages/ChatPage.tsx
 msgid "在这里打开"
 msgstr "Open here"
@@ -7842,6 +7908,10 @@ msgstr "Open here"
 #: src/components/chat/TakeOver.tsx
 msgid "在这里接管"
 msgstr "Take over here"
+
+#: src/components/nodes/Connect.tsx
+msgid "在这里直接操作这台设备"
+msgstr "Use this device from here"
 
 #: src/components/chat/TalkTop.tsx
 msgid "在这里说的都归这件"
@@ -8016,6 +8086,10 @@ msgstr "Copy and export include all matching rows"
 msgid "复制回复内容"
 msgstr "Copy reply"
 
+#: src/components/terminal/Deck.tsx
+msgid "复制好了"
+msgstr "Copied"
+
 #: src/components/topics/TopicMenu.tsx
 msgid "复制对话 ID"
 msgstr "Copy conversation ID"
@@ -8023,6 +8097,10 @@ msgstr "Copy conversation ID"
 #: src/components/models/CatalogDialog.tsx
 msgid "复制模型 ID"
 msgstr "Copy model ID"
+
+#: src/components/terminal/Deck.tsx
+msgid "复制画面里的字"
+msgstr "Copy the text on screen"
 
 #: src/components/chat/TableReader.tsx
 msgid "复制表格"
@@ -8716,6 +8794,10 @@ msgstr "Connecting tools"
 #: src/components/chat/TalkInfo.tsx
 msgid "工程标识"
 msgstr "Technical IDs"
+
+#: src/components/terminal/Screen.tsx
+msgid "左"
+msgstr "Left"
 
 #: src/components/shell/Frame.tsx
 #: src/shell/Shell.tsx
@@ -9956,6 +10038,10 @@ msgstr "Running “{0}”"
 msgid "开着"
 msgstr "Open"
 
+#: src/components/terminal/Deck.tsx
+msgid "开着的终端"
+msgstr "Open terminals"
+
 #: src/pages/health/model.ts
 msgid "异常"
 msgstr "Error"
@@ -10810,6 +10896,10 @@ msgstr "Open source conversation"
 msgid "打开新标签页"
 msgstr "Open a new tab"
 
+#: src/components/nodes/Connect.tsx
+msgid "打开浏览器"
+msgstr "Open browser"
+
 #: src/components/preview/FilePreview.tsx
 msgid "打开的文件"
 msgstr "Open files"
@@ -10825,6 +10915,11 @@ msgstr "Open Knowledge"
 #: src/pages/ChatPage.tsx
 msgid "打开终端"
 msgstr "Open terminal"
+
+#. placeholder {0}: names[i]
+#: src/components/nodes/Connect.tsx
+msgid "打开终端「{0}」"
+msgstr "Open terminal “{0}”"
 
 #: src/components/chat/chatUtils.ts
 msgid "打开网页"
@@ -10847,8 +10942,8 @@ msgid "打开这条对话"
 msgstr "Open this conversation"
 
 #: src/components/home/Failed.tsx
-msgid "打开那台设备的命令行"
-msgstr "Open a shell on that device"
+msgid "打开那台设备的终端"
+msgstr "Open a terminal on that device"
 
 #. placeholder {0}: p.Project
 #: src/pages/knowledge/Library.tsx
@@ -11334,7 +11429,7 @@ msgstr "Drag “{0}” to reorder, or use the up and down keys"
 msgid "拖动排顺序，关掉的收进「更多」。在左栏里直接拖也行。手机底栏放前 {BAR} 个。"
 msgstr "Drag to reorder. What you switch off goes under More. You can also drag in the sidebar itself. The bar on your phone holds the first {BAR}."
 
-#: src/components/browser/useBeside.tsx
+#: src/components/beside/Side.tsx
 #: src/components/shell/PaneStage.tsx
 msgid "拖动调整大小"
 msgstr "Drag to resize"
@@ -11351,7 +11446,7 @@ msgstr "Drafting instructions"
 msgid "拿不准"
 msgstr "Not sure"
 
-#: src/components/chat/WebTerminal.tsx
+#: src/components/terminal/Screen.tsx
 msgid "拿回来"
 msgstr "Take it back"
 
@@ -11738,6 +11833,10 @@ msgstr "Takeover command"
 #: src/components/browser/BrowserPanel.tsx
 msgid "接管浏览器"
 msgstr "Take over the browser"
+
+#: src/components/chat/TalkTop.tsx
+msgid "接管的终端"
+msgstr "Takeover terminal"
 
 #: src/pages/projects/Setup.tsx
 msgid "推分支开 PR"
@@ -12191,6 +12290,11 @@ msgstr "Close the browser"
 msgid "收起目标"
 msgstr "Collapse the goal"
 
+#: src/components/chat/TalkTop.tsx
+#: src/components/terminal/BesideTerminal.tsx
+msgid "收起终端"
+msgstr "Hide terminal"
+
 #: src/components/items/Tabs.tsx
 msgid "收起结果"
 msgstr "Hide result"
@@ -12320,6 +12424,8 @@ msgstr "Change name here"
 
 #: src/components/items/Dialogs.tsx
 #: src/components/items/One.tsx
+#: src/components/nodes/Connect.tsx
+#: src/components/terminal/Deck.tsx
 #: src/components/topics/TopicMenu.tsx
 msgid "改名"
 msgstr "Rename"
@@ -12782,6 +12888,11 @@ msgstr "New conversations and ones you select remember this setting. An automati
 msgid "新开或手动选中的对话会记住这一档，自动归到旧对话时只管这一句。自动接到旧对话时，沿用两者中更严格的一档"
 msgstr "New and manually selected conversations remember this permission. When routed automatically, only this message is affected and the stricter permission applies."
 
+#: src/components/nodes/Connect.tsx
+#: src/components/terminal/Deck.tsx
+msgid "新开终端"
+msgstr "New terminal"
+
 #: src/components/shell/TabStrip.tsx
 msgid "新标签"
 msgstr "New tab"
@@ -12846,6 +12957,10 @@ msgstr "Side conversation put away, find it under Archived"
 #: src/components/shell/PaneTools.tsx
 msgid "旁支还在做，先留在标签里"
 msgstr "The side conversation is still working, so its tab stays"
+
+#: src/components/terminal/BesideTerminal.tsx
+msgid "旁边的终端"
+msgstr "Terminal beside the conversation"
 
 #: src/components/chat/MarkdownMessage.tsx
 msgid "旅程图"
@@ -13858,7 +13973,7 @@ msgstr "Find a tab"
 msgid "查档案"
 msgstr "Search archive"
 
-#: src/components/browser/useBeside.tsx
+#: src/components/beside/useBeside.tsx
 msgid "查看"
 msgstr "View"
 
@@ -14334,7 +14449,7 @@ msgstr "Being done, checked or queued for release"
 msgid "正在做的不会停。话可以先写，连上再发。"
 msgstr "Work in progress does not stop. You can write now and send once connected."
 
-#: src/components/chat/WebTerminal.tsx
+#: src/components/terminal/Screen.tsx
 msgid "正在停下这一轮，停好就打开"
 msgstr "Stopping this turn, then opening"
 
@@ -14461,7 +14576,8 @@ msgstr "Resuming the subscription"
 msgid "正在打开浏览器"
 msgstr "Opening the browser"
 
-#: src/components/chat/WebTerminal.tsx
+#: src/components/terminal/Deck.tsx
+#: src/components/terminal/Screen.tsx
 msgid "正在打开终端"
 msgstr "Opening the terminal"
 
@@ -15525,6 +15641,10 @@ msgstr "No tab with this name"
 msgid "没有这个站点"
 msgstr "No such site"
 
+#: src/pages/TerminalPage.tsx
+msgid "没有这台设备"
+msgstr "There is no such device"
+
 #: src/pages/projects/Work.tsx
 msgid "没有这样的事项"
 msgstr "No such work items"
@@ -15801,6 +15921,7 @@ msgstr "The test passed, the bot is “{0}”"
 
 #: src/components/browser/BrowserPanel.tsx
 #: src/components/chat/TalkTop.tsx
+#: src/components/nodes/Connect.tsx
 msgid "浏览器"
 msgstr "Browser"
 
@@ -15808,7 +15929,7 @@ msgstr "Browser"
 msgid "浏览器不让复制，请选中命令自己复制"
 msgstr "The browser does not allow copying. Select the command and copy it yourself"
 
-#: src/components/browser/useBeside.tsx
+#: src/components/beside/useBeside.tsx
 msgid "浏览器交还给你了，接着做"
 msgstr "The browser is yours again. Go on"
 
@@ -16472,6 +16593,10 @@ msgstr "Use this directory"
 msgid "用这台设备上的 lark-cli"
 msgstr "Use lark-cli on this device"
 
+#: src/components/nodes/Connect.tsx
+msgid "用这台设备的网络上网，登录过的各条对话也用得上"
+msgstr "Browse from this device's network. Sign-ins are shared with conversations"
+
 #: src/components/models/TierSheet.tsx
 msgid "用途说明"
 msgstr "Purpose"
@@ -16569,6 +16694,10 @@ msgstr "Leave empty for no expiry."
 #: src/pages/knowledge/dialogs.tsx
 msgid "留空就是长期有效。过期以后不再带进对话。"
 msgstr "Leave empty for no expiry. Once expired it is no longer used."
+
+#: src/components/terminal/TerminalAsk.tsx
+msgid "留空就显示正在跑的程序，或者所在的目录。"
+msgstr "Leave it empty to show the running program or the directory."
 
 #: src/components/items/Dialogs.tsx
 msgid "留空就沿用现在的目标"
@@ -17188,6 +17317,10 @@ msgstr "Video"
 msgid "视频会议"
 msgstr "Video meeting"
 
+#: src/components/nodes/Connect.tsx
+msgid "离开以后，里面的程序接着跑"
+msgstr "Programs keep running after you leave"
+
 #: src/components/browser/BrowserPanel.tsx
 msgid "离开这个网页？没保存的会丢"
 msgstr "Leave this page? Unsaved changes will be lost"
@@ -17357,7 +17490,7 @@ msgid "程序没有在限定时间内传完，设备的网络太慢或没有回�
 msgstr "The program was not sent in time. The device’s network is too slow, or it did not respond."
 
 #. placeholder {0}: now.code
-#: src/components/chat/WebTerminal.tsx
+#: src/components/terminal/Screen.tsx
 msgid "程序退出了，返回 {0}"
 msgstr "The program exited with {0}"
 
@@ -17803,9 +17936,17 @@ msgstr "Class diagram"
 msgid "类型"
 msgstr "Type"
 
+#: src/components/terminal/Screen.tsx
+msgid "粘贴"
+msgstr "Paste"
+
 #: src/pages/settings/connections.tsx
 msgid "粘贴 JSON 或 TOML"
 msgstr "Paste JSON or TOML"
+
+#: src/components/terminal/Screen.tsx
+msgid "粘贴到终端"
+msgstr "Paste into the terminal"
 
 #: src/lib/attachments.ts
 msgid "粘贴的长文字"
@@ -17902,15 +18043,22 @@ msgid "细调哪个主题"
 msgstr "Theme to fine-tune"
 
 #: src/components/chat/TalkTop.tsx
-#: src/components/chat/WebTerminal.tsx
+#: src/components/nodes/Connect.tsx
+#: src/components/terminal/terminals.ts
+#: src/pages/TerminalPage.tsx
 msgid "终端"
 msgstr "Terminal"
 
-#: src/components/chat/WebTerminal.tsx
+#. placeholder {0}: terminal.n
+#: src/components/chat/TalkTop.tsx
+msgid "终端 {0}"
+msgstr "Terminal {0}"
+
+#: src/components/terminal/Screen.tsx
 msgid "终端已断开，不知道里面做到了哪一步"
 msgstr "The terminal was cut off. How far it got is unknown"
 
-#: src/components/chat/WebTerminal.tsx
+#: src/components/terminal/Screen.tsx
 msgid "终端按键"
 msgstr "Terminal keys"
 
@@ -17926,6 +18074,10 @@ msgstr "Terminal takeover…"
 #: src/components/chat/TalkInfo.tsx
 msgid "终端接管命令"
 msgstr "Command to take over in a terminal"
+
+#: src/components/terminal/Screen.tsx
+msgid "终端画面"
+msgstr "Terminal screen"
 
 #: src/pages/ChatPage.tsx
 msgid "终端里的程序退出了，对话交还给 Alex 了"
@@ -17944,13 +18096,27 @@ msgstr "What is said in the terminal does not appear here. Leave the program or 
 msgid "经验"
 msgstr "Lesson"
 
-#: src/pages/ChatPage.tsx
-msgid "结束命令行"
-msgstr "End command line"
+#: src/components/terminal/TerminalAsk.tsx
+msgid "结束"
+msgstr "End"
+
+#. placeholder {0}: calledOf(it)
+#: src/components/terminal/TerminalAsk.tsx
+msgid "结束「{0}」？"
+msgstr "End “{0}”?"
+
+#: src/components/terminal/Deck.tsx
+msgid "结束「{name}」"
+msgstr "End “{name}”"
 
 #: src/pages/settings/notice.tsx
 msgid "结束时只提醒仍需处理的事。免打扰不会批准操作，也不会替你做选择。"
 msgstr "Only unresolved items are reported when quiet hours end. Alex will not approve actions or make choices for you."
+
+#: src/components/nodes/Connect.tsx
+#: src/components/terminal/Deck.tsx
+msgid "结束终端"
+msgstr "End terminal"
 
 #: src/components/items/Tabs.tsx
 #: src/pages/health/Use.tsx
@@ -17996,6 +18162,10 @@ msgstr "You have 45 seconds to act on the web first. Routine alerts within 10 mi
 #: src/pages/settings/system.tsx
 msgid "给登记过的其他人用。令牌只留在打开着的这一页，刷新就没了"
 msgstr "For other registered people. The token stays only in this open page and is gone after a refresh"
+
+#: src/components/terminal/TerminalAsk.tsx
+msgid "给终端起个名字"
+msgstr "Name this terminal"
 
 #: src/components/topics/TopicMenu.tsx
 msgid "给这件事改名"
@@ -18665,6 +18835,10 @@ msgstr "Instructions"
 msgid "要看一下"
 msgstr "Needs a look"
 
+#: src/components/terminal/Screen.tsx
+msgid "要粘贴的"
+msgstr "Text to paste"
+
 #: src/components/items/Here.tsx
 #: src/components/items/One.tsx
 msgid "要补的话"
@@ -18771,9 +18945,11 @@ msgstr "Make default tier"
 #: src/components/items/One.tsx
 #: src/components/items/Tabs.tsx
 #: src/components/nodes/RepositoryImport.tsx
+#: src/pages/DeviceBrowserPage.tsx
 #: src/pages/health/Use.tsx
 #: src/pages/NewDirectory.tsx
 #: src/pages/settings/skills.tsx
+#: src/pages/TerminalPage.tsx
 msgid "设备"
 msgstr "Device"
 
@@ -18863,6 +19039,10 @@ msgstr "Busy, skipped"
 #: src/pages/settings/extensions.tsx
 msgid "设备插件 · 文本处理"
 msgstr "Device plugin · text processing"
+
+#: src/components/terminal/Screen.tsx
+msgid "设备断开了，连上以后自动接回。关机的话，里面的程序也就停了"
+msgstr "The device is disconnected. This resumes when it is back. If it was shut down, its programs have stopped"
 
 #: src/pages/settings/market.tsx
 msgid "设备无法写入插件目录"
@@ -20476,8 +20656,13 @@ msgid "这个浏览器"
 msgstr "This browser"
 
 #: src/components/browser/BrowserPanel.tsx
+#: src/components/terminal/Deck.tsx
 msgid "这个浏览器不让写剪贴板"
 msgstr "This browser does not allow writing to the clipboard"
+
+#: src/components/terminal/Screen.tsx
+msgid "这个浏览器不让网页读剪贴板，请长按下面的框粘贴。"
+msgstr "This browser does not let pages read the clipboard. Press and hold the box below to paste."
 
 #: src/components/browser/ImportSignIns.tsx
 msgid "这个浏览器里没有登录过的站点。"
@@ -20487,9 +20672,13 @@ msgstr "This browser is not signed in to any site."
 msgid "这个目录在设备给对话限定的范围之外。在这里做事，对话的权限要选「完全放开」。"
 msgstr "This directory is outside what the device allows conversations. To work here, a conversation needs full access."
 
-#: src/components/chat/WebTerminal.tsx
+#: src/components/terminal/Screen.tsx
 msgid "这个终端已在别处打开"
 msgstr "This terminal is open elsewhere"
+
+#: src/components/terminal/Screen.tsx
+msgid "这个终端已经结束了"
+msgstr "This terminal has ended"
 
 #: src/components/browser/BrowserPanel.tsx
 msgid "这个网页崩溃了"
@@ -20612,6 +20801,10 @@ msgstr "Is this right?"
 msgid "这台设备"
 msgstr "This device"
 
+#: src/components/terminal/terminals.ts
+msgid "这台设备上没有找到 Chrome 这类浏览器"
+msgstr "No Chrome-like browser was found on this device"
+
 #: src/components/browser/ImportSignIns.tsx
 msgid "这台设备上没有用过 Chrome 这类浏览器，Safari 的导不了。"
 msgstr "Chrome or a browser like it was never used on this device. Safari cannot be imported."
@@ -20631,6 +20824,10 @@ msgstr "Alex on this device is too old to understand a restart order. Upgrade it
 #: src/components/nodes/NodeRestart.tsx
 msgid "这台设备上的 Alex 是在终端里前台跑的，关掉终端就断开，重启设备也不会自己起来。在那台设备上另开一个终端运行："
 msgstr "Alex runs in the foreground of a terminal on this device. Closing it disconnects, and it will not come back after a restart. Open another terminal on that device and run:"
+
+#: src/components/terminal/terminals.ts
+msgid "这台设备上的 Alex 版本太旧，升级以后就能用"
+msgstr "Alex on this device is too old. Update it to use this"
 
 #: src/pages/NewDirectory.tsx
 msgid "这台设备上的 Alex 版本太旧，还不会建目录。先到设备页更新它，或者换一台。"
@@ -20659,6 +20856,10 @@ msgstr "This device is offline"
 #: src/pages/NewDirectory.tsx
 msgid "这台设备不在线，换一台，或者先选「先不定」。"
 msgstr "This device is offline. Pick another one, or choose “Decide later”."
+
+#: src/components/terminal/terminals.ts
+msgid "这台设备不在线，连上以后就能用"
+msgstr "This device is offline. It works once the device is back"
 
 #: src/components/nodes/NodeUpgrade.tsx
 msgid "这台设备与总台共用程序，请随总台一起更新。"
@@ -20723,6 +20924,10 @@ msgstr "This device still has tasks, queued work or approvals. Restart it once i
 #: src/pages/settings/personal.tsx
 msgid "这台设备还没有只读来源。请在设备程序目录的 feishu-sources.json 登记 LarkAgentX 只读插件，凭据只保存在设备上。"
 msgstr "This device has no read-only source yet. Register the read-only LarkAgentX plugin in feishu-sources.json in the folder of the device program. Credentials stay on the device."
+
+#: src/components/terminal/terminals.ts
+msgid "这台设备限定了工作目录，没有开放"
+msgstr "This device is limited to certain directories, so this is not available"
 
 #: src/components/models/modelUtils.ts
 msgid "这台设备限定了目录，Claude 在这里只能读，不能改文件、不能运行命令。"
@@ -20806,6 +21011,11 @@ msgstr "This conversation goes on in a terminal"
 #: src/components/chat/Composer.tsx
 msgid "这条对话完全放开"
 msgstr "Allow everything in this conversation"
+
+#. placeholder {0}: terminal.n
+#: src/components/chat/TalkTop.tsx
+msgid "这条对话开着 {0} 个终端"
+msgstr "{0} terminals are open for this conversation"
 
 #: src/components/topics/TopicMenu.tsx
 msgid "这条对话归到哪件事"
@@ -21013,6 +21223,7 @@ msgstr "Cannot connect to Feishu: {0}"
 msgid "连同这些站点保存的密码"
 msgstr "Passwords saved for these sites too"
 
+#: src/components/nodes/Connect.tsx
 #: src/pages/health/model.ts
 #: src/pages/SettingsPage.tsx
 msgid "连接"
@@ -21043,7 +21254,7 @@ msgstr "Connect and check tools"
 msgid "连接异常"
 msgstr "Connection problem"
 
-#: src/components/chat/WebTerminal.tsx
+#: src/components/terminal/Screen.tsx
 msgid "连接断了，正在接回。终端里的程序还在跑"
 msgstr "Connection lost, reconnecting. The program in the terminal keeps running"
 
@@ -21157,6 +21368,10 @@ msgstr "Go back to this"
 msgid "送达率仅计最终成功与失败"
 msgstr "Rate includes only final successes and failures"
 
+#: src/components/terminal/Screen.tsx
+msgid "送进终端"
+msgstr "Send to terminal"
+
 #: src/components/MissionActions.tsx
 msgid "适合需要多轮推进和验收的目标。保存不执行任务，修订历史将保留。"
 msgstr "For goals that need several rounds and acceptance. Saving doesn’t run anything, and revision history is kept."
@@ -21202,6 +21417,10 @@ msgstr "Choose a message and record why you made the decision."
 #: src/pages/settings/personal.tsx
 msgid "选一台设备"
 msgstr "Choose a device"
+
+#: src/components/terminal/Deck.tsx
+msgid "选中了就只复制选中的"
+msgstr "Only the selection, if there is one"
 
 #. placeholder {0}: clean.length
 #: src/components/nodes/RepositoryChange.tsx
@@ -21488,10 +21707,19 @@ msgstr "Collecting device"
 msgid "里。主机器人默认不在群里说话，有人 @ 过它，那个群就会列在这里，由你打开。"
 msgstr ". The main bot does not talk in groups by default. Once somebody mentions it, the group is listed here for you to turn on."
 
+#. placeholder {0}: it.running
+#: src/components/terminal/TerminalAsk.tsx
+msgid "里面的 {0} 还在跑，会一起停下。"
+msgstr "{0} is still running in it and will be stopped."
+
 #. placeholder {0}: project.name
 #: src/components/MergeProject.tsx
 msgid "里面的东西都放进你选的项目，「{0}」这个归类就没有了。"
 msgstr "Everything in it goes into the project you choose, and “{0}” is gone."
+
+#: src/components/terminal/TerminalAsk.tsx
+msgid "里面的程序会停下，画面也不再保留。"
+msgstr "Its programs will stop and its screen will not be kept."
 
 #. placeholder {0}: s.Inside!.length
 #: src/components/nodes/RepositoryChange.tsx
@@ -21595,7 +21823,6 @@ msgstr "Reset"
 
 #: src/components/browser/BrowserPanel.tsx
 #: src/components/browser/ImportSignIns.tsx
-#: src/components/chat/WebTerminal.tsx
 #: src/components/home/AnswerRow.tsx
 #: src/components/home/Matters.tsx
 #: src/components/home/ReportRow.tsx
@@ -21604,6 +21831,7 @@ msgstr "Reset"
 #: src/components/kit/button.tsx
 #: src/components/MissionReply.tsx
 #: src/components/shell/Tree.tsx
+#: src/components/terminal/Screen.tsx
 #: src/components/Unread.tsx
 #: src/pages/ChatPage.tsx
 #: src/pages/health/Board.tsx

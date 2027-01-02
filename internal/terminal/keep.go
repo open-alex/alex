@@ -36,6 +36,8 @@ type keeper struct {
 	end        int64
 	sent, seen int64 // how far the page was given it, and has drawn it
 
+	front, told string // the program in front, and what the device program knows of that
+
 	now     pty.Winsize
 	conn    net.Conn
 	viewer  string
@@ -75,6 +77,7 @@ func Keep(ctx context.Context, s Spec) error {
 		_ = tty.Close()
 	}()
 	go k.accept(listen)
+	go k.watchFront(cmd.Process.Pid)
 	go k.typeIn()
 	read := make(chan struct{})
 	go func() { defer close(read); k.read() }()
@@ -174,7 +177,7 @@ func (k *keeper) accept(listen net.Listener) {
 		if k.conn != nil {
 			_ = k.conn.Close()
 		}
-		k.conn, k.viewer = conn, ""
+		k.conn, k.viewer, k.told = conn, "", ""
 		k.moved.Broadcast()
 		k.mu.Unlock()
 		go k.hear(conn)
@@ -211,7 +214,9 @@ func (k *keeper) hear(conn net.Conn) {
 		case Attach:
 			k.attach(n)
 		case Detach:
-			k.viewer = ""
+			if n.Viewer == "" || n.Viewer == k.viewer { // another may have come before this one went
+				k.viewer = ""
+			}
 		case Input:
 			if k.waiting+len(body) <= maxTyped {
 				k.typed, k.waiting = append(k.typed, body), k.waiting+len(body)
@@ -268,7 +273,7 @@ func (k *keeper) send(conn net.Conn) {
 		k.mu.Lock()
 		more := func() bool { return k.viewer != "" && k.sent < k.end && k.sent-k.seen < protocol.TerminalWindow }
 		over := func() bool { return k.ended != nil && (k.viewer == "" || k.sent == k.end) }
-		for k.conn == conn && (k.viewer == "" || k.greeted) && !more() && !over() {
+		for k.conn == conn && (k.viewer == "" || k.greeted) && k.front == k.told && !more() && !over() {
 			k.moved.Wait()
 		}
 		if k.conn != conn {
@@ -282,6 +287,11 @@ func (k *keeper) send(conn net.Conn) {
 			hello := Note{Viewer: k.viewer, N: k.end - k.sent}
 			k.mu.Unlock()
 			err = Tell(conn, Started, hello)
+		case k.front != k.told:
+			k.told = k.front
+			now := Note{Name: k.front}
+			k.mu.Unlock()
+			err = Tell(conn, Front, now)
 		case more():
 			if k.end-k.sent < 1<<10 && k.ended == nil { // a program writes one thing in many pieces
 				k.mu.Unlock()

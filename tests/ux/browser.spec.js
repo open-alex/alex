@@ -96,7 +96,7 @@ async function begun(page, request, prompt = "去店里看看") {
   const sent = await request.post("/api/v1/chat/send", { data: { prompt, tier: "workhorse" } });
   expect(sent.ok(), await sent.text()).toBeTruthy();
   const { thread_id } = await sent.json();
-  const { browser } = await (await request.get("/api/v1/threads/" + thread_id)).json();
+  const { ways: { browser } } = await (await request.get("/api/v1/threads/" + thread_id)).json();
   base.skip(process.platform === "linux" && browser === "none", "这台 Linux 上没有 Chrome");
   await page.goto("/c/" + thread_id);
   return thread_id;
@@ -280,6 +280,24 @@ test("从自己的 Chrome 里挑一个站点导入，开着的网页马上是登
   await address.press("Enter");
   await expect(address).toHaveValue(/\/mine$/);
   await expect(panel(page).getByRole("option")).toHaveCount(0);
+});
+
+test("不经过对话，从设备页打开浏览器：标签是设备自己的，离开再回来还在", async ({ page, request, shop, agent }) => {
+  const [device] = (await (await request.get("/api/v1/nodes")).json()).nodes;
+  base.skip(process.platform === "linux" && device.Ways.browser === "none", "这台 Linux 上没有 Chrome");
+  await page.goto("/nodes/" + device.ID);
+  const open = page.getByRole("region", { name: "连接" }).getByRole("button", { name: "打开浏览器" });
+  await open.click();
+  await expect(panel(page)).toHaveAttribute("data-browser", "live", { timeout: 20_000 });
+  await expect(panel(page).getByRole("button", { name: "收起浏览器" })).toHaveCount(0);
+  await panel(page).getByRole("combobox", { name: "网址" }).fill(shop.url);
+  await page.keyboard.press("Enter");
+  await expect(tab(page, "请登录")).toBeVisible();
+  await capture(page, "device-browser");
+  await page.getByRole("link", { name: "回到 " + device.Name }).click();
+  await open.click();
+  await expect(tab(page, "请登录")).toBeVisible();
+  expect(shop.seen).toEqual([]);
 });
 
 test("没有能导入的浏览器，就说没有", async ({ page, request, agent }) => {

@@ -16,8 +16,8 @@ const (
 	MethodLeaveSession = "hub.leave_session"
 )
 
-// EventTerminalEnded is in the journal of the device, so that the Hub hears of it
-// also if it was away when the program in the terminal ended.
+// EventTerminalEnded is in the journal of the device if the terminal had a conversation, so
+// that the Hub hears of it also if it was away when the program there ended.
 const EventTerminalEnded = "terminal.ended"
 
 const (
@@ -33,18 +33,24 @@ type LeaveSession struct {
 	SessionID domain.SessionID `json:"session_id"`
 }
 
+// TerminalInfo is a terminal on a device. One without Shell runs the program that goes on
+// with a conversation, which is then out of Alex's hands: see TakesOver.
 type TerminalInfo struct {
 	ID        string           `json:"id"`
-	SessionID domain.SessionID `json:"session_id"`
-	Shell     bool             `json:"shell,omitempty"` // only a command line, the conversation goes on without it
+	SessionID domain.SessionID `json:"session_id,omitempty"` // of the conversation it was opened from, if any
+	Shell     bool             `json:"shell,omitempty"`      // a command line
+	Name      string           `json:"name,omitempty"`       // what the owner calls it
+	Dir       string           `json:"dir,omitempty"`        // where it began
+	Running   string           `json:"running,omitempty"`    // the program in front, if it is not the shell itself. Never what that was given
 	StartedAt time.Time        `json:"started_at"`
 }
 
+func (t TerminalInfo) TakesOver() bool { return !t.Shell && t.SessionID != "" }
+
 type TerminalOpen struct {
 	TerminalInfo
-	Dir  string `json:"dir,omitempty"` // for a shell, if the record of the session names none
-	Cols int    `json:"cols"`
-	Rows int    `json:"rows"`
+	Cols int `json:"cols"`
+	Rows int `json:"rows"`
 }
 
 // TerminalFrame belongs to one page that shows a terminal, the Viewer. A device
@@ -54,16 +60,18 @@ type TerminalFrame struct {
 	Viewer string `json:"viewer,omitempty"`
 
 	// to the device
-	Attach bool  `json:"attach,omitempty"`
-	Detach bool  `json:"detach,omitempty"`
-	End    bool  `json:"end,omitempty"`
-	Cols   int   `json:"cols,omitempty"`
-	Rows   int   `json:"rows,omitempty"`
-	Ack    int64 `json:"ack,omitempty"`
+	Attach bool    `json:"attach,omitempty"`
+	Detach bool    `json:"detach,omitempty"`
+	End    bool    `json:"end,omitempty"`
+	Name   *string `json:"name,omitempty"` // the owner calls it something else now
+	Cols   int     `json:"cols,omitempty"`
+	Rows   int     `json:"rows,omitempty"`
+	Ack    int64   `json:"ack,omitempty"`
 
 	// from it. Replay comes first: so many bytes were written before.
 	Replay *int64         `json:"replay,omitempty"`
 	Ended  *TerminalEnded `json:"ended,omitempty"`
+	Info   *TerminalInfo  `json:"info,omitempty"` // something about it has changed. This and Ended also come without a Viewer
 
 	Data []byte `json:"data,omitempty"` // in both directions
 }
