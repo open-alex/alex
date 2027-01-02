@@ -402,14 +402,14 @@ test("OpenLark 多委托先预演，再启用，接手一条不影响另一条",
   const source = {
     ID: "work", Binding: { Name: "工作", Provider: "openlark", Account: "me", Tenant: "org", HistoryDays: 0 },
     Days: 7, Enabled: true, Agent: true, Updated: Date.now(),
-    Rules: [{ ID: "first", Label: "周报", Instruction: "仅提取进度", Chat: "another", Sender: "other", Executor: "local", Harness: "codex", Once: true }],
+    Rules: [{ ID: "first", Label: "周报", Instruction: "仅提取进度", Chat: "another", Sender: "other", Executor: "local", Tier: "fast", Once: true }],
   };
-  let trial;
+  let trial, pinned;
   await page.route("**/api/v1/channels/feishu/personal", async route => {
     const q = route.request().postDataJSON();
     let result;
     switch (q.Action) {
-      case "list": result = { Sources: [source], Profiles: [{ ID: "profile", Name: "值班助理" }], Devices: [{ ID: "local", Name: "测试设备" }] }; break;
+      case "list": result = { Sources: [source], Profiles: [{ ID: "profile", Name: "值班助理" }], Devices: [{ ID: "local", Name: "测试设备" }], Writer: { Node: "local", Harness: "cc", Model: "haiku" } }; break;
       case "search": result = { Records: [seed] }; break;
       case "work":
         expect(q.RuleID).toBe("second");
@@ -419,9 +419,11 @@ test("OpenLark 多委托先预演，再启用，接手一条不影响另一条",
         expect(q.Scope).toBe("thread");
         expect(q.Rule.Profile).toBe("profile");
         expect(q.Rule.Hourly).toBe(2);
-        trial = { Pin: "bound", At: Date.now(), Matches: 2, Sample: 10, Rule: {
+        // Nothing has to be picked. What is picked is for this one only.
+        expect([q.Rule.Tier, q.Rule.Executor]).toEqual(pinned ? ["review", "local"] : ["fast", ""]);
+        trial = { Pin: "bound", At: Date.now(), Matches: 2, Sample: 10, Writer: { Node: "local", Harness: "cc", Model: "haiku" }, Rule: {
           ...q.Rule, Chat: seed.Chat, Sender: seed.Sender, Thread: seed.Thread,
-          ProfileName: "值班助理", Executor: q.Executor, Harness: q.Harness, Until: Date.now() + 86400000,
+          ProfileName: "值班助理", Until: Date.now() + 86400000,
         } };
         result = { Trial: trial }; break;
       case "rule":
@@ -443,7 +445,11 @@ test("OpenLark 多委托先预演，再启用，接手一条不影响另一条",
     await page.setViewportSize({ width, height: 900 });
     await page.goto("/settings?section=mine");
     await page.getByRole("button", { name: "打开 工作" }).click();
-    await pickFrom(page, "执行设备", "测试设备");
+    pinned = false;
+    await expect(page.getByRole("link", { name: "换谁来提炼和拟稿" })).toHaveAttribute("href", "/settings?section=tiers");
+    await expect(page.getByText(/现在是 测试设备 上的 Claude Code · haiku/)).toBeVisible();
+    await expect(page.getByRole("combobox", { name: "执行设备" })).toHaveCount(0);
+    await capture(page, "personal-by-" + width);
     await page.getByRole("button", { name: "查档案", exact: true }).click();
     await page.getByRole("button", { name: "跟进这个人在本会话的新消息" }).click();
     await page.getByLabel("事项名称").fill("变更窗口");
@@ -456,11 +462,17 @@ test("OpenLark 多委托先预演，再启用，接手一条不影响另一条",
     const enable = page.getByRole("button", { name: "确认委托拟稿" });
     await preview.click();
     await expect(page.getByText("最近 10 条里有 2 条符合范围。", { exact: false })).toBeVisible();
+    await page.getByRole("button", { name: /^单独指定谁来写/ }).click();
+    await pickFrom(page, "档位", "独立把关");
+    await pickFrom(page, "设备", "测试设备");
+    pinned = true;
     await page.getByLabel("拟稿要求").fill("检查变更风险和恢复条件");
     await expect(enable).toBeDisabled();
     await expect(page.getByText("条符合范围。", { exact: false })).toHaveCount(0);
     expect(activation).toEqual([]);
     await preview.click();
+    await expect(page.getByRole("dialog", { name: "新建场景委托" })).toContainText("值班助理 · 独立把关 · 只用 测试设备");
+    await capture(page, "personal-writer-" + width);
     await enable.click();
     const list = page.getByRole("region", { name: "场景委托" });
     await expect(list.getByRole("listitem")).toHaveCount(2);
@@ -532,12 +544,23 @@ test("LarkAgentX 核对后才归档，重复消息只保留一条，未授权不
       await expect(page.getByText(/^彩排群 · /)).toHaveCount(1, { timeout: 500 });
       await expect(page.getByText("fixture-me", { exact: true })).toHaveCount(0, { timeout: 500 });
     }).toPass({ timeout: 15000 });
+    // Who it is, and that an app spoke for him, stand beside the name as in Feishu.
+    await expect(async () => {
+      await find("zhouyi");
+      await expect(page.getByText("zhouyi.x", { exact: true })).toHaveCount(1, { timeout: 500 });
+      await expect(page.getByText("发自 日报助手", { exact: true })).toHaveCount(1, { timeout: 500 });
+    }).toPass({ timeout: 15000 });
+    const archive = page.getByRole("dialog"); // the settings behind it have a part of that name
+    await expect(archive.getByText("群聊", { exact: true })).toHaveCount(1);
+    await expect(archive.getByText("机器人", { exact: true })).toHaveCount(0);
     await capture(page, "lark-names");
     await page.getByRole("button", { name: "编号", exact: true }).click();
     await expect(page.getByText("oc_room", { exact: true })).toBeVisible();
     await find("oc_room");
     await expect(page.getByText("fixture-me", { exact: true })).toHaveCount(1);
     await expect(page.getByText("值班助手", { exact: true })).toHaveCount(1);
+    await expect(page.getByText("机器人", { exact: true })).toHaveCount(1);
+    await expect(page.getByText("benren", { exact: true })).toHaveCount(1);
     await expect(page.getByText("我", { exact: true })).toHaveCount(1);
     await expect(page.getByText(/^未知发送人（尾号/)).toHaveCount(1);
 

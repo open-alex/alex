@@ -31,7 +31,7 @@ func unnamed(r larkarchive.Record) []larkarchive.Name {
 	if r.Kind != "message" || r.Deleted {
 		return nil
 	}
-	return []larkarchive.Name{{Kind: larkarchive.NameChat, ID: r.Chat}, {Kind: larkarchive.NamePerson, ID: r.Sender}}
+	return []larkarchive.Name{{Kind: larkarchive.NameChat, ID: r.Chat}, {Kind: larkarchive.NamePerson, ID: r.Sender}, {Kind: larkarchive.NameApp, ID: r.App}}
 }
 
 func wantNames(ctx context.Context, tx *sql.Tx, a cipher.AEAD, source string, names []larkarchive.Name) error {
@@ -54,7 +54,8 @@ func wantNames(ctx context.Context, tx *sql.Tx, a cipher.AEAD, source string, na
 	return nil
 }
 
-// SeedPersonalNames asks for the names in what was archived before names were kept.
+// SeedPersonalNames asks for the names in what was archived before names were
+// kept, and again about those of whom it was not said whether they are a bot.
 func (v *Vault) SeedPersonalNames(ctx context.Context, s PersonalSource) error {
 	a, e := v.personalCipher(s.ID)
 	if e != nil {
@@ -65,6 +66,10 @@ func (v *Vault) SeedPersonalNames(ctx context.Context, s PersonalSource) error {
 		return e
 	}
 	defer func() { _ = rows.Close() }()
+	known, e := v.nameBook(ctx, s)
+	if e != nil {
+		return e
+	}
 	names := []larkarchive.Name{{Kind: larkarchive.NamePerson, ID: s.Binding.Account}}
 	seen := map[larkarchive.Name]bool{}
 	for rows.Next() {
@@ -95,6 +100,13 @@ func (v *Vault) SeedPersonalNames(ctx context.Context, s PersonalSource) error {
 	if e = wantNames(ctx, tx, a, s.ID, names); e != nil {
 		return e
 	}
+	for _, n := range known {
+		if n.Kind == larkarchive.NamePerson && n.Is == "" {
+			if _, e = tx.ExecContext(ctx, "UPDATE personal_names SET due=0 WHERE source=? AND object=?", s.ID, nameKey(s.ID, n)); e != nil {
+				return e
+			}
+		}
+	}
 	return tx.Commit()
 }
 
@@ -103,7 +115,8 @@ func (v *Vault) PersonalNamesDue(ctx context.Context, s PersonalSource, limit in
 }
 
 // SavePersonalNames keeps the answer to what was asked. Groups are renamed, so
-// it is asked again after a week, and what had no name after a day.
+// it is asked again after a week, and what had no name after a day. A plugin of
+// before cannot say who is a bot, and may be updated any time.
 func (v *Vault) SavePersonalNames(ctx context.Context, s PersonalSource, asked, got []larkarchive.Name, now time.Time) error {
 	a, e := v.personalCipher(s.ID)
 	if e != nil {
@@ -127,7 +140,11 @@ func (v *Vault) SavePersonalNames(ctx context.Context, s PersonalSource, asked, 
 			if e != nil {
 				return e
 			}
-			if _, e = tx.ExecContext(ctx, "UPDATE personal_names SET data=?,due=? WHERE source=? AND object=?", d, now.AddDate(0, 0, 7).UnixMilli(), s.ID, key); e != nil {
+			again := now.AddDate(0, 0, 7)
+			if found.Kind == larkarchive.NamePerson && found.Is == "" {
+				again = now.Add(10 * time.Minute)
+			}
+			if _, e = tx.ExecContext(ctx, "UPDATE personal_names SET data=?,due=? WHERE source=? AND object=?", d, again.UnixMilli(), s.ID, key); e != nil {
 				return e
 			}
 			continue
@@ -202,7 +219,9 @@ func (v *Vault) CalledPersonal(ctx context.Context, s PersonalSource) (map[strin
 func (b nameBook) onto(r *PersonalRecord) {
 	chat := b[[2]string{larkarchive.NameChat, r.Chat}]
 	r.ChatName, r.ChatOpen, r.Direct = chat.Name, chat.Open, chat.Direct
-	r.SenderName = b[[2]string{larkarchive.NamePerson, r.Sender}].Name
+	who := b[[2]string{larkarchive.NamePerson, r.Sender}]
+	r.SenderName, r.SenderIs, r.SenderMail = who.Name, who.Is, who.Mail
+	r.AppName = b[[2]string{larkarchive.NameApp, r.App}].Name
 }
 
 func (b nameBook) read(r *PersonalRecord) {
@@ -216,7 +235,7 @@ func (b nameBook) mention(query string) bool {
 		return false
 	}
 	for _, n := range b {
-		if strings.Contains(strings.ToLower(n.Name+" "+n.Open), query) {
+		if strings.Contains(strings.ToLower(n.Name+" "+n.Open+" "+n.Mail), query) {
 			return true
 		}
 	}

@@ -90,7 +90,7 @@ func TestASnapshotIsTheSameWithWhatTheTurnBeforeSaw(t *testing.T) {
 		"a link":                {first: "ln -s mine.txt l; " + commit, then: "ln -sf new l"},
 		"ignored, but tracked":  {first: "echo '*.log' > .gitignore; echo x > a.log; echo y > b.log; git add -f a.log; " + commit, then: "echo z >> a.log; echo z >> b.log"},
 		"ignored since":         {first: "echo x > a.log; " + aged, then: "echo '*.log' > .gitignore"},
-		"a repository in it":    {first: "git init -q in; echo x > in/x; git -C in add -A; git -C in commit -qm x", then: "echo y > in/x; git -C in commit -qam y"},
+		"a repository in it":    {first: "git init -q in; git -C in config user.name t; git -C in config user.email t@t; echo x > in/x; git -C in add -A; git -C in commit -qm x", then: "echo y > in/x; git -C in commit -qam y"},
 		"what it saw is broken": {then: "echo two >> mine.txt; head -c 200 .git/alex-seen > x; mv x .git/alex-seen"},
 
 		// The owner has staged these as Git makes them, and his index is right about that.

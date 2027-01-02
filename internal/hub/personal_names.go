@@ -50,9 +50,12 @@ func askNames(ctx context.Context, h *Hub, s store.PersonalSource) error {
 	}
 	q := larkarchive.Request{Name: s.Binding.Name, Pin: s.Binding.Pin, Part: larkarchive.Names}
 	for _, n := range due {
-		if n.Kind == larkarchive.NameChat {
+		switch n.Kind {
+		case larkarchive.NameChat:
 			q.Chats = append(q.Chats, n.ID)
-		} else {
+		case larkarchive.NameApp:
+			q.Apps = append(q.Apps, n.ID)
+		default:
 			q.People = append(q.People, n.ID)
 		}
 	}

@@ -39,7 +39,7 @@ func hisChrome(t *testing.T) (data string) {
 		t.Fatal(err)
 	}
 	shuts := &keeper{chrome: c, making: 1, talks: map[string]*talk{}}
-	if err = shuts.putLogins([]Login{{"http://127.0.0.1/form", "him", "P1"}, {"https://else.example/", "him", "P2"}}); err != nil {
+	if _, err = shuts.putLogins([]Login{{"http://127.0.0.1/form", "him", "P1"}, {"https://else.example/", "him", "P2"}}); err != nil {
 		t.Fatal(err)
 	}
 	time.Sleep(time.Second) // it writes them a little later
@@ -55,7 +55,7 @@ INSERT INTO urls(url, title, visit_count, last_visit_time) VALUES('https://news.
 		t.Fatal(err)
 	}
 	for name, text := range map[string]string{
-		"Local State":       `{"profile":{"info_cache":{"Default":{"name":"工作"},"Gone":{"name":"x"}}}}`,
+		"Local State":       `{"profile":{"last_used":"Profile 3","last_active_profiles":["Profile 3"],"info_cache":{"Default":{"name":"工作"},"Gone":{"name":"x"}}}}`,
 		"Default/Bookmarks": `{"roots":{"bookmark_bar":{"type":"folder","name":"bar","children":[{"type":"folder","name":"看","children":[{"type":"url","name":"周刊","url":"https://weekly.example/"}]},{"type":"url","name":"js","url":"javascript:1"}]}}}`,
 	} {
 		if err = os.WriteFile(filepath.Join(b.data, name), []byte(text), 0o600); err != nil {
@@ -65,9 +65,24 @@ INSERT INTO urls(url, title, visit_count, last_visit_time) VALUES('https://news.
 	return b.data
 }
 
+// stillIn is 1 if the browser kept the sign-in that lasts until it is closed. On some
+// systems it drops such ones as it quits, and then there is nothing to bring along.
+func stillIn(t *testing.T, data string) (n int) {
+	t.Helper()
+	db, err := sql.Open("sqlite", filepath.Join(data, "Default", "Cookies"))
+	if err == nil {
+		err = db.QueryRow("SELECT count(*) FROM cookies WHERE name = 'sess'").Scan(&n)
+		_ = db.Close()
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	return n
+}
+
 // He brings along the sites that he chose, shut on the way, and no other.
 func TestWhatHeChoseIsTaken(t *testing.T) {
-	hisChrome(t)
+	brief := stillIn(t, hisChrome(t))
 	ctx := t.Context()
 	if got, _ := json.Marshal(Sources()); string(got) != `[{"id":"chrome/Default","browser":"Google Chrome","profile":"工作"}]` {
 		t.Fatalf("sources %s", got)
@@ -83,14 +98,14 @@ func TestWhatHeChoseIsTaken(t *testing.T) {
 	if _, err = Sites(ctx, "chrome/../../x"); err == nil {
 		t.Fatal("took a profile that is not listed")
 	}
-	got, err := Take(ctx, Want{Source: "chrome/Default", Sites: []string{"127.0.0.1", "shop.co.uk"}, Passwords: true, History: true, Marks: true})
-	if err != nil || len(got.Cookies) != 3 || len(got.History) != 1 || len(got.Marks) != 1 {
+	got, err := Take(ctx, Want{Source: "chrome/Default", Sites: []string{"127.0.0.1", "else.example", "shop.co.uk"}, Passwords: true, History: true, Marks: true})
+	if err != nil || len(got.Cookies) != 2+brief || len(got.History) != 1 || len(got.Marks) != 1 || strings.Join(got.None, " ") != "else.example" || len(got.Unread) > 0 {
 		t.Fatalf("%d cookies, %+v, %v", len(got.Cookies), got, err)
 	}
 	// Reading passwords back works only where the browser keeps them in the classic way.
 	// Where it does not, there are no passwords and a reason, never a wrong claim.
 	classic := got.Without == ""
-	if classic && (len(got.Logins) != 1 || got.Logins[0].Password != "P1") {
+	if classic && (len(got.Logins) != 2 || !slices.ContainsFunc(got.Logins, func(l Login) bool { return l.Password == "P1" })) {
 		t.Fatalf("logins %+v", got.Logins)
 	}
 	if !classic && len(got.Logins) > 0 {
@@ -126,7 +141,8 @@ func TestWhatHeChoseIsTaken(t *testing.T) {
 	}
 	a, w := d.executor("a"), d.watch("a")
 	a.do("browser_navigate", map[string]any{"url": url + "/who"})
-	has(t, a.do("browser_snapshot", nil), "sess=S1", "kept=K1")
+	signedIn := []string{"kept=K1", "sess=S1"}
+	has(t, a.do("browser_snapshot", nil), signedIn[:1+brief]...)
 	a.do("browser_navigate", map[string]any{"url": strings.Replace(url, "127.0.0.1", "localhost", 1) + "/who"})
 	has(t, a.do("browser_snapshot", nil), "!other=O1")
 
@@ -178,5 +194,28 @@ func TestABrowserThatIsKeptFromAlex(t *testing.T) {
 	_ = os.Chmod(filepath.Join(data, "Default", "Cookies"), 0)
 	if _, err := Sites(t.Context(), "chrome/Default"); err != errBlocked {
 		t.Fatal(err)
+	}
+}
+
+// He is not asked at the device to allow what will not come out anyway.
+func TestPasswordsThatCannotBeReadAreNotAskedFor(t *testing.T) {
+	brief := stillIn(t, hisChrome(t))
+	got, err := Take(t.Context(), Want{Source: "chrome/Default", Sites: []string{"127.0.0.1"}, Passwords: true})
+	if err != nil || len(got.Cookies) != 1+brief || (got.Without == "") != (len(got.Logins) == 1) || got.Without == errNotAllowed.Error() {
+		t.Fatalf("%d cookies, %d passwords, %q, %v", len(got.Cookies), len(got.Logins), got.Without, err)
+	}
+}
+
+// Some cookies are for one host alone, and a browser takes them in no other way.
+func TestCookiesOfOneHostAreTaken(t *testing.T) {
+	d := newDevice(t)
+	in := Taken{Cookies: []map[string]any{
+		{"name": "__Host-who", "value": "a", "domain": "app.shop.test", "path": "/", "secure": true, "sourceScheme": "Secure", "sourcePort": 443.0},
+		{"name": "__Secure-all", "value": "b", "domain": ".shop.test", "path": "/", "secure": true, "sourceScheme": "Secure", "sourcePort": 443.0},
+		{"name": "plain", "value": "c", "domain": "old.test", "path": "/x", "sourceScheme": "NonSecure", "sourcePort": 80.0},
+	}, Logins: []Login{{"http://127.0.0.1/form", "him", "P1"}, {"http://", "bad", "P2"}}}
+	got, err := d.keeper().Import(t.Context(), in)
+	if err != nil || strings.Join(got.Sites, " ") != "old.test shop.test" || len(got.Failed) > 0 || got.Logins != 1 || got.Without == "" {
+		t.Fatalf("%+v %v", got, err)
 	}
 }

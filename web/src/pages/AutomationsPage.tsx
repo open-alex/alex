@@ -12,13 +12,12 @@ import { Chips, Switch } from "@/components/kit/form";
 import { Flex, Stack, Text } from "@/components/kit/layout";
 import { Column, Notice, Page, Sec, useView } from "@/components/kit/page";
 import { Empty, Mark, Row, Rows, type Tone } from "@/components/kit/parts";
-import { useUnavailableTiers } from "@/components/models/availability";
+import { useTierOptions } from "@/components/models/tierOptions";
 import { formatDayTime, formatRunTime } from "@/components/models/modelUtils";
 import { toast } from "@/components/shell/Toast";
 import { TriggerDrawer, type TriggerEdit } from "@/components/TriggerDrawer";
 import { isUnread, Reading, Unread } from "@/components/Unread";
 import { WaitContext } from "@/components/WaitContext";
-import { language } from "@/i18n";
 import { useWorkStatus } from "@/lib/workStatus";
 
 // 早先能建“事件”类型，但从来没有东西会触发它，只留下手动运行和删除。
@@ -75,14 +74,6 @@ const useTriggers = () => useQuery({
   queryKey: ["triggers"], queryFn: api.triggers, refetchInterval: 60_000,
   select: useCallback((all: TriggerInfo[]) => all.filter((tr) => tr.kind !== "condition"), []),
 });
-
-function useTierOptions() {
-  const tiers = useQuery({ queryKey: ["tiers"], queryFn: api.tiers }).data?.tiers ?? [], gone = useUnavailableTiers(tiers);
-  const note = (id: string) => language === "en" ? id : undefined;
-  return tiers.length
-    ? tiers.map((tier) => ({ value: tier.id, label: tier.is_default ? t`${tier.name} · 默认` : tier.name, note: note(tier.id), disabled: gone.has(tier.id) }))
-    : [["fast", t`便宜快速`], ["workhorse", t`日常主力`], ["review", t`独立把关`], ["frontier", t`最强推理`]].map(([value, label]) => ({ value, label, note: note(value) }));
-}
 
 function Tasks({ of: q, paused, onEdit }: { of: ReturnType<typeof useTriggers>; paused: boolean; onEdit: (edit: TriggerEdit) => void }) {
   const qc = useQueryClient();

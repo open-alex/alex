@@ -39,9 +39,9 @@ type keptTerminal struct {
 // of the owner as opening all directories of the device from his page.
 func (d *Daemon) terminalAccess() string {
 	if d.mayOpen() {
-		return protocol.TerminalsOpen
+		return protocol.WayOpen
 	}
-	return protocol.TerminalsClosed
+	return protocol.WayClosed
 }
 
 func (d *Daemon) liveTerminals() (list []protocol.TerminalInfo) {

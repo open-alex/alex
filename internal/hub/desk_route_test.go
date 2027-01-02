@@ -93,7 +93,7 @@ func TestDeskShortcutEarlierAndTimeout(t *testing.T) {
 	defer close(d.hang)
 	began := time.Now()
 	got = r.says("再问一件事", map[string]any{"external_msg_id": "web_timeout"})
-	if elapsed := time.Since(began); got.ThreadID != readDesk(t.Context(), r.h).Thread || got.Asking != nil || elapsed > placePatience+time.Second {
+	if elapsed := time.Since(began); got.ThreadID != readDesk(t.Context(), r.h).Thread || got.Asking != nil || elapsed > placePatience+slowTest {
 		t.Fatalf("timeout: %s %+v", elapsed, got)
 	}
 	log, err := r.h.store.RouteFor(t.Context(), "web_timeout")

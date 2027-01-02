@@ -422,10 +422,10 @@ test("两份 profile 共用说话方式，停用再启用，删除前说清影�
       await route.fulfill({ response: res });
     });
     await button(page, "保存").click();
-    await expect(page.locator("[inert]").getByLabel("说话方式和规矩")).toHaveCount(1);
+    await expect(page.locator("main [inert]").getByLabel("说话方式和规矩")).toHaveCount(1);
     await expect(page.getByText("第 3 版")).toBeVisible();
     expect(await page.getByText("刚刚在别处改过").count()).toBe(0);
-    await expect(page.locator("[inert]")).toHaveCount(0);
+    await expect(page.locator("main [inert]")).toHaveCount(0); // what is folded in the left bar is inert as well
     await page.unroute("**/api/v1/profiles/*");
     await none(page);
     await capture(page, "shared");

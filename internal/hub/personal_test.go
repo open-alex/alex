@@ -91,7 +91,7 @@ func TestPersonalSourceThroughNode(t *testing.T) {
 	}
 	q.ID, q.Action = s.ID, "allow"
 	action(q)
-	q.Action, q.Harness, q.Executor = "preview-rule", domain.HarnessCC, d.id
+	q.Action = "preview-rule"
 	q.Key, q.Scope, q.Hours = domain.ComputeHash(s.ID, "message", "prior"), "chat", 24
 	q.Rule = store.PersonalRule{Instruction: "答复草稿", Hourly: 5}
 	trial := action(q).Trial

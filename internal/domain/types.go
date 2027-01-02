@@ -276,11 +276,12 @@ type Node struct {
 	Commit          string
 	AuthTokenHash   string `json:"-"` // credential verifier; never serialized to API/CLI output
 	Status          NodeStatus
-	Refused         *Refusal     `json:",omitempty"` // not stored
-	Upgrade         *NodeUpgrade `json:",omitempty"` // likewise
-	InHub           bool         `json:",omitempty"` // runs inside the Hub's process; this and the next two while it is connected
-	Restarts        bool         `json:",omitempty"` // its program can be restarted from the page
-	Service         string       `json:",omitempty"` // what keeps its program running, see protocol.ServiceNone
+	Refused         *Refusal          `json:",omitempty"` // not stored
+	Upgrade         *NodeUpgrade      `json:",omitempty"` // likewise
+	InHub           bool              `json:",omitempty"` // runs inside the Hub's process; this and the next two while it is connected
+	Restarts        bool              `json:",omitempty"` // its program can be restarted from the page
+	Service         string            `json:",omitempty"` // what keeps its program running, see protocol.ServiceNone
+	Ways            map[string]string `json:",omitempty"` // how the owner can connect to it, see protocol.WayOpen; likewise
 	LastSeenAt      time.Time
 	LastHubEventSeq int64
 	Harnesses       []NodeHarness

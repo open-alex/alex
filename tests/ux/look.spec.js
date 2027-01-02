@@ -104,7 +104,7 @@ for (const width of [1440, 390]) for (const theme of ["light", "dark"])
         const edges = await pane.evaluate((el) => {
           /* 记号四周有 3 的空，量的是点本身；在跑的圈转着，外框会变，中心不变。 */ const box = el.getBoundingClientRect(), x = (at) => Math.round(at.getBoundingClientRect().x);
           const row = el.querySelector("[data-item]").getBoundingClientRect(), words = (at) => { const range = document.createRange(); range.selectNodeContents(at); return Math.round(range.getBoundingClientRect().x); };
-          return { left: row.x - box.x, right: box.x + el.clientWidth - row.right,
+          return { left: Math.round(row.x - box.x), right: Math.round(box.right - row.right),
             marks: [...el.querySelectorAll("[data-item-group] .k-mark")].filter((m) => !m.closest("[data-next]")).map((m) => { const at = m.getBoundingClientRect(); return Math.round(at.x + at.width / 2 - 4); }), head: words(document.querySelector("[data-needs]").previousElementSibling) };
         });
         expect(edges.left, "左右一样宽").toBe(edges.right);

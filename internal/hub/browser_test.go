@@ -21,9 +21,11 @@ func TestTheBrowserOfAgentsOnlyLooksAtAlex(t *testing.T) {
 	}
 	said := map[string]string{"prompt": "看看"}
 	for path, body := range map[string]any{
-		"/api/v1/chat/send":                said,
-		"/api/v1/approvals/none/resolve":   map[string]string{"decision": "approve"},
-		"/api/v1/threads/thr_none/browser": nil,
+		"/api/v1/chat/send":                 said,
+		"/api/v1/approvals/none/resolve":    map[string]string{"decision": "approve"},
+		"/api/v1/threads/thr_none/browser":  nil,
+		"/api/v1/threads/thr_none/terminal": map[string]any{"shell": true},
+		"/api/v1/terminals/term_none/end":   nil,
 	} {
 		if w := webCall(t, h, "POST", path, body, inBrowser); w.Code != http.StatusForbidden && w.Code != http.StatusMethodNotAllowed {
 			t.Errorf("POST %s: %d %s", path, w.Code, w.Body)
@@ -37,44 +39,64 @@ func TestTheBrowserOfAgentsOnlyLooksAtAlex(t *testing.T) {
 	nextDispatch(t, cmds)
 }
 
-func TestWhoMayLookIntoABrowser(t *testing.T) {
-	b, now := newBrowsers(), time.Now()
-	pass := func() string {
-		ticket, err := b.pass("thr_a", "nod_a", now)
+// A ticket is all that lets a page in to a device, whichever way it goes.
+func TestATicketLetsInOnce(t *testing.T) {
+	r, now := newSwitchboard(), time.Now()
+	ticket := func(to pass) string {
+		t.Helper()
+		token, err := r.ticket(to, now)
 		if err != nil {
 			t.Fatal(err)
 		}
-		return ticket
+		return token
 	}
-	if _, ok := b.enter("thr_b", pass(), now); ok {
-		t.Error("a ticket opened another conversation")
+	browser, term := pass{way: protocol.WayBrowser, node: "nod_a", about: "thr_a"}, pass{way: protocol.WayTerminal, node: "nod_a", about: "term_a"}
+	if _, ok := r.enter("", now); ok {
+		t.Error("no ticket opened")
 	}
-	if _, ok := b.enter("thr_a", pass(), now.Add(time.Hour)); ok {
+	if _, ok := r.enter(ticket(browser), now.Add(time.Hour)); ok {
 		t.Error("a ticket opened long after")
 	}
-	ticket := pass()
-	page, ok := b.enter("thr_a", ticket, now)
-	if !ok {
+	token := ticket(browser)
+	p, ok := r.enter(token, now)
+	if !ok || p.about != "thr_a" {
 		t.Fatal("a good ticket did not open")
 	}
-	if _, ok := b.enter("thr_a", ticket, now); ok {
+	if _, ok := r.enter(token, now); ok {
 		t.Error("a ticket opened twice")
 	}
-	frame := []byte(`{"viewer":"` + page.viewer + `","text":{"tabs":[]}}`)
-	b.written("nod_b", frame)
-	if frames, _ := page.take(); len(frames) != 0 {
-		t.Error("another device drew on the page")
+	frame := []byte(`{"viewer":"` + p.viewer + `","text":{"tabs":[]}}`)
+	browserWrote(r, "nod_b", frame)
+	terminalWrote(r, "nod_a", frame)
+	if all, _ := p.take(); len(all) != 0 {
+		t.Error("another device, or another way, drew on the page")
 	}
-	b.written("nod_a", frame)
-	if frames, _ := page.take(); len(frames) != 1 {
-		t.Errorf("%d frames", len(frames))
+	browserWrote(r, "nod_a", frame)
+	if all, _ := p.take(); len(all) != 1 || !all[0].text {
+		t.Errorf("%+v", all)
 	}
-	b.away("nod_b")
-	if _, over := page.take(); over != "" {
+
+	// Two may look at a browser. A terminal has one size, so the last page has it.
+	if _, ok := r.enter(ticket(browser), now); !ok || p.over != "" {
+		t.Errorf("a second page beside it: %v %q", ok, p.over)
+	}
+	one, _ := r.enter(ticket(term), now)
+	two, _ := r.enter(ticket(term), now)
+	if _, over := one.take(); over != "taken" {
+		t.Errorf("over: %q", over)
+	}
+	if r.leave(one) {
+		t.Error("the one that was replaced let go of the terminal")
+	}
+	r.away("nod_b")
+	if _, over := two.take(); over != "" {
 		t.Error("another device ended the page")
 	}
-	b.away("nod_a")
-	if _, over := page.take(); over != "away" {
+	r.away("nod_a")
+	if _, over := two.take(); over != "away" {
 		t.Errorf("over: %q", over)
+	}
+	if !r.leave(two) {
+		t.Error("the last one did not let go")
 	}
 }

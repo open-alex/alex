@@ -723,7 +723,7 @@ export interface BrowserSource { id: string; browser: string; profile?: string; 
 export interface BrowserSite { name: string; last?: string; signed_in?: boolean; password?: boolean }
 export interface BrowserWant { source: string; sites?: string[]; passwords?: boolean; history?: boolean; marks?: boolean }
 /** 导入之后的结果。 */
-export interface BrowserBrought { sites: string[]; failed: string[]; history: number; marks: number; logins: number; without?: string }
+export interface BrowserBrought { sites: string[]; failed: string[]; history: number; marks: number; logins: number; without?: string; /** 挑了，可是那个浏览器里没有它的登录 */ none?: string[] }
 
 export interface NodeInfo {
   ID: string;
@@ -742,6 +742,8 @@ export interface NodeInfo {
   Restarts?: boolean;
   /** 它自己说由什么管着：none 是前台跑的，关掉终端就停。旧程序不说。 */
   Service?: "systemd" | "launchd" | "guard" | "none";
+  /** 本人能用哪些方式连上它，只在连着时有。closed 是它限定了目录，none 是它那里没有，old 是它那一版还不会。 */
+  Ways?: Partial<Record<"terminal" | "browser", "open" | "closed" | "none" | "old">>;
   LastSeenAt: string;
   /** 那台设备上的 Alex 程序和电脑什么时候启动的，是它上次连上时报的。旧程序不报。 */
   StartedAt?: string;
@@ -2247,9 +2249,9 @@ export const api = {
     reqJSON<{ id?: string; ticket?: string; stopping?: boolean }>(`/api/v1/threads/${encodeURIComponent(threadId)}/terminal`, { method: "POST", headers: webHeaders, body: JSON.stringify(body) }),
   openBrowser: (threadId: string) =>
     reqJSON<{ ticket: string }>(`/api/v1/threads/${encodeURIComponent(threadId)}/browser`, { method: "POST", headers: webHeaders }),
-  browserSources: (device: string) => reqJSON<BrowserSource[] | null>(`/api/v1/devices/${encodeURIComponent(device)}/browser/sources`).then((it) => it ?? []),
+  browserSources: (device: string) => reqJSON<BrowserSource[] | null>(`/api/v1/devices/${encodeURIComponent(device)}/browser/sources`, { headers: webHeaders }).then((it) => it ?? []),
   browserSites: (device: string, source: string) =>
-    reqJSON<BrowserSite[] | null>(`/api/v1/devices/${encodeURIComponent(device)}/browser/sites?source=${encodeURIComponent(source)}`).then((it) => it ?? []),
+    reqJSON<BrowserSite[] | null>(`/api/v1/devices/${encodeURIComponent(device)}/browser/sites?source=${encodeURIComponent(source)}`, { headers: webHeaders }).then((it) => it ?? []),
   importBrowser: (threadId: string, from: string, want: BrowserWant) =>
     reqJSON<BrowserBrought>(`/api/v1/threads/${encodeURIComponent(threadId)}/browser/import`, { method: "POST", headers: webHeaders, body: JSON.stringify({ from, want }) }),
   endTerminal: (id: string) => reqJSON<unknown>(`/api/v1/terminals/${encodeURIComponent(id)}/end`, { method: "POST", headers: webHeaders }),

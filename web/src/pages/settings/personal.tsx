@@ -2,15 +2,17 @@ import { t } from "@lingui/core/macro";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { groupsApi } from "@/api/groups";
-import { request, type Delegation, type Device, type Entry, type Input, type Source } from "@/api/personal";
+import { request, type Delegation, type Device, type Entry, type Input, type Source, type Writer } from "@/api/personal";
 import { Button } from "@/components/kit/button";
 import { Confirm, Dialog, Drawer } from "@/components/kit/dialog";
 import { AreaField, CheckField, ChipsField, Find, PickField, SwitchField, TextField } from "@/components/kit/form";
 import { Flex, Stack, Text } from "@/components/kit/layout";
 import { Notice, Sec } from "@/components/kit/page";
 import { Facts, Fold, Row, Tag, type Tone } from "@/components/kit/parts";
+import { Badge } from "@/components/ui/badge";
 import { MarkdownMessage } from "@/components/chat/MarkdownMessage";
 import { harnessDisplayName } from "@/components/models/modelUtils";
+import { useTierOptions } from "@/components/models/tierOptions";
 import { toast } from "@/components/shell/Toast";
 import { Reading } from "@/components/Unread";
 import { Trouble } from "./capability";
@@ -37,7 +39,7 @@ export function Personal() {
         </Sec>
         <Text block size="xs" tone="soft" className="leading-5">{t`个人资料存在 Alex 所在的设备上，和机器人的群聊权限分开。只读，不会用你的身份发消息。`}</Text>
       </Stack>
-      {one && <Archive key={one.ID} s={one} devices={devices} profiles={q.data.Profiles ?? []} open={open} onOpenChange={setOpen} refresh={() => void q.refetch()} />}
+      {one && <Archive key={one.ID} s={one} writer={q.data.Writer} devices={devices} profiles={q.data.Profiles ?? []} open={open} onOpenChange={setOpen} refresh={() => void q.refetch()} />}
       <Add key={"add" + adding.n} devices={devices} open={adding.open} onOpenChange={(to) => setAdding((was) => ({ ...was, open: to }))} refresh={() => void q.refetch()} />
     </>
   );
@@ -69,8 +71,12 @@ function Add({ devices, refresh, ...shown }: Shown & { devices: Device[]; refres
   );
 }
 
-function Archive({ s, devices, profiles, refresh, ...shown }: Shown & { s: Source; devices: Device[]; profiles: Device[]; refresh: () => void }) {
-  const [forget, setForget] = useState(false), [text, setText] = useState(""), [executor, setExecutor] = useState(""), [harness, setHarness] = useState("codex"), [picked, setPicked] = useState<Entry>(), [asking, setAsking] = useState(false);
+/** A tier by its name, and who in it would be asked now. */
+const LIGHT = "fast", useTierName = () => { const all = useTierOptions(); return (id: string) => all.find((it) => it.value === (id || LIGHT))?.label ?? id; };
+const writerNow = (w: Writer | null | undefined, devices: Device[]) => w ? t`现在是 ${devices.find((d) => d.ID === w.Node)?.Name || w.Node} 上的 ${[harnessDisplayName(w.Harness), w.Model].filter(Boolean).join(" · ")}` : t`现在没有能用的设备或模型`;
+
+function Archive({ s, writer, devices, profiles, refresh, ...shown }: Shown & { s: Source; writer?: Writer | null; devices: Device[]; profiles: Device[]; refresh: () => void }) {
+  const [forget, setForget] = useState(false), [text, setText] = useState(""), tierName = useTierName(), [picked, setPicked] = useState<Entry>(), [asking, setAsking] = useState(false);
   const search = useMutation({ mutationFn: (Query: string) => request({ Action: "search", ID: s.ID, Query }) }), rows = search.data?.Records;
   const change = useMutation({
     mutationFn: (q: Input) => request({ ...q, ID: s.ID }),
@@ -85,24 +91,26 @@ function Archive({ s, devices, profiles, refresh, ...shown }: Shown & { s: Sourc
       <SwitchField name={t`允许网页对话里的 Agent 检索`} note={t`只有你自己在网页上的对话能用。关掉后委托也停。`} checked={s.Agent} disabled={busy} onChange={(on) => send(on ? "allow" : "deny")} />
       <Trouble of={change.error} />
 
+      {s.Agent && <Sec name={t`提炼和拟稿`}>
+        <Row title={t`由谁来写`} opens={t`换谁来提炼和拟稿`} to="/settings?section=tiers" note={`${writerNow(writer, devices)}${t`。只有你点了提炼或建了委托的消息才会交给它，可能产生费用。`}`} value={tierName(LIGHT)} />
+      </Sec>}
+
       {s.Agent && <Sec name={t`场景委托`} note={t`替你盯着某个人或话题，写好草稿等你看`}>
         {s.Rules?.map((r) => <Rule key={r.ID} s={s} r={r} devices={devices} busy={busy} onStop={() => send("stop", { RuleID: r.ID })} />)}
         {!s.Rules?.length && <Row title={<Text tone="soft">{t`还没有委托。在下面找到那个人的一条消息，从它开始。`}</Text>} />}
       </Sec>}
 
       <Sec bare name={t`查档案`}>
-        {s.Agent && <Stack className="gap-3 pb-1"><Flex wrap className="*:flex-1 *:basis-52"><PickField name={t`执行设备`} placeholder={t`选一台设备`} value={executor || undefined} onChange={setExecutor} of={devices.map((d) => ({ value: d.ID, label: d.Name }))} /><ChipsField name={t`执行器`} value={harness} onChange={setHarness} of={[{ value: "codex", label: "Codex" }, { value: "cc", label: "Claude Code" }]} /></Flex>
-          <Text block size="xs" tone="soft" className="leading-5">{t`提炼和委托会把选中的消息交给这台设备上的模型，可能产生费用。只写私有草稿，不调用工具，也不发消息。`}</Text></Stack>}
         <Stack as="form" onSubmit={(e) => { e.preventDefault(); search.mutate(text); }}><Flex><Find grow hint={t`搜索个人档案`} placeholder={t`正文、群名、人名或 oc_ 编号，留空查最近记录`} value={text} onChange={setText} /><Button type="submit" loading={search.isPending}>{t`查档案`}</Button></Flex></Stack>
         <Trouble of={search.error} />
         {rows?.length === 0 && <Text block size="xs" tone="soft" className="pt-1">{t`已同步的范围内没有匹配记录。`}</Text>}
-        {rows?.map((r) => <Record key={r.Key} r={r} s={s} busy={busy} calm={calm} executor={executor} send={(op, args) => send(op, { ...args, Key: r.Key })} query={search.variables ?? ""} harness={harness} onFollow={() => { setPicked(r); setAsking(true); }} />)}
+        {rows?.map((r) => <Record key={r.Key} r={r} s={s} busy={busy} calm={calm} able={!!writer} send={(op, args) => send(op, { ...args, Key: r.Key })} query={search.variables ?? ""} onFollow={() => { setPicked(r); setAsking(true); }} />)}
       </Sec>
 
       {s.Binding.Provider === "openlark" && s.Binding.HistoryDays > 0 && s.Enabled && !s.Resuming && <Online s={s} busy={busy} change={send} />}
       {!s.Enabled && !s.Agent && <Sec name={t`不要了`}><Row title={t`清除个人档案`} note={t`删掉存着的原文、索引和草稿。飞书里的原件、已有的备份和对话不变。`} control={[<Button key="forget" variant="destructive" onClick={() => setForget(true)}>{t`清除`}</Button>]} /></Sec>}
       <Confirm danger open={forget} onOpenChange={setForget} title={t`清除个人档案？`} note={t`清除这个账号在 Alex 里的原文、索引和草稿，无法撤销。飞书原件、已有备份和对话不变。`} yes={t`确认清除档案`} onYes={async () => { await change.mutateAsync({ Action: "forget", Pin: s.Binding.Pin }); shown.onOpenChange(false); }} />
-      {picked && <Delegate key={picked.Key} s={s} seed={picked} executor={executor} harness={harness} devices={devices} profiles={profiles} open={asking} onOpenChange={setAsking} refresh={refresh} />}
+      {picked && <Delegate key={picked.Key} s={s} seed={picked} devices={devices} profiles={profiles} open={asking} onOpenChange={setAsking} refresh={refresh} />}
     </Drawer>
   );
 }
@@ -128,7 +136,9 @@ function Health({ s }: { s: Source }) {
 const tail = (id: string) => id.slice(-4);
 /** Names come from Feishu a little later than the message, and a few never. */
 const whoSaid = (r: Entry, s: Source) => r.Sender === s.Binding.Account ? t`我` : r.SenderName || (r.Sender ? t`未知发送人（尾号 ${tail(r.Sender)}）` : r.Kind);
-const whereSaid = (r: Entry) => !r.Chat ? "" : r.Direct ? (r.ChatName ? t`和 ${r.ChatName} 的私聊` : t`私聊`) : r.ChatName || t`未知会话（尾号 ${tail(r.Chat)}）`;
+/** What Feishu puts beside a name: the one behind it is no person, or let an app speak for him. */
+const marksOf = (r: Entry) => [r.SenderIs === "agent" ? t`数字员工` : r.SenderIs === "bot" && t`机器人`, r.App && (r.AppName ? t`发自 ${r.AppName}` : t`由应用代发`)].filter((it): it is string => !!it);
+const whereSaid = (r: Entry) => !r.Chat ? "" : r.Direct ? (r.ChatName && t`和 ${r.ChatName}`) : r.ChatName || t`未知会话（尾号 ${tail(r.Chat)}）`;
 const looks = (): Record<string, string> => ({ card: t`卡片`, image: t`图片`, file: t`文件`, video: t`视频`, audio: t`语音`, sticker: t`表情包`, forward: t`合并转发`, place: t`位置`, system: t`系统消息`, person: t`名片`, group: t`群分享`, event: t`日程`, gift: t`红包`, meeting: t`视频会议`, mail: t`邮件` });
 
 /** What was said, as Feishu would show it. Others wrote it, so it loads no pictures. */
@@ -145,14 +155,14 @@ function Said({ r }: { r: Entry }) {
 }
 
 /** One kept message, and what was made of it. */
-function Record({ r, s, busy, calm, executor, harness, query, send, onFollow }: { r: Entry; s: Source; busy: boolean; calm: boolean; executor: string; harness: string; query: string; send: (action: string, args?: object) => void; onFollow: () => void }) {
+function Record({ r, s, busy, calm, able, query, send, onFollow }: { r: Entry; s: Source; busy: boolean; calm: boolean; able: boolean; query: string; send: (action: string, args?: object) => void; onFollow: () => void }) {
   const [ids, setIds] = useState(false);
   return (
     <Stack as="article" className="gap-2 border-t py-3">
       <Flex className="items-start justify-between gap-3">
         <Stack className="min-w-0 flex-1 gap-0.5">
-          <Text block strong className="[overflow-wrap:anywhere]">{whoSaid(r, s)}</Text>
-          <Text block size="xs" tone="soft" className="[overflow-wrap:anywhere]">{[whereSaid(r), date(r.At), r.Metadata && t`仅元信息`].filter(Boolean).join(" · ")}</Text>
+          <Flex wrap className="gap-x-2 gap-y-1"><Text strong className="[overflow-wrap:anywhere]">{whoSaid(r, s)}</Text>{r.SenderMail && <Text size="xs" tone="soft" className="[overflow-wrap:anywhere]">{r.SenderMail}</Text>}{marksOf(r).map((it) => <Badge key={it} variant="secondary">{it}</Badge>)}</Flex>
+          <Flex wrap className="gap-x-2 gap-y-1">{(r.Direct || r.ChatName) && <Badge variant="outline">{r.Direct ? t`私聊` : t`群聊`}</Badge>}<Text size="xs" tone="soft" className="[overflow-wrap:anywhere]">{[whereSaid(r), date(r.At), r.Metadata && t`仅元信息`].filter(Boolean).join(" · ")}</Text></Flex>
         </Stack>
         <Button variant="ghost" aria-expanded={ids} onClick={() => setIds(!ids)}>{t`编号`}</Button>
       </Flex>
@@ -164,7 +174,7 @@ function Record({ r, s, busy, calm, executor, harness, query, send, onFollow }: 
         {r.NoteID ? <Button disabled={busy} onClick={() => send("remove-note", { NoteID: r.NoteID })}>{t`取消收录，保留原文`}</Button>
           : s.Agent && r.Review && !s.Gap && !s.Resuming && !s.Partial && <Button disabled={busy} title={t`仅本人和获授权的网页 Agent 可读`} onClick={() => send("keep-note", { Review: r.Review })}>{t`已核对，收录为飞书私有知识`}</Button>}
         {s.Agent && !r.Metadata && ["", "draft", "review"].includes(r.Task) && <>
-          <Button variant="ghost" disabled={busy || !executor || !!r.NoteID} onClick={() => send("extract", { Executor: executor, Harness: harness, Query: query })}>{t`提炼这条记录`}</Button>
+          <Button variant="ghost" disabled={busy || !able || !!r.NoteID} onClick={() => send("extract", { Query: query })}>{t`提炼这条记录`}</Button>
           {r.Incoming && calm && <Button variant="ghost" onClick={onFollow}>{t`跟进这个人在本会话的新消息`}</Button>}
         </>}
       </Flex>
@@ -217,18 +227,19 @@ function Online({ s, change, busy }: { s: Source; change: (action: string) => vo
 }
 
 const rangeOf = (r: Delegation) => r.Anchor ? t`只跟进对消息 ${r.Anchor} 的直接回复` : r.Thread ? t`只跟进话题 ${r.Thread}` : t`该人在此会话的全部新消息`;
-const Terms = ({ r, devices, chat, sender }: { r: Delegation; devices: Device[]; chat?: string; sender?: string }) => <Facts wide of={[
-  [t`跟进谁`, `${chat || r.Chat} · ${sender || r.Sender}`], [t`范围`, rangeOf(r)], [t`谁来写`, `${r.ProfileName || t`个人拟稿助理`} · ${devices.find((d) => d.ID === r.Executor)?.Name || r.Executor} · ${[harnessDisplayName(r.Harness), r.Model].filter(Boolean).join(" ")}`],
+const placeOf = (r: Delegation, devices: Device[], tierName: (id: string) => string) => [r.Tier ? tierName(r.Tier) : r.Profile ? t`档案指定的模型` : tierName(LIGHT), r.Executor ? t`只用 ${devices.find((d) => d.ID === r.Executor)?.Name || r.Executor}` : t`自动选设备`].join(" · ");
+const Terms = ({ r, devices, chat, sender, tierName, writer }: { r: Delegation; devices: Device[]; chat?: string; sender?: string; tierName: (id: string) => string; writer?: Writer | null }) => <Facts wide of={[
+  [t`跟进谁`, `${chat || r.Chat} · ${sender || r.Sender}`], [t`范围`, rangeOf(r)], [t`谁来写`, `${r.ProfileName || t`个人拟稿助理`} · ${placeOf(r, devices, tierName)}`], [t`交给谁`, writer !== undefined && writerNow(writer, devices)],
   [t`多少次`, [r.Once ? t`只处理一次` : r.Hourly ? t`每小时最多 ${r.Hourly} 次` : t`沿用原委托`, r.DelaySeconds > 0 && t`等待 ${r.DelaySeconds} 秒`, r.Until > 0 && t`截至 ${date(r.Until)}`].filter(Boolean).join(" · ")], [t`要求`, r.Instruction]]} />;
 
 function Rule({ s, r, devices, busy, onStop }: { s: Source; r: Delegation; devices: Device[]; busy: boolean; onStop: () => void }) {
-  const [open, setOpen] = useState(false), who = s.Called?.[r.Sender], p = s.Progress?.[r.ID], log = useQuery({ queryKey: ["personal-work", s.ID, r.ID], queryFn: () => request({ Action: "work", ID: s.ID, RuleID: r.ID }), enabled: open, retry: false, gcTime: 0, refetchInterval: open ? 15_000 : false });
+  const tierName = useTierName(), [open, setOpen] = useState(false), who = s.Called?.[r.Sender], p = s.Progress?.[r.ID], log = useQuery({ queryKey: ["personal-work", s.ID, r.ID], queryFn: () => request({ Action: "work", ID: s.ID, RuleID: r.ID }), enabled: open, retry: false, gcTime: 0, refetchInterval: open ? 15_000 : false });
   const state = r.Until && r.Until <= Date.now() ? t`已到期` : s.Gap || s.Problem || s.Resuming || s.Partial ? t`暂停处理` : p?.Running ? t`正在拟稿` : r.Once && p?.Calls ? t`一次委托已使用` : p?.Waiting ? t`等待处理` : t`等待新消息`;
   return (
     <>
       <Row title={r.Label || who || r.Sender} opens={t`看「${r.Label || who || r.Sender}」的处理记录`} onOpen={() => setOpen(true)} note={[rangeOf(r), p && t`已调用 ${p.Calls} 次，${p.Drafts} 条草稿，${p.Review} 条待核对`, !!p?.Next && t`下次最早 ${date(p.Next)}`].filter(Boolean).join(" · ")} value={state} control={[<Button key="stop" disabled={busy} onClick={onStop}>{t`接手并停止`}</Button>]} />
       <Dialog open={open} onOpenChange={setOpen} title={r.Label || who || r.Sender} note={t`只写草稿给你看，不替你发。`}>
-        <Terms r={r} devices={devices} chat={s.Called?.[r.Chat]} sender={who} />
+        <Terms r={r} tierName={tierName} devices={devices} chat={s.Called?.[r.Chat]} sender={who} />
         {!log.data ? log.error ? <Trouble of={log.error} /> : <Reading of={log} /> : !log.data.Records?.length ? <Text size="xs" tone="soft">{t`还没有匹配的新消息。`}</Text> : log.data.Records.map((it) => (
           <Stack key={it.Key} className="gap-1 border-t pt-3">
             <Text size="xs" tone="soft">{date(it.At)} · {it.ID}</Text><Said r={it} />
@@ -242,14 +253,14 @@ function Rule({ s, r, devices, busy, onStop }: { s: Source; r: Delegation; devic
 }
 
 /** It is tried on what came in lately before it counts, and only that very setting can then be turned on. */
-function Delegate({ s, seed, executor, harness, devices, profiles, refresh, ...shown }: Shown & { s: Source; seed: Entry; executor: string; harness: string; devices: Device[]; profiles: Device[]; refresh: () => void }) {
-  const [label, setLabel] = useState(""), [job, setJob] = useState(""), [profile, setProfile] = useState(""), [scope, setScope] = useState(seed.Thread ? "thread" : "chat"), [once, setOnce] = useState(true), [hours, setHours] = useState("24"), [limit, setLimit] = useState("3"), [delay, setDelay] = useState("0");
-  const data = { ID: s.ID, Key: seed.Key, Executor: executor, Harness: harness, Scope: scope, Hours: Number(hours), Rule: { Label: label, Instruction: job, Profile: profile, Once: once, Hourly: once ? 1 : Number(limit), DelaySeconds: Number(delay) } };
+function Delegate({ s, seed, devices, profiles, refresh, ...shown }: Shown & { s: Source; seed: Entry; devices: Device[]; profiles: Device[]; refresh: () => void }) {
+  const [label, setLabel] = useState(""), [job, setJob] = useState(""), [profile, setProfile] = useState(""), [scope, setScope] = useState(seed.Thread ? "thread" : "chat"), [once, setOnce] = useState(true), [hours, setHours] = useState("24"), [limit, setLimit] = useState("3"), [delay, setDelay] = useState("0"), [tier, setTier] = useState(LIGHT), [executor, setExecutor] = useState(""), tiers = useTierOptions(), tierName = useTierName();
+  const data = { ID: s.ID, Key: seed.Key, Scope: scope, Hours: Number(hours), Rule: { Label: label, Tier: tier, Executor: executor, Instruction: job, Profile: profile, Once: once, Hourly: once ? 1 : Number(limit), DelaySeconds: Number(delay) } };
   const trial = useMutation({ mutationFn: request, retry: false }), enable = useMutation({ mutationFn: request, retry: false, onSuccess: () => { refresh(); shown.onOpenChange(false); } });
   const seen = JSON.stringify(trial.variables) === JSON.stringify({ Action: "preview-rule", ...data }) ? trial.data?.Trial : undefined;
   return (
     <Dialog hold {...shown} title={t`新建场景委托`} note={t`仅使用所选档案的职责和表达方式。只能生成私有草稿，不能调用工具、审批或发送。`}
-      foot={<><Button disabled={!executor || !job.trim() || enable.isPending} loading={trial.isPending} onClick={() => trial.mutate({ Action: "preview-rule", ...data })}>{t`预演匹配`}</Button><Button variant="primary" disabled={!seen} loading={enable.isPending} onClick={() => seen && enable.mutate({ Action: "rule", ...data, Pin: seen.Pin, PreviewAt: seen.At })}>{t`确认委托拟稿`}</Button></>}>
+      foot={<><Button disabled={!job.trim() || enable.isPending} loading={trial.isPending} onClick={() => trial.mutate({ Action: "preview-rule", ...data })}>{t`预演匹配`}</Button><Button variant="primary" disabled={!seen} loading={enable.isPending} onClick={() => seen && enable.mutate({ Action: "rule", ...data, Pin: seen.Pin, PreviewAt: seen.At })}>{t`确认委托拟稿`}</Button></>}>
       <TextField name={t`事项名称`} maxLength={50} value={label} onChange={setLabel} />
       <PickField name={t`跟进范围`} value={scope} onChange={setScope} of={[{ value: "chat", label: t`这个人在本会话的新消息` }, ...(seed.Thread ? [{ value: "thread", label: t`仅当前话题` }] : []), { value: "reply", label: t`仅直接回复这条消息` }]} />
       <PickField name={t`执行档案`} value={profile} onChange={setProfile} of={[{ value: "", label: t`个人拟稿助理` }, ...profiles.map((p) => ({ value: p.ID, label: p.Name }))]} />
@@ -259,9 +270,14 @@ function Delegate({ s, seed, executor, harness, devices, profiles, refresh, ...s
         {!once && <TextField type="number" min={1} max={20} name={t`每小时上限`} value={limit} onChange={setLimit} />}
         <TextField type="number" min={1} max={168} name={t`有效小时`} value={hours} onChange={setHours} /><TextField type="number" min={0} max={3600} name={t`等待秒数`} value={delay} onChange={setDelay} />
       </Flex>
-      {!executor && <Text size="xs" tone="warn">{t`先关上这里，在「查档案」上面选执行设备。`}</Text>}
+      <Fold name={t`单独指定谁来写`} note={placeOf({ Tier: tier, Executor: executor } as Delegation, devices, tierName)}>
+        <Stack className="gap-3 pt-2">
+          <Flex wrap className="items-start *:flex-1 *:basis-52"><PickField name={t`档位`} value={tier} onChange={setTier} of={tiers} /><PickField name={t`设备`} value={executor} onChange={setExecutor} of={[{ value: "", label: t`自动选设备` }, ...devices.map((d) => ({ value: d.ID, label: d.Name }))]} /></Flex>
+          <Text block size="xs" tone="soft" className="leading-5">{t`额度用完会换这一档里的下一个。指定了设备，就只在那台上找，它离线超过 5 分钟就转给你核对。所选档案自带模型时，按档案的来。`}</Text>
+        </Stack>
+      </Fold>
       <Trouble of={trial.error ?? enable.error} />
-      {seen && <Stack className="gap-3 border-t pt-3"><Text block className="leading-6">{t`最近 ${seen.Sample} 条里有 ${seen.Matches} 条符合范围。预演不调用模型，历史不会触发。`}</Text><Terms r={seen.Rule} devices={devices} chat={seed.ChatName} sender={seed.SenderName} /></Stack>}
+      {seen && <Stack className="gap-3 border-t pt-3"><Text block className="leading-6">{t`最近 ${seen.Sample} 条里有 ${seen.Matches} 条符合范围。预演不调用模型，历史不会触发。`}</Text><Terms r={seen.Rule} tierName={tierName} writer={seen.Writer ?? null} devices={devices} chat={seed.ChatName} sender={seed.SenderName} /></Stack>}
     </Dialog>
   );
 }

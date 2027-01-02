@@ -64,12 +64,18 @@ func (s *spentModels) rests(key string, now time.Time) bool {
 // askSmall asks the first of the tier for small work, and the next one of it when that
 // has nothing left. It tells who was asked last.
 func askSmall(ctx context.Context, h *Hub, node *domain.NodeID, c *ClassifierCandidate, purpose domain.SessionID, prompt string, patience time.Duration) (protocol.AskOnceResult, error) {
+	return askInTurn(ctx, h, node, c, purpose, prompt, patience, func() (ClassifierCandidate, domain.NodeID, bool) { return titleCandidate(ctx, h) })
+}
+
+// askInTurn goes on to the next one only when the one before had nothing left. After
+// any other failure the question may have been read, and is not handed to somebody else.
+func askInTurn(ctx context.Context, h *Hub, node *domain.NodeID, c *ClassifierCandidate, purpose domain.SessionID, prompt string, patience time.Duration, other func() (ClassifierCandidate, domain.NodeID, bool)) (protocol.AskOnceResult, error) {
 	for {
 		got, err := askExecutor(ctx, h, *node, *c, purpose, prompt, patience)
 		if err == nil || !got.Class.Limited() {
 			return got, err
 		}
-		next, on, ok := titleCandidate(ctx, h)
+		next, on, ok := other()
 		if !ok {
 			return got, err
 		}

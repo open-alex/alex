@@ -26,8 +26,8 @@ type lxBatch struct {
 	Start, Head uint64
 	Gap         bool
 	Items       []struct {
-		ID, Chat, Sender, SenderType, Thread, Parent, Text string
-		At                                                 int64
+		ID, Chat, Sender, SenderType, Thread, Parent, Text, App string
+		At                                                      int64
 	}
 }
 
@@ -36,7 +36,7 @@ func readLarkAgentX(ctx context.Context, dir string, src *Config, q Request) (Pa
 		src.Service != "" || src.Definition != "" || src.ToolDigest != "" ||
 		src.URL != "" || src.TokenEnv != "" || src.TokenFile != "" ||
 		(q.Part != "" && q.Part != Changes && q.Part != Names) ||
-		(q.Part == Names) != (len(q.Chats)+len(q.People) > 0) || len(q.Chats)+len(q.People) > NamesMost || (q.Pin == "" && q.Cursor != "") ||
+		(q.Part == Names) != (q.asked() > 0) || q.asked() > NamesMost || (q.Pin == "" && q.Cursor != "") ||
 		!filepath.IsLocal(src.Socket) || filepath.Base(src.Socket) != src.Socket || !strings.HasSuffix(src.Socket, ".sock") {
 		return Page{}, ErrSource
 	}
@@ -104,7 +104,7 @@ func (b lxBatch) page(src *Config, q Request) (Page, error) {
 			return Page{}, ErrSource
 		}
 		human := m.SenderType == "user" && m.Sender != src.Account
-		r := Record{Kind: "message", ID: m.ID, Chat: m.Chat, Sender: m.Sender, Thread: m.Thread, Parent: m.Parent, Text: m.Text, At: m.At,
+		r := Record{Kind: "message", ID: m.ID, Chat: m.Chat, Sender: m.Sender, Thread: m.Thread, Parent: m.Parent, Text: m.Text, App: m.App, At: m.At,
 			Incoming: human, Live: human && !gap && !q.Recover}
 		if !src.Allows(r) {
 			return Page{}, ErrSource
@@ -113,6 +113,8 @@ func (b lxBatch) page(src *Config, q Request) (Page, error) {
 	}
 	return p, nil
 }
+
+func (q Request) asked() int { return len(q.Chats) + len(q.People) + len(q.Apps) }
 
 // Only what was asked about is taken, and nothing about a conversation outside
 // of the approved ones, whatever the plugin says.
@@ -127,9 +129,13 @@ func lxNamed(send *json.Encoder, recv *json.Decoder, src *Config, q Request) (Pa
 			Name, Open string
 			Direct     bool
 		}
-		People map[string]string
+		People, Kinds, Mail, Apps map[string]string
 	}
-	if send.Encode(map[string]any{"Op": Names, "Chats": append([]string{}, q.Chats...), "People": append([]string{}, q.People...)}) != nil || recv.Decode(&got) != nil {
+	ask := map[string]any{"Op": Names, "Chats": append([]string{}, q.Chats...), "People": append([]string{}, q.People...)}
+	if len(q.Apps) > 0 { // a plugin of before does not know the word, and never told of an app
+		ask["Apps"] = q.Apps
+	}
+	if send.Encode(ask) != nil || recv.Decode(&got) != nil {
 		return Page{}, ErrSource
 	}
 	p := Page{Part: Names}
@@ -140,7 +146,19 @@ func lxNamed(send *json.Encoder, recv *json.Decoder, src *Config, q Request) (Pa
 	}
 	for _, id := range q.People {
 		if name := got.People[id]; name != "" && len(name) <= 1024 {
-			p.Names = append(p.Names, Name{Kind: NamePerson, ID: id, Name: name})
+			n := Name{Kind: NamePerson, ID: id, Name: name}
+			if is := got.Kinds[id]; slices.Contains([]string{"user", "bot", "agent", "other"}, is) {
+				n.Is = is
+			}
+			if mail := got.Mail[id]; n.Is == "user" && len(mail) <= 256 {
+				n.Mail = mail
+			}
+			p.Names = append(p.Names, n)
+		}
+	}
+	for _, id := range q.Apps {
+		if name := got.Apps[id]; name != "" && len(name) <= 1024 {
+			p.Names = append(p.Names, Name{Kind: NameApp, ID: id, Name: name})
 		}
 	}
 	return p, nil

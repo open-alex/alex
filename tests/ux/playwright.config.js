@@ -7,7 +7,7 @@ const results = resolve(process.env.UX_RESULTS || "../../.alex-test/ux");
 // UX_SHARD=1/2 runs one half, for two computers at the same time. A half proves nothing by
 // itself: merge-reports puts them together and hands all of them to required.js.
 const [part, parts] = (process.env.UX_SHARD || "").split("/").map(Number);
-// 快速上线复跑没过的用例时用：机器忙时多等一会儿，分清是忙还是坏了。
+// 快速上线复跑没过的用例时用，GitHub 的机器小，一直用：机器忙时多等一会儿，分清是忙还是坏了。
 const patient = process.env.ALEX_UX_PATIENT ? 3 : 1;
 // A focused first run keeps only the picture of a failure. What failed is recorded when it runs again.
 const record = process.env.ALEX_UX_RECORD !== "0";

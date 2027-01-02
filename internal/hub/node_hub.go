@@ -49,8 +49,7 @@ type nodeConn struct {
 	outsiders       bool
 	forks           bool
 	oneTool         bool
-	terminal        string // see protocol.TerminalsOpen
-	browser         string // see protocol.BrowserOpen
+	ways            map[string]string // see waysOf
 	desk            bool
 	wraps           bool
 	steerFiles      bool
@@ -142,7 +141,7 @@ type NodeHub struct {
 	looks       singleflight.Group
 	dirs        sync.Map // what a device last said of a directory: WorkdirLockKey -> protocol.WorkdirInfo
 	terminals   *terminals
-	browsers    *browsers
+	relay       *switchboard
 	transitions sync.Map // domain.NodeID -> *sync.Mutex, for registered devices
 }
 
@@ -192,7 +191,7 @@ func NewNodeHub(st *store.Store, gw *MCPGateway, slots *SlotManager, onEvent Eve
 		strangers:  make(map[domain.NodeID]time.Time),
 		noticeFor:  10 * time.Minute,
 		terminals:  newTerminals(),
-		browsers:   newBrowsers(),
+		relay:      newSwitchboard(),
 		pendingRPC: make(map[string]rpcWaiter),
 	}
 	slots.away = func(id domain.NodeID) bool { return !nh.IsOnline(id) }
@@ -305,7 +304,7 @@ func (nh *NodeHub) finishRegistration(ctx context.Context, nc *nodeConn, p proto
 	nc.outsiders = p.Outsiders
 	nc.forks = p.Forks
 	nc.oneTool = p.OneTool
-	nc.terminal, nc.browser = p.Terminal, p.Browser
+	nc.ways = waysOf(p)
 	nh.terminals.registered(nodeID, p.Terminals)
 	nc.desk = p.Desk
 	nc.wraps, nc.steerFiles = p.Wraps, p.SteerFiles
@@ -350,7 +349,7 @@ func (nh *NodeHub) detachConn(nodeID domain.NodeID, nc *nodeConn) bool {
 	if cur, ok := nh.conns[nodeID]; ok && cur == nc {
 		delete(nh.conns, nodeID)
 		nh.terminals.away(nodeID)
-		nh.browsers.away(nodeID)
+		nh.relay.away(nodeID)
 		for id, w := range nh.pendingRPC {
 			if w.nodeID == nodeID {
 				close(w.ch)
@@ -374,7 +373,7 @@ func (nh *NodeHub) describe(n *domain.Node) {
 	nh.mu.RLock()
 	defer nh.mu.RUnlock()
 	if c := nh.conns[n.ID]; c != nil {
-		n.InHub, n.Restarts, n.Service = c.inHub, c.restarts, c.service
+		n.InHub, n.Restarts, n.Service, n.Ways = c.inHub, c.restarts, c.service, maps.Clone(c.ways)
 	}
 }
 
@@ -419,7 +418,7 @@ func (nh *NodeHub) DisconnectNode(nodeID domain.NodeID) bool {
 	} else {
 		delete(nh.conns, nodeID)
 		nh.terminals.away(nodeID)
-		nh.browsers.away(nodeID)
+		nh.relay.away(nodeID)
 		for id, w := range nh.pendingRPC {
 			if w.nodeID == nodeID {
 				close(w.ch)
@@ -607,10 +606,10 @@ func (nh *NodeHub) handleMessage(ctx context.Context, nc *nodeConn, nodeID domai
 		nh.take(ctx, nc, ev)
 
 	case protocol.MethodTerminalFrame:
-		nh.terminals.written(nodeID, msg.Params)
+		terminalWrote(nh.relay, nodeID, msg.Params)
 
 	case protocol.MethodBrowserFrame:
-		nh.browsers.written(nodeID, msg.Params)
+		browserWrote(nh.relay, nodeID, msg.Params)
 
 	case protocol.MethodNodeMCPProxy:
 		var req protocol.MCPProxyRequest

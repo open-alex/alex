@@ -15,8 +15,8 @@ func TestCIResult(t *testing.T) {
 	const url = "https://example.invalid/repo/actions/runs/7"
 	const job = `{"name":"tests (hub 2/4)","databaseId":125,"conclusion":"failure","url":"https://example.invalid/job/999","completedAt":"2026-01-01T12:01:00Z"}`
 	const gate = `{"name":"gates","databaseId":126,"conclusion":"failure","completedAt":"2026-01-01T12:01:10Z"}`
-	const first = `{"databaseId":7,"headSha":"` + commit + `","event":"push","headBranch":"main","attempt":1,"status":"completed","conclusion":"failure","createdAt":"2026-01-01T12:00:00Z","updatedAt":"2026-01-01T12:01:10Z","jobs":[` + job + `,` + gate + `]}`
-	const again = `{"databaseId":7,"headSha":"` + commit + `","event":"push","headBranch":"main","attempt":2,"status":"completed","conclusion":"success","createdAt":"2026-01-01T12:00:00Z","updatedAt":"2026-01-01T12:03:21Z","jobs":[{"name":"tests (hub 2/4)","conclusion":"success"}]}`
+	const first = `{"databaseId":7,"headSha":"` + commit + `","event":"push","headBranch":"main-next","attempt":1,"status":"completed","conclusion":"failure","createdAt":"2026-01-01T12:00:00Z","updatedAt":"2026-01-01T12:01:10Z","jobs":[` + job + `,` + gate + `]}`
+	const again = `{"databaseId":7,"headSha":"` + commit + `","event":"push","headBranch":"main-next","attempt":2,"status":"completed","conclusion":"success","createdAt":"2026-01-01T12:00:00Z","updatedAt":"2026-01-01T12:03:21Z","jobs":[{"name":"tests (hub 2/4)","conclusion":"success"}]}`
 	const failed = `[{"databaseId":7,"status":"completed","conclusion":"failure","url":"` + url + `"}]`
 	passed := strings.Replace(failed, "failure", "success", 1)
 	noSteps := strings.ReplaceAll(first, `"conclusion":"failure","completedAt"`, `"conclusion":"failure","steps":[],"completedAt"`)
@@ -172,7 +172,7 @@ printf '%s\n' "$result"
 				"RUN="+tc.run, "VIEW="+tc.view, "ORIGINAL="+tc.original, "FAIL_LOG="+logs[tc.name], "NOTES="+notes[tc.name])
 			calls := read(t, dir, "calls")
 			if code != tc.exit || strings.Contains(calls, "unexpected command") || strings.Contains(calls, "rerun") ||
-				!strings.Contains(calls, "--branch main") || strings.Count(calls, "--log-failed") > 1 {
+				!strings.Contains(calls, "--branch main-next ") || strings.Count(calls, "--log-failed") > 1 {
 				t.Fatalf("exit %d, calls %s\n%s", code, calls, out)
 			}
 			for _, want := range tc.contains {

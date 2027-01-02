@@ -115,6 +115,41 @@ def rich(tree):
     return "".join(walk(k) for k in roots).strip()
 
 
+def keep_app(decoders, every):
+    """The SDK leaves out which app sent a message in the name of a person. Its
+    short forms of a push and a card do not even know of it, so they are read once more."""
+    plain, pushed = decoders.message_dict, decoders.push_messages
+
+    def message_dict(raw, *args, **kwargs):
+        msg = plain(raw, *args, **kwargs)
+        app = (raw.get("authorizedSource") or {}).get("sourceId")
+        # A card names the app that made it. Passed on by somebody, it was not sent by that app.
+        if not app and msg.get("msg_type") == 14 and not (raw.get("originalSenderId") or raw.get("parentSourceMessageId")):
+            with suppress(Exception):
+                app = every.entities.CardContent.FromString(raw.get("content") or b"").appId
+        msg["app"] = str(app or "")
+        return msg
+
+    def push_messages(payload):
+        found = pushed(payload)
+        if found:
+            with suppress(Exception):  # The message counts for more than what is said about it.
+                apps = {m.id: m.authorizedSource.sourceId for m in every.messages.PushMessagesRequest.FromString(payload).messages.values()}
+                for msg in found:
+                    msg["app"] = str(apps.get(str(msg["msg_id"])) or msg["app"])
+        return found
+
+    decoders.message_dict, decoders.push_messages = message_dict, push_messages
+
+
+def kind_of(who):
+    """A person, a bot, or a bot that Feishu calls a digital employee."""
+    kind = who.get("type")
+    if kind in (3, "AI") or kind in (2, "BOT") and (who.get("botConfig") or {}).get("isAgent"):
+        return "agent"
+    return "bot" if kind in (2, "BOT") else "user" if kind in (1, "USER") else "other"
+
+
 def readable(msg):
     """The words of a message, with what the SDK leaves out of its summary."""
     text, data, kind = msg.get("content") or "", msg.get("content_data"), msg.get("msg_type")
@@ -202,10 +237,12 @@ class Feed:
                         role = "unknown"
                 if epoch != self.epoch:
                     return
+                app = str(msg.get("app") or "")  # A bot is an app itself.
                 thread = msg.get("anchor") if msg.get("scope") == "topic" else ""
                 self.items.append(dict(ID=mid, Chat=str(msg["chat_id"]), Sender=sender,
                                        SenderType=role, At=at, Text=text,
-                                       Thread=str(thread or ""), Parent=str(msg.get("parent_id") or "")))
+                                       Thread=str(thread or ""), Parent=str(msg.get("parent_id") or ""),
+                                       App=app if role in ("self", "user") and app.isdecimal() and int(app) else ""))
                 self.head += 1
             except (TypeError, KeyError, AttributeError, ValueError, OverflowError):
                 self.gap = True
@@ -277,8 +314,8 @@ class Feed:
                 self.gap = True
             return dict(Epoch=self.epoch, Start=start, Head=self.head, Items=batch, Gap=self.gap)
 
-    def names(self, chats, people):
-        """What Feishu shows for these conversations and people. Only looked up, nothing is marked read."""
+    def names(self, chats, people, apps=()):
+        """What Feishu shows for these conversations, people and apps. Only looked up, nothing is marked read."""
         chats = [c for c in chats if c not in self.exclude and (not self.chats or c in self.chats)]
         found, peers = {}, {}
         if chats:
@@ -295,15 +332,25 @@ class Feed:
                     pair = [u for u in str(chat.get("key") or "").split(":") if u]
                     peers[cid] = next((u for u in pair if u != self.owner), self.owner if pair else "")
                 found[cid] = dict(Name=str(chat.get("name") or "")[:200], Open=str(opened.get(cid) or ""), Direct=direct)
-        called = {}
+        called, kinds, mail = {}, {}, {}
         wanted = list(dict.fromkeys(u for u in (*people, *peers.values()) if u))
         if wanted:
             got = self.client.api("chatters.PullChattersByIdsRequest", {"chatterIds": wanted}) or {}
             for uid, who in (got.get("chatters") or {}).items():
                 called[str(uid)] = str(who.get("alias") or who.get("name") or "")[:200]
+                kinds[str(uid)] = kind_of(who)
+                mail[str(uid)] = str(who.get("email") or who.get("enterpriseEmail") or "").partition("@")[0][:64]
         for cid, uid in peers.items():
             found[cid]["Name"] = called.get(uid, "")
-        return dict(Chats=found, People={u: called[u] for u in people if called.get(u)})
+        sent = {}
+        if apps:
+            with suppress(Exception):  # The rest is worth telling without them.
+                got = self.client.api("open_app_info.PullAppInfoRequest", {"appIds": [int(a) for a in apps]}) or {}
+                sent = {str(a): str(app.get("name") or "")[:200] for a, app in (got.get("appInfo") or {}).items()}
+        return dict(Chats=found, People={u: called[u] for u in people if called.get(u)},
+                    Kinds={u: kinds[u] for u in people if u in kinds},
+                    Mail={u: mail[u] for u in people if mail.get(u) and kinds.get(u) == "user"},
+                    Apps={a: sent[a] for a in apps if sent.get(a)})
 
     async def handle(self, reader, writer):
         async def send(obj):
@@ -322,14 +369,14 @@ class Feed:
                 if (isinstance(req, dict) and set(req) == {"Op", "Cursor"}
                         and req["Op"] == "events_next" and isinstance(req["Cursor"], str)):
                     await send(await self.events(req["Cursor"]))
-                elif isinstance(req, dict) and set(req) == {"Op", "Chats", "People"} and req["Op"] == "names":
-                    chats, people = req["Chats"], req["People"]
-                    if (not isinstance(chats, list) or not isinstance(people, list) or not 0 < len(chats) + len(people) <= NAMES_MOST
-                            or any(not isinstance(v, str) or not v for v in (*chats, *people))):
+                elif isinstance(req, dict) and set(req) | {"Apps"} == {"Op", "Chats", "People", "Apps"} and req["Op"] == "names":
+                    chats, people, apps = req["Chats"], req["People"], req.get("Apps", [])
+                    if (any(not isinstance(v, list) for v in (chats, people, apps)) or not 0 < len(chats) + len(people) + len(apps) <= NAMES_MOST
+                            or any(not isinstance(v, str) or not v for v in (*chats, *people, *apps)) or any(not a.isdecimal() for a in apps)):
                         return
                     async with self.naming:
                         try:
-                            named = await asyncio.to_thread(self.names, chats, people)
+                            named = await asyncio.to_thread(self.names, chats, people, apps)
                         except Exception:
                             return  # Never expose upstream exception text, URLs or account data.
                     await send(named)
@@ -381,6 +428,8 @@ def main():
     from larkx.listener import AccountLock, UserLock
     if larkx.__version__ != "2.1.0":
         raise ValueError("unsupported version")
+    from larkx.proto import decoders, gateway
+    keep_app(decoders, gateway._lark_all())
 
     with ExitStack() as stack:
         def lock(guard):

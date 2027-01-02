@@ -174,7 +174,7 @@ test("项目拖着排先后，松手才存，Esc 和拖到外面不算；选单�
   await lift(last);
   await above(first);
   await expect(line).toHaveCount(1);
-  expect(await line.evaluate((el) => el.getBoundingClientRect().top + parseFloat(getComputedStyle(el, "::before").top) - el.closest(".hm-tree-list").getBoundingClientRect().top), "那条线没有被清单的上沿裁掉").toBeGreaterThanOrEqual(0);
+  await expect.poll(() => line.evaluate((el) => el.getBoundingClientRect().top + parseFloat(getComputedStyle(el, "::before").top) - el.closest(".hm-tree-list").getBoundingClientRect().top), "那条线没有被清单的上沿裁掉").toBeGreaterThanOrEqual(0);
   await capture(page, "ordering");
   await above(second);
   await capture(page, "ordering-between");

@@ -475,7 +475,7 @@ export function ChatPage() {
   );
   const unsent = <Sending lost={lost.others.filter((it) => !isGoing(it))} doing="" again={composerBlockedByDetach ? undefined : send} />;
   const openFlow = detailQ.data?.flows?.length ? () => { setPanel(false); setFlowOpen(true); void detailQ.refetch(); } : undefined;
-  const beside = useBeside({ thread: activeId, can: detailQ.data?.browser === "open", busy: canStop, runs: allTraceRuns, messages: msgs, tell: (text) => send(text) });
+  const beside = useBeside({ thread: activeId, device: sess?.NodeID, can: detailQ.data?.browser === "open", busy: canStop, runs: allTraceRuns, messages: msgs, tell: (text) => send(text) });
   const sheetFrom = useRef<HTMLElement>(null);
   const closeDiff = () => {
     setDiffTabOpen(false);

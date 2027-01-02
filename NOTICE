@@ -65,7 +65,8 @@ Geist (https://github.com/vercel/geist-font)
 Copyright 2024 The Geist Project Authors
 Noto Sans SC (https://github.com/notofonts/noto-cjk)
 Copyright 2014-2021 Adobe (http://www.adobe.com/), with Reserved Font Name 'Source'
-The pictures in docs/readme carry the few glyphs they use of these fonts. Both are
+The pictures in docs/readme carry the few glyphs they use of these fonts, and
+site/assets carries the Latin part of Geist and Geist Mono. Both are
 licensed under the SIL Open Font License, Version 1.1. The full text is in
 LICENSES/OFL-1.1.txt.
 
