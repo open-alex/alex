@@ -7,7 +7,7 @@ import time
 import unittest
 from types import SimpleNamespace
 
-from source import Feed, identity, readable, serve
+from source import Feed, identity, keep_app, readable, serve
 
 
 class FakeClient:
@@ -18,10 +18,13 @@ class FakeClient:
         if method == "chats.PullChatsByIdsRequest":
             known = {"room": {"type": 2, "name": "彩排群"}, "pair": {"type": 1, "key": "user:me"}}
             return {"chats": {c: known[c] for c in args["chatIds"] if c in known}}
-        assert method == "chatters.PullChattersByIdsRequest"
-        if args["chatterIds"] == ["missing"]:
+        assert method in ("chatters.PullChattersByIdsRequest", "open_app_info.PullAppInfoRequest")
+        if args.get("chatterIds") == ["missing"]:
             raise ConnectionError()
-        called = {"me": {"name": "本人"}, "user": {"name": "周一", "alias": "小周"}, "bot": {"name": "值班助手"}}
+        if method == "open_app_info.PullAppInfoRequest":
+            return {"appInfo": {a: {"name": "日报助手"} for a in args["appIds"] if a == 77}}
+        called = {"me": {"name": "本人", "email": "benren@example.com"}, "user": {"name": "周一", "alias": "小周", "enterpriseEmail": "zhouyi.x@example.com"},
+                  "bot": {"name": "值班助手"}, "worker": {"name": "小数", "type": 2, "botConfig": {"isAgent": True}}}
         return {"chatters": {uid: {"tenantId": "tenant", "type": 2 if uid == "bot" else 1, **called.get(uid, {})}
                              for uid in args["chatterIds"] if uid != "missing"}}
 
@@ -36,7 +39,7 @@ class FakeClient:
         for sender in ("old", "me", "bot", "missing", "user", "user", "excluded"):
             msg = dict(msg_id=sender, chat_id="other" if sender == "excluded" else "room",
                        from_id=sender, create_time=int(time.time()) - 7 * 86400 * (sender == "old"), content="fixture-" + sender,
-                       scope="topic", anchor="topic1", parent_id="parent1")
+                       scope="topic", anchor="topic1", parent_id="parent1", app="77" if sender in ("user", "bot") else "")
             if sender == "bot":
                 card = json.dumps({"header": {"title": {"tag": "plain_text", "content": "彩排提醒"}}, "elements": [
                     {"tag": "markdown", "content": "**还差 2 项**，见 [清单](https://example.com/list)"},
@@ -68,6 +71,7 @@ class SourceTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual([m["SenderType"] for m in items], ["user", "self", "unknown", "unknown", "user", "user"])
         self.assertEqual(items[-1]["Thread"], "topic1")
         self.assertEqual(items[-1]["Parent"], "parent1")
+        self.assertEqual([m["App"] for m in items], ["", "", "", "", "77", "77"])
         self.assertEqual(batch["Head"], 6)
         old = feed.epoch
         client.disconnect.set()
@@ -103,6 +107,10 @@ class SourceTest(unittest.IsolatedAsyncioTestCase):
             "gone": dict(Name="", Open="oc_gone", Direct=False),
         })
         self.assertEqual(got["People"], {"user": "小周"})
+        self.assertEqual((got["Kinds"], got["Mail"], got["Apps"]), ({"user": "user"}, {"user": "zhouyi.x"}, {}))
+        got = feed.names([], ["bot", "worker", "me"], ["77", "78"])
+        self.assertEqual(got["Kinds"], {"bot": "bot", "worker": "agent", "me": "user"})
+        self.assertEqual((got["Mail"], got["Apps"]), ({"me": "benren"}, {"77": "日报助手"}))
         self.assertEqual(client.calls, 0)
 
     def test_long_text_is_cut_and_not_a_gap(self):
@@ -138,6 +146,28 @@ class SourceTest(unittest.IsolatedAsyncioTestCase):
         post.richText.elementIds.extend(["1", "5"])
         msg = message_dict(dict(id="4", fromId="3", chatId="2", chatType=2, type=2, createTime=1, content=post.SerializeToString()))
         self.assertEqual(readable(msg), "[富文本] **周会**\n\n**结论** \\*通过\\* [纪要](https://example.com/a%281%29)\n\n1. 一\n2. 本地")
+
+    def test_sent_from_an_app(self):
+        try:
+            from larkx.proto import decoders, gateway
+        except ModuleNotFoundError as exc:
+            if exc.name != "larkx":
+                raise
+            self.skipTest("optional isolated SDK")
+        plain = decoders.message_dict, decoders.push_messages
+        self.addCleanup(lambda: [setattr(decoders, n, f) for n, f in zip(("message_dict", "push_messages"), plain)])
+        every = gateway._lark_all()
+        keep_app(decoders, every)
+        push = every.messages.PushMessagesRequest()
+        card = every.entities.CardContent(appId=77, jsonCard="{}").SerializeToString()
+        for mid, kind, content, more in (("1", 4, b"", {}), ("2", 14, card, {}), ("3", 14, card, {"originalSenderId": "9"}), ("4", 4, b"", {"via": 78})):
+            m = push.messages[mid]
+            m.id, m.type, m.fromId, m.chatId, m.content = mid, kind, "user", "room", content
+            m.originalSenderId = more.get("originalSenderId", "")
+            if more.get("via"):
+                m.authorizedSource.sourceId = more["via"]
+        got = {m["msg_id"]: m["app"] for m in decoders.push_messages(push.SerializeToString())}
+        self.assertEqual(got, {"1": "", "2": "77", "3": "", "4": "78"})
 
     def test_wrong_identity(self):
         client = FakeClient()

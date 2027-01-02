@@ -6155,6 +6155,11 @@ msgstr "Release details"
 msgid "发现 {0} 个仓库 · 可导入 {1} 个。跳过隐藏目录、依赖、符号链接和已有项目。"
 msgstr "Found {0, plural, one {{0} repository} other {{0} repositories}} · {1} can be imported. Hidden directories, dependencies, symlinks and existing projects are skipped."
 
+#. placeholder {0}: r.AppName
+#: src/pages/settings/personal.tsx
+msgid "发自 {0}"
+msgstr "Sent from {0}"
+
 #: src/components/chat/chatUtils.ts
 msgid "发起审批请求"
 msgstr "Request approval"
@@ -7280,8 +7285,8 @@ msgstr "Command line"
 
 #. placeholder {0}: r.ChatName
 #: src/pages/settings/personal.tsx
-msgid "和 {0} 的私聊"
-msgstr "Direct chat with {0}"
+msgid "和 {0}"
+msgstr "With {0}"
 
 #. placeholder {0}: twin + 1
 #: src/components/models/TierSheet.tsx
@@ -12507,6 +12512,10 @@ msgstr "Small talk"
 msgid "放进项目"
 msgstr "Put in a project"
 
+#: src/pages/settings/personal.tsx
+msgid "数字员工"
+msgstr "Digital employee"
+
 #: src/pages/health/model.ts
 msgid "数据备份"
 msgstr "Backups"
@@ -13696,6 +13705,7 @@ msgid "本轮已结束"
 msgstr "This turn has ended"
 
 #: src/pages/settings/groups.tsx
+#: src/pages/settings/personal.tsx
 msgid "机器人"
 msgstr "Bot"
 
@@ -16481,6 +16491,10 @@ msgid "由它答，或者派出去再跟到底"
 msgstr "It answers, or hands the work out and follows it through"
 
 #: src/pages/settings/personal.tsx
+msgid "由应用代发"
+msgstr "Sent by an app"
+
+#: src/pages/settings/personal.tsx
 msgid "由机器人发到群里"
 msgstr "Send to the group as a bot"
 
@@ -18216,6 +18230,7 @@ msgstr "Shared group"
 msgid "群编号"
 msgstr "Group ID"
 
+#: src/pages/settings/personal.tsx
 #: src/pages/SettingsPage.tsx
 msgid "群聊"
 msgstr "Groups"

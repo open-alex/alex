@@ -22,6 +22,8 @@ export type Entry = {
   Thread?: string; Due?: number; RuleID?: string; Key: string; Kind: string; ID: string; Chat: string; Sender: string; At: number;
   Text: string; Draft: string; Task: string; Metadata: boolean; Incoming: boolean;
   ChatName?: string; ChatOpen?: string; SenderName?: string; Direct?: boolean;
+  /** user, bot, agent for a digital employee, other, or nothing while it is not known. Mail is what stands before the @. */
+  SenderIs?: string; SenderMail?: string; App?: string; AppName?: string;
   Look?: string; Shown?: string; Cut?: boolean;
 };
 export type Citation = {

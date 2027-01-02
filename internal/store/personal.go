@@ -78,6 +78,7 @@ type PersonalRecord struct {
 	Key, Task, Draft string
 	// Filled in when it is read, never sealed with the message.
 	ChatName, ChatOpen, SenderName string `json:",omitempty"`
+	SenderIs, SenderMail, AppName  string `json:",omitempty"`
 	Direct                         bool   `json:",omitempty"`
 	// The message as words, and what it is when it is more than that.
 	Look, Shown string `json:",omitempty"`
@@ -328,7 +329,7 @@ func (v *Vault) searchPersonal(ctx context.Context, s PersonalSource, query, cha
 			return nil, e
 		}
 		book.onto(&r)
-		words := strings.Join([]string{r.Text, r.Chat, r.Sender, r.Draft, r.ChatName, r.ChatOpen, r.SenderName}, " ")
+		words := strings.Join([]string{r.Text, r.Chat, r.Sender, r.Draft, r.ChatName, r.ChatOpen, r.SenderName, r.SenderMail, r.AppName}, " ")
 		if rule != "" && rule != r.RuleID || chat != "" && chat != r.Chat && chat != r.ChatOpen || !s.Permits(r.Record) || !strings.Contains(strings.ToLower(words), query) {
 			continue
 		}
@@ -351,6 +352,7 @@ func (v *Vault) PersonalTask(ctx context.Context, s PersonalSource, r PersonalRe
 func (v *Vault) PersonalTaskAt(ctx context.Context, s PersonalSource, r PersonalRecord, from, to string, now time.Time) error {
 	r.NoteID, r.Review = "", ""
 	r.ChatName, r.ChatOpen, r.SenderName, r.Direct = "", "", "", false
+	r.SenderIs, r.SenderMail, r.AppName = "", "", ""
 	r.Look, r.Shown, r.Cut = "", "", false
 	a, e := v.personalCipher(s.ID)
 	if e != nil {

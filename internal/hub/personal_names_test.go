@@ -5,6 +5,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/open-alex/alex/internal/domain"
 	"github.com/open-alex/alex/internal/larkarchive"
@@ -23,7 +24,7 @@ func TestAnArchiveIsReadByTheNamesFeishuShows(t *testing.T) {
 		}
 	}
 	binding := larkarchive.Binding{Name: "LarkAgentX", Tenant: "tenant", Account: "1", Provider: "larkagentx", LiveOnly: true, Pin: "bound"}
-	old := true
+	old, says := true, false
 	var asked []larkarchive.Request
 	d := newStopDevice(t, h, "collect", func(d *stopDevice, _ *domain.Node) {
 		d.version = "test"
@@ -48,7 +49,13 @@ func TestAnArchiveIsReadByTheNamesFeishuShows(t *testing.T) {
 			for _, c := range q.People {
 				if c == "42" {
 					p.Names = append(p.Names, larkarchive.Name{Kind: larkarchive.NamePerson, ID: c, Name: "小周"})
+					if says {
+						p.Names[len(p.Names)-1].Is, p.Names[len(p.Names)-1].Mail = "user", "zhouyi.x"
+					}
 				}
+			}
+			for _, c := range q.Apps {
+				p.Names = append(p.Names, larkarchive.Name{Kind: larkarchive.NameApp, ID: c, Name: "日报助手"})
 			}
 			return p
 		}
@@ -112,6 +119,28 @@ func TestAnArchiveIsReadByTheNamesFeishuShows(t *testing.T) {
 	}
 	rows, e := h.vault.SearchPersonalChat(ctx, source(), "", "oc_0500ceb6", h.now())
 	if e != nil || len(rows) != 2 || rows[0].ChatName != "彩排群" || rows[0].Chat != "700" {
+		t.Fatal(rows, e)
+	}
+
+	// The plugin is updated later than Alex: who is a person and who a bot is asked again before long.
+	says = true
+	sent := message("e", "700", "42")
+	sent.App = "77"
+	if e := h.vault.SavePersonal(ctx, source(), []larkarchive.Record{sent}, h.now()); e != nil {
+		t.Fatal(e)
+	}
+	due, e := h.vault.PersonalNamesDue(ctx, source(), larkarchive.NamesMost, h.now().Add(11*time.Minute))
+	if e != nil || len(due) != 2 { // that person, and the app
+		t.Fatal(due, e)
+	}
+	if e := h.vault.SeedPersonalNames(ctx, source()); e != nil { // as when Alex starts
+		t.Fatal(e)
+	}
+	if e := askNames(ctx, h, source()); e != nil {
+		t.Fatal(e)
+	}
+	rows, e = h.vault.SearchPersonalChat(ctx, source(), "zhouyi", "700", h.now())
+	if e != nil || len(rows) != 2 || rows[0].SenderIs != "user" || rows[0].SenderMail != "zhouyi.x" || rows[0].AppName+rows[1].AppName != "日报助手" {
 		t.Fatal(rows, e)
 	}
 	w := webCall(t, h, "POST", "/api/v1/channels/feishu/personal", archiveRequest{Action: "list"}, viaLocal)

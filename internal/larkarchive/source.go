@@ -48,32 +48,39 @@ type Config struct {
 	ToolDigest string
 }
 type Request struct {
-	Chats, People     []string `json:",omitempty"` // only to ask for their names
-	Watch             bool     `json:",omitempty"`
-	Part              string   `json:",omitempty"`
-	Recover           bool     `json:",omitempty"`
-	List              bool     `json:",omitempty"`
-	Name, Pin, Cursor string
+	// only to ask for their names
+	Chats, People, Apps []string `json:",omitempty"`
+	Watch               bool     `json:",omitempty"`
+	Part                string   `json:",omitempty"`
+	Recover             bool     `json:",omitempty"`
+	List                bool     `json:",omitempty"`
+	Name, Pin, Cursor   string
 }
 type Record struct {
 	Revision                                     string
 	Kind, ID, Chat, Sender, Thread, Parent, Text string
-	At                                           int64
-	Deleted, Incoming, Live, Metadata            bool
+	// The app that sent it in the name of the sender, whom Feishu shows as sent from it.
+	App                               string `json:",omitempty"`
+	At                                int64
+	Deleted, Incoming, Live, Metadata bool
 }
 
-// Name is what Feishu shows for a conversation or a person. Open is the number
-// of a conversation that the owner can copy in Feishu.
+// Name is what Feishu shows for a conversation, a person or an app. Open is the
+// number of a conversation that the owner can copy in Feishu. Is tells a user
+// from a bot and a digital employee, and is empty when the plugin is too old to
+// say. Mail is what stands before the @.
 type Name struct {
 	Kind, ID, Name string
 	Open           string `json:",omitempty"`
 	Direct         bool   `json:",omitempty"`
+	Is, Mail       string `json:",omitempty"`
 }
 
 const (
 	Names      = "names"
 	NameChat   = "chat"
 	NamePerson = "person"
+	NameApp    = "app"
 	NamesMost  = 40 // in one question
 )
 
