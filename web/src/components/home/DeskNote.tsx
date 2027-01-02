@@ -1,6 +1,7 @@
 import { t } from "@lingui/core/macro";
 import { Link } from "wouter";
 import type { DeskMatter, ProgressSnapshot } from "@/api/client";
+import { plain } from "@/lib/plain";
 import { useGoOn } from "@/lib/useGoOn";
 import { clockTime, waitTime } from "@/lib/workStatus";
 import { useDeskActions } from "./DeskActions";
@@ -18,9 +19,9 @@ export function DeskNote({ item, actions, rail }: { item: DeskMatter; actions: A
         {rail && item.state === "replied" ? <DeskSummary item={item} /> : <>
           <span title={item.title}>{item.title}</span>
           <time dateTime={item.since} title={waitTime(item.since)}>{clockTime(item.since)}</time>
-          {item.source && !item.same && <small className="desk-source" title={item.source}>{item.source}</small>}
-          {item.quote && item.quote !== item.title && <q>{item.quote}</q>}
-          {!item.classified && item.detail && <small>{item.detail}</small>}
+          {item.source && item.source !== item.title && !item.same && <small className="desk-source" title={item.source}>{item.source}</small>}
+          {item.quote && item.quote !== item.title && <q title={item.quote}>{plain(item.quote)}</q>}
+          {!item.classified && item.detail && <small title={item.detail}>{item.detail}</small>}
         </>}
       </Link>
       {item.same && <div className="px-2 pb-1"><DeskSources item={item} /></div>}

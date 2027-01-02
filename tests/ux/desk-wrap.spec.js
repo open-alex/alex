@@ -250,6 +250,38 @@ for (const width of [1440, 390]) {
 }
 
 for (const width of [1440, 390]) {
+  test("左栏等你：处理按钮分得开，长话只露三行，不重复也不露记号 " + width, async ({ page, request }) => {
+    await page.setViewportSize({ width, height: 900 });
+    const send = await replay(request), title = "展厅换场地申请";
+    const said = "> 看了下，主要不是场地紧，是整体预算已经超了，换一个展厅也一样，先不用改场地重提。" + "麻烦先补一下人数、时长和布展的测算依据，原单这边继续看。".repeat(4);
+    const tid = await send(wrap("回复场地申请", said, { need_owner: [title] }));
+    expect((await request.patch("/api/v1/threads/" + tid, { data: { title } })).ok()).toBeTruthy();
+    await page.goto("/");
+    if (width === 390) await button(page.locator(".mob-bnav"), "对话").click();
+    await only(page, "等你");
+    const row = page.locator(".hm-tree-list [data-remainder=need_owner]");
+    await settledPanel(row, { parentDialog: width === 390 });
+    await capture(page, "left-acts-" + width);
+    await expect(row.getByText(title, { exact: true }), "对话和事情同名时只写一遍").toHaveCount(1);
+    const quote = row.locator("q");
+    await expect(quote).toHaveText(/^看了下/);
+    expect(await quote.evaluate((el) => Math.round(el.clientHeight / parseFloat(getComputedStyle(el).lineHeight)))).toBe(3);
+    const boxes = [];
+    for (const name of ["完成", "继续", "放下"]) {
+      await button(row, name).click({ trial: true });
+      boxes.push(await button(row, name).boundingBox());
+    }
+    for (const [i, box] of boxes.entries()) {
+      expect(box.height, "按得到").toBeGreaterThanOrEqual(width === 390 ? 40 : 24);
+      if (i) expect(box.x - boxes[i - 1].x - boxes[i - 1].width, "两个按钮之间留空").toBeGreaterThanOrEqual(4);
+    }
+    for (const name of ["完成", "继续"]) expect(await button(row, name).evaluate((el) => parseFloat(getComputedStyle(el).borderTopWidth)), "看得出是按钮").toBeGreaterThan(0);
+    await button(row, "完成").click();
+    await expect(row).toHaveCount(0);
+  });
+}
+
+for (const width of [1440, 390]) {
   test("按编号办完后，首页和事项页的等你都只留未答的事 " + width, async ({ page, request }) => {
     await page.setViewportSize({ width, height: 900 });
     const send = await replay(request);

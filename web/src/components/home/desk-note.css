@@ -21,14 +21,14 @@
 .desk-note .ax-task-link > span { white-space: normal; }
 .desk-note .ax-task-link > q,
 .desk-note .ax-task-link > small { grid-column: 1 / -1; font-size: 12px; color: var(--ink-3); }
-.desk-note .ax-task-link > q { color: var(--ink-2); white-space: pre-line; }
+.desk-note .ax-task-link > q { color: var(--ink-2); }
+/* The words in full are one click away: a long reply must not push the conversations out of sight. */
+.desk-note .ax-task-link > :is(q,small) { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; }
 .desk-note > details { width: 100%; padding: 2px 8px 5px; font-size: 12px; color: var(--ink-3); }
 .desk-note > details > :is(button,summary,a) { cursor: pointer; padding-block: 4px; }
 .desk-note > details > :is(button,a) { display: block; color: var(--ink-2); text-align: start; }
 .desk-note > details > :is(button,a):hover { text-decoration: underline; }
-.desk-note .ax-desk-acts { flex-wrap: wrap; }
 .hm-tree-list .desk-note { margin: 0 6px; }
-.hm-tree-list .desk-note .ax-desk-acts { gap: 2px; }
 @media (max-width: 767.98px) {
   .desk-note :is(summary,button) { min-height: 40px; }
 }
