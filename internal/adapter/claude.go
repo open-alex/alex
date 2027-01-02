@@ -409,6 +409,9 @@ func (c *ClaudeAdapter) execTurn(ctx context.Context, r *process, req protocol.A
 					reported == domain.PermDefault && mode != "default" && mode != "manual" {
 					reported, why = "", protocol.TierUnreported
 				}
+				if why == "" && reported == domain.PermDefault {
+					why = claudeOff(NormalizePermissionMode(req.PermissionMode), raw["auto_mode_off_by"], claudeEnv(req), req.CWD)
+				}
 				c.emit(protocol.AdapterEvent{
 					SessionID:      req.SessionID,
 					Kind:           "started",

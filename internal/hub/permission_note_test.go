@@ -20,10 +20,17 @@ func TestFeishuSaysWhichTierIsInEffect(t *testing.T) {
 		started map[string]any
 		note    string // empty for nothing
 	}{
-		"as chosen":              {"auto", domain.HarnessCC, map[string]any{"permission_mode": "auto"}, ""},
-		"full not reported":      {"bypass", domain.HarnessCC, map[string]any{"permission_mode": "", "permission_why": protocol.TierUnreported}, "没有回报实际权限"},
-		"full reports ask":       {"bypass", domain.HarnessCC, map[string]any{"permission_mode": "default"}, "没有按这一档启动，现在按「询问」执行"},
-		"auto it does not have":  {"auto", domain.HarnessCC, map[string]any{"permission_mode": "default"}, "Claude 这次没能进入「自动」，现在按「询问」执行"},
+		"as chosen":             {"auto", domain.HarnessCC, map[string]any{"permission_mode": "auto"}, ""},
+		"full not reported":     {"bypass", domain.HarnessCC, map[string]any{"permission_mode": "", "permission_why": protocol.TierUnreported}, "没有回报实际权限"},
+		"full reports ask":      {"bypass", domain.HarnessCC, map[string]any{"permission_mode": "default"}, "没有按这一档启动，现在按「询问」执行"},
+		"auto it does not have": {"auto", domain.HarnessCC, map[string]any{"permission_mode": "default"}, "Claude 这次没能进入「自动」，现在按「询问」执行"},
+		"auto its settings forbid": {"auto", domain.HarnessCC, map[string]any{"permission_mode": "default", "permission_why": protocol.TierOff + "\n~/.claude/settings.json"},
+			"「mini」上的 Claude 设置关掉了「自动」，所以每一步都来问你，换模型没有用。要恢复，在那台设备上打开 ~/.claude/settings.json，删掉 disableAutoMode 这一项"},
+		"auto a company forbids": {"auto", domain.HarnessCC, map[string]any{"permission_mode": "default", "permission_why": protocol.TierOff + "\n/Library/Application Support/ClaudeCode/managed-settings.json\n~/.claude/settings.json"},
+			"这是公司统一下发的设置（/Library/Application Support/ClaudeCode/managed-settings.json 里的 disableAutoMode），要改得找管理员"},
+		"auto forbidden, not found where": {"auto", domain.HarnessCC, map[string]any{"permission_mode": "default", "permission_why": protocol.TierOff}, "没找到是哪个文件关的"},
+		"full its settings forbid": {"bypass", domain.HarnessCC, map[string]any{"permission_mode": "default", "permission_why": protocol.TierOff + "\n~/.claude/settings.json"},
+			"设置关掉了「完全放开」，所以每一步都来问你，换模型没有用。要恢复，在那台设备上打开 ~/.claude/settings.json，删掉 disableBypassPermissionsMode 这一项"},
 		"an old device":          {"auto", domain.HarnessCC, map[string]any{}, "到设备页更新它"},
 		"limited, asking Codex":  {"default", domain.HarnessCodex, map[string]any{"permission_mode": ""}, "目录里的文件会直接改，不会先问"},
 		"limited, asking Claude": {"default", domain.HarnessCC, map[string]any{"permission_mode": ""}, "目录里的文件会直接改，不会先问"},

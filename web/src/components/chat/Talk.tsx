@@ -26,7 +26,7 @@ import { isModelRefused, ModelRefused } from "@/components/chat/ModelRefused";
 import { hasProcess, Process } from "@/components/chat/Process";
 import { scrollToMessage } from "@/components/chat/scrollToMessage";
 import { useAtWork } from "@/components/chat/useAtWork";
-import { everything, useDraftPlace, useLive, wordsFrom, type LiveTail } from "@/lib/liveTail";
+import { everything, JUST_SAID, useDraftPlace, useLive, wordsFrom, type LiveTail } from "@/lib/liveTail";
 import { useWorkOpen } from "@/components/chat/useWorkOpen";
 import { Copy, SaidBubble, Tool } from "@/components/home/Bubble";
 import { Compacted } from "@/components/home/Compacted";
@@ -99,7 +99,9 @@ interface Props {
   /** 分工那几行里要看流程图的那一件。 */
   onGraph?: (flow: string) => void;
   onError: (e: Error) => void;
-  /** 排在最后的：正在交出去的话、在终端里的那张卡。 */
+  /** 刚说的、这里还没读到的几句。有一轮正在做，就排在它下一步的上面，和读到以后一样。 */
+  saying?: ReactNode;
+  /** 排在最后的：没送到的话、在终端里的那张卡。 */
   children: ReactNode;
 }
 
@@ -108,7 +110,7 @@ const tellsOfBreak = (m: MessageInfo) => m.SenderType === "system" &&
   (m.SenderID === "hub-interrupted" || (m.SenderID === "hub" && /会话因.*中断|outcome_unknown|槽位已释放/.test(m.Content)));
 
 /** 点开的一条对话，从早到晚。说过的话、回答、步骤和卡片，和首页是同一套。 */
-export function Talk({ detail, readAt, reply, flowLabel, older: turned, words, live, runs, stopNote, canStop, notices, handle, onStop, onAgain, onGoOn, onReview, onNew, onFill, onAnew, onPutBack, onTake, onQuote, onBranch, onOpenDiff, onGraph, onError, children }: Props) {
+export function Talk({ detail, readAt, reply, flowLabel, older: turned, words, live, runs, stopNote, canStop, notices, handle, onStop, onAgain, onGoOn, onReview, onNew, onFill, onAnew, onPutBack, onTake, onQuote, onBranch, onOpenDiff, onGraph, onError, saying, children }: Props) {
   const [, navigate] = useLocation();
   const nodes = useQuery({ queryKey: ["nodes"], queryFn: api.nodes }).data ?? [];
   const available = useAvailability(nodes);
@@ -152,9 +154,13 @@ export function Talk({ detail, readAt, reply, flowLabel, older: turned, words, l
   const found = turned ? "" : reply;
   const place = usePlace(() => {}, useRef({ follow: !reply, places: [] }).current);
   const { pane, toEnd, toLine, look } = place;
-  useImperativeHandle(handle, () => ({ toEnd: () => toEnd(true), to: (id) => toLine(id, 16, true) }));
+  useImperativeHandle(handle, () => ({ toEnd, to: (id) => toLine(id, 16, true) }));
 
-  const markers = useMemo(() => msgs.map((m) => ({ id: m.ID, at: m.CreatedAt })), [msgs]);
+  const where = detail.where, held = where && where.state !== "running" ? where.text : "";
+  const running = sess?.Status === "running" || thread.Status === "running";
+  const atWork = running || !!held || sess?.Status === "waiting_approval";
+  const cutsIn = !!saying && atWork && !past;
+  const markers = useMemo(() => [...msgs.map((m) => ({ id: m.ID, at: m.CreatedAt })), ...(cutsIn ? [JUST_SAID] : [])], [msgs, cutsIn]);
   const draft = useDraftPlace(live.stream, detail.cuts, markers), writing = useLive(live.stream, (now) => !!now.liveDraft);
   const { byMessage, loose, cut, bodies } = useMemo(() => {
     const cut = cutWords(detail.cuts, markers.map((m) => m.id));
@@ -192,11 +198,8 @@ export function Talk({ detail, readAt, reply, flowLabel, older: turned, words, l
   const crossesAnswer = (input: MessageInfo, end: number) => msgs.slice(msgs.indexOf(input) + 1, end).some(
     (m) => laterQuestion(m) || m.SenderType === "assistant" && detail.reply_inputs?.[m.ID] && detail.reply_inputs[m.ID] !== input.ID,
   );
-  const source = current && (current !== latest || crossesAnswer(current, msgs.length)) ? reference(current) : undefined;
+  const source = current && (cutsIn || current !== latest || crossesAnswer(current, msgs.length)) ? reference(current) : undefined;
   const asked = (detail.approvals ?? []).filter((a) => a.Status === "pending");
-  const where = detail.where, held = where && where.state !== "running" ? where.text : "";
-  const running = sess?.Status === "running" || thread.Status === "running";
-  const atWork = running || !!held || sess?.Status === "waiting_approval";
   const delay = useTurnDelay(id, atWork && !past);
   // 要停还没停下。转到终端的、交接里的，自己那张卡上写着。
   const stuck = !!stopNote && sess?.Status !== "detached_external" && !detail.handover;
@@ -429,7 +432,7 @@ export function Talk({ detail, readAt, reply, flowLabel, older: turned, words, l
           <Fragment key={m.ID}>
             {settled.before.get(m.ID)?.map((c) => <div key={c.id} data-line={c.id} className="companion-vrow"><Ways of={c} /></div>)}
             <Day at={m.CreatedAt} before={msgs[i - 1]?.CreatedAt ?? (older ? undefined : detail.branch?.messages.at(-1)?.CreatedAt)} />
-            <RunPart turn={owner} boundary={m.ID} steps={before} session={before[0]?.session_id ?? sess?.ID ?? ""} text={cut.before.get(m.ID)} live={draft.above === m.ID ? live.stream : undefined}
+            <RunPart turn={owner} boundary={m.ID} steps={before} session={before[0]?.session_id ?? sess?.ID ?? ""} text={cut.before.get(m.ID)} live={draft.above === m.ID ? live.stream : undefined} from={draft.noted}
               source={quoted ? reference(quoted) : undefined} onOpenDiff={onOpenDiff} />
             <div id={"reply-" + m.ID} data-line={m.ID} data-part={(m.SenderType === "assistant" && (detail.reply_inputs?.[m.ID] || turn)) || undefined} className={"companion-vrow" + (m.ID === found ? " is-highlighted" : "")} data-alex-news={m.SenderID === "hub-news" ? "" : undefined} data-owner-receipt={m.SenderID === "hub-receipt" ? "" : undefined}>
               {m.ID === found && <span className="hm-found" data-flow-label={flowLabel ? "" : undefined}>{flowLabel ?? t`找到的这条`}</span>}
@@ -447,6 +450,9 @@ export function Talk({ detail, readAt, reply, flowLabel, older: turned, words, l
           <div className="companion-stream-pager-rail"><button type="button" className="companion-stream-pager-pill" onClick={() => navigate("/c/" + id)}>{t`后面还有更新的消息，返回最新对话`}</button></div>
         </div>
       )}
+      {cutsIn && <RunPart key="just-said" turn={detail.current_input || turn} boundary={JUST_SAID.id} steps={loose.before.get(JUST_SAID.id) ?? []} session={sess?.ID ?? ""} text={cut.before.get(JUST_SAID.id)}
+        live={draft.above === JUST_SAID.id ? live.stream : undefined} from={draft.noted} source={current && crossesAnswer(current, msgs.length) ? reference(current) : undefined} onOpenDiff={onOpenDiff} />}
+      {cutsIn && saying}
       {!past && (atWork || writing || loose.tail.length > 0 || stuck) && (
         <div data-line="doing" data-run-part="tail" data-turn={detail.current_input || turn} data-part={detail.current_input || turn || undefined} data-writing="" data-live-activity className="companion-vrow hm-run">
           {source && <InReplyTo text={source} />}
@@ -461,6 +467,7 @@ export function Talk({ detail, readAt, reply, flowLabel, older: turned, words, l
       {!past && <Matter key={id} id={thread.MissionID} thread={id} onReview={onReview} />}
       {toPick && <div data-line="choice" className="companion-vrow"><Ways key={toPick.id} of={toPick} /></div>}
       {!past && <div data-line="asks" className="companion-vrow hm-asks"><Needs key={"approvals " + id} approvals={asked} readAt={readAt} nodeName={nodeName} raw /></div>}
+      {!cutsIn && saying}
       {children}
     </Stream>
   );

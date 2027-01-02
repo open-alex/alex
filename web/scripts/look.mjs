@@ -118,6 +118,9 @@ function holds(compound, root, atRoot) {
 /** The selector as it stands inside `.look`, or nothing when it can never apply there. */
 function within(selector, root) {
   let s = selector.replace(/\s+/g, " ").trim();
+  // Two conversations side by side on a phone are not in Alex. A rule for them ended in `> :not(:focus-within)` behind a
+  // `:has()`, so every paragraph that came while an answer was written had the whole page's styles worked out again.
+  if (/data-mobile-pair/.test(s)) return;
   if (/view-transition|::highlight\(|ͼ|#hm-tool|#hm-phone|#root|data-(settings|onboarding|computer-immersive)/.test(s)) return;
   if (gone(s)) return;
   s = shorten(s);
