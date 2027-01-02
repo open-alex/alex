@@ -15,6 +15,7 @@ import sys
 PROTOCOL = "alex.larkagentx.messages.v1"
 LEASE = 15
 NAMES_MOST = 40
+TEXT_MOST = 32000
 
 
 def chatter(client, uid):
@@ -30,6 +31,108 @@ def identity(client):
     if not tenant:
         raise ValueError("missing tenant")
     return uid, tenant
+
+
+def escaped(text):
+    return "".join("\\" + c if c in "\\*_`[]<#~|" else c for c in text)
+
+
+def rich(tree):
+    """Rich text as Markdown, with its lists, links, code and emphasis."""
+    from larkx.proto import gateway, proto_pb2
+    kinds = gateway._lark_all().entities.RichTextElement
+    parts = (tree.get("elements") or {}).get("dictionary") or {}
+    seen = set()
+
+    def number(tag):
+        return tag if isinstance(tag, int) else kinds.Tag.Value(tag)
+
+    def leaf(tag, prop):
+        if tag == 5:
+            return "@" + escaped(proto_pb2.AtProperty.FromString(prop).content.lstrip("@") or "有人")
+        if tag in (6, 17):
+            link = kinds.AnchorProperty.FromString(prop)
+            to = link.href or kinds.LinkProperty.FromString(prop).url
+            words = escaped(link.content or link.textContent or to).replace("\n", " ")
+            if to.startswith(("https://", "http://")):
+                return f"[{words}]({to.replace('(', '%28').replace(')', '%29').replace(' ', '%20')})"
+            return words
+        if tag == 10:
+            key = kinds.EmotionProperty.FromString(prop).key
+            return "[" + (key.removeprefix("Lark_Emoji_").rsplit("_", 1)[0] if key.startswith("Lark_Emoji_") else key or "表情") + "]"
+        if tag == 31:
+            return fence(kinds.CodeBlockProperty.FromString(prop).content)
+        if tag == 37:
+            return fence("\n".join("".join(c.content for c in line.contents)
+                                   for line in kinds.CodeBlockV2Property.FromString(prop).contents))
+        if tag == 2:
+            return "[图片]"
+        if tag in (18, 4):
+            return "[视频]"
+        return escaped(proto_pb2.TextProperty.FromString(prop).content)
+
+    def fence(code):
+        return "\n```\n" + code.rstrip("\n").replace("```", "'''") + "\n```\n"
+
+    def walk(key, depth=0, mark=""):
+        node = parts.get(key)
+        if key in seen or not isinstance(node, dict) or depth > 60:
+            return ""
+        seen.add(key)
+        tag = number(node.get("tag", 1))
+        below = node.get("childIds") or []
+        if tag == 32:
+            return "\n\n---\n\n"
+        if tag in (26, 27):
+            return "\n" + "".join(walk(k, depth + 1, f"{i}. " if tag == 27 else "- ") for i, k in enumerate(below, 1)) + "\n"
+        try:
+            words = "".join(walk(k, depth + 1) for k in below) if below else leaf(tag, node.get("property") or b"")
+        except Exception:
+            words = "[读不出的内容]"
+        if tag == 28:
+            return (mark or "- ") + words.strip("\n").replace("\n", "\n   ") + "\n"
+        if tag == 29:
+            return "\n\n> " + words.strip("\n").replace("\n", "\n> ") + "\n\n"
+        if tag in (23, 24, 25, 44, 45, 46):
+            return "\n\n**" + words.strip().replace("**", "") + "**\n\n"
+        if tag == 40:
+            return "\n" + words.strip(" ·")
+        if tag == 41:
+            return words.strip("\n").replace("\n", " ") + " · "
+        style = node.get("style") or {}
+        # Markdown takes emphasis only around words, never around a space.
+        if words.strip() and words == words.strip() and "\n" not in words:
+            if tag == 7 or style.get("fontWeight") == "bold":
+                words = f"**{words}**"
+            if tag == 8 or style.get("fontStyle") == "italic":
+                words = f"*{words}*"
+            if "lineThrough" in str(style.get("textDecoration", "")):
+                words = f"~~{words}~~"
+        return words + "\n" if tag == 3 else words
+
+    roots = list(tree.get("elementIds") or [])
+    roots += sorted((k for k in parts if k not in roots), key=lambda k: int(k) if str(k).isdigit() else 0)
+    return "".join(walk(k) for k in roots).strip()
+
+
+def readable(msg):
+    """The words of a message, with what the SDK leaves out of its summary."""
+    text, data, kind = msg.get("content") or "", msg.get("content_data"), msg.get("msg_type")
+    if isinstance(data, dict) and kind in (2, 14):
+        try:
+            if kind == 2:
+                body = rich(data.get("richText") or {}) or escaped(data.get("text") or "")
+                text = "\n\n".join(p for p in ("[富文本] " + (f"**{escaped(data['title'])}**" if data.get("title") else ""), body) if p.strip())
+            else:
+                head = data.get("cardHeader") or {}
+                title = head.get("title") or head.get("mainTitle") or ""
+                # Alex reads the card. The summary of the SDK stops in the middle of it.
+                body = data.get("jsonCard") or escaped(data.get("cardDesc") or "") or rich(data.get("richtext") or {})
+                text = " ".join(p for p in ("[卡片]", title, body) if p)
+        except Exception:
+            text = msg.get("content") or ""
+    # One long message must not count as a missed one.
+    return text.encode()[:TEXT_MOST].decode(errors="ignore")
 
 
 class Feed:
@@ -83,9 +186,9 @@ class Feed:
                 sender = str(msg.get("from_id") or "")
                 mid = str(msg.get("msg_id") or "")
                 at = int(msg["create_time"]) * 1000
-                text = msg.get("content") or ""
+                text = readable(msg)
                 if (not sender or not mid or len(sender) > 128 or len(mid) > 128
-                        or not 0 < at < 2**63 or len(text.encode()) > 32768):
+                        or not 0 < at < 2**63):
                     raise ValueError("invalid message")
                 role = "self" if sender == self.owner else self.types.get(sender)
                 if not role:

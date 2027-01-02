@@ -9,6 +9,7 @@ import { AreaField, CheckField, ChipsField, Find, PickField, SwitchField, TextFi
 import { Flex, Stack, Text } from "@/components/kit/layout";
 import { Notice, Sec } from "@/components/kit/page";
 import { Facts, Fold, Row, Tag, type Tone } from "@/components/kit/parts";
+import { MarkdownMessage } from "@/components/chat/MarkdownMessage";
 import { harnessDisplayName } from "@/components/models/modelUtils";
 import { toast } from "@/components/shell/Toast";
 import { Reading } from "@/components/Unread";
@@ -124,17 +125,39 @@ function Health({ s }: { s: Source }) {
   );
 }
 
+const tail = (id: string) => id.slice(-4);
+/** Names come from Feishu a little later than the message, and a few never. */
+const whoSaid = (r: Entry, s: Source) => r.Sender === s.Binding.Account ? t`我` : r.SenderName || (r.Sender ? t`未知发送人（尾号 ${tail(r.Sender)}）` : r.Kind);
+const whereSaid = (r: Entry) => !r.Chat ? "" : r.Direct ? (r.ChatName ? t`和 ${r.ChatName} 的私聊` : t`私聊`) : r.ChatName || t`未知会话（尾号 ${tail(r.Chat)}）`;
+const looks = (): Record<string, string> => ({ card: t`卡片`, image: t`图片`, file: t`文件`, video: t`视频`, audio: t`语音`, sticker: t`表情包`, forward: t`合并转发`, place: t`位置`, system: t`系统消息`, person: t`名片`, group: t`群分享`, event: t`日程`, gift: t`红包`, meeting: t`视频会议`, mail: t`邮件` });
+
+/** What was said, as Feishu would show it. Others wrote it, so it loads no pictures. */
+function Said({ r }: { r: Entry }) {
+  const look = r.Look ? looks()[r.Look] : "", body = r.Shown ?? r.Text;
+  return (
+    <Stack className="gap-1">
+      {look && <Text size="xs" tone="faint">{look}</Text>}
+      {!!body && (r.Look ? <div className="md max-h-80 overflow-auto [overflow-wrap:anywhere]"><MarkdownMessage evidence content={body} /></div>
+        : <Text block className="max-h-48 overflow-auto leading-6 whitespace-pre-wrap [overflow-wrap:anywhere]">{body}</Text>)}
+      {r.Cut ? <Text size="xs" tone="soft">{t`只存下了前面一部分，全文请在飞书里看。`}</Text> : r.Look === "card" && !body && <Text size="xs" tone="soft">{t`这张卡片读不出内容，请在飞书里看。`}</Text>}
+    </Stack>
+  );
+}
+
 /** One kept message, and what was made of it. */
 function Record({ r, s, busy, calm, executor, harness, query, send, onFollow }: { r: Entry; s: Source; busy: boolean; calm: boolean; executor: string; harness: string; query: string; send: (action: string, args?: object) => void; onFollow: () => void }) {
   const [ids, setIds] = useState(false);
   return (
     <Stack as="article" className="gap-2 border-t py-3">
-      <Flex wrap className="items-baseline justify-between gap-x-3 gap-y-0">
-        <Text size="xs" tone="soft" className="min-w-0 flex-1 basis-48 [overflow-wrap:anywhere]">{[date(r.At), r.ChatName || r.Chat || r.Kind, r.SenderName || r.Sender, r.Metadata && t`仅元信息`].filter(Boolean).join(" · ")}</Text>
+      <Flex className="items-start justify-between gap-3">
+        <Stack className="min-w-0 flex-1 gap-0.5">
+          <Text block strong className="[overflow-wrap:anywhere]">{whoSaid(r, s)}</Text>
+          <Text block size="xs" tone="soft" className="[overflow-wrap:anywhere]">{[whereSaid(r), date(r.At), r.Metadata && t`仅元信息`].filter(Boolean).join(" · ")}</Text>
+        </Stack>
         <Button variant="ghost" aria-expanded={ids} onClick={() => setIds(!ids)}>{t`编号`}</Button>
       </Flex>
       {ids && <Facts wide of={[[t`会话`, r.ChatOpen || r.Chat], [t`发送人`, r.Sender], [t`消息`, r.ID]]} />}
-      <Text block className="max-h-48 overflow-auto leading-6 whitespace-pre-wrap [overflow-wrap:anywhere]">{r.Text}</Text>
+      <Said r={r} />
       {r.Draft && <Stack className="gap-1 rounded-md bg-fill px-3 py-2"><Text size="xs" tone="soft">{t`私有草稿`}</Text><Text block className="leading-6 whitespace-pre-wrap [overflow-wrap:anywhere]">{r.Draft}</Text></Stack>}
       {["running", "extracting", "pending", "review"].includes(r.Task) && <Text size="xs" tone="soft">{r.Task === "review" ? t`请本人核对` : t`等待处理结果，请稍后重新查询`}</Text>}
       <Flex wrap className="empty:hidden">
@@ -208,7 +231,7 @@ function Rule({ s, r, devices, busy, onStop }: { s: Source; r: Delegation; devic
         <Terms r={r} devices={devices} chat={s.Called?.[r.Chat]} sender={who} />
         {!log.data ? log.error ? <Trouble of={log.error} /> : <Reading of={log} /> : !log.data.Records?.length ? <Text size="xs" tone="soft">{t`还没有匹配的新消息。`}</Text> : log.data.Records.map((it) => (
           <Stack key={it.Key} className="gap-1 border-t pt-3">
-            <Text size="xs" tone="soft">{date(it.At)} · {it.ID}</Text><Text block className="leading-6 whitespace-pre-wrap">{it.Text}</Text>
+            <Text size="xs" tone="soft">{date(it.At)} · {it.ID}</Text><Said r={it} />
             {it.Draft && <Text block tone="soft" className="leading-6 whitespace-pre-wrap">{t`私有草稿`} · {it.Draft}</Text>}
             {it.Task === "unknown" ? <Text size="xs" tone="bad" role="alert">{t`发送结果未知，请核对原群，不要重复发送。`}</Text> : <Text size="xs" tone="soft">{it.Task === "pending" && !!it.Due ? t`最早处理时间 ${date(it.Due)}` : it.Task === "running" ? t`正在拟稿` : it.Task === "review" ? t`请本人核对` : ""}</Text>}
           </Stack>

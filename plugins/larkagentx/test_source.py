@@ -7,7 +7,7 @@ import time
 import unittest
 from types import SimpleNamespace
 
-from source import Feed, identity, serve
+from source import Feed, identity, readable, serve
 
 
 class FakeClient:
@@ -37,6 +37,14 @@ class FakeClient:
             msg = dict(msg_id=sender, chat_id="other" if sender == "excluded" else "room",
                        from_id=sender, create_time=int(time.time()) - 7 * 86400 * (sender == "old"), content="fixture-" + sender,
                        scope="topic", anchor="topic1", parent_id="parent1")
+            if sender == "bot":
+                card = json.dumps({"header": {"title": {"tag": "plain_text", "content": "彩排提醒"}}, "elements": [
+                    {"tag": "markdown", "content": "**还差 2 项**，见 [清单](https://example.com/list)"},
+                    *({"tag": "div", "text": {"tag": "lark_md", "content": f"第 {n} 项已过"}} for n in range(40)),
+                    {"tag": "action", "actions": [{"tag": "button", "text": {"tag": "plain_text", "content": "我知道了"}}]},
+                ]}, ensure_ascii=False)
+                msg.update(msg_type=14, content="[卡片] 彩排提醒 " + card[:2000],
+                           content_data={"cardHeader": {"title": "彩排提醒"}, "jsonCard": card})
             await asyncio.to_thread(asyncio.run, callback(msg))
         await self.disconnect.wait()
 
@@ -96,6 +104,40 @@ class SourceTest(unittest.IsolatedAsyncioTestCase):
         })
         self.assertEqual(got["People"], {"user": "小周"})
         self.assertEqual(client.calls, 0)
+
+    def test_long_text_is_cut_and_not_a_gap(self):
+        text = readable({"content": "长" * 20000})
+        self.assertLessEqual(len(text.encode()), 32000)
+        self.assertEqual(set(text), {"长"})
+        # Nothing known about it is worse than what the SDK made of it.
+        self.assertEqual(readable({"msg_type": 2, "content": "原样", "content_data": {"richText": 3}}), "原样")
+
+    def test_rich_text(self):
+        try:
+            from larkx.proto import gateway, proto_pb2
+            from larkx.proto.decoders import message_dict
+        except ModuleNotFoundError as exc:
+            if exc.name != "larkx":
+                raise
+            self.skipTest("optional isolated SDK")
+        kinds = gateway._lark_all().entities.RichTextElement
+        post = proto_pb2.PostContent(title="周会")
+        words = lambda text: proto_pb2.TextProperty(content=text).SerializeToString()
+        link = kinds.AnchorProperty(href="https://example.com/a(1)", content="纪要").SerializeToString()
+        bad = kinds.AnchorProperty(href="file:///etc/passwd", content="本地").SerializeToString()
+        for key, tag, prop, below, style in (
+            ("1", 3, b"", ["2", "3", "4"], {}), ("2", 1, words("结论"), [], {"fontWeight": "bold"}),
+            ("3", 1, words(" *通过* "), [], {}), ("4", 6, link, [], {}),
+            ("5", 27, b"", ["6", "8"], {}), ("6", 28, b"", ["7"], {}), ("7", 1, words("一"), [], {}),
+            ("8", 28, b"", ["9"], {}), ("9", 6, bad, [], {}),
+        ):
+            node = post.richText.elements.dictionary[key]
+            node.tag, node.property = tag, prop
+            node.childIds.extend(below)
+            node.style.update(style)
+        post.richText.elementIds.extend(["1", "5"])
+        msg = message_dict(dict(id="4", fromId="3", chatId="2", chatType=2, type=2, createTime=1, content=post.SerializeToString()))
+        self.assertEqual(readable(msg), "[富文本] **周会**\n\n**结论** \\*通过\\* [纪要](https://example.com/a%281%29)\n\n1. 一\n2. 本地")
 
     def test_wrong_identity(self):
         client = FakeClient()

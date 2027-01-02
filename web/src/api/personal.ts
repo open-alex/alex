@@ -21,7 +21,8 @@ export type Entry = {
   Transfer: { ID: string; By: string; Room: string; Chat: string; Summary: string; Until: number; Receipt: string };
   Thread?: string; Due?: number; RuleID?: string; Key: string; Kind: string; ID: string; Chat: string; Sender: string; At: number;
   Text: string; Draft: string; Task: string; Metadata: boolean; Incoming: boolean;
-  ChatName?: string; ChatOpen?: string; SenderName?: string;
+  ChatName?: string; ChatOpen?: string; SenderName?: string; Direct?: boolean;
+  Look?: string; Shown?: string; Cut?: boolean;
 };
 export type Citation = {
   Source: string; Name: string; NoteID: string; Key: string; Content: string; Object: string;

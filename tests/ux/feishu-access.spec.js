@@ -528,7 +528,8 @@ test("LarkAgentX 核对后才归档，重复消息只保留一条，未授权不
     };
     await expect(async () => {
       await find("小周");
-      await expect(page.getByText(/ · 彩排群 · 小周$/)).toHaveCount(1, { timeout: 500 });
+      await expect(page.getByText("小周", { exact: true })).toHaveCount(1, { timeout: 500 });
+      await expect(page.getByText(/^彩排群 · /)).toHaveCount(1, { timeout: 500 });
       await expect(page.getByText("fixture-me", { exact: true })).toHaveCount(0, { timeout: 500 });
     }).toPass({ timeout: 15000 });
     await capture(page, "lark-names");
@@ -536,7 +537,21 @@ test("LarkAgentX 核对后才归档，重复消息只保留一条，未授权不
     await expect(page.getByText("oc_room", { exact: true })).toBeVisible();
     await find("oc_room");
     await expect(page.getByText("fixture-me", { exact: true })).toHaveCount(1);
-    await expect(page.getByText(/ · 彩排群 · 值班助手$/)).toHaveCount(1);
+    await expect(page.getByText("值班助手", { exact: true })).toHaveCount(1);
+    await expect(page.getByText("我", { exact: true })).toHaveCount(1);
+    await expect(page.getByText(/^未知发送人（尾号/)).toHaveCount(1);
+
+    // A card is read like in Feishu, to its end, and never as how it is built.
+    await expect(page.getByText("还差 2 项", { exact: true })).toHaveCount(1);
+    await expect(page.getByRole("link", { name: "清单" })).toHaveAttribute("href", "https://example.com/list");
+    await expect(page.getByText("「我知道了」")).toHaveCount(1);
+    await expect(page.getByRole("dialog")).not.toContainText('"tag"');
+    for (const width of [1440, 390]) {
+      await page.setViewportSize({ width, height: 860 });
+      await page.getByText("还差 2 项", { exact: true }).scrollIntoViewIfNeeded();
+      await capture(page, "lark-readable-" + width);
+      expect(await page.getByRole("dialog").evaluate(el => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
+    }
     await expect(page.getByText("提炼这条记录")).toHaveCount(0);
     await page.getByRole("switch", { name: "收新消息" }).click();
     await expect(page.getByText(/采集已暂停/)).toBeVisible();

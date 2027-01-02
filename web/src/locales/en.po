@@ -3234,6 +3234,10 @@ msgstr "Estimated cost"
 msgid "估算花费"
 msgstr "Estimated cost"
 
+#: src/pages/settings/personal.tsx
+msgid "位置"
+msgstr "Location"
+
 #: src/components/models/modelUtils.ts
 msgid "低"
 msgstr "Low"
@@ -5677,6 +5681,10 @@ msgstr "Places with their own choice"
 msgid "占用订阅额度"
 msgstr "uses your subscription quota"
 
+#: src/pages/settings/personal.tsx
+msgid "卡片"
+msgstr "Card"
+
 #: src/components/nodes/PendingPairLine.tsx
 msgid "即将失效"
 msgstr "Expires soon"
@@ -6298,6 +6306,10 @@ msgstr "Include only information you can share with this group"
 msgid "只处理一次"
 msgstr "Run once"
 
+#: src/pages/settings/personal.tsx
+msgid "只存下了前面一部分，全文请在飞书里看。"
+msgstr "Only the first part was kept. Read all of it in Feishu."
+
 #: src/pages/settings/assistant.tsx
 msgid "只对你在网页和飞书私聊里说的话生效"
 msgstr "Applies only to what you say on the web and in Feishu direct messages"
@@ -6780,6 +6792,10 @@ msgstr "Merge into another project"
 msgid "合并到别的项目…"
 msgstr "Merge into another project…"
 
+#: src/pages/settings/personal.tsx
+msgid "合并转发"
+msgstr "Forwarded messages"
+
 #. placeholder {0}: project.name
 #: src/components/MergeProject.tsx
 msgid "合并项目「{0}」"
@@ -6904,6 +6920,10 @@ msgstr "Name"
 #: src/pages/SettingsPage.tsx
 msgid "名字和身份"
 msgstr "Name and identity"
+
+#: src/pages/settings/personal.tsx
+msgid "名片"
+msgstr "Contact card"
 
 #: src/components/nodes/NodeForms.tsx
 #: src/components/TriggerDrawer.tsx
@@ -7112,6 +7132,11 @@ msgstr "Unsuccessful commands {0}"
 #: src/pages/settings/tiers.tsx
 msgid "命令行"
 msgstr "Command line"
+
+#. placeholder {0}: r.ChatName
+#: src/pages/settings/personal.tsx
+msgid "和 {0} 的私聊"
+msgstr "Direct chat with {0}"
 
 #. placeholder {0}: twin + 1
 #: src/components/models/TierSheet.tsx
@@ -7371,6 +7396,7 @@ msgstr "Picture {i}"
 #: src/components/chat/MarkdownMessage.tsx
 #: src/components/items/kinds.ts
 #: src/pages/ItemsPage.tsx
+#: src/pages/settings/personal.tsx
 msgid "图片"
 msgstr "Image"
 
@@ -10340,6 +10366,7 @@ msgstr "Output type"
 msgid "成果里是这么写的"
 msgstr "What the result says"
 
+#: src/pages/settings/personal.tsx
 #: src/shell/CommandPalette.tsx
 msgid "我"
 msgstr "Me"
@@ -12274,6 +12301,7 @@ msgstr "Arrange this matter…"
 
 #: src/components/items/kinds.ts
 #: src/pages/ItemsPage.tsx
+#: src/pages/settings/personal.tsx
 #: src/pages/settings/skills.tsx
 msgid "文件"
 msgstr "File"
@@ -13249,6 +13277,16 @@ msgstr "Not met"
 #: src/pages/health/model.ts
 msgid "未登录"
 msgstr "Signed out"
+
+#. placeholder {0}: tail(r.Chat)
+#: src/pages/settings/personal.tsx
+msgid "未知会话（尾号 {0}）"
+msgstr "Unknown chat (ending in {0})"
+
+#. placeholder {0}: tail(r.Sender)
+#: src/pages/settings/personal.tsx
+msgid "未知发送人（尾号 {0}）"
+msgstr "Unknown sender (ending in {0})"
 
 #: src/lib/permission.ts
 msgid "未确认"
@@ -16750,8 +16788,13 @@ msgid "示例"
 msgstr "Sample"
 
 #: src/components/items/kinds.ts
+#: src/pages/settings/personal.tsx
 msgid "视频"
 msgstr "Video"
+
+#: src/pages/settings/personal.tsx
+msgid "视频会议"
+msgstr "Video meeting"
 
 #: src/components/chat/FlowDialog.tsx
 #: src/components/chat/MentionList.tsx
@@ -16792,6 +16835,10 @@ msgstr "Private draft"
 #: src/review/main.tsx
 msgid "私有评论"
 msgstr "Private"
+
+#: src/pages/settings/personal.tsx
+msgid "私聊"
+msgstr "Direct chat"
 
 #: src/pages/settings/feishu.tsx
 msgid "私聊、指令和卡片按钮只听这个账号的"
@@ -17366,6 +17413,10 @@ msgstr "Its system, chip and installed tools are recognized once it connects."
 msgid "系统上下文"
 msgstr "System context"
 
+#: src/pages/settings/personal.tsx
+msgid "系统消息"
+msgstr "System message"
+
 #: src/pages/settings/capability.tsx
 msgid "系统管理"
 msgstr "System-managed"
@@ -17391,6 +17442,10 @@ msgstr "Before the correction"
 #: src/pages/knowledge/dialogs.tsx
 msgid "纠正内容和范围"
 msgstr "Correct it and where it is used"
+
+#: src/pages/settings/personal.tsx
+msgid "红包"
+msgstr "Red packet"
 
 #: src/components/shell/dots.ts
 msgid "红色"
@@ -17748,6 +17803,10 @@ msgstr "Pin “{title}”"
 msgid "群「{0}」"
 msgstr "Group \"{0}\""
 
+#: src/pages/settings/personal.tsx
+msgid "群分享"
+msgstr "Shared group"
+
 #: src/pages/settings/groups.tsx
 msgid "群编号"
 msgstr "Group ID"
@@ -18080,6 +18139,10 @@ msgstr "QR code to add permissions"
 #: src/components/home/Steps.tsx
 msgid "补话"
 msgstr "Follow-up"
+
+#: src/pages/settings/personal.tsx
+msgid "表情包"
+msgstr "Sticker"
 
 #: src/components/chat/TableReader.tsx
 msgid "表格内容"
@@ -18590,6 +18653,10 @@ msgstr "This device has no skills to import."
 #: src/components/chat/Talk.tsx
 msgid "该飞书消息已撤回 · 正文已隐藏"
 msgstr "This Feishu message was recalled · text hidden"
+
+#: src/pages/settings/personal.tsx
+msgid "语音"
+msgstr "Voice message"
 
 #: src/pages/OverviewPage.tsx
 msgid "说一件事，或者问问进度"
@@ -20207,6 +20274,10 @@ msgstr "This device is limited to certain directories. Files in them are changed
 msgid "这台设备限定了目录，目录里的文件会直接改，不会先问。Claude 只改 {edits} 里的，别处只能读；不能运行命令。"
 msgstr "This device is limited to certain directories. Files in them are changed right away, without asking first. Claude only changes files in {edits} and reads elsewhere. It cannot run commands."
 
+#: src/pages/settings/personal.tsx
+msgid "这张卡片读不出内容，请在飞书里看。"
+msgstr "This card cannot be read here. Open it in Feishu."
+
 #: src/components/chat/DeviceFile.tsx
 msgid "这张图后来改过，这是现在的样子。"
 msgstr "This picture was changed later. This is how it is now."
@@ -20839,6 +20910,10 @@ msgstr "That device needs git and Go 1.27 or later."
 #: src/pages/settings/assistant.tsx
 msgid "那条对话"
 msgstr "that conversation"
+
+#: src/pages/settings/personal.tsx
+msgid "邮件"
+msgstr "Email"
 
 #: src/pages/settings/capability.tsx
 msgid "部分启用"

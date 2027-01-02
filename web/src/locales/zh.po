@@ -3234,6 +3234,10 @@ msgstr "估算消耗"
 msgid "估算花费"
 msgstr "估算花费"
 
+#: src/pages/settings/personal.tsx
+msgid "位置"
+msgstr "位置"
+
 #: src/components/models/modelUtils.ts
 msgid "低"
 msgstr "低"
@@ -5677,6 +5681,10 @@ msgstr "单独指定的地方"
 msgid "占用订阅额度"
 msgstr "占用订阅额度"
 
+#: src/pages/settings/personal.tsx
+msgid "卡片"
+msgstr "卡片"
+
 #: src/components/nodes/PendingPairLine.tsx
 msgid "即将失效"
 msgstr "即将失效"
@@ -6298,6 +6306,10 @@ msgstr "只填写可以发给群成员的内容"
 msgid "只处理一次"
 msgstr "只处理一次"
 
+#: src/pages/settings/personal.tsx
+msgid "只存下了前面一部分，全文请在飞书里看。"
+msgstr "只存下了前面一部分，全文请在飞书里看。"
+
 #: src/pages/settings/assistant.tsx
 msgid "只对你在网页和飞书私聊里说的话生效"
 msgstr "只对你在网页和飞书私聊里说的话生效"
@@ -6780,6 +6792,10 @@ msgstr "合并到别的项目"
 msgid "合并到别的项目…"
 msgstr "合并到别的项目…"
 
+#: src/pages/settings/personal.tsx
+msgid "合并转发"
+msgstr "合并转发"
+
 #. placeholder {0}: project.name
 #: src/components/MergeProject.tsx
 msgid "合并项目「{0}」"
@@ -6904,6 +6920,10 @@ msgstr "名字"
 #: src/pages/SettingsPage.tsx
 msgid "名字和身份"
 msgstr "名字和身份"
+
+#: src/pages/settings/personal.tsx
+msgid "名片"
+msgstr "名片"
 
 #: src/components/nodes/NodeForms.tsx
 #: src/components/TriggerDrawer.tsx
@@ -7112,6 +7132,11 @@ msgstr "命令未成功 {0} 次"
 #: src/pages/settings/tiers.tsx
 msgid "命令行"
 msgstr "命令行"
+
+#. placeholder {0}: r.ChatName
+#: src/pages/settings/personal.tsx
+msgid "和 {0} 的私聊"
+msgstr "和 {0} 的私聊"
 
 #. placeholder {0}: twin + 1
 #: src/components/models/TierSheet.tsx
@@ -7371,6 +7396,7 @@ msgstr "图案 {i}"
 #: src/components/chat/MarkdownMessage.tsx
 #: src/components/items/kinds.ts
 #: src/pages/ItemsPage.tsx
+#: src/pages/settings/personal.tsx
 msgid "图片"
 msgstr "图片"
 
@@ -10340,6 +10366,7 @@ msgstr "成果类型"
 msgid "成果里是这么写的"
 msgstr "成果里是这么写的"
 
+#: src/pages/settings/personal.tsx
 #: src/shell/CommandPalette.tsx
 msgid "我"
 msgstr "我"
@@ -12274,6 +12301,7 @@ msgstr "整理这件事…"
 
 #: src/components/items/kinds.ts
 #: src/pages/ItemsPage.tsx
+#: src/pages/settings/personal.tsx
 #: src/pages/settings/skills.tsx
 msgid "文件"
 msgstr "文件"
@@ -13249,6 +13277,16 @@ msgstr "未满足"
 #: src/pages/health/model.ts
 msgid "未登录"
 msgstr "未登录"
+
+#. placeholder {0}: tail(r.Chat)
+#: src/pages/settings/personal.tsx
+msgid "未知会话（尾号 {0}）"
+msgstr "未知会话（尾号 {0}）"
+
+#. placeholder {0}: tail(r.Sender)
+#: src/pages/settings/personal.tsx
+msgid "未知发送人（尾号 {0}）"
+msgstr "未知发送人（尾号 {0}）"
 
 #: src/lib/permission.ts
 msgid "未确认"
@@ -16750,8 +16788,13 @@ msgid "示例"
 msgstr "示例"
 
 #: src/components/items/kinds.ts
+#: src/pages/settings/personal.tsx
 msgid "视频"
 msgstr "视频"
+
+#: src/pages/settings/personal.tsx
+msgid "视频会议"
+msgstr "视频会议"
 
 #: src/components/chat/FlowDialog.tsx
 #: src/components/chat/MentionList.tsx
@@ -16792,6 +16835,10 @@ msgstr "私有草稿"
 #: src/review/main.tsx
 msgid "私有评论"
 msgstr "私有评论"
+
+#: src/pages/settings/personal.tsx
+msgid "私聊"
+msgstr "私聊"
 
 #: src/pages/settings/feishu.tsx
 msgid "私聊、指令和卡片按钮只听这个账号的"
@@ -17366,6 +17413,10 @@ msgstr "系统、芯片和装了哪些工具，连上以后自己会认出来。
 msgid "系统上下文"
 msgstr "系统上下文"
 
+#: src/pages/settings/personal.tsx
+msgid "系统消息"
+msgstr "系统消息"
+
 #: src/pages/settings/capability.tsx
 msgid "系统管理"
 msgstr "系统管理"
@@ -17391,6 +17442,10 @@ msgstr "纠正以前"
 #: src/pages/knowledge/dialogs.tsx
 msgid "纠正内容和范围"
 msgstr "纠正内容和范围"
+
+#: src/pages/settings/personal.tsx
+msgid "红包"
+msgstr "红包"
 
 #: src/components/shell/dots.ts
 msgid "红色"
@@ -17748,6 +17803,10 @@ msgstr "置顶「{title}」"
 msgid "群「{0}」"
 msgstr "群「{0}」"
 
+#: src/pages/settings/personal.tsx
+msgid "群分享"
+msgstr "群分享"
+
 #: src/pages/settings/groups.tsx
 msgid "群编号"
 msgstr "群编号"
@@ -18080,6 +18139,10 @@ msgstr "补权限的二维码"
 #: src/components/home/Steps.tsx
 msgid "补话"
 msgstr "补话"
+
+#: src/pages/settings/personal.tsx
+msgid "表情包"
+msgstr "表情包"
 
 #: src/components/chat/TableReader.tsx
 msgid "表格内容"
@@ -18590,6 +18653,10 @@ msgstr "该设备没有可导入的技能。"
 #: src/components/chat/Talk.tsx
 msgid "该飞书消息已撤回 · 正文已隐藏"
 msgstr "该飞书消息已撤回 · 正文已隐藏"
+
+#: src/pages/settings/personal.tsx
+msgid "语音"
+msgstr "语音"
 
 #: src/pages/OverviewPage.tsx
 msgid "说一件事，或者问问进度"
@@ -20207,6 +20274,10 @@ msgstr "这台设备限定了目录，目录里的文件会直接改，不会先
 msgid "这台设备限定了目录，目录里的文件会直接改，不会先问。Claude 只改 {edits} 里的，别处只能读；不能运行命令。"
 msgstr "这台设备限定了目录，目录里的文件会直接改，不会先问。Claude 只改 {edits} 里的，别处只能读；不能运行命令。"
 
+#: src/pages/settings/personal.tsx
+msgid "这张卡片读不出内容，请在飞书里看。"
+msgstr "这张卡片读不出内容，请在飞书里看。"
+
 #: src/components/chat/DeviceFile.tsx
 msgid "这张图后来改过，这是现在的样子。"
 msgstr "这张图后来改过，这是现在的样子。"
@@ -20839,6 +20910,10 @@ msgstr "那台设备上要有 git 和 Go 1.27 以上。"
 #: src/pages/settings/assistant.tsx
 msgid "那条对话"
 msgstr "那条对话"
+
+#: src/pages/settings/personal.tsx
+msgid "邮件"
+msgstr "邮件"
 
 #: src/pages/settings/capability.tsx
 msgid "部分启用"

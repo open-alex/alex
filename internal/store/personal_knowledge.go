@@ -127,6 +127,7 @@ func (v *Vault) PersonalNotes(ctx context.Context, s PersonalSource, query, id s
 		}
 		r.NoteID, r.Task = note, task
 		book.onto(&r)
+		book.read(&r)
 		out = append(out, r)
 		if len(out) >= limit {
 			break

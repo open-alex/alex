@@ -78,6 +78,10 @@ type PersonalRecord struct {
 	Key, Task, Draft string
 	// Filled in when it is read, never sealed with the message.
 	ChatName, ChatOpen, SenderName string `json:",omitempty"`
+	Direct                         bool   `json:",omitempty"`
+	// The message as words, and what it is when it is more than that.
+	Look, Shown string `json:",omitempty"`
+	Cut         bool   `json:",omitempty"`
 }
 
 func (v *Vault) personalCipher(id string) (cipher.AEAD, error) {
@@ -330,6 +334,7 @@ func (v *Vault) searchPersonal(ctx context.Context, s PersonalSource, query, cha
 		}
 		r.Task, r.NoteID = task, note
 		r.Review = r.ReviewVersion()
+		book.read(&r)
 		out = append(out, r)
 		if len(out) >= 50 {
 			break
@@ -345,7 +350,8 @@ func (v *Vault) PersonalTask(ctx context.Context, s PersonalSource, r PersonalRe
 }
 func (v *Vault) PersonalTaskAt(ctx context.Context, s PersonalSource, r PersonalRecord, from, to string, now time.Time) error {
 	r.NoteID, r.Review = "", ""
-	r.ChatName, r.ChatOpen, r.SenderName = "", "", ""
+	r.ChatName, r.ChatOpen, r.SenderName, r.Direct = "", "", "", false
+	r.Look, r.Shown, r.Cut = "", "", false
 	a, e := v.personalCipher(s.ID)
 	if e != nil {
 		return e

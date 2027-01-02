@@ -201,8 +201,13 @@ func (v *Vault) CalledPersonal(ctx context.Context, s PersonalSource) (map[strin
 
 func (b nameBook) onto(r *PersonalRecord) {
 	chat := b[[2]string{larkarchive.NameChat, r.Chat}]
-	r.ChatName, r.ChatOpen = chat.Name, chat.Open
+	r.ChatName, r.ChatOpen, r.Direct = chat.Name, chat.Open, chat.Direct
 	r.SenderName = b[[2]string{larkarchive.NamePerson, r.Sender}].Name
+}
+
+func (b nameBook) read(r *PersonalRecord) {
+	shown := larkarchive.Readable(r.Text, func(id string) string { return b[[2]string{larkarchive.NamePerson, id}].Name })
+	r.Look, r.Shown, r.Cut = shown.Kind, shown.Text, shown.Cut
 }
 
 // A name is not in the words of the record, so the index knows nothing of it.
