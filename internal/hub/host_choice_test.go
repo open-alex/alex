@@ -195,3 +195,28 @@ func TestExecutorChoiceKeepsPermissionRemedy(t *testing.T) {
 	old.noMore(1)
 	other.none(t)
 }
+
+// The button that has a note go on quotes the note. What Alex wrote in there about a device
+// or a stop is no order of his. The same words typed by him are.
+func TestGoingOnWithANoteNamesNothing(t *testing.T) {
+	h, mac, far := twoDevices(t)
+	a := tell(t, h, "", "整理首页", map[string]any{"node": "mac", "harness": "cc"})
+	mac.rest(1)
+	d := sorted(t, h)
+	d.where = map[string]string{"换到 mbp": "macbook-pro"}
+	const note = "继续处理「换到 mbp 要你当面说」"
+	tell(t, h, a.ThreadID, note, map[string]any{"goes_on": true})
+	if got := mac.dispatched(2); !strings.Contains(got.UserPrompt, note) {
+		t.Fatal(got.UserPrompt)
+	}
+	far.none(t)
+
+	d.says(decide.Stop, "", 1)
+	req := SendRequest{Prompt: "继续处理「先停一下」", ownerBinding: webOwner, GoesOn: true}
+	if before := len(d.questions()); saysStop(t.Context(), h, &req, a.ThreadID) || len(d.questions()) != before {
+		t.Fatal("a note stopped the work")
+	}
+	if req.GoesOn = false; !saysStop(t.Context(), h, &req, a.ThreadID) {
+		t.Fatal("his own words no longer stop it")
+	}
+}

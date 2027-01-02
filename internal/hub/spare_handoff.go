@@ -111,10 +111,15 @@ func (s spareRepo) resume(ctx context.Context, h *Hub, n domain.NodeID, w spareW
 // Route a continuation before any lookup by absolute path. Only explicitly
 // selected devices and the project's approved spares may receive the task.
 func spareContinuation(ctx context.Context, h *Hub, req *SendRequest, last domain.Session) (spots, error) {
-	if last.WorktreePath != "" || req.MissionID != "" || !atRest(h, last) || req.copyInfo != nil {
+	if req.MissionID != "" || !atRest(h, last) || req.copyInfo != nil {
 		return nil, nil
 	}
 	to := nodeNamed(ctx, h, req.NodeName)
+	// What works in a copy of its own stays with that copy, unless he names another device.
+	apart := last.WorktreePath != ""
+	if apart && (to == "" || to == last.NodeID || req.switchedFrom != "") {
+		return nil, nil
+	}
 	if req.CWD != "" && req.CWD != last.CWD && req.switchedFrom == "" {
 		return nil, nil
 	}
@@ -130,11 +135,14 @@ func spareContinuation(ctx context.Context, h *Hub, req *SendRequest, last domai
 				return s.Home == last.NodeID && s.Dir == last.CWD && s.Remote != "" && slices.Contains(s.Nodes, to)
 			}); ok {
 				if req.spareFailed != "" {
-					req.NodeName = ""
+					req.NodeName, req.executorSwitchReason = "", ""
 					if !s.Main { // the project would put it into another repository
 						return nil, nil
 					}
 					return inProject(ctx, h, anyOf(req.Nodes), s.Project, true)
+				}
+				if apart {
+					req.executorSwitchReason = say.T("换了设备，原来的工作副本还在 %s，里面的改动没有同步过去", nameOfDevice(ctx, h, last.NodeID))
 				}
 				return spots{to: {spare: &s}}, nil
 			}

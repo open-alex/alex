@@ -1,4 +1,5 @@
 {
+  "换了设备，原来的工作副本还在 %s，里面的改动没有同步过去": "the device changed. The separate working copy is still on %s, and its changes were not synchronized",
   "换了设备，两边的分支、提交或本地改动不一致，未同步工作区": "the device changed and the branches, commits or local changes differ. The working trees were not synchronized",
   "另选目录或不带项目": "choose another directory or leave the project behind",
   "不带项目": "no project",

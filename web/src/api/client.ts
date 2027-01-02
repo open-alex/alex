@@ -1602,6 +1602,8 @@ export interface SendChatPayload {
   from_chat_page?: boolean;
   picked_node?: boolean;
   confirmed_host?: boolean;
+  /** 点「继续」说的，不是他写的：里面引的是 Alex 自己记的那件事，写到设备、执行器也不算他指定。 */
+  goes_on?: boolean;
   cwd_node?: string;
   project_recognition?:{automatic:boolean;project_id?:string;project_revision?:string;revision:number;name:string;description:string;repository_ids:string[]};
   thread_id?: string;

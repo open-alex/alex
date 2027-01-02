@@ -713,3 +713,19 @@ func TestSpareOrdinaryMoveCanRetryAtHome(t *testing.T) {
 	}
 	d.far.none(t)
 }
+
+// A conversation that works in a copy of its own goes to an approved device like any other
+// when he names it. What stays behind in the copy is said.
+func TestSpareTakesAConversationWithItsOwnCopy(t *testing.T) {
+	d := newSpareDesk(t)
+	d.allow(t)
+	first := chat(t, d.h, "先在这里做", map[string]string{"project_id": d.id, "node": "mac"})
+	cmd := d.mac.dispatched(1)
+	d.mac.event(cmd.SessionID, protocol.EventSessionStarted, ending(cmd, map[string]any{"cli_session_ref": "native", "worktree_path": "/copies/1"}))
+	d.mac.rest(1)
+	res := chat(t, d.h, "换一台做", map[string]string{"thread_id": string(first.ThreadID), "node": "macbook-pro"})
+	if next := d.far.dispatched(1); !strings.HasPrefix(next.CWD, "/spare/") || next.ThreadID != first.ThreadID || !strings.Contains(res.Notice, "原来的工作副本还在 mac") {
+		t.Fatalf("%s %q %s", next.CWD, res.Notice, d.did())
+	}
+	d.mac.noMore(1)
+}

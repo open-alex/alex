@@ -60,7 +60,7 @@ for (const width of [1440, 390]) {
     await capture(page, "how-stuck-" + width);
     const sent = page.waitForRequest(r => r.url().endsWith("/chat/send") && r.method() === "POST");
     await button(stopped, "继续").click();
-    expect((await sent).postDataJSON()).toMatchObject({ thread_id: first, prompt: "继续处理「核对报价单的税率」" });
+    expect((await sent).postDataJSON()).toMatchObject({ thread_id: first, prompt: "继续处理「核对报价单的税率」", goes_on: true });
     for (const [title, action] of [["复核运费", "完成"], ["核对币种", "放下"], ["补充收货地址", "完成"], ["核对报价单的税率", "完成"]]) {
       await button(await unfoldHere(page, title), action).click();
       await expect(row(title)).toHaveCount(0);
