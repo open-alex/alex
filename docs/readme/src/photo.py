@@ -11,7 +11,7 @@ from kit import HOLD, LIN, PHONE, SOFT, Scene, n
 
 SHOTS = Path(__file__).resolve().parents[3] / "site/assets/shots"
 TONES = {
-    "dark": dict(page="#000000", ink="#f4f5f7", soft="#a3a8b1", dim="#7d838d", line="#26282c", blue="#5aa5ff", slot="#33363c", no="#ff8a7d", ok="#58cf95"),
+    "dark": dict(page="#10141a", ink="#f4f5f7", soft="#b9bec7", dim="#959ba5", line="#2c2f35", blue="#5aa5ff", slot="#40444c", no="#ff8a7d", ok="#58cf95"),
     "light": dict(page="#f2f4f7", ink="#101114", soft="#4f555e", dim="#6b727c", line="#d9dde3", blue="#0a62d8", slot="#ccd1d8", no="#b3372c", ok="#14734a"),
 }
 
@@ -72,7 +72,7 @@ def hero(theme: dict, lang: str, phone: bool = False) -> Scene:
         ("orb", say("你说「把账单导出做完」", "You: “Finish the invoice export”"), say("Alex 只回来问你一句：", "Alex comes back with one question: "), say("CSV，还是 Excel？", "CSV or Excel?"), ""),
     ]
     view, x, y, size, end = ("tall", -4, 82, PHONE + 8, 525) if phone else ("wide", 0, -66, 960, 534)  # the last: where the picture ends
-    look = dict(lang=lang, fine=2.4, box=(0, 0, 1, 1) if phone else (1 / 6, 0, 5 / 6, 1))  # of the long picture only the part where things stand
+    look = dict(lang=lang, fine=2.4, box=(0, 0, 1, 1) if phone else (1 / 6, 960 / 3136, 5 / 6, 2880 / 3136))  # of the large picture only the part where things stand
     S.add(S.shot(x, y, size, view, "none", **look))
     for i, (state, *_) in enumerate(acts):
         a, b = i * EACH + 0.1, (i + 1) * EACH
