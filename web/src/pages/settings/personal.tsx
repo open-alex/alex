@@ -115,7 +115,7 @@ function Health({ s }: { s: Source }) {
   return (
     <Stack className="gap-1.5">
       {s.Partial && <Notice>{s.Partial}</Notice>}
-      {s.Gap && <Notice>{t`来源记录有缺口，自动处理已暂停。`}</Notice>}
+      {s.Gap && <Notice>{s.Binding.LiveOnly ? t`中间可能漏了消息，委托先停了。把「收新消息」关掉再打开，就从那时重新开始，委托要再建一次。` : t`来源记录有缺口，自动处理已暂停。`}</Notice>}
       <Text block size="xs" tone="soft" className="leading-5">{s.Enabled ? s.Problem || (s.Resuming ? t`正在恢复订阅` : t`同步已开启`) : t`采集已暂停，历史仍可查`} · {s.Updated ? t`上次同步 ${date(s.Updated)}` : t`尚未同步`}</Text>
       {s.Binding.LiveOnly && c && <Text block size="xs" tone="soft" className="leading-5">{t`LarkAgentX 实时消息 · 已存至序号 ${c.Sequence}，插件报告至 ${c.Head}。断线期间可能缺失消息。`}</Text>}
       {!!lines.length && <Fold name={t`同步与缺口核对`}><Stack className="gap-1 pt-1">{lines.filter(Boolean).map((line) => <Text key={line as string} block size="xs" tone="soft" className="leading-5 [overflow-wrap:anywhere]">{line}</Text>)}</Stack></Fold>}
