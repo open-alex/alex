@@ -25,9 +25,10 @@ class FakeClient:
         self.calls += 1
         self.disconnect = asyncio.Event()
         on_connected()
-        for sender in ("me", "bot", "missing", "user", "user", "excluded"):
+        # On connecting, Feishu first hands over what this device has not had yet.
+        for sender in ("old", "me", "bot", "missing", "user", "user", "excluded"):
             msg = dict(msg_id=sender, chat_id="other" if sender == "excluded" else "room",
-                       from_id=sender, create_time=int(time.time()), content="fixture-" + sender,
+                       from_id=sender, create_time=int(time.time()) - 7 * 86400 * (sender == "old"), content="fixture-" + sender,
                        scope="topic", anchor="topic1", parent_id="parent1")
             await asyncio.to_thread(asyncio.run, callback(msg))
         await self.disconnect.wait()
@@ -44,15 +45,15 @@ class SourceTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(head["Items"], [])
         cursor = head["Epoch"] + ".0"
         async with asyncio.timeout(3):
-            while feed.head < 5:
+            while feed.head < 6:
                 await asyncio.sleep(0.005)
         batch = await feed.events(cursor)
         self.assertEqual(batch, await feed.events(cursor))
         items = batch["Items"]
-        self.assertEqual([m["SenderType"] for m in items], ["self", "unknown", "unknown", "user", "user"])
+        self.assertEqual([m["SenderType"] for m in items], ["user", "self", "unknown", "unknown", "user", "user"])
         self.assertEqual(items[-1]["Thread"], "topic1")
         self.assertEqual(items[-1]["Parent"], "parent1")
-        self.assertEqual(batch["Head"], 5)
+        self.assertEqual(batch["Head"], 6)
         old = feed.epoch
         client.disconnect.set()
         await feed.task

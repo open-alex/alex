@@ -2446,6 +2446,10 @@ msgstr "Interrupted"
 msgid "中断 {0}"
 msgstr "Interrupted {0}"
 
+#: src/pages/settings/personal.tsx
+msgid "中间可能漏了消息，委托先停了。把「收新消息」关掉再打开，就从那时重新开始，委托要再建一次。"
+msgstr "Some messages may have been missed, so the delegations are on hold. Turn “Receive new messages” off and on again to start afresh from then, and set the delegations up again."
+
 #: src/components/home/SaidRow.tsx
 msgid "为什么到这里"
 msgstr "Why here?"
