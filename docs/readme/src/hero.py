@@ -11,17 +11,18 @@ WARM, HOT, PALE = "#ff9d4d", "#ff6a3d", "#ffe3bd"
 TILT, FLAT = -13, 0.30
 
 
-def script(S: Scene) -> tuple[list[str], list[str], list[str]]:
+def script(S: Scene) -> tuple[str, list[str], list[str], list[str]]:
     say = S.say
     head = say("关掉脑子里|那堆标签页。", "Close the tabs|in your head.").split("|")
-    sub = say("你的智能体，在你自己的机器上干活。|记着、盯着、核对、跟进，都归 Alex。|你只管拿主意。",
+    kind = say("开源 · 自托管 · 给 Claude Code 和 Codex 用", "Open source · Self-hosted · For Claude Code and Codex")
+    sub = say("你的编程智能体，在你自己的机器上干活。|分拣、盯着、核对、记着，都归 Alex。|你只管拿主意。",
               "Your coding agents, on your own machines.|Alex sorts, watches, checks and remembers.|You decide.").split("|")
     mind = [say(*two) for two in (
         ("是不是又卡住了？", "Is it stuck again?"), ("CI 过了没？", "Is CI green yet?"), ("昨晚备份跑了吗？", "Did the backup run?"),
         ("真的修好了？", "Is it really fixed?"), ("额度又用完了", "Out of quota again"), ("在哪台机器上来着？", "Which machine was it?"),
         ("又要从头讲一遍", "Explain it all again"), ("那个分支合了没？", "Was that merged?"), ("这话我在哪说过？", "Where did I say that?"),
         ("证书该续了", "Renew the certificate"), ("我刚才做到哪了？", "What was I doing?"))]
-    return head, sub, mind
+    return kind, head, sub, mind
 
 
 def streaks(seed: int, inner: float, outer: float, count: int, long: tuple[float, float]) -> list[tuple[str, str, float, float]]:
@@ -104,21 +105,21 @@ def hero(theme: dict, lang: str, phone: bool = False) -> Scene:
         "zh": "Alex：关掉脑子里那堆标签页。动画：十一件惦记的事，比如 CI 过了没、是不是又卡住了，一件接一件被吸进 Alex，最后只剩一件要你拿主意的事：用 CSV 还是 Excel。",
         "en": "Alex. Close the tabs in your head. Animation: eleven things on your mind, such as whether CI is green or whether an agent is stuck, are drawn into Alex one after the other. Only the one you have to decide is left: CSV or Excel.",
     }[lang]
-    S = Scene(PHONE, 640, 16, NIGHT, lang, 3.6, says) if phone else Scene(960, 520, 16, NIGHT, lang, 3.6, says)
+    S = Scene(PHONE, 664, 16, NIGHT, lang, 3.6, says) if phone else Scene(960, 520, 16, NIGHT, lang, 3.6, says)
     c, end, w, h = S.c, S.dur, S.w, S.h
-    head, sub, mind = script(S)
+    kind, head, sub, mind = script(S)
     frame = S.clip("frame", 0, 0, w, h, 20)
     S.add(f"<g {frame}>", S.rect(0, 0, w, h, 0, c["page"]))
     stars(S, w, h, 60 if phone else 130)
     if phone:
-        cx, cy, k, size = w / 2, 392, 0.66, 13
-        places = [(92, 250), (292, 262), (84, 296), (268, 306), (300, 350), (80, 352), (78, 452), (304, 440), (112, 496), (276, 486), (190, 530)]
-        tx, ty, big, small, step = w / 2, 92, 44, 14.5, 21
+        cx, cy, k, size = w / 2, 416, 0.66, 13
+        places = [(92, 274), (292, 286), (84, 320), (268, 330), (300, 374), (80, 376), (78, 476), (304, 464), (112, 520), (276, 510), (190, 554)]
+        tx, ty, big, small, step = w / 2, 120, 44, 14.5, 21
         anchor = "middle"
     else:
         cx, cy, k, size = 690, 262, 0.98, 14.5
         places = [(556, 62), (742, 40), (862, 92), (540, 126), (704, 104), (850, 160), (528, 378), (862, 362), (566, 436), (836, 424), (708, 474)]
-        tx, ty, big, small, step = 52, 208, 54, 17, 26
+        tx, ty, big, small, step = 52, 212, 54, 17, 26
         anchor = "start"
     disc(S, cx, cy, k)
 
@@ -139,7 +140,7 @@ def hero(theme: dict, lang: str, phone: bool = False) -> Scene:
     # the one that is yours
     card_at, tap = left_at + 0.35, 11.0
     cw, ch = (316, 134) if phone else (336, 138)
-    x, y = cx - cw / 2, cy + (58 if phone else 74)
+    x, y = cx - cw / 2, cy + (62 if phone else 90)
     ask = S.say("账单导出默认用哪种格式？", "Which format should the export use?")
     bw = (cw - 44) / 2
     options = [("CSV", S.say("推荐", "recommended")), ("Excel", "")]
@@ -158,9 +159,9 @@ def hero(theme: dict, lang: str, phone: bool = False) -> Scene:
 
     # the words
     if phone:
-        S.add(S.tile(w / 2 - 34, 30, 26), S.text(w / 2 - 14, 37.5, "Alex", 21, 700, track=-0.02))
+        S.add(S.tile(w / 2 - 34, 30, 26), S.text(w / 2 - 14, 37.5, "Alex", 21, 700, track=-0.02), S.text(w / 2, 68, kind, 12.5, 600, "#93a0af", "middle"))
     else:
-        S.add(S.tile(tx + 16, 118, 32), S.text(tx + 42, 127, "Alex", 25, 700, track=-0.02))
+        S.add(S.tile(tx + 16, 92, 32), S.text(tx + 42, 101, "Alex", 25, 700, track=-0.02), S.text(tx, 144, kind, 14, 600, "#93a0af"))
     for i, line in enumerate(head):
         S.add(S.text(tx, ty + i * big * 1.1, line, big, 700, anchor=anchor, track=-0.035 if lang == "en" else 0))
     y0 = ty + big * 1.1 + (34 if phone else 44)

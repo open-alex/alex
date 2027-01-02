@@ -37,7 +37,7 @@ def names(S: Scene) -> list[str]:
     return S.say(["读报错", "复现", "定位", "改代码", "补用例", "跑测试", "再修一处", "全部通过"], ["read logs", "reproduce", "locate", "patch", "add a test", "run tests", "fix one", "all pass"])
 
 
-def runner(S: Scene, k: int, places: list[tuple[float, float]], times: list[float]) -> None:
+def runner(S: Scene, k: int, places: list[tuple[float, float]], times: list[float], beside: bool = False) -> None:
     """Who runs, with what is left of the quota around it."""
     c, color, born = S.c, hues(S)[k], (START, SECOND)[k]
     moves = [(0, places[0], LIN)]
@@ -49,14 +49,21 @@ def runner(S: Scene, k: int, places: list[tuple[float, float]], times: list[floa
     some = [(0, 1, LIN), (SPENT - 0.02, 1, LIN), (SPENT, 0, LIN), (S.dur, 1, HOLD)] if k == 0 else None
     ring = '<g transform="rotate(-90)">' + S.disc(0, 0, 29, line=c["chip"], lw=3) + S.path("M29 0A29 29 0 0 1 -29 0A29 29 0 0 1 29 0", color, 3, cap="round", dash=f"{around:.1f} {around:.1f}", live=S.live(dash=left, opacity=some)) + "</g>"
     body = ring + S.rect(-21, -21, 42, 42, 13, c["raised"], c["line"]) + S.brand(("codex", "claude")[k], 0, 0, 25)
+    gone = SPENT - 0.1 if k == 0 else DONE[7] - 0.1 if beside else GONE
+    name = S.text(*((42, 5) if beside else (0, -39)), ("Codex", "Claude Code")[k], 13, 600, color, "start" if beside else "middle")
+    shown = [(0, 1, LIN)] if k == 0 or beside else [(0, 0, LIN), (DONE[5] - 0.3, 0, LIN), (DONE[5] - 0.1, 1, LIN)]  # the note of who ran out is next to it at first
+    body += S.g(name, opacity=[*shown, (gone, 1, LIN), (gone + 0.15, 0, LIN), (S.dur, shown[0][1], HOLD)])
     there = [(born, 0, LIN), (born + 0.08, 1, LIN), *([(SPENT + 0.1, 1, LIN), (SPENT + 0.5, 0.42, SOFT), (GONE, 0.42, LIN)] if k == 0 else [(GONE, 1, LIN)]), (GONE + 0.3, 0, SOFT)]
     S.add(S.ring(*places[0], born + 0.05, color, 30), S.g(S.g(body, scale=[(born, 0.4), (born + 0.45, 1, POP), (S.dur, 0.4, HOLD)], opacity=there), move=moves))
 
 
-def spent(S: Scene, x: float, y: float) -> None:
-    label = S.say("额度用完", "Out of quota")
+def spent(S: Scene, x: float, y: float, beside: bool = False) -> float:
+    """Says who ran out, above the runner or right of it. Returns how wide that is."""
+    label = S.say("Codex 额度用完", "Codex: out of quota")
     w = S.wide(label, 13, 600) + 34
+    x += w / 2 if beside else 0
     S.add(S.g(S.rect(-w / 2, -13, w, 26, 13, S.c["sun"]), S.text(0, 4.7, label, 13, 600, "#1a1204", "middle"), x=x, y=y, scale=[(SPENT, 0.5), (SPENT + 0.4, 1, POP), (S.dur, 0.5, HOLD)], opacity=S.seen(SPENT, GONE, 0.08, 0.3)))
+    return w
 
 
 def handover(S: Scene, w: float, h: float, columns: int, at: tuple[float, float], frm: tuple[float, float], to: tuple[float, float], hump: tuple[float, float]) -> None:
@@ -109,9 +116,9 @@ def broad(S: Scene, tiers: list[dict]) -> Scene:
     runner(S, 1, [(x, ay) for x in (far, *at[5:])], [0, *DONE[5:]])
     for fx, tx, a, b, color in ((leave[1][0], at[0], START - 0.55, START, first), (leave[1][1], far, SECOND - 0.6, SECOND, second)):
         S.add(S.comet(Wire.down(fx, ty + th, tx, ry, 0.6), a, b, color, 70, stay=(b + 0.35, b + 0.95), rest=0.8), S.ring(tx, ry, b - 0.03, color, 14))
-    spent(S, at[4], ay - 48)
-    w = S.say(268, 278)
-    handover(S, w, 104, 2, (at[4] - 60 - w / 2, ay - 13), (at[4] - 6, ay - 5), (far - 6, ay - 5), (0, 7))
+    clear = spent(S, at[4], ay - 48) / 2 + 9
+    w = S.say(268, 272)
+    handover(S, w, 104, 2, (at[4] - clear - w / 2, ay - 13), (at[4] - 6, ay - 5), (far - 6, ay - 5), (0, 7))
     t, label = DONE[7] + 0.15, S.say("检查通过，前 5 步没有重做", "Checked, and no step done twice")
     S.add(S.ring(at[7], track, DONE[7], c["green"], 22), S.enter(S.icon("check", -S.wide(label, 14.5, 600) - 16, -5, 17, c["green"], 2.4) + S.text(0, 0, label, 14.5, 600, c["green"], "end"), t, GONE, 936, ry + 38.2, out=0.3))
     return S
@@ -139,9 +146,9 @@ def tall(S: Scene, tiers: list[dict]) -> Scene:
         S.add(S.disc(x, at[i], 10, c["card"], c["line"], 1.5), S.tick(x, at[i], DONE[i], GONE, first if i < 5 else second, 10.75))
         S.add(S.g(S.text(x + 24, at[i] + 5, label, 14, 500), opacity=[(DONE[i] - 0.1, 0.42, LIN), (DONE[i] + 0.2, 1, SOFT), (GONE, 1, LIN), (GONE + 0.35, 0.42, SOFT)]))
     far = at[5] + 28
-    runner(S, 0, [(rx, y) for y in at[:5]], DONE[:5])
-    runner(S, 1, [(rx, y) for y in (far, at[5] + 28, at[6] + 6, at[7])], [0, *DONE[5:]])
-    spent(S, rx + 88, at[4])
+    runner(S, 0, [(rx, y) for y in at[:5]], DONE[:5], beside=True)
+    runner(S, 1, [(rx, y) for y in (far, at[5] + 28, at[6] + 6, at[7])], [0, *DONE[5:]], beside=True)
+    spent(S, rx + 36, at[4], beside=True)
     w = S.say(164, 178)
     handover(S, w, 152, 1, (S.w - 14 - w / 2, at[1] + 10), (rx, at[4]), (rx, far), (0, 0))
     t, label = DONE[7] + 0.15, S.say("前 5 步没有重做", "No step done twice")
