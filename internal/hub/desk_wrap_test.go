@@ -281,6 +281,40 @@ func TestDeskWrapGateway(t *testing.T) {
 	}
 }
 
+// Another conversation said something in the middle of his turn. What the turn ends with is still
+// told, and nothing else is done in his name. A turn that is not his at all tells nothing.
+func TestDeskWrapAfterAWordOfAnother(t *testing.T) {
+	h := newTestHub(t)
+	mac := newStopDevice(t, h, "mac")
+	tid := chat(t, h, "修好档案页", nil).ThreadID
+	cmd := mac.dispatched(1)
+	mac.works(cmd, "session")
+	asks(t, h, cmd, map[string]any{"action": "wrap", "need_owner": []string{"把开关重开一次"}})
+	mac.answers(cmd, "要你开一次。")
+	note := wrapRows(t, h)["把开关重开一次"]
+	joined := func(cmd protocol.DispatchCommandParams) {
+		t.Helper()
+		th := mustThread(t, h, cmd.ThreadID)
+		more, err := h.store.AppendMessage(t.Context(), domain.Message{ChatID: th.ChatID, ThreadID: th.ID, SenderType: "user", SenderID: "cli", Direction: "inbound", Content: "同一页还有一处"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		noteSpeaker(t.Context(), h, SendRequest{by: speaker{Name: "model"}}, more.ID)
+	}
+	chat(t, h, "开好了", map[string]string{"thread_id": string(tid)})
+	cmd = mac.dispatched(2)
+	mac.works(cmd, "session")
+	joined(cmd)
+	if _, why := calls(t, h, cmd, ownerRequestTool, map[string]any{"action": "wait", "until": "time", "seconds": 3600, "then": "核对"}); why == "" {
+		t.Fatal("something was done in his name")
+	}
+	asks(t, h, cmd, map[string]any{"action": "wrap", "pending": []string{"#" + note.ID[4:12] + "! 开关已重开"}})
+	mac.answers(cmd, "两处都改了。")
+	if got := homeRows(t, h)[note.ID]; got.State == resultOwner {
+		t.Fatalf("he is still asked: %+v", got)
+	}
+}
+
 func TestDeskWrapWake(t *testing.T) {
 	h := newTestHub(t)
 	mac := newStopDevice(t, h, "mac")
