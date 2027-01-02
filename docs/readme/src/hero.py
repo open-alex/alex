@@ -1,196 +1,149 @@
-"""The things on your mind are drawn in, one after the other, until only the one you have to decide is left."""
+"""Work falls on the mark and rolls into the machine that fits and has most room. What is yours to decide becomes the point of the mark."""
 
-import math
-import random
+from kit import HOLD, LIN, PHONE, SOFT, Scene
+from world import DIM, DOT, GOOD, INK, SEAT, SKY, Fall, ball, ground, machines, merge, stand
 
-from kit import DARK, HOLD, IO, LIN, OUT, PHONE, POP, SOFT, Scene
-
-# The picture brings its own night, so it is the same on a light page.
-NIGHT = {**DARK, "page": "#05070b", "raised": "#12161d", "card": "#0c1016", "line": "#2a313c", "ink": "#f6f8fb", "ink2": "#aab4c0", "ink3": "#7b8695"}
-WARM, HOT, PALE = "#ff9d4d", "#ff6a3d", "#ffe3bd"
-TILT, FLAT = -13, 0.30
-
-
-def script(S: Scene) -> tuple[str, list[str], list[str], list[str]]:
-    say = S.say
-    head = say("关掉脑子里|那堆标签页。", "Close the tabs|in your head.").split("|")
-    kind = say("开源 · 自托管 · 给 Claude Code 和 Codex 用", "Open source · Self-hosted · For Claude Code and Codex")
-    sub = say("你的编程智能体，在你自己的机器上干活。|分拣、盯着、核对、记着，都归 Alex。|你只管拿主意。",
-              "Your coding agents, on your own machines.|Alex sorts, watches, checks and remembers.|You decide.").split("|")
-    mind = [say(*two) for two in (
-        ("是不是又卡住了？", "Is it stuck again?"), ("CI 过了没？", "Is CI green yet?"), ("昨晚备份跑了吗？", "Did the backup run?"),
-        ("真的修好了？", "Is it really fixed?"), ("额度又用完了", "Out of quota again"), ("在哪台机器上来着？", "Which machine was it?"),
-        ("又要从头讲一遍", "Explain it all again"), ("那个分支合了没？", "Was that merged?"), ("这话我在哪说过？", "Where did I say that?"),
-        ("证书该续了", "Renew the certificate"), ("我刚才做到哪了？", "What was I doing?"))]
-    return kind, head, sub, mind
-
-
-def streaks(seed: int, inner: float, outer: float, count: int, long: tuple[float, float]) -> list[tuple[str, str, float, float]]:
-    """Short arcs on circles, as (path, colour, width, opacity). Hot and bright close in, pale and thin far out."""
-    rnd, out = random.Random(seed), []
-    for _ in range(count):
-        u = rnd.random() ** 1.5
-        r, a, span = inner + (outer - inner) * u, rnd.random() * math.tau, rnd.uniform(*long) * (1.25 - 0.7 * u)
-        x0, y0, x1, y1 = r * math.cos(a), r * math.sin(a), r * math.cos(a + span), r * math.sin(a + span)
-        color = PALE if u < 0.13 else WARM if u < 0.42 else HOT if u < 0.66 else "#8f7bff" if u < 0.84 else "#339cff"
-        out.append((f"M{x0:.1f} {y0:.1f}A{r:.1f} {r:.1f} 0 0 1 {x1:.1f} {y1:.1f}", color, rnd.uniform(1.0, 2.9) * (1.15 - 0.5 * u), rnd.uniform(0.3, 0.95) * (1 - 0.55 * u)))
-    return out
-
-
-def disc(S: Scene, x: float, y: float, k: float) -> None:
-    """The disc of light around Alex. Its near half passes in front."""
-    c, end = S.c, S.dur
-    layers = [(1, 78, 150, 60, (0.25, 1.1), 4), (2, 84, 200, 62, (0.15, 0.8), 3), (3, 120, 268, 70, (0.06, 0.4), 2)]
-    near = back = ""
-    for seed, a, b, count, long, turns in layers:
-        arcs = "".join(f'<path d="{d}" stroke="{color}" stroke-width="{w:.1f}" opacity="{o:.2f}"/>' for d, color, w, o in streaks(seed, a, b, count, long))
-        S.defs[f"ring{seed}"] = f'<g id="ring{seed}" fill="none" stroke-linecap="round">{arcs}</g>'
-        part = S.g(f'<use href="#ring{seed}"/>', turn=[(0, 0, LIN), (end, 360 * turns, LIN)])
-        near, back = near + part, back + part
-    S.seams[:] = [s for s in S.seams if not s.startswith("turn")]  # whole turns do close
-    S.defs["near"] = '<clipPath id="near"><rect x="-300" y="0" width="600" height="300"/></clipPath>'
-    S.defs["haze"] = (f'<radialGradient id="haze"><stop offset=".2" stop-color="{PALE}" stop-opacity=".6"/><stop offset=".38" stop-color="{WARM}" stop-opacity=".36"/>'
-                      f'<stop offset=".62" stop-color="{HOT}" stop-opacity=".12"/><stop offset="1" stop-color="#6f55f2" stop-opacity="0"/></radialGradient>')
-    S.defs["veil"] = '<linearGradient id="veil" gradientUnits="userSpaceOnUse" x1="0" y1="0" x2="0" y2="262"><stop offset=".22" stop-color="#000"/><stop offset=".5" stop-color="#fff"/></linearGradient><mask id="front" maskUnits="userSpaceOnUse" x="-262" y="0" width="524" height="262"><rect x="-262" width="524" height="262" fill="url(#veil)"/></mask>'
-    S.defs["halo"] = f'<linearGradient id="halo" x1="0" y1="0" x2="1" y2="1"><stop stop-color="{PALE}"/><stop offset=".5" stop-color="{WARM}"/><stop offset="1" stop-color="{HOT}"/></linearGradient>'
-    plane = f'transform="rotate({TILT}) scale(1 {FLAT})"'
-    haze = '<circle r="262" fill="url(#haze)"/>'
-    beat = [(0, 1, LIN), (end * 0.25, 1.05, IO), (end * 0.5, 1, IO), (end * 0.75, 1.05, IO), (end, 1, IO)]
-    halo = "".join(f'<circle r="{r}" fill="none" stroke="url(#halo)" stroke-width="{w}" opacity="{o}"/>' for r, w, o in ((66, 26, 0.07), (64, 13, 0.16), (62.5, 5, 0.5), (61.5, 1.6, 1)))
-    S.add(f'<g transform="translate({x:g} {y:g}) scale({k:g})">', S.glow("far", 0, 0, 330, 250, HOT, 0.16), S.glow("cold", 0, 0, 400, 300, "#339cff", 0.10),
-          f"<g {plane}>{haze}{back}</g>", S.g(halo, scale=beat), S.rect(-60, -60, 120, 120, 60, "#020305"),
-          f'<g {plane}><g mask="url(#front)" opacity=".55">{haze}</g><g clip-path="url(#near)">{near}</g></g>')
-    S.add(S.mark(0, -10, 50), "</g>")
-
-
-def stars(S: Scene, w: float, h: float, count: int) -> None:
-    rnd, groups = random.Random(7), ["", "", ""]
-    for i in range(count):
-        groups[i % 3] += f"M{rnd.uniform(8, w - 8):.0f} {rnd.uniform(8, h - 8):.0f}h0"
-    for i, d in enumerate(groups):
-        S.add(S.path(d, "#dfe8f5", (1.1, 1.5, 2.0)[i], cap="round", live=S.live(opacity=[(0, 0.35, LIN), (S.dur * (0.3 + 0.2 * i), 0.75 - 0.15 * i, IO), (S.dur, 0.35, IO)])))
-
-
-def thought(S: Scene, label: str, size: float) -> tuple[str, float]:
-    w, h = S.wide(label, size) + size * 1.9, size * 2.15
-    return S.rect(-w / 2, -h / 2, w, h, h / 2, "#14181f", "#4a3a31", alpha=0.94) + S.disc(-w / 2 + size * 0.85, 0, 2.6, WARM) + S.text(-w / 2 + size * 1.35, size * 0.35, label, size, 500, S.c["ink"]), w
-
-
-def fall(S: Scene, x: float, y: float, cx: float, cy: float, k: float, leave: float, land: float, wall: float) -> tuple[list, list, list]:
-    """From where it floats into the middle, faster the closer it gets, round and round in the plane of the disc."""
-    t0 = math.radians(TILT)
-    dx, dy = x - cx, y - cy
-    u, v = dx * math.cos(t0) + dy * math.sin(t0), (-dx * math.sin(t0) + dy * math.cos(t0)) / FLAT
-    r, a = math.hypot(u, v), math.atan2(v, u)
-    lift = max(1.0, r / (205 * k))  # what floats far above the plane sinks into it first
-    move, size, show, steps = [(0, (x, y), LIN)], [(0, 1, LIN)], [], 15
-    sway = [(leave * 0.5, (x + 5 * math.cos(a), y - 7), IO), (leave, (x, y), IO)]
-    move += sway
-    for i in range(1, steps + 1):
-        s = i / steps
-        q = 1 - s ** 1.7
-        rr, aa = r * q / (1 + (lift - 1) * min(1, s * 2.2)) + 64 * k * s, a + 3.9 * s ** 1.5
-        uu, vv = rr * math.cos(aa), rr * math.sin(aa) * FLAT
-        t = leave + (land - leave) * s
-        # it does not swing out over the words
-        move.append((t, (max(wall, cx + uu * math.cos(t0) - vv * math.sin(t0)), cy + uu * math.sin(t0) + vv * math.cos(t0)), LIN))
-        size.append((t, max(0.1, 1 - 0.9 * s ** 1.25), LIN))
-    show = [(0, 1, LIN), (land - 0.45, 1, LIN), (land - 0.05, 0, LIN)]
-    return move, size, show
+END = 13.0
+# when it falls, what it is, what it needs, how long it takes and what comes of it
+WORK = [
+    (0.0, ("修白屏", "Login"), "", 2.9, ("已提交", "fixed")), (0.25, ("改公司站", "Work app"), "corp", 3.4, ("已提交", "done")), (0.55, ("跑备份", "Backup"), "always", 2.4, ("跑完了", "ran")),
+    (2.5, ("截个图", "Shot"), "display", 2.0, ("截好了", "taken")), (3.1, ("升依赖", "Upgrade"), "", 3.1, ("已提交", "done")), (3.8, ("跑测试", "Tests"), "", 2.3, ("全过", "pass")),
+    (4.6, ("看日志", "Logs"), "", 2.2, ("没报错", "clean")), (5.4, ("补用例", "Cases"), "corp", 2.2, ("已提交", "done")), (6.3, ("续证书", "Cert"), "always", 1.9, ("续好了", "renewed")),
+    (7.1, ("改文案", "Docs"), "", 2.0, ("改好了", "done")), (8.0, ("复核", "Review"), "", 1.7, ("没问题", "fine")),
+]
 
 
 def hero(theme: dict, lang: str, phone: bool = False) -> Scene:
     says = {
-        "zh": "Alex：关掉脑子里那堆标签页。动画：十一件惦记的事，比如 CI 过了没、是不是又卡住了，一件接一件被吸进 Alex，最后只剩一件要你拿主意的事：用 CSV 还是 Excel。",
-        "en": "Alex. Close the tabs in your head. Animation: eleven things on your mind, such as whether CI is green or whether an agent is stuck, are drawn into Alex one after the other. Only the one you have to decide is left: CSV or Excel.",
+        "zh": "Alex：事情交给它，主意留给你。动画：修白屏、跑备份、升依赖这些活落到 Alex 的标志上，沿左腿滚进公司 MacBook、Mac mini、迷你主机、旧笔记本和云主机里合适又最闲的那台。账单导出用哪种格式要你定，它沿右腿滚下来，成为标志上的蓝点。五台机器合起来是你的个人智云。",
+        "en": "Alex. Hand it over. You decide. Animation: work such as a login fix, a backup and an upgrade falls on the mark of Alex and rolls down its left leg, each into the machine that fits and has most room: a work Mac, a Mac mini, a mini PC, an old laptop or a cloud machine. Which format the export should use is yours to decide. It rolls down the right leg and becomes the blue point of the mark. Together the five machines are your personal cloud.",
     }[lang]
-    S = Scene(PHONE, 664, 16, NIGHT, lang, 3.6, says) if phone else Scene(960, 520, 16, NIGHT, lang, 3.6, says)
-    c, end, w, h = S.c, S.dur, S.w, S.h
-    kind, head, sub, mind = script(S)
-    frame = S.clip("frame", 0, 0, w, h, 20)
-    S.add(f"<g {frame}>", S.rect(0, 0, w, h, 0, c["page"]))
-    stars(S, w, h, 60 if phone else 130)
+    S = Scene(PHONE, 640, END, SKY, lang, 6.4, says) if phone else Scene(960, 512, END, SKY, lang, 6.4, says)
+    c, say, w, h = S.c, S.say, S.w, S.h
+    fleet = machines(S)
     if phone:
-        cx, cy, k, size = w / 2, 416, 0.66, 13
-        places = [(92, 274), (292, 286), (84, 320), (268, 330), (300, 374), (80, 376), (78, 476), (304, 464), (112, 520), (276, 510), (190, 554)]
-        tx, ty, big, small, step = w / 2, 120, 44, 14.5, 21
-        anchor = "middle"
+        floor, k, foot, top, r = 486, 4.15, 104, 196, (17, 20)
+        cols = [40 + i * 75 for i in range(5)]
+        doors = [(44, 24)] * 5
     else:
-        cx, cy, k, size = 690, 262, 0.98, 14.5
-        places = [(556, 62), (742, 40), (862, 92), (540, 126), (704, 104), (850, 160), (528, 378), (862, 362), (566, 436), (836, 424), (708, 474)]
-        tx, ty, big, small, step = 52, 212, 54, 17, 26
-        anchor = "start"
-    disc(S, cx, cy, k)
+        floor, k, foot, top, r = 378, 6.85, 478, 0, (22, 25)
+        cols = [84 + i * 86 for i in range(5)]
+        doors = [(x, 29) for x in cols]
+    fall = Fall(foot, floor, k, doors, top, 5 if phone else 11, 1050 if phone else 1400)
+    S.add(f'<g {S.clip("frame", 0, 0, w, h, 16)}>', S.rect(0, 0, w, h, 0, c["page"]))
 
-    # what you carry, and how it empties
-    first, gap, long = 1.5, 0.52, 1.75
-    lands = [first + i * gap + long for i in range(len(mind))]
-    left_at, back_at = lands[-1], 13.9
-    for i, (label, (x, y), land) in enumerate(zip(mind, places, lands)):
-        part, wide = thought(S, label, size)
-        move, scale, show = fall(S, x, y, cx, cy, k, land - long, land, wide / 2 if phone else 424 + wide / 2)
-        home = back_at + 0.1 + i * 0.07
-        move += [(home, (x, y + 10), HOLD), (home + 0.6, (x, y), OUT)]
-        scale += [(home, 1, HOLD)]
-        show += [(home, 0, LIN), (home + 0.45, 1, SOFT)]
-        S.add(S.g(part, move=move, scale=scale, opacity=show))
-        S.add(S.g(S.disc(0, 0, 62 * k, line=PALE, lw=2), x=cx, y=cy, scale=[(land - 0.05, 0.98), (land + 0.55, 1.32, OUT), (end, 0.98, HOLD)], opacity=[(land - 0.05, 0, LIN), (land, 0.75, LIN), (land + 0.55, 0, SOFT)]))
+    # the rule of Alex: what does not fit is out, then the one that is used least
+    due, busy, pending, small = [0] * 5, [[] for _ in range(5)], list(WORK), [0.1 + i * 0.31 for i in range(31)]
+    state = {"blue": None, "go": False}
 
-    # the one that is yours
-    card_at, tap = left_at + 0.35, 11.0
-    cw, ch = (316, 134) if phone else (336, 138)
-    x, y = cx - cw / 2, cy + (62 if phone else 90)
-    ask = S.say("账单导出默认用哪种格式？", "Which format should the export use?")
-    bw = (cw - 44) / 2
-    options = [("CSV", S.say("推荐", "recommended")), ("Excel", "")]
-    body = S.rect(0, 0, cw, ch, 18, "#10151d", "#3b4758") + S.disc(24, 25, 3.5, c["blue"]) + S.text(36, 29.6, S.say("只有这件要你定", "Only this one is yours"), 13, 600, c["blue"])
-    body += S.text(20, 57, ask, 15.5, 600)
-    for i, (name, tag) in enumerate(options):
-        bx = 18 + i * (bw + 8)
-        body += S.rect(bx, 76, bw, 42, 11, "#1b222c", "#333e4c")
-        if i == 0:
-            body += S.g(S.rect(bx, 76, bw, 42, 11, c["blue"]), opacity=[(0, 0, LIN), (tap, 0, LIN), (tap + 0.18, 1, SOFT), (back_at, 1, LIN), (back_at + 0.3, 0, SOFT)])
-        wide = S.wide(name, 15, 600) + (S.wide(tag, 12.5) + 8 if tag else 0)
-        body += S.text(bx + (bw - wide) / 2, 102.4, name, 15, 600) + (S.text(bx + (bw + wide) / 2, 102, tag, 12.5, 500, "#c8d6e8", "end") if tag else "")
-    S.add(S.g(S.g(body, x=-cw / 2, y=-ch / 2), x=x + cw / 2, y=y + ch / 2, move=[(card_at, (0, -46)), (card_at + 0.7, (0, 0), OUT), (end, (0, -46), HOLD)],
-              scale=[(card_at, 0.55), (card_at + 0.7, 1, OUT), (end, 0.55, HOLD)], opacity=S.seen(card_at, back_at - 0.2, 0.3, 0.3)))
-    S.add(S.ring(x + 18 + bw / 2, y + 97, tap, "#ffffff", 20))
+    def each(t: float) -> None:
+        for b in fall.balls:
+            if b["gone"] is not None and b.get("work") and "until" not in b:
+                lag = 0.45 + abs(cols[b["door"]] - 44) / 420 if phone else 0.1
+                b["in"], b["until"] = b["gone"] + lag, min(b["gone"] + lag + b["work"][3], END - 0.9)
+                due[b["door"]] -= 1
+                taken = {s for a, z, s in busy[b["door"]] if z > b["in"] - 0.15}
+                b["seat"] = next((s for s in range(fleet[b["door"]][2]) if s not in taken), 0)
+                busy[b["door"]].append((b["in"], b["until"], b["seat"]))
+        while pending and pending[0][0] <= t:
+            job = pending.pop(0)
+            fit = [i for i, m in enumerate(fleet) if not job[2] or job[2] in m[3]]
+            used = lambda i: (sum(z > t for _, z, _ in busy[i]) + due[i]) / fleet[i][2]
+            to = min(fit, key=lambda i: (used(i), -fleet[i][2]))
+            due[to] += 1
+            fall.drop(fall.rnd.uniform(*r), to, label=say(*job[1]), work=job, look=len(pending) % 3)
+        while small and small[0] <= t:
+            small.pop(0)
+            fall.drop(fall.rnd.uniform(3.5, 7) if phone else fall.rnd.uniform(5, 10), fall.rnd.randrange(5), label="", look=fall.rnd.choice([0, 1, 1]))
+        if t >= 1.15 and not state["blue"]:
+            state["blue"] = fall.drop(DOT[2] * k, 0, blue=True)
+        if t >= 9.75 and not state["go"]:
+            state["go"] = True
+            state["blue"].update(mode="go", vx=40, vy=-250)
 
-    # the words
-    if phone:
-        S.add(S.mark(w / 2 - 34, 30, 27), S.text(w / 2 - 14, 37.5, "Alex", 21, 700, track=-0.02), S.text(w / 2, 68, kind, 12.5, 600, "#93a0af", "middle"))
-    else:
-        S.add(S.mark(tx + 15, 92, 35), S.text(tx + 42, 101, "Alex", 25, 700, track=-0.02), S.text(tx, 144, kind, 14, 600, "#93a0af"))
-    for i, line in enumerate(head):
-        S.add(S.text(tx, ty + i * big * 1.1, line, big, 700, anchor=anchor, track=-0.035 if lang == "en" else 0))
-    y0 = ty + big * 1.1 + (34 if phone else 44)
-    for i, line in enumerate(sub):
-        last = i == len(sub) - 1
-        S.add(S.text(tx, y0 + i * step, line, small, 600 if last else 500, c["ink"] if last else c["ink2"], anchor))
+    fall.run(END - 0.4, each)
+    blue = state["blue"]
+    S.add(stand(S, foot, floor, k))
 
-    # how many are still on your mind
-    row = h - 28 if phone else y0 + step * len(sub) + 34
-    label = S.say("还惦记着", "On your mind")
-    gap_x, dots = 13, len(mind) + 1
-    full = S.wide(label, 14) + 16 + dots * gap_x + 30
-    sx = w / 2 - full / 2 if phone else tx
-    S.add(S.text(sx, row + 5, label, 14, 500, c["ink3"]))
-    px = sx + S.wide(label, 14) + 20
-    for i in range(dots):
-        S.add(S.disc(px + i * gap_x, row, 3.6, "#2b323d"))
-        if i == 0:
-            S.add(S.disc(px, row, 3.6, WARM, live=S.live(fill=[(0, WARM, LIN), (left_at, WARM, LIN), (left_at + 0.3, c["blue"], LIN), (tap, c["blue"], LIN), (tap + 0.3, "#2b323d", LIN), (back_at + 0.3, "#2b323d", LIN), (back_at + 0.6, WARM, LIN)])))
+    # what falls. It goes under the ground, and on a phone it comes out from below the words
+    S.defs["sky"] = f'<clipPath id="sky"><rect x="0" y="{top}" width="{w}" height="{floor - top + 11}"/></clipPath>'
+    opened: list[list] = [[] for _ in doors]
+    body = ""
+    for b in fall.balls:
+        if b["blue"]:
+            continue
+        body += fall.draw(S, b, ball(S, b["r"], b["label"], b["look"]), END)
+        if b["gone"] is not None:
+            opened[0 if phone else b["door"]].append((b["gone"] - 0.32, b["gone"] + 0.05))
+    opened = [merge(o, end=END) for o in opened]
+    S.add(ground(S, floor, doors, opened), f'<g clip-path="url(#sky)">{body}', fall.draw(S, blue, ball(S, blue["r"], look=3), END), "</g>")
+
+    # the machines, each with its slots
+    size, gap = (8.5, 3) if phone else (10, 3.4)
+    for i, ((name, spec, seats, _), x) in enumerate(zip(fleet, cols)):
+        y = floor + (46 if phone else 30)
+        if phone and " " in name and lang == "zh":
+            a, b = name.split(" ")
+            S.add(S.text(x, y - 7, a, 12, 700, "#ffffff", "middle"), S.text(x, y + 8, b, 12, 700, "#ffffff", "middle"))
         else:
-            go = lands[dots - 1 - i]
-            S.add(S.disc(px + i * gap_x, row, 3.6, WARM, live=S.live(opacity=[(0, 1, LIN), (go - 0.1, 1, LIN), (go + 0.15, 0, LIN), (back_at + 0.2 + i * 0.05, 0, LIN), (back_at + 0.5 + i * 0.05, 1, LIN)])))
-    nx, counts = px + dots * gap_x + 4, [(0.0, dots)] + [(land, dots - 1 - i) for i, land in enumerate(lands)] + [(tap + 0.1, 0), (back_at + 0.5, dots)]
-    shown: dict[int, list] = {}
-    for (t, v), until in zip(counts, [t for t, _ in counts[1:]] + [end]):
-        shown.setdefault(v, []).append((t, until))
-    for v, spans in shown.items():
-        keys = [(0, 1 if spans[0][0] == 0 else 0, LIN)]
-        for a, b in spans:
-            keys += ([(a, 1, HOLD)] if a else []) + ([(b, 0, HOLD)] if b < end else [])
-        S.add(S.text(nx, row + 5.6, str(v), 16, 700, c["blue"] if v == 1 else c["green"] if v == 0 else c["ink"], live=S.live(opacity=keys)))
-    S.add("</g>", S.rect(0.5, 0.5, w - 1, h - 1, 20, line="#1d232c"))
+            S.add(S.text(x, y, name, 12 if phone else 13.5, 700, "#ffffff", "middle"))
+        if not phone:
+            S.add(S.text(x, y + 17, spec, 11.5, 500, DIM, "middle"))
+        sy = y + (18 if phone else 27)
+        for s in range(seats):
+            row, col = divmod(s, 3)
+            across = min(3, seats - row * 3)
+            sx = x + (col - (across - 1) / 2) * (size + gap)
+            S.add(S.rect(sx - size / 2, sy + row * (size + gap), size, size, 3, SEAT))
+            keys = []
+            for a, z, _ in sorted(q for q in busy[i] if q[2] == s):
+                if keys and a < keys[-1][0]:
+                    continue
+                keys += [(a, 0, LIN), (a + 0.12, 1, SOFT), (z, 1, LIN), (z + 0.2, 0, SOFT)]
+            if keys:
+                S.add(S.g(S.rect(sx - size / 2, sy + row * (size + gap), size, size, 3, c["blue"]), opacity=keys))
+        if phone:
+            continue
+        ends = sorted(((b["until"], n, b) for n, b in enumerate(fall.balls) if b.get("work") and b["door"] == i and "until" in b), key=lambda q: q[:2])
+        for n, (t, _, b) in enumerate(ends):
+            z = min(ends[n + 1][0] - 0.2 if n + 1 < len(ends) else END - 0.3, t + 3.4)
+            if z - t < 0.5:
+                continue
+            what, wide, low = say(*b["work"][4]), S.wide(say(*b["work"][4]), 12.5, 600) + 15, sy + 2 * (size + gap)
+            S.add(S.enter(S.text(0, 0, b["label"], 12, 500, DIM, "middle") + S.icon("check", 5 - wide / 2, 13, 11, GOOD, 2.2) + S.text(15 - wide / 2, 17.5, what, 12.5, 600, "#ffffff"), t, z, x, low + 15, by=(0, 5)))
+    for b in fall.balls:  # on a phone they run along below the ground to their machine
+        if phone and b.get("work") and "in" in b:
+            S.add(S.g(S.disc(0, 0, 3.2, "#ffffff"), move=[(0, (44, floor + 17), LIN), (b["gone"], (44, floor + 17), LIN), (b["in"], (cols[b["door"]], floor + 17), LIN), (END, (44, floor + 17), HOLD)], opacity=[(0, 0, LIN), (b["gone"], 1, HOLD), (b["in"], 0, HOLD)]))
+
+    # words
+    head = say("事情交给它，|主意留给你。", "Hand it over.|You decide.").split("|")
+    if phone:
+        tx, ty, big, step, small_size, line = 22, 66, 44 if lang == "zh" else 46, 51, 14.5, 22
+        sub = say("Alex 把你所有的电脑，连成一朵个人智云。|说一句话，它挑机器，带着智能体做完。", "Alex turns all your computers into|one personal cloud.").split("|")
+    else:
+        tx, ty, big, step, small_size, line = 40, 96, 62 if lang == "zh" else 60, 70 if lang == "zh" else 62, 15.5, 25
+        sub = say("Alex 把你所有的电脑，连成一朵个人智云。|说一句话，它自己挑合适又最闲的那台，|带着 Claude Code 和 Codex 做完。", "Alex turns all your computers into one personal cloud.|Say one sentence. It picks the machine and gets it|done with Claude Code and Codex.").split("|")
+    for i, text in enumerate(head):
+        S.add(S.text(tx, ty + i * step, text, big, 900, INK, track=0 if lang == "zh" else -0.035))
+    for i, text in enumerate(sub):
+        S.add(S.text(tx, ty + step + (38 if phone else 44) + i * line, text, small_size, *((700, INK) if not i or phone and not S.zh else (500, c["ink2"]))))
+    if phone:
+        S.add(S.text(22, h - 22, say("你的个人智云", "Your personal cloud"), 21, 900, "#ffffff"), S.text(w - 20, h - 23, say("5 台机器，15 个位置", "5 machines, 15 slots"), 12.5, 500, DIM, "end"))
+    else:
+        S.add(S.text(w - 40, floor + 58, say("你的个人智云", "Your personal cloud"), 38, 900, "#ffffff", "end", track=0 if lang == "zh" else -0.03), S.text(w - 40, floor + 84, say("5 台机器，15 个位置，一个入口", "5 machines, 15 slots"), 14.5, 500, DIM, "end"))
+
+    # the question that came with the blue one
+    rest = blue["rested"]
+    ax, ay = (208, 214) if phone else (fall.at(50.9, 0)[0] + 14, 84)
+    ask = [say("账单用哪种格式？", "Export format?")] if phone else say("账单导出|用哪种格式？", "Which format|for the export?").split("|")
+    body = "" if phone else S.text(0, 0, "billing-api", 12.5, 500, c["ink3"])
+    for i, text in enumerate(ask):
+        body += S.text(0, 21 + i * 21, text, 16 if phone else 16.5, 700)
+    y = 21 + len(ask) * 21 - 2 * phone
+    if not phone:
+        body += S.text(0, y - 2, say("推荐 CSV，财务在用", "CSV: finance uses it"), 12.5, 500, c["ink2"])
+        y += 10
+    body += S.rect(0, y - 6, 54, 32, 8, c["blue"]) + S.text(27, y + 15, "CSV", 14, 600, "#07182b", "middle") + S.rect(61, y - 6, 62, 32, 8, "#dbe1e8") + S.text(92, y + 15, "Excel", 14, 600, INK, "middle")
+    body += S.g(S.rect(-2, y - 8, 58, 36, 10, line=INK, lw=2), opacity=[(0, 0, LIN), (9.25, 0, LIN), (9.35, 1, LIN), (9.75, 1, LIN), (9.95, 0, LIN)])
+    S.add(S.enter(body, rest + 0.1, 9.75, ax, ay, by=(0, 8)), "</g>")
     return S
