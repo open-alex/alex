@@ -1,6 +1,6 @@
 import http from "node:http";
 import { existsSync } from "node:fs";
-import { appendFile, chmod, readFile, writeFile } from "node:fs/promises";
+import { appendFile, chmod, readdir, readFile, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { once } from "node:events";
@@ -55,6 +55,10 @@ const test = base.extend({
       res.setHeader("Content-Type", "text/html; charset=utf-8");
       if (url.pathname === "/ask") {
         res.end(page(`<button style="position:absolute;left:20px;top:20px;width:260px;height:50px" onclick="document.title=confirm('真的删掉？')?'删了':'留着'">删掉</button><textarea oninput="document.title=this.value" style="position:absolute;left:20px;top:90px;width:260px;height:80px;font-size:24px"></textarea>`, "要问的"));
+      } else if (url.pathname === "/note") {
+        // 写的字只有这家店收到，不进网址和标题：那两样本来就记在设备的浏览记录里。
+        if (req.method === "POST") req.setEncoding("utf8").on("data", (some) => seen.push(some)).on("end", () => res.end());
+        else res.end(page(`<textarea oninput="fetch('/note',{method:'POST',body:this.value})" style="position:absolute;left:20px;top:90px;width:260px;height:80px;font-size:24px"></textarea>`, "便条"));
       } else if (url.pathname === "/in") {
         seen.push(url.searchParams.get("name"));
         res.writeHead(303, { Location: "/orders", "Set-Cookie": "who=" + encodeURIComponent(url.searchParams.get("name")) + "; Path=/; HttpOnly" }).end();
@@ -73,7 +77,11 @@ const test = base.extend({
     await writeFile(join(hubHome, ".npmrc"), `cache=${process.env.npm_config_cache || join(homedir(), ".npm")}\nprefer-offline=true\n`);
     let n = 0;
     const done = async () => (existsSync(join(hubHome, "done")) ? (await readFile(join(hubHome, "done"), "utf8")).split("\n").slice(0, -1).map((it) => JSON.parse(it)) : []);
+    // The browser outlives the Hub on purpose, but not the test.
+    const at = join(hubHome, "nodes", "local", "browser", "keep.at");
+    const quit = async () => { if (existsSync(at)) await new Promise(async (gone) => http.request({ socketPath: await readFile(at, "utf8"), path: "/quit", method: "POST" }, (res) => res.resume().on("end", gone)).on("error", gone).end()); };
     await use({
+      quit,
       begin: async (name, input = {}) => { n++; await appendFile(join(hubHome, "steps"), JSON.stringify([name, input]) + "\n"); },
       done,
       does: async function (name, input) {
@@ -82,9 +90,7 @@ const test = base.extend({
         return (await done()).at(-1);
       },
     });
-    // The browser outlives the Hub on purpose, but not the test.
-    const at = join(hubHome, "nodes", "local", "browser", "keep.at");
-    if (existsSync(at)) await new Promise(async (gone) => http.request({ socketPath: await readFile(at, "utf8"), path: "/quit", method: "POST" }, (res) => res.resume().on("end", gone)).on("error", gone).end());
+    await quit();
   },
 });
 test.use({ claude, entry: "domain", actionTimeout: 8000 });
@@ -298,6 +304,42 @@ test("不经过对话，从设备页打开浏览器：标签是设备自己的�
   await open.click();
   await expect(tab(page, "请登录")).toBeVisible();
   expect(shop.seen).toEqual([]);
+});
+
+test("在设备的浏览器里写的字和看到的画面，不进 Hub 的数据库、文件和日志", async ({ page, request, shop, agent, site, hubHome }) => {
+  const [device] = (await (await request.get("/api/v1/nodes")).json()).nodes, words = "只写在网页里的一句话";
+  base.skip(process.platform === "linux" && device.Ways.browser === "none", "这台 Linux 上没有 Chrome");
+  const pictures = [];
+  page.on("websocket", (ws) => ws.on("framereceived", ({ payload }) => { if (typeof payload !== "string" && payload.length > 2000) pictures.push(payload); }));
+  await page.goto("/nodes/" + device.ID + "/browser");
+  await expect(panel(page)).toHaveAttribute("data-browser", "live", { timeout: 20_000 });
+  await panel(page).getByRole("combobox", { name: "网址" }).fill(shop.url + "/note");
+  await page.keyboard.press("Enter");
+  await expect(tab(page, "便条")).toBeVisible();
+  await press(page, 100, 120);
+  await page.keyboard.insertText(words);
+  await expect.poll(() => shop.seen).toEqual([words]);
+  await capture(page, "写进去了");
+  await expect.poll(() => pictures.length).toBeGreaterThan(0);
+  await page.goto("/nodes/" + device.ID);
+  await agent.quit(); // 它收尾时才写下开着哪些网页
+  await expect.poll(() => existsSync(join(hubHome, "nodes", "local", "browser", "open.json"))).toBe(true);
+
+  // 画面取中间一段认，原样的和 base64 的都算。
+  const parts = pictures.flatMap((it) => { const some = it.subarray(900, 960); return [some, some.toString("base64")]; });
+  const keeps = (raw) => raw.includes(words) || raw.includes(JSON.stringify(words)) || raw.includes(encodeURIComponent(words)) || parts.some((it) => raw.includes(it));
+  // Chrome 自己的用户资料不归 Alex 管。旁边由 Alex 写的照查：开着的网页、浏览记录、登录。
+  const own = join(hubHome, "nodes", "local", "browser", "owner") + "/", found = [], read = [];
+  for (const file of await readdir(hubHome, { recursive: true, withFileTypes: true })) {
+    const at = join(file.parentPath, file.name);
+    if (!file.isFile() || at.startsWith(own)) continue;
+    const raw = await readFile(at).catch(() => undefined);
+    if (raw) read.push(at.slice(hubHome.length + 1));
+    if (raw && keeps(raw)) found.push(read.at(-1));
+  }
+  expect(read).toEqual(expect.arrayContaining(["alex.db", "nodes/local/browser/open.json", "nodes/local/browser/places.db"]));
+  if (keeps(Buffer.from(site.log()))) found.push("Hub 的日志");
+  expect(found).toEqual([]);
 });
 
 test("没有能导入的浏览器，就说没有", async ({ page, request, agent }) => {
