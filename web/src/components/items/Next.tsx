@@ -113,7 +113,7 @@ function State({ item, it, now, open, go, review, settle, owner }: Props) {
         foot={<>{open_ ? <Button variant="primary" onClick={() => go("check")}>{t`去逐条核对`}</Button> : act("complete", t`完成`, "primary")}{say}{act("shelve", t`放下`, "ghost")}<Menu label={t`其他处理`} items={[it.mine && can(item, "continue") && { label: t`继续`, onSelect: () => void settle.run("continue") }, !!thread && { label: t`看回复`, onSelect: () => navigate(there) }]} /></>} />;
     }
     case "doing": return <Doing item={item} it={it} now={now} line={line} say={it.mine && thread ? () => open("say") : undefined} talk={talk(t`看过程`)} />;
-    case "wait": return <Waiting item={item} it={it} line={line} owner={owner} talk={talk(t`打开对话`, "ghost")} run={() => open("run")} />;
+    case "wait": return <Waiting item={item} it={it} line={line} owner={owner} talk={<>{item.desk?.remainder && <>{act("continue", t`继续`)}{act("complete", t`完成`)}{act("shelve", t`放下`, "ghost")}</>}{talk(t`打开对话`, "ghost")}</>} run={() => open("run")} />;
     case "todo": return <Panel tone={tone} title={t`还没派出去`} note={line && line !== item.title ? line : t`选好对话和目录就能开始。`}
       foot={<>{it.mine && it.mission && <><Button variant="primary" onClick={() => open("run")}>{t`开始执行`}</Button><Button onClick={() => open("wait")}>{t`等条件再开始`}</Button></>}{act("shelve", t`放下`, "ghost")}{talk(it.mission ? t`打开对话` : t`去安排`, it.mission ? "ghost" : "secondary")}</>} />;
     case "off": if (item.broke) return <Panel tone={tone} title={t`没做完，先放着了`} note={[line, t`接着做会从断开的地方继续。`].filter(Boolean).join(" ")} foot={<>{act("continue", t`接着做`, "primary")}{talk(t`打开对话`, "ghost")}</>} />;
