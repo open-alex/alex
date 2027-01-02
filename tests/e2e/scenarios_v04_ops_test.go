@@ -15,6 +15,7 @@ import (
 	_ "modernc.org/sqlite"
 
 	"github.com/open-alex/alex/internal/domain"
+	"github.com/open-alex/alex/internal/feishu"
 	"github.com/open-alex/alex/internal/hub"
 	"github.com/open-alex/alex/internal/protocol"
 	"github.com/open-alex/alex/internal/store"
@@ -173,6 +174,9 @@ INSERT INTO nodes(id, name, auth_token_hash, last_seen_at, created_at) VALUES ('
 
 	t.Run("P1_FeishuSaysItCannotHear", func(t *testing.T) {
 		sb := NewSandbox(t, 2, false)
+		there := httptest.NewServer(http.NotFoundHandler())
+		defer there.Close()
+		sb.Hub.SetFeishuClient(&feishu.HTTPClient{BaseURL: there.URL})
 		if _, err := sb.Hub.UpdateFeishuConfig(sb.Ctx, domain.FeishuConfig{Mode: "lark_cli", OwnerOpenID: "ou_owner"}); err != nil {
 			t.Fatal(err)
 		}

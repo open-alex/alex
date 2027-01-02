@@ -172,7 +172,8 @@ func TestACommitThatCannotArriveIsRefused(t *testing.T) {
 func TestALimitedDeviceDoesNotAskTheRemote(t *testing.T) {
 	w := newTown(t)
 	w.d.grant.FullAccess, w.d.grant.Work = false, w.at
-	w.git(w.wt, "push", "-q", w.bare, "HEAD:main")
+	// It got there without this repository hearing of it. A push from here can be enough for that.
+	w.git(w.bare, "fetch", "-q", w.work, "one:main")
 	if got := w.probe(w.work, "refs/remotes/origin/main"); got.Ready || len(w.d.origins) != 0 {
 		t.Fatalf("%+v", got)
 	}
