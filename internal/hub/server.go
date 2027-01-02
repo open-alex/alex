@@ -367,6 +367,7 @@ type SendRequest struct {
 	quoted               *feishu.Quote         // what the owner replied to in Feishu, or quotes on the page
 	newTopic             bool                  // "/new"
 	freshFiles           bool                  // a separate private upload, or a question after a failed batch
+	after                string                // in a private chat, what was said there right before it, see inBreath
 	wordless             bool                  // Prompt is Alex's own, for files that came without a word
 	missionItemID        string                // only assigned by the serialized mission dispatcher
 	Isolation            string                `json:"isolation,omitempty"`

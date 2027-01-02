@@ -385,16 +385,17 @@ func (h *Hub) IntakeSend(ctx context.Context, req SendRequest) (SendResult, erro
 			log.By, log.Choice, log.Sure = byRule, "quote", 0
 			return askWhere(ctx, h, req, log, places, *ask)
 		}
+		at, before, same := inBreath(ctx, h, req, places)
+		if same {
+			hearPlace(ctx, h, &req, at.ID)
+			log.By, log.Choice, log.Sure = before.by.label(), decide.Say+"_"+string(at.ID), before.Sure
+			log.Skipped, log.MS = before.skipped, before.took.Milliseconds()
+			return carryOut(ctx, h, req, log, places, say.T("按意思判断"))
+		}
 		if c.On && mine {
 			said, just := talks(ctx, h, near)
 			where := placesToName(ctx, h, req, "")
-			words := bothEnds(req.Prompt, 200)
-			if req.wordless {
-				words = ""
-			}
-			if n := len(req.AssetIDs); n > 0 {
-				words = strings.TrimSpace(fmt.Sprintf("%s (with %d attached files)", words, n))
-			}
+			words := wordsToSort(req)
 			q := decide.Route(said, just, words)
 			cuts := askSplit(req, c, just, &q)
 			q.Also = append(q.Also, where.asked...)
@@ -410,7 +411,7 @@ func (h *Hub) IntakeSend(ctx context.Context, req SendRequest) (SendResult, erro
 			if ctx.Err() != nil {
 				return SendResult{}, ctx.Err()
 			}
-			log.Skipped, log.MS = v.skipped, v.took.Milliseconds()
+			log.Skipped, log.MS = v.skipped, (before.took + v.took).Milliseconds()
 			if err == nil {
 				if parts := decide.Parts(words, cuts, v.Also[decide.Split]); len(parts) > 0 {
 					if preview, ok := splitPreview(ctx, h, req, parts, v, said, just, near); ok {
@@ -518,6 +519,18 @@ func reviewProgress(ctx context.Context, h *Hub, req SendRequest, places []place
 			{decide.New, say.T("当成一件新的事")},
 		},
 	})
+}
+
+// wordsToSort is what a classifier gets to see of a sentence.
+func wordsToSort(req SendRequest) string {
+	words := bothEnds(req.Prompt, 200)
+	if req.wordless {
+		words = ""
+	}
+	if n := len(req.AssetIDs); n > 0 {
+		words = strings.TrimSpace(fmt.Sprintf("%s (with %d attached files)", words, n))
+	}
+	return words
 }
 
 // carryOut does what was chosen and keeps a record of it.

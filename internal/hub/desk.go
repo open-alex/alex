@@ -169,7 +169,17 @@ func toDesk(ctx context.Context, h *Hub, req SendRequest, log store.Route, place
 		}
 	}
 	log.Classification = &store.Classification{}
-	target, verb, v := deskShortcut(ctx, h, req, places, log.Classification)
+	target, before, same := inBreath(ctx, h, req, places)
+	verb, v := "", before
+	if same {
+		*log.Classification = store.Classification{Asked: true, Reason: "direct", Model: v.by.label(), Choice: decide.Say, Sure: v.Sure}
+		if verb = decide.Say; isDesk(ctx, h, target.ID) {
+			target, verb, log.Classification.Reason = place{}, "", "desk"
+		}
+	} else {
+		target, verb, v = deskShortcut(ctx, h, req, places, log.Classification)
+		v.took += before.took
+	}
 	log.Skipped, log.MS = v.skipped, v.took.Milliseconds()
 	if verb != "" {
 		log.By, log.Choice, log.Sure = v.by.label(), verb, v.Sure

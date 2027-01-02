@@ -25,6 +25,7 @@ type FeishuInboundEvent struct {
 	sentAt            time.Time // trusted SDK creation time, retained only while waiting for the accompanying words
 	firstPart         time.Time
 	afterMissingFiles bool
+	after             string // what was said in this chat just before, see soonAfter
 	resources         []feishu.MessageResource
 	bot               *botConnection
 	ownerBinding      string // set only by the authenticated SDK callback
@@ -951,7 +952,7 @@ func (h *Hub) startFromFeishu(ctx context.Context, cfg domain.FeishuConfig, ev F
 	if stranger || cfg.Mode == "ws" && binding == "" {
 		chatKey = domain.PrivateTrustDomain(bot.key(ev.ChatID))
 	}
-	in := SendRequest{PersonaName: persona, AssetIDs: assets, wordless: ev.wordless(),
+	in := SendRequest{PersonaName: persona, AssetIDs: assets, wordless: ev.wordless(), after: ev.after,
 		by:             fromFeishu(binding),
 		ownerBinding:   binding,
 		feishuRoute:    &reply.route,

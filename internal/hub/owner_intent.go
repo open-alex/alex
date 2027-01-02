@@ -120,6 +120,9 @@ func (h *Hub) submitWeb(r *http.Request, req SendRequest, route bool) (SendResul
 	}
 	fromOutside(r.Context(), h, &req)
 	if route {
+		if !req.ForceNewSession && ownWords(r.Context(), h, req) {
+			defer inTurn(r.Context(), h)()
+		}
 		return h.IntakeSend(r.Context(), req)
 	}
 	if err := inDefaultProject(r.Context(), h, &req); err != nil {

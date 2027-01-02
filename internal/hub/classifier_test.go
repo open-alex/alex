@@ -42,6 +42,8 @@ type decider struct {
 	seen  []string            // what it was shown for that
 	look  string              // whether a sentence wants to see the progress or the product changed, asked before a progress card
 	act   string              // whether a sentence only asks how the tasks stand or wants something done about them, asked after look
+	joins []string            // sentences that belong to what was said right before them
+	along []string            // what it was shown for that
 	back  []map[string]string // the conversations from further back it was asked about
 }
 
@@ -95,6 +97,8 @@ func newDecider(t *testing.T) *decider {
 					d.wards = append(d.wards, one.Criteria)
 				case decide.Executor:
 					d.runs = append(d.runs, q.State)
+				case "goes_with":
+					d.along = append(d.along, q.State)
 				case "earlier":
 					d.back = append(d.back, one.Criteria)
 				case "where", "look_or_change", "look_or_act", decide.Split: // comes at the same time as the one below, with nothing but the sentence
@@ -120,6 +124,15 @@ func newDecider(t *testing.T) *decider {
 					}
 				}
 				sure := cmp.Or(d.sure, 0.9)
+				if name == "goes_with" {
+					var said struct {
+						Message string `json:"new_message"`
+					}
+					_ = json.Unmarshal([]byte(q.State), &said)
+					if choice = "separate"; slices.Contains(d.joins, said.Message) {
+						choice = "together"
+					}
+				}
 				if d.order != "" && name == "order" {
 					choice, sure = d.order, 0.99
 				}

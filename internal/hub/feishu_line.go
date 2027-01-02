@@ -43,6 +43,7 @@ type feishuTaken struct {
 	partGone chan struct{}     // while waiting for words, closed if a joined upload was recalled
 	gone     chan struct{}     // closed when its author took it back
 	done     chan struct{}     // closed when res says what came of it
+	joined   bool              // went along with the words after it
 	res      SendResult
 	cancel   context.CancelFunc // breaks off, and the row keeps the message for the next start
 }
@@ -147,6 +148,7 @@ func workOn(ctx context.Context, m *feishuLiveManager, t *feishuTaken) {
 		}
 	}
 	t.ev.afterMissingFiles = t.followsMissingFiles(ctx, h)
+	t.ev.after = t.soonAfter()
 	t.before = nil
 	if t.late {
 		awaitDevice(ctx, h)
@@ -185,6 +187,20 @@ func workOn(ctx context.Context, m *feishuLiveManager, t *feishuTaken) {
 	if t.isGone() {
 		_, _ = h.HandleFeishuRecall(ctx, t.key())
 	}
+}
+
+// soonAfter is the number of what he said in this chat just before, by the time he sent both:
+// what piles up while Feishu cannot be reached comes in together, and was not said together. A
+// picture that went along with this one was itself said after something.
+func (t *feishuTaken) soonAfter() string {
+	p := t.before
+	if p == nil || p.isGone() || !t.samePrivateLine(p) || t.ev.sentAt.Before(p.ev.sentAt) || t.ev.sentAt.Sub(p.ev.sentAt) > breathWindow {
+		return ""
+	}
+	if p.joined {
+		return p.ev.after
+	}
+	return p.key()
 }
 
 // wordless is a message that brings something without saying what to do with it.
@@ -233,6 +249,7 @@ func (t *feishuTaken) joinWords(ctx context.Context, m *feishuLiveManager) (bool
 	bg := context.WithoutCancel(ctx)
 	_, _ = m.hub.store.PatchOutbox(bg, next.reply.id, OutboxPayload{Kept: keepEvent(next.ev)})
 	_, _ = m.hub.store.PatchOutbox(bg, t.reply.id, OutboxPayload{With: next.key()})
+	t.joined = true
 	return true, nil
 }
 
