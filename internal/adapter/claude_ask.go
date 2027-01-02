@@ -98,7 +98,7 @@ type instead struct {
 // Steer hands words to a turn. Claude takes none in while it works, except for
 // one place: the answer to what it asks the owner. So they go along with the
 // refusal that the Hub sends next.
-func (c *ClaudeAdapter) Steer(_ context.Context, sid domain.SessionID, words string) error {
+func (c *ClaudeAdapter) Steer(_ context.Context, sid domain.SessionID, words string, files ...protocol.StagedAttachment) error {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	turn := c.active[sid]
@@ -106,7 +106,7 @@ func (c *ClaudeAdapter) Steer(_ context.Context, sid domain.SessionID, words str
 	for _, q := range c.asked {
 		waits = waits || q.session == sid
 	}
-	if turn == nil || turn.stopped() || !waits {
+	if turn == nil || turn.stopped() || !waits || len(files) != 0 {
 		return fmt.Errorf("claude hears nothing more in this turn of %s", sid)
 	}
 	if told := c.instead[sid]; told != nil {

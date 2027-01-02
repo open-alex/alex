@@ -4,6 +4,10 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"strings"
 	"testing"
 	"time"
 
@@ -14,11 +18,13 @@ import (
 // slowEar is an executor that takes its time to say whether it heard.
 type slowEar struct {
 	protocol.HarnessAdapter
+	files  chan []protocol.StagedAttachment
 	asked  chan string
 	answer chan error
 }
 
-func (e slowEar) Steer(_ context.Context, _ domain.SessionID, words string) error {
+func (e slowEar) Steer(_ context.Context, _ domain.SessionID, words string, files ...protocol.StagedAttachment) error {
+	e.files <- files
 	e.asked <- words
 	return <-e.answer
 }
@@ -27,7 +33,7 @@ func listening(t *testing.T) (*stopHub, slowEar) {
 	t.Helper()
 	d, hub := connectStandIn(t, t.Context(), `echo '{"type":"system","subtype":"init","session_id":"native"}'; sleep 60`)
 	d.mu.Lock()
-	ear := slowEar{d.cfg.Adapters[domain.HarnessCC], make(chan string, 4), make(chan error)}
+	ear := slowEar{d.cfg.Adapters[domain.HarnessCC], make(chan []protocol.StagedAttachment, 4), make(chan string, 4), make(chan error)}
 	d.cfg.Adapters[domain.HarnessCC] = ear
 	d.mu.Unlock()
 	hub.say("cmd_running")
@@ -106,5 +112,41 @@ func TestAStopPassesAnApprovalThatNobodyTakes(t *testing.T) {
 	close(ear.hung)
 	if msg := hub.reply(answer); msg.Error == nil || msg.Error.Message != "gone" {
 		t.Fatalf("the answer that was not taken became %+v", msg)
+	}
+}
+
+// Words about a picture are only said together with it.
+func TestWordsBringTheirFiles(t *testing.T) {
+	t.Parallel()
+	files := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if !strings.HasSuffix(r.URL.Path, "/ast_here") {
+			http.NotFound(w, r)
+			return
+		}
+		_, _ = w.Write([]byte("周一 甲"))
+	}))
+	defer files.Close()
+	d, hub := connectStandIn(t, t.Context(), `echo '{"type":"system","subtype":"init","session_id":"native"}'; sleep 60`)
+	hub.say("cmd_running")
+	hub.event(protocol.EventSessionStarted)
+	ear := slowEar{nil, make(chan []protocol.StagedAttachment, 4), make(chan string, 4), make(chan error, 1)}
+	from := &Daemon{cfg: d.cfg, access: d.access}
+	from.cfg.HubWSURL = "ws" + strings.TrimPrefix(files.URL, "http")
+	say := func(id string) error {
+		return from.steer(t.Context(), ear, protocol.SteerTurnParams{SessionID: "ses", Prompt: "照这份改", Attachments: []protocol.AttachmentRef{{ID: id, Name: "值班表.txt", ContentType: "text/plain"}}})
+	}
+	if err := say("ast_gone"); !errors.Is(err, errNoFiles) || len(ear.asked) != 0 {
+		t.Fatalf("said without its file: %v", err)
+	}
+	ear.answer <- nil
+	if err := say("ast_here"); err != nil {
+		t.Fatal(err)
+	}
+	got := <-ear.files
+	if words := <-ear.asked; words != "照这份改" || len(got) != 1 {
+		t.Fatalf("heard %q with %+v", words, got)
+	}
+	if raw, err := os.ReadFile(got[0].LocalPath); err != nil || string(raw) != "周一 甲" {
+		t.Fatalf("the file holds %q (%v)", raw, err)
 	}
 }

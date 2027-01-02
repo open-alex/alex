@@ -18,6 +18,19 @@ import (
 
 var noCutIn = say.Later("当前轮不支持插话，这句仍会按原顺序发")
 
+// whyNoCutIn is what to tell the owner of a turn that cannot be given the words.
+func whyNoCutIn(h *Hub, req SendRequest, last domain.Session, cur store.MissionMailboxItem) string {
+	switch {
+	case cutOff(h, cur):
+		return say.T("设备没有连上，现在插不了话，这句仍会按原顺序发")
+	case last.Status == domain.SessionWaitingApproval:
+		return say.T("当前轮在等你批准，现在插不了话，这句仍会按原顺序发")
+	case hearsMidTurn(last.Harness) && len(req.AssetIDs) != 0 && !h.nodes.steersFiles(last.NodeID):
+		return say.T("这台设备上的 Alex 版本太旧，带附件的话插不进去，更新后再试。这句仍会按原顺序发")
+	}
+	return say.T(noCutIn)
+}
+
 // Both actions require a live turn and an ordinary sentence from the owner.
 func canCutIn(ctx context.Context, h *Hub, f store.Followup, last domain.Session, turns []store.Delivery) bool {
 	req := unpack(f)
@@ -123,13 +136,14 @@ func cutInHeld(ctx context.Context, h *Hub, f store.Followup, by, stopID string)
 		return cmp.Or(err, error(errFollowupGone))
 	}
 	cur, req := turns[len(turns)-1].Item, due(ctx, h, f)
-	if last.Status != domain.SessionRunning || cutOff(h, cur) || !hearsMidTurn(last.Harness) || len(req.AssetIDs) != 0 ||
+	if last.Status != domain.SessionRunning || cutOff(h, cur) || !hearsMidTurn(last.Harness) || len(req.AssetIDs) != 0 && !h.nodes.steersFiles(last.NodeID) ||
 		req.ForceNewSession || heldToOne(h, last.ID) || !joins(ctx, h, req, last) || f.Ceiling != "" && narrower(f.Ceiling, last.PermissionMode) {
-		return feishu.RefusalError(say.T(noCutIn))
+		return feishu.RefusalError(whyNoCutIn(h, req, last, cur))
 	}
 	f.Turn = cur.ID
 	req.adding = &f
-	if res, err := h.startTurn(ctx, req); err == nil {
+	res, refusal := h.startTurn(ctx, req)
+	if refusal == nil {
 		if req.feishuRoute != nil {
 			if row := replyRow(ctx, h, req); row != "" && !h.feishuLive.holds(row) {
 				noLonger(ctx, h, f, say.T("已插话"))
@@ -147,6 +161,9 @@ func cutInHeld(ctx context.Context, h *Hub, f store.Followup, by, stopID string)
 		return nil // An uncertain delivery is reconciled with its original command ID.
 	case store.FollowupUnsent:
 		return feishu.RefusalError(followupNote(ctx, h, f, turns))
+	}
+	if errors.Is(refusal, errFilesStay) {
+		return feishu.RefusalError(refusal.Error())
 	}
 	return feishu.RefusalError(say.T(noCutIn))
 }

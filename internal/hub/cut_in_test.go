@@ -2,10 +2,12 @@ package hub
 
 import (
 	"encoding/json"
+	"slices"
 	"strings"
 	"testing"
 
 	"github.com/open-alex/alex/internal/domain"
+	"github.com/open-alex/alex/internal/feishu"
 	"github.com/open-alex/alex/internal/protocol"
 )
 
@@ -64,6 +66,64 @@ func TestWordsThatCannotWaitAreHeard(t *testing.T) {
 		t.Fatalf("%+v", p)
 	}
 	wantWaiting(t, h, res.ThreadID, "held", "等它做完就发", "想仔细一点")
+}
+
+// A picture goes into the running turn with the words about it. Where it cannot,
+// the owner is told why and both keep their place.
+func TestWordsWithAPictureAreHeard(t *testing.T) {
+	for name, tc := range map[string]struct {
+		old  bool
+		deaf *protocol.WireError
+		why  string
+	}{
+		"taken":       {},
+		"old device":  {old: true, why: "版本太旧"},
+		"not fetched": {deaf: &protocol.WireError{Code: protocol.CodeNoFiles, Message: "files not fetched"}, why: "附件没有传到设备上"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			h := newTestHub(t)
+			h.assets = feishu.NewAssetStore(h.store, t.TempDir(), 0)
+			picture, err := h.assets.Store(t.Context(), strings.NewReader("png"), "image.png", "image/png", "", "", domain.VisibilityPrivate)
+			if err != nil {
+				t.Fatal(err)
+			}
+			mac := newStopDevice(t, h, "mac", func(d *stopDevice, _ *domain.Node) { d.old, d.deaf = tc.old, tc.deaf })
+			res := chat(t, h, "整理值班手册", nil)
+			first := mac.dispatched(1)
+			mac.begins(first)
+			tell(t, h, res.ThreadID, "标题照这张图改", map[string]any{"asset_ids": []string{picture.ID}})
+			w := webCall(t, h, "POST", "/api/v1/followups/"+waitingIn(t, h, res.ThreadID)[0].ID+"/now", nil, nil)
+			if tc.why != "" {
+				if w.Code != 409 || !strings.Contains(w.Body.String(), tc.why) || tc.old && mac.count(protocol.MethodSteerTurn) != 0 {
+					t.Fatalf("refused with %d %s", w.Code, w.Body)
+				}
+				mac.done(first)
+				if next := mac.dispatched(2); next.UserPrompt != "标题照这张图改" || len(next.Attachments) != 1 || next.Attachments[0].ID != picture.ID {
+					t.Fatalf("then it got %q with %+v", next.UserPrompt, next.Attachments)
+				}
+				return
+			}
+			if w.Code != 200 {
+				t.Fatalf("now: %d %s", w.Code, w.Body)
+			}
+			var p protocol.SteerTurnParams
+			if mac.wait(protocol.MethodSteerTurn, 1, &p); p.Prompt != "标题照这张图改" || len(p.Attachments) != 1 || p.Attachments[0].ID != picture.ID {
+				t.Fatalf("heard %+v", p)
+			}
+			said, err := h.store.ListMessages(t.Context(), res.ThreadID, 20)
+			if err != nil || !slices.ContainsFunc(said, func(m domain.Message) bool {
+				return m.Content == "标题照这张图改" && len(m.Attachments) == 1 && m.Attachments[0].ID == picture.ID
+			}) {
+				t.Fatalf("the picture is not in the conversation: %+v (%v)", said, err)
+			}
+			h.mu.Lock()
+			kept := slices.Clone(h.turnPrompt[first.SessionID].assets)
+			h.mu.Unlock()
+			if !slices.Contains(kept, picture.ID) {
+				t.Fatalf("another executor would take over with %v", kept)
+			}
+		})
+	}
 }
 
 // Put behind work it has nothing to do with, a sentence begins its own conversation. The

@@ -132,6 +132,10 @@ const CodeStays = -32006
 // the owner may open it, see ProjectDirRequest.Everything.
 const CodeNotOpened = -32007
 
+// CodeNoFiles answers words for a running turn whose files the device could not get.
+// The turn did not hear the words either.
+const CodeNoFiles = -32010
+
 // CodeOccupied answers for a directory that was to be made and is there with something in it.
 const CodeOccupied = -32008
 
@@ -235,6 +239,7 @@ type NodeRegisterParams struct {
 	OneTool          bool                 `json:"one_tool,omitempty"`    // keeps to DispatchCommandParams.OnlyTool
 	Desk             bool                 `json:"desk,omitempty"`        // knows DispatchCommandParams.Desk
 	Wraps            bool                 `json:"wraps,omitempty"`       // its program offers the wrap action of OwnerRequestTool
+	SteerFiles       bool                 `json:"steer_files,omitempty"` // knows SteerTurnParams.Attachments
 	ProtocolVersion  int                  `json:"protocol_version"`
 	NodeName         string               `json:"node_name"`
 	Labels           map[string]string    `json:"labels"`
@@ -339,6 +344,9 @@ type SteerTurnParams struct {
 	CommandID string           `json:"command_id"`
 	SessionID domain.SessionID `json:"session_id"`
 	Prompt    string           `json:"prompt"`
+
+	// Attachments came with the words. A device that does not say SteerFiles drops them.
+	Attachments []AttachmentRef `json:"attachments,omitempty"`
 }
 
 type InterruptTurnParams struct {

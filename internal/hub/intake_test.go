@@ -35,7 +35,9 @@ func (a *handAdapter) StartOrResume(_ context.Context, req protocol.AdapterStart
 	}
 	return nil
 }
-func (a *handAdapter) Steer(context.Context, domain.SessionID, string) error { return nil }
+func (a *handAdapter) Steer(context.Context, domain.SessionID, string, ...protocol.StagedAttachment) error {
+	return nil
+}
 func (a *handAdapter) Interrupt(_ context.Context, sid domain.SessionID) error {
 	if a.stopped != nil {
 		a.stopped <- sid
