@@ -15574,6 +15574,14 @@ msgstr "灰色"
 msgid "点「确认做完」会通过全部条件"
 msgstr "点「确认做完」会通过全部条件"
 
+#: src/components/items/Next.tsx
+msgid "点「继续」，Alex 在原对话里接着做。"
+msgstr "点「继续」，Alex 在原对话里接着做。"
+
+#: src/components/items/Next.tsx
+msgid "点「继续」，Alex 在原对话里接着做。已经办好点「完成」，不做了点「放下」。"
+msgstr "点「继续」，Alex 在原对话里接着做。已经办好点「完成」，不做了点「放下」。"
+
 #: src/components/chat/Composer.tsx
 msgid "点一下就不归"
 msgstr "点一下就不归"
@@ -16450,6 +16458,14 @@ msgstr "看过最近没归项目的 {0} 条，没有要归进来的"
 #: src/components/Meet.tsx
 msgid "看过哪些设备"
 msgstr "看过哪些设备"
+
+#: src/components/items/Next.tsx
+msgid "看过没问题点「完成」，要改点「退回修改」。"
+msgstr "看过没问题点「完成」，要改点「退回修改」。"
+
+#: src/components/items/Next.tsx
+msgid "看过没问题点「完成」。"
+msgstr "看过没问题点「完成」。"
 
 #: src/pages/projects/Work.tsx
 msgid "看过的对话"
@@ -18031,6 +18047,10 @@ msgstr "要不要让我看看你以前和编程工具的对话？"
 #: src/pages/knowledge/Wishes.tsx
 msgid "要不要记下来"
 msgstr "要不要记下来"
+
+#: src/components/items/Next.tsx
+msgid "要你做的就是上面这件。办好了点「完成」，有话要说就去对话里答复。"
+msgstr "要你做的就是上面这件。办好了点「完成」，有话要说就去对话里答复。"
 
 #: src/components/home/Now.tsx
 #: src/pages/ItemsPage.tsx

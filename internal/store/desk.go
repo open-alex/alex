@@ -449,6 +449,28 @@ func (s *Store) DeskNewsIn(ctx context.Context, tid domain.ThreadID) (out []doma
 	return out, rows.Err()
 }
 
+// DeskSentFrom tells for each piece of work that was handed out which conversations handed it
+// out: the one where he asked for it, and the one that was told of it last.
+func (s *Store) DeskSentFrom(ctx context.Context) (map[domain.ThreadID][]domain.ThreadID, error) {
+	rows, err := s.reader.QueryContext(ctx, `SELECT t.thread_id,m.thread_id FROM desk_tasks t JOIN desk_events e ON e.id=t.event_id
+ JOIN messages m ON m.external_msg_id=substr(e.key,6) AND m.external_msg_id<>'' WHERE e.kind='said' AND t.thread_id<>''
+ UNION SELECT t.thread_id,s.thread_id FROM desk_tasks t JOIN desk_events e ON e.id=t.event_id
+ JOIN instructions i ON i.id=e.turn JOIN sessions s ON s.id=i.session_id WHERE t.thread_id<>''`)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = rows.Close() }()
+	from := map[domain.ThreadID][]domain.ThreadID{}
+	for rows.Next() {
+		var work, asker domain.ThreadID
+		if err = rows.Scan(&work, &asker); err != nil {
+			return nil, err
+		}
+		from[work] = append(from[work], asker)
+	}
+	return from, rows.Err()
+}
+
 // DeskOrigins links a retry to the task that caused it. A request split into
 // several parts creates separate tasks, even if they have identical titles.
 // For the seats, keep the owner's own work, skipping words passed elsewhere
