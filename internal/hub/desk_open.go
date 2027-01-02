@@ -23,6 +23,8 @@ type deskRecords struct {
 	shared  map[domain.ThreadID]bool             // the front desk sits there, where one sentence has nothing to do with the next
 	working map[domain.ThreadID]domain.MissionID // what is being done there or waits to go on, and the goal it is for
 	sent    map[domain.ThreadID]bool             // work that was handed out from there is not over, and its end comes back there
+	asked   map[domain.ThreadID]store.Choice     // the question with buttons that is open there
+	covers  store.DeskCovers
 }
 
 func unfinished(t store.DeskThread) bool {
@@ -41,6 +43,7 @@ func readDeskRecords(ctx context.Context, h *Hub, p *Progress) (deskRecords, err
 		shared:  map[domain.ThreadID]bool{},
 		working: map[domain.ThreadID]domain.MissionID{},
 		sent:    map[domain.ThreadID]bool{},
+		asked:   map[domain.ThreadID]store.Choice{},
 	}
 	for _, tid := range append(seats(ctx, h), readDesk(ctx, h).Thread) {
 		out.shared[tid] = true
@@ -60,6 +63,16 @@ func readDeskRecords(ctx context.Context, h *Hub, p *Progress) (deskRecords, err
 				out.sent[asker] = out.sent[asker] || asker != it.Thread
 			}
 		}
+	}
+	open, err := h.store.OpenChoices(ctx, "")
+	if err != nil {
+		return out, err
+	}
+	for _, c := range open {
+		out.asked[c.Thread] = c
+	}
+	if out.covers, err = h.store.DeskCovers(ctx); err != nil {
+		return out, err
 	}
 	threads, err := h.store.DeskThreads(ctx)
 	if err != nil {
@@ -147,9 +160,19 @@ func (d deskRecords) seen(r store.Result, state string) bool {
 
 // putDown tells of a note that has nothing to ask or to remind him of now: the conversation is
 // at it, or has others at it, he has just answered there, or what it says is done he can look
-// at or has passed.
+// at or has passed. Where a question of it is open, that is the one thing to answer: what asks
+// for the same is said there already, and what the conversation does itself goes on from his
+// answer. Both are back when the question is closed and they are not.
 func (d deskRecords) putDown(n store.DeskRemainder) bool {
 	_, working := d.working[n.Thread]
+	if c, open := d.asked[n.Thread]; open {
+		if n.Own && !d.shared[n.Thread] && (c.Turn == n.Turn || c.At.After(n.Last)) {
+			return true
+		}
+		if same, _ := d.covers.Of(asNote(c), n); same && n.Kind == "need_owner" {
+			return true
+		}
+	}
 	switch n.Kind {
 	case "need_owner":
 		return working && d.saidSince(n.Thread, n.Last)

@@ -70,9 +70,9 @@ func TestDeskLeavesWhatHeDecidedToLeave(t *testing.T) {
 	for name, mark := range map[string]string{"marked": "~ ", "marked with a space": " ~ ", "marked with none": " ~", "only in words": " "} {
 		t.Run(name, func(t *testing.T) {
 			h, mac, tid, choice := leftDesk(t)
-			was := wrapRows(t, h)[docsDone]
-			if was.State != resultFailed {
-				t.Fatalf("before he decides: %+v", was)
+			was := must(h.store.DeskRemainders(t.Context(), tid))[0]
+			if row, listed := wrapRows(t, h)[docsDone]; listed {
+				t.Fatalf("the question says it already: %+v", row)
 			}
 			if name == "only in words" {
 				tellsRests(t, h, map[string]string{docsLeft: noteRests, "又改了一版": noteOpen, "链接检查失败": noteOpen})
@@ -124,7 +124,9 @@ func TestDeskLeavesWhatHePutAside(t *testing.T) {
 	h, _, _, choice := leftDesk(t)
 	tellsRests(t, h, map[string]string{"先放着": noteRests, "把三处文档改对": noteOpen})
 	reconcileWraps(t.Context(), h, "")
-	comesTo(t, h, docsDone, resultFailed)
+	if row, listed := wrapRows(t, h)[docsDone]; listed {
+		t.Fatalf("the question says it already: %+v", row)
+	}
 	answersChoice(t, h, choice, "dismiss", nil)
 	comesTo(t, h, docsDone, "waiting")
 }
