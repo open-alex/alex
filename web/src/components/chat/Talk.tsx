@@ -183,6 +183,8 @@ export function Talk({ detail, readAt, reply, flowLabel, older: turned, words, l
   const taskTitle = assignment?.title || thread.Title || notice?.task.slice(0, 40) || "";
   const reference = (m: MessageInfo) => m.ID === notice?.id ? taskTitle : m.Content;
   const current = msgs.find((m) => m.ID === detail.current_input);
+  // 不全是他问的：等到了条件、派出的事做完了，Alex 也会自己开始一轮。
+  const begins = useMemo(() => new Set([detail.current_input, ...Object.values(detail.reply_inputs ?? {}), ...runs.map((run) => run.turn)]), [detail.current_input, detail.reply_inputs, runs]);
   // 换了设备接着做，原话会再交代一遍。那不是他又问了一句。
   const laterQuestion = (m: MessageInfo) => m.SenderType === "user" && m.SenderID !== "handoff" || m.ID === notice?.id || (m.SenderType === "pending" && waiting.get(m.ID)?.status !== "apart");
   const latest = msgs.filter(laterQuestion).at(-1);
@@ -413,9 +415,9 @@ export function Talk({ detail, readAt, reply, flowLabel, older: turned, words, l
         if (m.SenderID === "handoff") return null;
         const before = loose.before.get(m.ID) ?? [];
         const part = detail.cuts?.[m.ID]?.part;
-        const replyId = before[0]?.message_id ?? (part && (runs.find((s) => s.id === part)?.message_id ?? part));
-        const owner = detail.reply_inputs?.[replyId ?? ""] || detail.current_input || turn;
-        const earlier = msgs.slice(0, i).filter(laterQuestion).at(-1);
+        const step = before[0] ?? runs.find((s) => s.id === part);
+        const owner = step?.turn || detail.reply_inputs?.[step?.message_id || part || ""] || detail.current_input || turn;
+        const earlier = msgs.slice(0, i).filter((q) => laterQuestion(q) || begins.has(q.ID)).at(-1);
         const quoted = owner !== earlier?.ID && msgs.find((q) => q.ID === owner);
         // 最新一问的分工，还在做的、没做完的摊开着；全做完了就收成一行，结论在它上面。
         const diagrams = placements.get(m.ID)?.map(flow =>

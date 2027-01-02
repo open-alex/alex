@@ -4,6 +4,7 @@ import { basename, join } from "node:path";
 // At least this many cases of each file. Fewer means some were lost.
 const REQUIRED = {
   "plans.spec.js": 3,
+  "step-owner.spec.js": 7,
   "workspace-views.spec.js": 2,
   "library-views.spec.js": 4,
   "managed-preview.spec.js": 4,

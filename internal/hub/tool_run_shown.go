@@ -22,6 +22,7 @@ type ToolRunSummary struct {
 	ProgressBefore string           `json:"progress_before,omitempty"`
 	ID             string           `json:"id"`
 	MessageID      string           `json:"message_id,omitempty"`
+	Turn           string           `json:"turn,omitempty"` // the sentence it was done for
 	Kind           string           `json:"kind,omitempty"`
 	Tool           string           `json:"tool"`
 	DisplayName    string           `json:"display_name,omitempty"`
@@ -59,6 +60,7 @@ func toolRunsShown(list []domain.ToolRun) []ToolRunSummary {
 			ProgressBefore: r.ProgressBefore,
 			ID:             r.ID,
 			MessageID:      string(r.MessageID),
+			Turn:           string(r.InputID),
 			Kind:           r.Kind,
 			Tool:           r.Tool,
 			DisplayName:    lbl.DisplayName,

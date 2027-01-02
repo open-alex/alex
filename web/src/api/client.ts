@@ -438,6 +438,8 @@ export interface ToolRunSummary {
   session_id?: string;
   thread_id?: string;
   message_id?: string;
+  /** 为哪一问做的。刚从流里听到、还没读到的没有。 */
+  turn?: string;
   kind?: "command" | "file" | "mcp" | "search" | "thinking" | string;
   tool?: string;
   display_name?: string;
