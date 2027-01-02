@@ -511,28 +511,3 @@ func TestDeskReplyGrouping(t *testing.T) {
 		})
 	}
 }
-
-// What the desk notes about work it has handed out is listed there while that is under way,
-// and as left undone only once nobody is at it any more.
-func TestDeskNoteOfHandedWork(t *testing.T) {
-	r := newDeskRig(t, domain.HarnessCodex)
-	r.says("把报价单整理好", nil)
-	cmd := r.turn(1)
-	event := eventAbout(t, cmd, "报价单")
-	r.mac.works(cmd, "work")
-	task := r.starts(cmd, event, 1, "整理报价单")
-	asks(t, r.h, cmd, map[string]any{"action": "wrap", "pending": []string{"核对整理好的报价单"}})
-	r.ends(cmd, "派出去了。")
-	work := r.work(task, 1)
-	r.mac.works(work, "work")
-	left := func() []deskMatter {
-		return slices.DeleteFunc(deskRows(t, r.h), func(m deskMatter) bool { return m.Remainder == "" })
-	}
-	if rows := left(); len(rows) != 0 {
-		t.Fatalf("listed twice: %+v", rows)
-	}
-	r.ends(work, "整理好了。")
-	if rows := left(); len(rows) != 1 || rows[0].Title != "核对整理好的报价单" || rows[0].State != resultFailed {
-		t.Fatalf("lost: %+v", rows)
-	}
-}

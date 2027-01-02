@@ -105,9 +105,16 @@ func (s *Store) migrateDesk(ctx context.Context) error {
    item TEXT PRIMARY KEY, root TEXT NOT NULL, reviewed INTEGER NOT NULL DEFAULT 0
  );
  CREATE INDEX IF NOT EXISTS idx_desk_group ON desk_groups(root);
+ CREATE TABLE IF NOT EXISTS desk_covers(
+   wide TEXT NOT NULL, narrow TEXT NOT NULL, wide_version TEXT NOT NULL, narrow_version TEXT NOT NULL,
+   verdict TEXT NOT NULL, PRIMARY KEY(wide,narrow)
+ );
  CREATE TABLE IF NOT EXISTS desk_refs(
    thread_id TEXT NOT NULL, turn TEXT NOT NULL, ref TEXT NOT NULL, root TEXT NOT NULL,
    PRIMARY KEY(thread_id,turn,ref)
+ );
+ CREATE TABLE IF NOT EXISTS desk_left(
+   item TEXT PRIMARY KEY, answer TEXT NOT NULL, rests INTEGER NOT NULL
  );
  CREATE TABLE IF NOT EXISTS desk_verdicts(
    input TEXT PRIMARY KEY, reply TEXT NOT NULL, choice TEXT NOT NULL
@@ -387,27 +394,6 @@ func (s *Store) DeskTasksAtWork(ctx context.Context) ([]DeskTask, error) {
 	return s.deskTasks(ctx, `t.thread_id<>'' AND i.id<>t.seen AND EXISTS(SELECT 1 FROM threads WHERE id=t.thread_id) ORDER BY t.rowid`)
 }
 
-// DeskHanded lists the conversations the desk handed work to between that sentence and then.
-func (s *Store) DeskHanded(ctx context.Context, input domain.MessageID, until time.Time) ([]domain.ThreadID, error) {
-	rows, err := s.reader.QueryContext(ctx, `SELECT t.thread_id,t.created_at,m.created_at FROM messages m JOIN desk_tasks t ON t.thread_id<>'' WHERE m.id=?`, input)
-	if err != nil {
-		return nil, err
-	}
-	defer func() { _ = rows.Close() }()
-	var out []domain.ThreadID
-	for rows.Next() {
-		var tid domain.ThreadID
-		var at, said string
-		if err = rows.Scan(&tid, &at, &said); err != nil {
-			return nil, err
-		}
-		if t := parseTime(at); !t.Before(parseTime(said)) && !t.After(until) {
-			out = append(out, tid)
-		}
-	}
-	return out, rows.Err()
-}
-
 func (s *Store) DeskTaskIn(ctx context.Context, tid domain.ThreadID) (DeskTask, error) {
 	list, err := s.deskTasks(ctx, `t.thread_id=?`, tid)
 	if err == nil && len(list) == 0 {
@@ -461,6 +447,28 @@ func (s *Store) DeskNewsIn(ctx context.Context, tid domain.ThreadID) (out []doma
 		out = append(out, m)
 	}
 	return out, rows.Err()
+}
+
+// DeskSentFrom tells for each piece of work that was handed out which conversations handed it
+// out: the one where he asked for it, and the one that was told of it last.
+func (s *Store) DeskSentFrom(ctx context.Context) (map[domain.ThreadID][]domain.ThreadID, error) {
+	rows, err := s.reader.QueryContext(ctx, `SELECT t.thread_id,m.thread_id FROM desk_tasks t JOIN desk_events e ON e.id=t.event_id
+ JOIN messages m ON m.external_msg_id=substr(e.key,6) AND m.external_msg_id<>'' WHERE e.kind='said' AND t.thread_id<>''
+ UNION SELECT t.thread_id,s.thread_id FROM desk_tasks t JOIN desk_events e ON e.id=t.event_id
+ JOIN instructions i ON i.id=e.turn JOIN sessions s ON s.id=i.session_id WHERE t.thread_id<>''`)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = rows.Close() }()
+	from := map[domain.ThreadID][]domain.ThreadID{}
+	for rows.Next() {
+		var work, asker domain.ThreadID
+		if err = rows.Scan(&work, &asker); err != nil {
+			return nil, err
+		}
+		from[work] = append(from[work], asker)
+	}
+	return from, rows.Err()
 }
 
 // DeskOrigins links a retry to the task that caused it. A request split into

@@ -421,6 +421,9 @@ func changeThread(h *Hub, w http.ResponseWriter, r *http.Request, id domain.Thre
 		Remainder string           `json:"remainder_id"`
 		Version   string           `json:"remainder_version"`
 		Input     domain.MessageID `json:"input"`
+
+		// What other conversations wait for and was shown in the same line.
+		Same []store.DeskSource `json:"same"`
 	}
 	if !isOwner(h, r) {
 		http.Error(w, say.T("对话的名字和归档只有本人能改"), http.StatusForbidden)
@@ -440,8 +443,14 @@ func changeThread(h *Hub, w http.ResponseWriter, r *http.Request, id domain.Thre
 			http.Error(w, say.T("请在本人网页处理"), http.StatusForbidden)
 			return
 		}
+		for _, d := range change.Same {
+			if of, err := h.store.GetThread(r.Context(), d.Thread); err != nil || !h.localProfileAllowed(r.Context(), of) {
+				http.Error(w, store.ErrStaleControl.Error(), http.StatusConflict)
+				return
+			}
+		}
 		if change.Remainder != "" {
-			err = h.store.SettleRemainder(r.Context(), id, change.Remainder, change.Settle, change.Version)
+			err = h.store.SettleRemainders(r.Context(), change.Settle, append([]store.DeskSource{{Thread: id, ID: change.Remainder, Version: change.Version}}, change.Same...)...)
 		} else {
 			err = h.store.SettleThread(r.Context(), id, change.Input, change.Settle)
 		}
@@ -450,6 +459,9 @@ func changeThread(h *Hub, w http.ResponseWriter, r *http.Request, id domain.Thre
 			return
 		}
 		h.bus.Publish("thread.updated", map[string]any{"thread_id": id})
+		for _, d := range change.Same {
+			h.bus.Publish("thread.updated", map[string]any{"thread_id": d.Thread})
+		}
 		writeJSON(w, http.StatusOK, map[string]any{})
 		return
 	}

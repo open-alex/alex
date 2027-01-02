@@ -47,8 +47,18 @@ for (const width of [1440, 390]) {
     await settledPanel(panel(page), { parentDialog: width === 390 });
     await fits(page);
     await capture(page, "wrap-" + width);
+    // 每件点开都写着为什么在这里、每个按钮点了会怎样。
+    const asked = await unfoldHere(page, "补充收货地址");
+    await expect(asked.locator("[data-how]")).toHaveText("要你做的就是上面这件。办好了点「完成」，有话要说就去对话里答复。");
+    await capture(page, "how-you-" + width);
+    const stopped = await unfoldHere(page, "核对报价单的税率");
+    await expect(stopped.locator("[data-next]")).toContainText("停下了，没有在接着做");
+    await expect(stopped.locator("[data-how]")).toHaveText("点「继续」，Alex 在原对话里接着做。已经办好点「完成」，不做了点「放下」。");
+    await settledPanel(panel(page), { parentDialog: width === 390 });
+    await fits(page);
+    await capture(page, "how-stuck-" + width);
     const sent = page.waitForRequest(r => r.url().endsWith("/chat/send") && r.method() === "POST");
-    await button(await unfoldHere(page, "核对报价单的税率"), "继续").click();
+    await button(stopped, "继续").click();
     expect((await sent).postDataJSON()).toMatchObject({ thread_id: first, prompt: "继续处理「核对报价单的税率」" });
     for (const [title, action] of [["复核运费", "完成"], ["核对币种", "放下"], ["补充收货地址", "完成"], ["核对报价单的税率", "完成"]]) {
       await button(await unfoldHere(page, title), action).click();
@@ -253,12 +263,14 @@ for (const width of [1440, 390]) {
     await openBar(page);
     const owner = inPanel(page, "you").locator("[data-item]");
     await expect(owner).toHaveCount(2);
+    await unfoldHere(page, "选开放日期");
     await send(wrap("选周日", "已经订好。", { pending: [ref + "! 已预订周日"] }), tid);
     await expect(here(page, "已预订周日"), "正看着的那件不挪走，就地换成新的说法").toBeVisible();
     await page.reload();
     await openBar(page);
     await openMade(page);
     await expect(inPanel(page, "review").locator("[data-item]"), "办完的等他看过").toHaveText([/已预订周日/]);
+    await expect((await unfoldHere(page, "已预订周日")).locator("[data-how]")).toHaveText("看过没问题点「完成」，要改点「退回修改」。");
     await expect(owner).toHaveText([/确认展览预算/]);
     await settledPanel(panel(page), { parentDialog: width === 390 });
     await capture(page, "owner-home-" + width);
@@ -275,5 +287,33 @@ for (const width of [1440, 390]) {
     await page.reload();
     await expect(inGroup(page, "review").filter({ hasText: "预算已按三万排好，不用你操作" }), "写明办完了的等他看过").toHaveCount(1);
     await expect(listed, "不再等他").toHaveCount(0);
+  });
+}
+
+// 他选了「先不提交」，那条登记还在「没做完」里标红。
+for (const width of [1440, 390]) {
+  test("他定了先放着的不算没做完，在等条件里查得到，之后又有新情况再提醒 " + width, async ({ page, request }) => {
+    await page.setViewportSize({ width, height: 900 });
+    const send = await replay(request), done = "三处文档已改好，还没有提交", left = "三处文档先不提交，留在本机 ~/work/docs", anew = "第三处又改了一版，链接检查没过";
+    const tid = await send(wrap("把文档改对", "改好了，要提交吗？", { pending: [done] }));
+    const ref = "#" + (await (await request.get("/api/v1/progress")).json()).home.find((it) => it.title === done).id.slice(4, 12);
+    await page.goto("/missions");
+    await expect(inGroup(page, "stuck")).toHaveText(new RegExp(done));
+
+    await send(wrap("先不提交", "好，不提交。", { pending: [ref + "~ " + left] }), tid);
+    await page.goto("/missions?view=all");
+    await expect(inGroup(page, "wait")).toContainText(left);
+    await expect(group(page, "stuck")).toHaveCount(0);
+    await page.goto("/");
+    await nothing(page);
+    await openItem(page, left, { view: "going", state: "wait" });
+    await expect(nextStep(page)).toContainText("你定了先放着，有新情况再提醒。");
+    for (const name of ["继续", "完成", "放下"]) await expect(button(nextStep(page), name)).toBeVisible();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(0);
+    await capture(page, "left-alone-" + width);
+
+    await send(wrap("再核对第三处", "没过。", { pending: [ref + " " + anew] }), tid);
+    await page.goto("/missions");
+    await expect(inGroup(page, "stuck")).toHaveText(new RegExp(anew));
   });
 }

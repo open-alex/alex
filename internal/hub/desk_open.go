@@ -22,6 +22,7 @@ type deskRecords struct {
 	past    []ProgressItem
 	shared  map[domain.ThreadID]bool             // the front desk sits there, where one sentence has nothing to do with the next
 	working map[domain.ThreadID]domain.MissionID // what is being done there or waits to go on, and the goal it is for
+	sent    map[domain.ThreadID]bool             // work that was handed out from there is not over, and its end comes back there
 }
 
 func unfinished(t store.DeskThread) bool {
@@ -39,6 +40,7 @@ func readDeskRecords(ctx context.Context, h *Hub, p *Progress) (deskRecords, err
 		latest:  map[domain.MissionID]store.DeskThread{},
 		shared:  map[domain.ThreadID]bool{},
 		working: map[domain.ThreadID]domain.MissionID{},
+		sent:    map[domain.ThreadID]bool{},
 	}
 	for _, tid := range append(seats(ctx, h), readDesk(ctx, h).Thread) {
 		out.shared[tid] = true
@@ -46,6 +48,17 @@ func readDeskRecords(ctx context.Context, h *Hub, p *Progress) (deskRecords, err
 	for _, lane := range [][]ProgressItem{p.Waiting, p.Doing} {
 		for _, it := range lane {
 			out.working[it.Thread] = it.Mission
+		}
+	}
+	from, err := h.store.DeskSentFrom(ctx)
+	if err != nil {
+		return out, err
+	}
+	for _, lane := range [][]ProgressItem{p.Waiting, p.Doing, p.Owner} {
+		for _, it := range lane {
+			for _, asker := range from[it.Thread] {
+				out.sent[asker] = out.sent[asker] || asker != it.Thread
+			}
 		}
 	}
 	threads, err := h.store.DeskThreads(ctx)
@@ -133,7 +146,8 @@ func (d deskRecords) seen(r store.Result, state string) bool {
 }
 
 // putDown tells of a note that has nothing to ask or to remind him of now: the conversation is
-// at it, he has just answered there, or what it says is done he can look at or has passed.
+// at it, or has others at it, he has just answered there, or what it says is done he can look
+// at or has passed.
 func (d deskRecords) putDown(n store.DeskRemainder) bool {
 	_, working := d.working[n.Thread]
 	switch n.Kind {
@@ -144,17 +158,7 @@ func (d deskRecords) putDown(n store.DeskRemainder) bool {
 	case "missing": // an answer is an answer, also where the executor did not say what is left
 		return working || n.Reply != ""
 	}
-	return working
-}
-
-// handedOn tells of a note the desk kept for itself about work it handed out in the same turn.
-// As long as any of that is under way, it is listed there. What is left is told after it.
-func (d deskRecords) handedOn(ctx context.Context, h *Hub, n store.DeskRemainder) (bool, error) {
-	if n.Kind != "pending" || !d.shared[n.Thread] {
-		return false, nil
-	}
-	list, err := h.store.DeskHanded(ctx, n.Input, n.Last)
-	return slices.ContainsFunc(list, func(tid domain.ThreadID) bool { _, on := d.working[tid]; return on }), err
+	return working || d.sent[n.Thread]
 }
 
 func (d deskRecords) outcome(it ProgressItem, state string) (ProgressItem, string) {

@@ -22,9 +22,10 @@ function asked(item: ProgressItem, wait?: WaitInfo) {
 export function itemLine(it: Item, data?: ProgressSnapshot): string {
   const op = leading(it), wait = waitOf(it, data), result = it.results[0], n = asks(it);
   const words = () => {
+    if (it.desk?.same) return t`${it.desk.same.length + 1} 条对话都在等这件事`;
     if (it.broke) return it.broke.detail;
     if (it.state === "you" && op) return n > 1 ? it.ops.every((op) => laneState(op) !== "you" || op.item.approval_id) ? t`${n} 个审批` : t`${n} 样要你定` : asked(op.item, wait);
-    if (it.desk && it.desk.state !== "doing" && it.desk.state !== "waiting") return it.desk.remainder === "missing" ? t`你要的这一样，回复里没有交代` : deskDetail(it.desk) || it.desk.summary || it.desk.quote || it.desk.source;
+    if (it.desk && (it.desk.remainder || it.desk.state !== "doing" && it.desk.state !== "waiting")) return it.desk.remainder === "missing" ? t`你要的这一样，回复里没有交代` : deskDetail(it.desk) || it.desk.summary || it.desk.quote || it.desk.source;
     if (op && it.state === "wait" && wait?.state === "waiting" && !wait.broke && !op.item.delay) return then(waitLine(wait), it, wait);
     if (op && it.state !== "done") return stateLine(op.item, wait);
     if (it.state === "stuck" && result) return result.products.map((p) => p.note).find(Boolean) || result.detail || result.summary;
@@ -37,6 +38,6 @@ export function itemLine(it: Item, data?: ProgressSnapshot): string {
 }
 /** Everything of it that can be searched for without asking the Hub. */
 export const itemText = (it: Item, line: string) => [
-  it.title, line, ...it.ids, it.mission && workCode(it.mission.ID), it.mission?.Title, it.mission?.Ledger?.objective, it.desk?.source, it.desk?.quote, it.desk?.detail,
+  it.title, line, ...it.ids, it.mission && workCode(it.mission.ID), it.mission?.Title, it.mission?.Ledger?.objective, it.desk?.source, it.desk?.quote, it.desk?.detail, ...it.desk?.same?.flatMap((one) => [one.title, one.source]) ?? [],
   ...it.results.flatMap((r) => [r.title, r.summary, r.said, ...r.products.flatMap((p) => [p.title, p.note, p.commit])]),
 ].filter(Boolean).join("\n").toLowerCase();

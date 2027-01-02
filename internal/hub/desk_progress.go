@@ -23,6 +23,7 @@ type deskMatter struct {
 	Version    string              `json:"version,omitempty"`
 	History    []store.DeskVersion `json:"history,omitempty"`
 	Remainder  string              `json:"remainder,omitempty"`
+	Same       []deskMatter        `json:"same,omitempty"` // what other conversations wait for and is settled by this one
 	Released   bool                `json:"released,omitempty"`
 	Revision   int                 `json:"revision,omitempty"`
 	Input      domain.MessageID    `json:"input,omitempty"`
@@ -487,17 +488,16 @@ func showDesk(ctx context.Context, h *Hub, d frontDesk, p *Progress) error {
 		if records.putDown(item) {
 			continue
 		}
-		if on, err := records.handedOn(ctx, h, item); err != nil {
-			return err
-		} else if on {
-			continue
-		}
 		row := deskMatter{ID: item.ID, Thread: item.Thread, Title: item.Title, Since: item.At, State: resultFailed, Remainder: item.Kind, Source: item.Source, Reply: item.Reply, Version: item.Version, History: item.History}
 		switch item.Kind {
 		case "need_owner":
 			row.State = resultOwner
+		case "pending":
+			row.Detail = say.T("停下了，没有在接着做")
 		case "review":
 			row.State = "replied"
+		case store.RemainderLeft:
+			row.State, row.Detail = "waiting", say.T("你定了先放着，有新情况再提醒。")
 		case "missing":
 			if sortOn {
 				groupReply(&row, item.Verdict)
@@ -551,6 +551,11 @@ func showDesk(ctx context.Context, h *Hub, d frontDesk, p *Progress) error {
 			}
 		}
 	}
+	covers, err := h.store.DeskCovers(ctx)
+	if err != nil {
+		return err
+	}
+	list = oncePerAsk(list, covers)
 	slices.SortFunc(list, func(a, b deskMatter) int { return cmp.Or(b.Since.Compare(a.Since), cmp.Compare(a.ID, b.ID)) })
 	p.Desk = list
 	return deskReviews(ctx, h, p, results)

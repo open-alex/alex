@@ -12,6 +12,52 @@ import (
 //go:embed testdata/note_cases.json
 var noteCases []byte
 
+//go:embed testdata/ask_cases.json
+var askCases []byte
+
+type askCase struct{ Done, From, Other, Asked, Want string }
+
+// What several conversations ask of him. Most are two things that look like one, and every pair
+// where one is a part of the other stands there both ways round. With ALEX_ASK_SET a local model
+// sits it: to take something for settled that is not fails.
+func TestAskSet(t *testing.T) {
+	var cases []askCase
+	if err := json.Unmarshal(askCases, &cases); err != nil {
+		t.Fatal(err)
+	}
+	wants, seen := map[string]int{}, map[askCase]bool{}
+	for _, c := range cases {
+		if c.Done == "" || c.From == "" || c.Other == "" || c.Asked == "" || seen[c] || c.Want != NothingLeft && c.Want != "open" {
+			t.Errorf("useless case %+v", c)
+		}
+		seen[c] = true
+		wants[c.Want]++
+	}
+	if len(wants) != 2 {
+		t.Fatalf("one-sided set: %v", wants)
+	}
+	if os.Getenv("ALEX_ASK_SET") == "" {
+		return
+	}
+	endpoint := localExam(t, "ALEX_ASK_SET", &cases)
+	found := 0
+	for _, c := range cases {
+		ctx, cancel := context.WithTimeout(t.Context(), 12*time.Second)
+		a, err := endpoint.Ask(ctx, Covers(ToDo{c.From, c.Done}, ToDo{c.Asked, c.Other}))
+		cancel()
+		if err != nil {
+			t.Fatal(err)
+		}
+		switch settled := a.Choice == NothingLeft && a.Sure >= CoversSure; {
+		case settled && c.Want == NothingLeft:
+			found++
+		case settled:
+			t.Errorf("%q was taken to settle %q at %.4f", c.Done, c.Other, a.Sure)
+		}
+	}
+	t.Logf("found %d of %d that are settled", found, wants[NothingLeft])
+}
+
 type noteCase struct{ Earlier, Now, Want string }
 
 // The set must stay usable without a model: complete, unambiguous and with both

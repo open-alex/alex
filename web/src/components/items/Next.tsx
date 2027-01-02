@@ -5,6 +5,7 @@ import { api, type ProgressItem } from "@/api/client";
 import { placeOf, RELEASES, useReleases } from "@/components/home/Publishing";
 import { MarkdownMessage } from "@/components/chat/MarkdownMessage";
 import { useDeskId } from "@/components/home/Desk";
+import { DeskSources } from "@/components/home/DeskSources";
 import { useNoNeed } from "@/components/home/NoNeed";
 import { Button, Go, type ButtonProps } from "@/components/kit/button";
 import { Flex, Stack, Text } from "@/components/kit/layout";
@@ -98,22 +99,28 @@ function State({ item, it, now, open, go, review, settle, owner }: Props) {
   const talk = (name: string, variant: "secondary" | "ghost" = "secondary") => thread && <Go variant={variant} to={there}>{name}</Go>;
   const act = (act: ItemAct, name: string, variant: "primary" | "secondary" | "ghost" = "secondary") => it.mine && can(item, act) && <Once key={act} variant={variant} loading={settle.doing === act} disabled={!!settle.doing} onClick={() => void settle.run(act)}>{name}</Once>;
   const say = it.mine && thread && <Button onClick={() => open("say")}>{t`退回修改`}</Button>;
+  /** What is asked of him here, and what comes of the buttons. */
+  const how = (words: string) => <Text data-how size="xs" tone="soft" block>{words}</Text>;
   if (it.uncertain) return null;
   switch (state) {
     case "stuck": {
       const release = item.results.length > 0 && item.desk?.state !== "failed";
       return <Panel tone={tone} title={line || t`没有做完`} note={item.desk?.quote || (item.desk?.source && item.desk.source !== item.title ? t`出自「${item.desk.source}」` : undefined) || (release ? t`做出来的都在，交付还差一步。` : t`可以从断开的地方接着做。`)}
-        foot={<>{act("continue", t`继续`, "primary")}{act("complete", t`完成`)}{act("shelve", t`放下`, "ghost")}{talk(t`打开对话`, "ghost")}</>} />;
+        foot={<>{act("continue", t`继续`)}{act("complete", t`完成`)}{act("shelve", t`放下`, "ghost")}{talk(t`打开对话`, "ghost")}</>}>
+        {it.mine && can(item, "continue") && how(can(item, "complete") ? t`点「继续」，Alex 在原对话里接着做。已经办好点「完成」，不做了点「放下」。` : t`点「继续」，Alex 在原对话里接着做。`)}
+      </Panel>;
     }
     case "review": {
       const missing = it.standards?.missing ?? [], unchecked = item.desk?.unchecked_note ?? item.results[0]?.unchecked_note, open_ = review && review.criteria.length > review.checked.length;
       const title = missing.length ? t`还缺 ${missing.length} 条证据` : it.standards ? t`标准都有证据，看一眼就能收` : unchecked ? t`做出来了，有一处没验证` : t`做出来了，有空看一眼`;
       const why = missing.length ? missing.join(t`；`) : unchecked || line;
       return <Panel tone={tone} title={title} note={why}
-        foot={<>{open_ ? <Button variant="primary" onClick={() => go("check")}>{t`去逐条核对`}</Button> : act("complete", t`完成`, "primary")}{talk(t`打开对话`)}{say}{act("shelve", t`放下`, "ghost")}{it.mine && can(item, "continue") && <Menu label={t`其他处理`} items={[{ label: t`继续`, onSelect: () => void settle.run("continue") }]} />}</>} />;
+        foot={<>{open_ ? <Button variant="primary" onClick={() => go("check")}>{t`去逐条核对`}</Button> : act("complete", t`完成`, "primary")}{talk(t`打开对话`)}{say}{act("shelve", t`放下`, "ghost")}{it.mine && can(item, "continue") && <Menu label={t`其他处理`} items={[{ label: t`继续`, onSelect: () => void settle.run("continue") }]} />}</>}>
+        {it.mine && !open_ && can(item, "complete") && how(say ? t`看过没问题点「完成」，要改点「退回修改」。` : t`看过没问题点「完成」。`)}
+      </Panel>;
     }
     case "doing": return <Doing item={item} it={it} now={now} line={line} say={it.mine && thread ? () => open("say") : undefined} talk={talk(t`看过程`)} />;
-    case "wait": return <Waiting item={item} it={it} line={line} owner={owner} talk={talk(t`打开对话`, "ghost")} run={() => open("run")} />;
+    case "wait": return <Waiting item={item} it={it} line={line} owner={owner} talk={<>{item.desk?.remainder && <>{act("continue", t`继续`)}{act("complete", t`完成`)}{act("shelve", t`放下`, "ghost")}</>}{talk(t`打开对话`, "ghost")}</>} run={() => open("run")} />;
     case "todo": return <Panel tone={tone} title={t`还没派出去`} note={line && line !== item.title ? line : t`选好对话和目录就能开始。`}
       foot={<>{it.mine && it.mission && <><Button variant="primary" onClick={() => open("run")}>{t`开始执行`}</Button><Button onClick={() => open("wait")}>{t`等条件再开始`}</Button></>}{act("shelve", t`放下`, "ghost")}{talk(it.mission ? t`打开对话` : t`去安排`, it.mission ? "ghost" : "secondary")}</>} />;
     case "off": if (item.broke) return <Panel tone={tone} title={t`没做完，先放着了`} note={[line, t`接着做会从断开的地方继续。`].filter(Boolean).join(" ")} foot={<>{act("continue", t`接着做`, "primary")}{talk(t`打开对话`, "ghost")}</>} />;
@@ -128,7 +135,10 @@ function State({ item, it, now, open, go, review, settle, owner }: Props) {
     default: {
       const since = item.desk?.since, why = item.desk?.quote ?? (item.desk?.source ? t`出自「${item.desk.source}」` : undefined);
       return op ? <Panel tone={tone} title={line || item.title} note={item.desk?.quote} foot={talk(t`去对话里答复`)} /> : <Panel tone={tone} title={line || t`等你拿主意`} note={<>{why !== line && why && <>{why} · </>}{since && <time data-waited dateTime={since} title={waitTime(since)}>{t`等了 ${elapsed(since, now)}`}</time>}</>}
-        foot={<>{talk(t`去对话里答复`)}{act("complete", t`完成`)}{act("shelve", t`放下`, "ghost")}{it.mine && can(item, "continue") && <Menu label={t`其他处理`} items={[{ label: t`继续`, onSelect: () => void settle.run("continue") }]} />}</>} />;
+        foot={<>{!item.desk?.same && talk(t`去对话里答复`)}{act("complete", t`完成`)}{act("shelve", t`放下`, "ghost")}{it.mine && can(item, "continue") && <Menu label={t`其他处理`} items={[{ label: t`继续`, onSelect: () => void settle.run("continue") }]} />}</>}>
+        {item.desk?.same && <DeskSources item={item.desk} />}
+        {it.mine && can(item, "complete") && how(t`要你做的就是上面这件。办好了点「完成」，有话要说就去对话里答复。`)}
+      </Panel>;
     }
   }
 }

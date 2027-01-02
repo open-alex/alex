@@ -147,7 +147,7 @@ func (h *Hub) sendQueued(ctx context.Context, node domain.NodeID, p protocol.Dis
 	deskTurn(ctx, h, node, &p)
 	p.LedgerBlock += openWraps(ctx, h, p)
 	if (p.Harness == domain.HarnessAgy || p.Harness == domain.HarnessPi) && p.OnlyTool == "" && (p.By == protocol.ByOwner || p.By == protocol.ByTask) {
-		p.LedgerBlock += "\n\n收尾另起末行写 " + wrapFrame(original) + `{"action":"wrap","pending":[],"need_owner":[]}。两数组逐条写答应未做的事、本人现在不定或不动手就做不下去的事。要等别的事先发生的写进前一个；可做可不做、什么时候都行的都不写，只在回答里说。不能叫醒，勿承诺自动继续。`
+		p.LedgerBlock += "\n\n收尾另起末行写 " + wrapFrame(original) + `{"action":"wrap","pending":[],"need_owner":[]}。两数组逐条写答应未做的事、本人现在不定或不动手就做不下去的事。要等别的事先发生的写进前一个；可做可不做、什么时候都行的都不写，只在回答里说。他定了先放着的写进前一个，以 ~ 加空格开头。不能叫醒，勿承诺自动继续。`
 	}
 	p.CommandID = wire
 	if err := h.nodes.sendDispatch(ctx, node, original, p); err != nil {

@@ -116,7 +116,7 @@ export function One({ item, data, project, projectID, at, of, onPrev, onNext, ta
   // A release that only its product knows of counts as well.
   const shipped = it.products.find((p) => !past(p) && p.state === "live");
   const closed = !!m && ["completed", "archived"].includes(m.Status), standards = it.standards, checks = mission?.revisions?.at(-1)?.Milestones?.length ?? standards?.total ?? 0;
-  const split = item.desk?.history?.length && mine ? () => void runDesk({ data: it.data, onGoOn: goOn }, item.desk!, "split").then(acts.renew).then(() => toast(t`拆开了，之前的说法各归各的`), (e: Error) => toast(e.message, { bad: true })) : undefined;
+  const split = (item.desk?.same || item.desk?.history?.length) && mine ? () => void runDesk({ data: it.data, onGoOn: goOn }, item.desk!, "split").then(acts.renew).then(() => toast(item.desk?.same ? t`拆开了，以后也各列各的` : t`拆开了，之前的说法各归各的`), (e: Error) => toast(e.message, { bad: true })) : undefined;
   const settling = (act: "complete" | "shelve" | "reopen" | "archive", label: string, more = {}) => mine && can(item, act) && { label, disabled: !!settle.doing, onSelect: () => void settle.run(act), ...more };
   const menu = [
     mine && results.length === 1 && !item.desk?.remainder && { label: t`改名`, onSelect: () => open("rename") },

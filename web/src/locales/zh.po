@@ -475,6 +475,11 @@ msgstr "{0} 条对话在这里做过，删掉后它们接不下去"
 msgid "{0} 条对话在这里做过，移走后它们接不下去"
 msgstr "{0} 条对话在这里做过，移走后它们接不下去"
 
+#. placeholder {0}: it.desk.same.length + 1
+#: src/lib/itemWords.ts
+msgid "{0} 条对话都在等这件事"
+msgstr "{0} 条对话都在等这件事"
+
 #. placeholder {0}: f.mute
 #: src/components/shell/filed.ts
 msgid "{0} 条没判断出来，留在原处"
@@ -8030,6 +8035,10 @@ msgctxt "事项状态"
 msgid "完成"
 msgstr "完成"
 
+#: src/components/home/DeskSources.tsx
+msgid "完成或放下，这几条对话里的一起了结"
+msgstr "完成或放下，这几条对话里的一起了结"
+
 #: src/components/items/GoalBar.tsx
 #: src/components/items/Tabs.tsx
 msgid "完成标准"
@@ -10482,6 +10491,7 @@ msgstr "打开在等它的对话"
 msgid "打开完整搜索目录"
 msgstr "打开完整搜索目录"
 
+#: src/components/home/DeskSources.tsx
 #: src/components/home/ReportRow.tsx
 #: src/components/items/Asks.tsx
 #: src/components/items/Next.tsx
@@ -10998,6 +11008,10 @@ msgstr "拆开"
 #: src/components/items/One.tsx
 msgid "拆开了，之前的说法各归各的"
 msgstr "拆开了，之前的说法各归各的"
+
+#: src/components/items/One.tsx
+msgid "拆开了，以后也各列各的"
+msgstr "拆开了，以后也各列各的"
 
 #: src/components/nodes/RepositoryView.tsx
 msgid "拉取最新"
@@ -15577,6 +15591,14 @@ msgstr "灰色"
 msgid "点「确认做完」会通过全部条件"
 msgstr "点「确认做完」会通过全部条件"
 
+#: src/components/items/Next.tsx
+msgid "点「继续」，Alex 在原对话里接着做。"
+msgstr "点「继续」，Alex 在原对话里接着做。"
+
+#: src/components/items/Next.tsx
+msgid "点「继续」，Alex 在原对话里接着做。已经办好点「完成」，不做了点「放下」。"
+msgstr "点「继续」，Alex 在原对话里接着做。已经办好点「完成」，不做了点「放下」。"
+
 #: src/components/chat/Composer.tsx
 msgid "点一下就不归"
 msgstr "点一下就不归"
@@ -16449,6 +16471,14 @@ msgstr "看过最近没归项目的 {0} 条，没有要归进来的"
 #: src/components/Meet.tsx
 msgid "看过哪些设备"
 msgstr "看过哪些设备"
+
+#: src/components/items/Next.tsx
+msgid "看过没问题点「完成」，要改点「退回修改」。"
+msgstr "看过没问题点「完成」，要改点「退回修改」。"
+
+#: src/components/items/Next.tsx
+msgid "看过没问题点「完成」。"
+msgstr "看过没问题点「完成」。"
 
 #: src/pages/projects/Work.tsx
 msgid "看过的对话"
@@ -18030,6 +18060,10 @@ msgstr "要不要让我看看你以前和编程工具的对话？"
 #: src/pages/knowledge/Wishes.tsx
 msgid "要不要记下来"
 msgstr "要不要记下来"
+
+#: src/components/items/Next.tsx
+msgid "要你做的就是上面这件。办好了点「完成」，有话要说就去对话里答复。"
+msgstr "要你做的就是上面这件。办好了点「完成」，有话要说就去对话里答复。"
 
 #: src/components/home/Now.tsx
 #: src/pages/OverviewPage.tsx
@@ -20764,6 +20798,10 @@ msgstr "都只在本机判断"
 #: src/pages/settings/executors.tsx
 msgid "都在用"
 msgstr "都在用"
+
+#: src/components/items/Tabs.tsx
+msgid "都在等同一件事"
+msgstr "都在等同一件事"
 
 #: src/components/models/ExecSheet.tsx
 msgid "都在这里了"

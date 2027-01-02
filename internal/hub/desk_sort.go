@@ -1,7 +1,10 @@
 package hub
 
 import (
+	"cmp"
 	"context"
+	"database/sql"
+	"errors"
 	"fmt"
 	"strings"
 
@@ -48,6 +51,11 @@ func sortDeskReply(ctx context.Context, h *Hub, th domain.Thread, command string
 // Old rows and new, unnumbered registrations follow the same path. A failed
 // query is retryable. Never compare a missing report or a manually split pair.
 func reconcileWraps(ctx context.Context, h *Hub, tid domain.ThreadID) {
+	matchWithin(ctx, h, tid)
+	compareAsks(ctx, h)
+}
+
+func matchWithin(ctx context.Context, h *Hub, tid domain.ThreadID) {
 	c := readClassifier(ctx, h)
 	if !c.On || !containsCandidate(c.Candidates, onThisDevice) {
 		return
@@ -58,6 +66,9 @@ func reconcileWraps(ctx context.Context, h *Hub, tid domain.ThreadID) {
 	}
 	threads := map[domain.ThreadID][]store.DeskRemainder{}
 	for _, item := range list {
+		if item.Unread {
+			readNote(ctx, h, item)
+		}
 		if item.Kind != "missing" {
 			threads[item.Thread] = append(threads[item.Thread], item)
 		}
@@ -99,6 +110,60 @@ func reconcileWraps(ctx context.Context, h *Hub, tid domain.ThreadID) {
 			h.bus.Publish("thread.updated", map[string]any{"thread_id": id})
 		}
 	}
+}
+
+// readNote finds out whether a note is only of what the owner has decided to leave, also where
+// the executor did not mark it. Where nobody could tell, it is asked again another time.
+func readNote(ctx context.Context, h *Hub, item store.DeskRemainder) {
+	th, err := h.store.GetThread(ctx, item.Thread)
+	if err != nil || !h.localProfileAllowed(ctx, th) {
+		return
+	}
+	said, means, err := decidedOn(ctx, h, item)
+	if err != nil {
+		return
+	}
+	rests := false
+	if strings.TrimSpace(said) != "" {
+		short := func(text string) string { return bothEnds(store.RedactAndBoundPreview(text, 9000), 300) }
+		v, ok := inPassing(ctx, h, decide.LeftAsIs(short(said), short(means), item.Title), onThisDevice, addressPatience)
+		if !ok || !stillLocal(ctx, h, v, th, false) {
+			return
+		}
+		rests = v.Choice == decide.Left && v.Sure >= decide.LeftSure
+	}
+	if h.store.SetNoteRests(ctx, item, rests) == nil && rests {
+		h.bus.Publish("thread.updated", map[string]any{"thread_id": item.Thread})
+	}
+}
+
+// decidedOn is what the owner said on a note, and what the option meant that he picked: his
+// answer to what its turn asked him, or else the words that began the turn. Words that are not
+// his decide nothing.
+func decidedOn(ctx context.Context, h *Hub, item store.DeskRemainder) (said, means string, err error) {
+	var c store.Choice
+	if item.Answer != "" {
+		c, err = h.store.GetChoice(ctx, item.Answer)
+	} else {
+		his, e := h.store.IsOwnerWord(ctx, item.Input)
+		words, e2 := h.store.Words(ctx, []domain.MessageID{item.Input}, 0)
+		if m := words[item.Input]; cmp.Or(e, e2) != nil || !his || m.Recalled {
+			return "", "", cmp.Or(e, e2)
+		}
+		said = words[item.Input].Content
+		if c, err = h.store.PickedWith(ctx, item.Input); errors.Is(err, sql.ErrNoRows) {
+			return said, "", nil
+		}
+	}
+	switch {
+	case err != nil:
+		return "", "", err
+	case c.State == store.ChoiceDismissed: // he put the question aside, and no turn begins with that
+		return "先放着，现在不定：" + c.Question, "", nil
+	case c.Picked < 0 || c.Picked >= len(c.Options):
+		return said, "", nil
+	}
+	return pickedWords(c, c.Picked), c.Options[c.Picked].Result, nil
 }
 
 // Use only lines of the linked answer. Word overlap locates a quotation,
