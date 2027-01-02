@@ -4,6 +4,8 @@ import type { Block, Place } from "./left";
 
 const NEAR = 100;
 const GLIDE = 320;
+/** 路上终点变了，至少还留这么久，从走到的地方接着滑。 */
+const MORE = 160;
 
 const lineOf = (flow: HTMLElement, id: string) => flow.querySelector<HTMLElement>(`[data-line="${CSS.escape(id)}"]`);
 const blocksOf = (row: Element) => row.querySelectorAll<HTMLElement>("p, li, pre, tr, h1, h2, h3, h4, h5, h6");
@@ -94,6 +96,11 @@ export function usePlace(onTop: () => void, keep: { follow: boolean; places: Pla
   const hand = useRef(-Infinity);
   /** 他刚点开一处，那时滚到哪儿。 */
   const opened = useRef<{ top: number; until: number }>(undefined);
+  /** 从什么时候起看着这一块的。刚打开时先到的一段段内容不算新来的。 */
+  const began = useRef<number>(undefined);
+  /** 里面的几行，随着页面自己变；和上次看的时候有几行。 */
+  const rows = useRef<HTMLCollectionOf<Element>>(undefined);
+  const many = useRef(0);
   const below = useRef(false);
   const [more, setMore] = useState(false);
   const [resting, setResting] = useState(keep.follow);
@@ -123,6 +130,7 @@ export function usePlace(onTop: () => void, keep: { follow: boolean; places: Pla
     edge.current = from;
     top.current = box.scrollTop;
     tall.current = box.clientHeight;
+    many.current = (rows.current ??= flow.current.getElementsByClassName("companion-vrow")).length;
     below.current = !follow.current && gap() > 2;
     setMore(below.current);
     setResting(follow.current && !gliding.current);
@@ -134,15 +142,15 @@ export function usePlace(onTop: () => void, keep: { follow: boolean; places: Pla
     cancelAnimationFrame(gliding.current);
     gliding.current = 0;
   };
-  /** 滑过去，终点在路上变了就跟着变。太远的先跳到两屏以内。 */
-  const glide = useCallback((goal: () => number | undefined) => {
+  /** 滑过去，终点在路上变了就从走到的地方接着滑，不跳。太远的先跳到两屏以内。steady 是页面自己跟过去的：中间卡了一下也不一步走完，那样还是跳。 */
+  const glide = useCallback((goal: () => number | undefined, steady = false) => {
     const box = pane.current!;
     stop();
     const first = goal();
     if (first === undefined) return;
-    const began = performance.now();
     const most = box.clientHeight * 2;
-    const far = Math.max(-most, Math.min(most, first - box.scrollTop));
+    let now = first - Math.max(-most, Math.min(most, first - box.scrollTop)), to = first, far = to - now;
+    let left = GLIDE, last = performance.now(), set = box.scrollTop;
     const step = () => {
       const at = goal();
       if (at === undefined) {
@@ -150,20 +158,35 @@ export function usePlace(onTop: () => void, keep: { follow: boolean; places: Pla
         look();
         return;
       }
-      const t = reducedMotion() ? 1 : Math.min(1, (performance.now() - began) / GLIDE);
-      gliding.current = t < 1 ? requestAnimationFrame(step) : 0;
-      box.scrollTop = at - far * (1 - t) ** 3;
+      // 里面变短了，位置被浏览器收回来一截，也从那儿接着滑。
+      const moved = Math.abs(box.scrollTop - set) > 1;
+      if (moved) now = box.scrollTop;
+      if (moved || Math.abs(at - to) > 0.5) {
+        // 一下多出大半屏字，滑着就跟不上了。
+        left = Math.abs(at - to) > box.clientHeight / 2 ? 0 : Math.max(left, MORE);
+        far = left && (at - now) / (left / GLIDE) ** 3;
+        to = at;
+      }
+      const time = performance.now();
+      left = reducedMotion() ? 0 : Math.max(0, left - Math.min(time - last, steady ? 60 : GLIDE));
+      last = time;
+      gliding.current = left ? requestAnimationFrame(step) : 0;
+      now = to - far * (left / GLIDE) ** 3;
+      box.scrollTop = now;
+      set = box.scrollTop;
       look();
     };
     step();
   }, [look]);
 
+  const toLast = useCallback(() => pane.current!.scrollHeight - pane.current!.clientHeight, []);
   const settle = useCallback(() => {
     const box = pane.current;
     if (!box || !flow.current) return;
     // 跟着往下滚，会把刚打开的选单一起带出屏幕。这时内容变短、被浏览器收回来的那一点也记下，不当成他在翻。
     if (gliding.current || box.querySelector(":popover-open:not([role=tooltip]), [aria-haspopup][aria-expanded=true]")) return void (top.current = box.scrollTop);
     if (!flow.current.querySelector("[data-line]")) return;
+    began.current ??= performance.now();
     const from = edge.current ?? box.getBoundingClientRect().top;
     const shift = (el: Element, top: number) => {
       const off = el.getBoundingClientRect().top - from - top;
@@ -184,6 +207,8 @@ export function usePlace(onTop: () => void, keep: { follow: boolean; places: Pla
       // the reader's move instead of writing the old position back.
       const end = box.scrollHeight - box.clientHeight;
       if (box.clientHeight === tall.current && Math.abs(end - top.current) <= 2 && box.scrollTop < end - 2) return;
+      // 正在写的字要紧跟。下面多出一行，是说了一句、又开始一件：滑过去，正看着的字不跳。接着来的、收起来的输入框都合在这一段里。多出大半屏的直接到。
+      if (rows.current && rows.current.length > many.current && end - box.scrollTop > 2 && end - box.scrollTop < box.clientHeight / 2 && performance.now() - began.current > 1000 && !document.hidden) return glide(toLast, true);
       box.scrollTop = box.scrollHeight;
     } else if (Math.abs(box.scrollTop - top.current) > 1 && gap() > 2 && performance.now() - hand.current < 500) {
       // The same for who reads further up: he has just moved, and the scroll event that says so is still to come.
@@ -218,7 +243,7 @@ export function usePlace(onTop: () => void, keep: { follow: boolean; places: Pla
       }
     }
     look();
-  }, [look]);
+  }, [look, glide, toLast]);
 
   useLayoutEffect(settle);
   useEffect(() => {
@@ -318,11 +343,11 @@ export function usePlace(onTop: () => void, keep: { follow: boolean; places: Pla
       }, 420);
     },
     /** 到最下面去，一按就算跟着了。 */
-    toEnd: (now = false) => {
+    toEnd: () => {
       mine();
       follow.current = true;
-      if (now) settle();
-      else glide(() => pane.current!.scrollHeight - pane.current!.clientHeight);
+      if (gap() > 2) glide(toLast);
+      else look();
     },
     /** 显式跳到一处控件；内容刷新时，由同一个滚动控制保持跳转。 */
     reveal: (target: HTMLElement) => {

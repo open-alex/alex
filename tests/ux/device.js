@@ -101,6 +101,11 @@ export async function laptop(request, site, { answers: more, ...program } = {}) 
           device.report(it, "tool.completed", { id, kind: "thinking", tool: "reasoning", output_preview: text, status: "ok" });
         },
         writes: (text) => device.report(it, "assistant.delta", { text }),
+        /** 总台这一轮听到的几件，逐件说明办完了。不说的话，Alex 会再叫它起来问一遍。 */
+        settles: () => {
+          const ids = [...new Set((it.ledger_block ?? "").match(/evt_\w+/g))];
+          return ids.length ? device.call("node.mcp_proxy", { session_id: it.session_id, tool_name: "alex_desk_settle", arguments: { items: ids.map((event_id) => ({ event_id, as: "done" })) } }) : undefined;
+        },
         /** 听到了他补的话，手里这一段先停在这儿，后面接着写。 */
         pauses: (text) => device.report(it, "assistant.message", { text, goes_on: true, unfinished: true }),
         ends: (text) => { over(it); device.report(it, "assistant.message", { text }); device.report(it, "session.completed", {}); },

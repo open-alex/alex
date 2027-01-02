@@ -24,6 +24,8 @@ export const left = {
   ...fresh(),
   /** 哪一轮的全文摊开着，哪一轮他自己收起来了。 */
   opened: new Map<string, boolean>(),
+  /** 在首页摊开着写的那几轮。他又说了一句，主会话换了一条，原来那一轮也照样摊开着写完。 */
+  spread: new Set<string>(),
   /** 那一轮眼前写着的全文。正在写的换成回答、回答又换了一份，新的读到之前还照这份显示。 */
   shown: new Map<string, TimelineWhole>(),
   /** 只记本人选过的过程范围。总台不列过程，从那儿点过来的，对话里摊开着。 */

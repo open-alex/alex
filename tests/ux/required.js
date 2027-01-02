@@ -34,6 +34,7 @@ const REQUIRED = {
   "reconnect.spec.js": 41,
   "stream.spec.js": 13,
   "chat-smooth.spec.js": 4,
+  "phone-reading.spec.js": 9,
   "task-sync.spec.js": 3,
   "task-pane.spec.js": 5,
   "task-session.spec.js": 1,

@@ -26,9 +26,16 @@ type View = { thread?: string; now: Stream; kept?: { stream: Stream; at: number 
 const empty = (): Stream => ({ tools: {} });
 const silent = empty();
 
+/**
+ * What the places on this page that show a conversation heard of it last. A turn can change its place on the page
+ * while it is written: the new place goes on from here, and not from what was read of it some time ago.
+ */
+const shown = new Map<string, { view: View; by: object }>();
+const goOn = (thread?: string): View => (thread && shown.get(thread)?.view) || { thread, now: silent };
+
 /** Each place that shows a conversation has its own, and keeps it when it turns to another one. */
-function streamView() {
-  let view: View = { now: silent };
+function streamView(thread?: string) {
+  let view = goOn(thread);
   const listeners = new Set<() => void>();
   return {
     get: () => view,
@@ -104,11 +111,16 @@ export function useChatStream(thread: string | undefined, detail: Detail | undef
   const qc = useQueryClient();
   const latest = useRef({ detail, readAt });
   latest.current = { detail, readAt };
-  const [view] = useState(streamView);
+  const [view] = useState(() => streamView(thread));
   useEffect(() => {
-    let stream = empty();
-    let kept: View["kept"];
-    view.set({ thread, now: stream });
+    const before = goOn(thread), by = {};
+    let stream: Stream = { ...before.now };
+    let kept = before.kept;
+    const put = (next: View) => {
+      if (thread) shown.set(thread, { view: next, by });
+      view.set(next);
+    };
+    put({ thread, now: stream, kept });
     if (!thread) return;
     let frame = 0;
     let recovery: { reason: "gap" | "saved"; again: boolean } | undefined;
@@ -116,7 +128,7 @@ export function useChatStream(thread: string | undefined, detail: Detail | undef
     const show = () => {
       cancelAnimationFrame(frame);
       frame = 0;
-      view.set({ thread, now: { ...stream }, kept });
+      put({ thread, now: { ...stream }, kept });
     };
     const paint = () => {
       frame ||= requestAnimationFrame(show);
@@ -269,7 +281,9 @@ export function useChatStream(thread: string | undefined, detail: Detail | undef
     return () => {
       closed = true;
       unsubscribe();
-      cancelAnimationFrame(frame);
+      if (frame) show();
+      // Whoever shows it next starts in the same turn of the page. Nobody did: what comes meanwhile is not heard.
+      queueMicrotask(() => shown.get(thread)?.by === by && shown.delete(thread));
     };
   }, [thread, qc, view]);
 

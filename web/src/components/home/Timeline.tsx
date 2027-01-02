@@ -1,5 +1,5 @@
 import { t } from "@lingui/core/macro";
-import { useCallback, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type Ref, type RefObject } from "react";
+import { Fragment, useCallback, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type Ref, type RefObject } from "react";
 import { useSearch } from "wouter";
 import type { TimelineAway, TimelineRow } from "@/api/client";
 import { Icon } from "@/components/look/Icon";
@@ -9,6 +9,7 @@ import { Compacted } from "./Compacted";
 import { AnswerRow } from "./AnswerRow";
 import { AwayLine, useAwayWords } from "./AwayLine";
 import { InReplyTo } from "@/components/chat/RunPart";
+import { JUST_SAID } from "@/lib/liveTail";
 import { useDeskParts } from "./useDeskParts";
 import { DoingRow, DoingTurn } from "./DoingRow";
 import { left, type Kept } from "./left";
@@ -46,7 +47,7 @@ export interface TimelineHandle {
 }
 
 /** 一条线：他在网页、域名、飞书说的话，和它们的回答，从早到晚。 */
-export function Timeline({ line, keep, apart = false, onPutBack, onGoOn, onOwner, onQuote, notices, children, blank, handle }: {
+export function Timeline({ line, keep, apart = false, onPutBack, onGoOn, onOwner, onQuote, notices, saying, more: toldMore, children, blank, handle }: {
   line: ReturnType<typeof useTimeline>;
   /** 从哪儿看起，走的时候也记在里面。 */
   keep: Kept;
@@ -58,7 +59,10 @@ export function Timeline({ line, keep, apart = false, onPutBack, onGoOn, onOwner
   onQuote: (it: Quoted) => void;
   /** 线上面的几条提示。 */
   notices?: ReactNode;
-  /** 排在最后的：正在交出去的话、没听准的反问、打招呼。 */
+  /** 刚说的、线上还没读到的几句。是说给正在做的那一轮听的，就排在它下一步的上面，和读到以后一样；more 是说给了哪条对话。 */
+  saying?: ReactNode;
+  more?: string;
+  /** 排在最后的：没送到的话、没听准的反问、打招呼。 */
   children: ReactNode;
   /** 一句都没有的时候。 */
   blank: ReactNode;
@@ -81,7 +85,7 @@ export function Timeline({ line, keep, apart = false, onPutBack, onGoOn, onOwner
   useImperativeHandle(handle, () => ({
     toEnd: () => {
       spoke.current = Date.now();
-      toEnd(true);
+      toEnd();
     },
   }));
 
@@ -90,7 +94,7 @@ export function Timeline({ line, keep, apart = false, onPutBack, onGoOn, onOwner
   const sections = useMemo(() => apart ? sectionsOf(rows, needs) : [{ talk: rows, matters: [], tail: [] }], [rows, needs, apart]);
   /** 对话里的几行。别处的动静不在中间隔开一轮的步骤。 */
   const talk = useMemo(() => sections.flatMap((s) => [...s.talk, ...s.tail]), [sections]);
-  const desk = useDeskParts(talk, settled);
+  const desk = useDeskParts(talk, settled, saying ? toldMore : undefined);
   const lastSaid = rows.filter((r) => r.kind === "said").at(-1)?.id;
   const newestId = rows.at(-1)?.id;
   // 只看着一件事，不算把新来的都看到了。
@@ -174,12 +178,14 @@ export function Timeline({ line, keep, apart = false, onPutBack, onGoOn, onOwner
   const cell = { needs, times, onAsked: toAsked, onGoOn, onQuote, onOwner, fresh: (id: string) => !!known.current?.get(id)?.fresh };
   const awayLine = <div key="away" data-line="away" data-away className="companion-vrow hm-away"><AwayLine away={away!} /></div>;
   const lastBefore = (row: TimelineRow) => rows[rows.indexOf(row) - 1]?.at;
-  const doing = desk.running && desk.live && (
+  const doing = desk.running && desk.live && [
+    desk.cutsIn && desk.before.get(JUST_SAID.id),
+    desk.cutsIn && <Fragment key="just-said">{saying}</Fragment>,
     <div key={"doing " + desk.running.turn} data-line={"doing " + desk.running.turn} data-part={desk.running.turn} data-writing="" data-run-part="tail" data-turn={desk.running.turn} data-doing={desk.running.turn} data-doing-thread={desk.running.thread.id} data-follows="" className="companion-vrow hm-run">
-      {desk.running.id !== talk.at(-1)?.id && <InReplyTo text={desk.running.text} />}
+      {(desk.cutsIn || desk.running.id !== talk.at(-1)?.id) && <InReplyTo text={desk.running.text} />}
       <DoingTurn row={desk.running} live={desk.live} rest={desk.rest} onOwner={onOwner} />
-    </div>
-  );
+    </div>,
+  ];
   const lay = (row: TimelineRow, k: number, list: TimelineRow[]) => {
     const { id, kind, turn = id, thread } = row;
     const i = talk.indexOf(row), before = talk[i - 1], after = talk[i + 1], said = kind === "said", told = kind === "news" || kind === "receipt" || kind === "result" || kind === "compacted";
@@ -234,15 +240,16 @@ export function Timeline({ line, keep, apart = false, onPutBack, onGoOn, onOwner
         const late = desk.running?.kind === "news" || !here.length;
         return [
           ...here.flatMap(lay),
-          end && !late && doing,
+          ...(end && !late && doing || []).flat(),
           day && <Day key={"day " + matters[0]!.key} at={day} before={here.at(-1)?.at} />,
           matters.some((m) => m.rows.some((r) => r.id === awayAt)) && awayLine,
           groups.length > 0 && <Matters key={"matters " + (here[0]?.id ?? n)} matters={groups} day={day!} {...cell} />,
           ...matters.filter(apartOf).map((m) => <Cell key={m.key} matter={m} day={day!} alone {...cell} />),
           ...tail.flatMap(lay),
-          end && late && doing,
+          ...(end && late && doing || []).flat(),
         ];
       })}
+      {!desk.cutsIn && saying}
       {children}
     </Stream>
   );

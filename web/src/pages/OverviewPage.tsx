@@ -130,6 +130,7 @@ export function OverviewPage() {
   // 线上可能先有了这句，才等到送到了的回音。
   const there = useMemo(() => new Set(line.rows.map((r) => r.external_msg_id)), [line.rows]);
   const here = landed.filter(({ it, at }) => line.query.dataUpdatedAt <= at && !there.has(it.number));
+  const going = lost.others.filter((it) => isGoing(it) && !there.has(it.number));
 
   /** 只看着一件事，说的话就接着它，写在输入框边上。他另选了、引用了别的那句，照他的。 */
   const latest = line.of === only ? matter?.latest : undefined;
@@ -239,10 +240,14 @@ export function OverviewPage() {
               onGoOn={goOn}
               onOwner={toOwner}
               onQuote={quote}
+              saying={(here.length > 0 || going.length > 0) && <>
+                {here.map(({ it }) => <Landed key={it.number} it={it} />)}
+                <Sending lost={going} doing={choice.direct ? t`正在交出去` : t`正在看放到哪`} />
+              </>}
+              more={[...here.map(({ it }) => it), ...going].at(-1)?.picked?.into?.id}
               blank={matter ? !here.length && <NoLines of={matter} /> : empty && <NoWords onStart={(words) => setText(words)} />}
             >
-              {here.map(({ it }) => <Landed key={it.number} it={it} />)}
-              <Sending lost={lost.others.filter((it) => !isGoing(it) || !there.has(it.number))} doing={choice.direct ? t`正在交出去` : t`正在看放到哪`} again={send} />
+              <Sending lost={lost.others.filter((it) => !isGoing(it))} doing="" again={send} />
               {!line.of && (
                 <>
                   <RouteQuestions onPicked={() => {

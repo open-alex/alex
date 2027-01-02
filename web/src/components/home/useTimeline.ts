@@ -35,8 +35,9 @@ export function useTimeline(topic = "") {
   }, [pages]);
   /** 回到最下面以后，翻出来的旧的就放掉，免得每来一句都把它们重读一遍。 */
   const trim = useCallback(() => {
+    // 放掉旧的不算又读了一遍：刚送到、还没读到的那句照这个时间认，不能提前收走。
     qc.setQueryData<Pages>(keyOf(topic), (d) =>
-      d && d.pages.length > 2 ? { pages: d.pages.slice(0, 2), pageParams: d.pageParams.slice(0, 2) } : d);
+      d && d.pages.length > 2 ? { pages: d.pages.slice(0, 2), pageParams: d.pageParams.slice(0, 2) } : undefined, { updatedAt: qc.getQueryState(keyOf(topic))?.dataUpdatedAt });
   }, [qc, topic]);
   return { query, rows, trim, newest: pages?.[0], of: of.current };
 }
