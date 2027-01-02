@@ -158,6 +158,17 @@ func stopTurn(ctx context.Context, h *Hub, d store.Delivery, reason string) (boo
 	return true, nil
 }
 
+// stopOnItsWay stops a turn that has just gone out if he stopped it before its device had
+// it. The turn counted as sent by then, so the device was asked, and knew of none. Without
+// this it would work on until the device reports the next time.
+func stopOnItsWay(ctx context.Context, h *Hub, node domain.NodeID, p protocol.DispatchCommandParams, id string) {
+	ctx = context.WithoutCancel(ctx)
+	turns, _ := h.store.LiveTurns(ctx, p.ThreadID)
+	if slices.ContainsFunc(turns, func(d store.Delivery) bool { return d.Item.ID == id && d.Item.StopAt != nil }) {
+		_ = h.nodes.SendInterrupt(ctx, node, protocol.InterruptTurnParams{CommandID: domain.NewID("cmd"), SessionID: p.SessionID, Reason: "repeat"})
+	}
+}
+
 // endLeftover ends a turn that shows as running although Alex has closed its
 // books on it, and reports whether there was one. Its device may be back with it
 // after Alex gave it up. Otherwise nothing but this ends it.
