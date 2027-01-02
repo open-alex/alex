@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/open-alex/alex/internal/domain"
+	"github.com/open-alex/alex/internal/larkarchive"
 	"github.com/open-alex/alex/internal/say"
 	"github.com/open-alex/alex/internal/store"
 )
@@ -20,6 +21,9 @@ type rulePreview struct {
 	Matches, Sample int
 	Writer          *draftWriter // who would be asked now, or nobody
 }
+
+// untilStopped in place of hours keeps a delegation until the owner stops it.
+const untilStopped = -1
 
 type draftProfile struct{ ID, Name string }
 
@@ -44,7 +48,12 @@ func ruleProfile(ctx context.Context, h *Hub, rule *store.PersonalRule, preview 
 }
 
 func overlap(a, b store.PersonalRule) bool {
-	if a.Chat != b.Chat || a.Sender != b.Sender {
+	either := func(a, b string) bool { return a == "" || b == "" || a == b }
+	if !either(a.Chat, b.Chat) || !either(a.Sender, b.Sender) {
+		return false
+	}
+	// Bots only count where it was said so, and a sender picked by name is one or not.
+	if a.Sender == "" && !a.Bots && b.Sender != "" && b.Bots || b.Sender == "" && !b.Bots && a.Sender != "" && a.Bots {
 		return false
 	}
 	if a.Anchor != "" && b.Anchor != "" {
@@ -58,13 +67,67 @@ func overlap(a, b store.PersonalRule) bool {
 	return true
 }
 
-// Derive all routing identifiers from the stored source, never from text,
-// an arbitrary recipient, a rule supplied by a model or a bot identifier.
+// ruleScope is whose messages it is about: picked from what is in the archive, or
+// those of the message it was started from.
+func ruleScope(ctx context.Context, h *Hub, s store.PersonalSource, q archiveRequest, r *store.PersonalRule) (seal string, err error) {
+	known, err := h.vault.PersonalKnown(ctx, s)
+	if err != nil {
+		return "", err
+	}
+	find := func(kind, id string) (larkarchive.Name, bool) {
+		i := slices.IndexFunc(known, func(n larkarchive.Name) bool { return n.Kind == kind && n.ID == id })
+		if i < 0 {
+			return larkarchive.Name{}, false
+		}
+		return known[i], true
+	}
+	bot := func(id string) bool {
+		n, ok := find(larkarchive.NamePerson, id)
+		return ok && (n.Is == "bot" || n.Is == "agent")
+	}
+	if q.Key == "" {
+		r.Chat, r.Sender, r.Bots = q.Rule.Chat, q.Rule.Sender, q.Rule.Bots
+		if r.Chat == "" && r.Sender == "" {
+			return "", say.Errorf("选一个会话或一个人，不能盯着所有人的所有消息")
+		}
+		if _, ok := find(larkarchive.NameChat, r.Chat); r.Chat != "" && !ok {
+			return "", say.Errorf("档案里没有这个会话，请重新选")
+		}
+		if r.Sender != "" {
+			if _, ok := find(larkarchive.NamePerson, r.Sender); !ok {
+				return "", say.Errorf("档案里没有这个人，请重新选")
+			}
+			r.Bots = bot(r.Sender)
+		}
+		return "", nil
+	}
+	seed, err := h.vault.PersonalExample(ctx, s, q.Key, h.now())
+	if err != nil || seed.Metadata || seed.Sender == "" || seed.Sender == s.Binding.Account || seed.Kind != "message" || !s.Permits(seed.Record) || !seed.Incoming && !bot(seed.Sender) {
+		return "", say.Errorf("请从档案选择对方发来的有效消息")
+	}
+	r.Chat, r.Sender, r.Bots = seed.Chat, seed.Sender, bot(seed.Sender)
+	switch q.Scope {
+	case "chat":
+	case "thread":
+		if seed.Thread == "" {
+			return "", say.Errorf("这条记录没有可核实的话题编号")
+		}
+		r.Thread = seed.Thread
+	case "reply":
+		r.Anchor = seed.ID
+	default:
+		return "", say.Errorf("请指定跟进范围")
+	}
+	return domain.ComputeHash(q.Key, seed.Text, seed.Revision), nil
+}
+
+// All routing identifiers have to be in the stored source. They are never taken
+// from text, from a rule that a model supplied or for somebody it never heard of.
 func previewPersonalRule(ctx context.Context, h *Hub, s store.PersonalSource, q archiveRequest) (rulePreview, error) {
 	var preview rulePreview
 	now := h.now()
-	if !s.Enabled || !s.Agent || s.Gap || s.Resuming || s.Partial != "" || s.Problem != "" || s.Updated == 0 || q.Key == "" {
-		return preview, say.Errorf("先启用可用的个人来源和 Agent，再选一条消息")
+	if !s.Enabled || !s.Agent || s.Gap || s.Resuming || s.Partial != "" || s.Problem != "" || s.Updated == 0 {
+		return preview, say.Errorf("这个来源现在不能建委托：先打开「收新消息」和 Agent 检索，等它恢复同步")
 	}
 	if q.Rule.Executor != "" {
 		if _, e := h.store.GetNode(ctx, q.Rule.Executor); e != nil {
@@ -74,26 +137,14 @@ func previewPersonalRule(ctx context.Context, h *Hub, s store.PersonalSource, q 
 	if q.Rule.Tier = cmp.Or(q.Rule.Tier, draftTier); !slices.Contains(validTierIDs, q.Rule.Tier) {
 		return preview, say.Errorf("没有这个档位")
 	}
-	seed, e := h.vault.PersonalExample(ctx, s, q.Key, now)
-	if e != nil || !seed.Incoming || seed.Metadata || seed.Sender == "" || seed.Sender == s.Binding.Account || seed.Kind != "message" || !s.Permits(seed.Record) {
-		return preview, say.Errorf("请从档案选择对方发来的有效消息")
-	}
 	cfg := q.Rule
-	r := store.PersonalRule{Chat: seed.Chat, Sender: seed.Sender, Profile: cfg.Profile, Tier: cfg.Tier, Executor: cfg.Executor, Label: strings.TrimSpace(cfg.Label), Instruction: strings.TrimSpace(cfg.Instruction), Hourly: cfg.Hourly, Once: cfg.Once, DelaySeconds: cfg.DelaySeconds}
-	if r.Instruction == "" || len(r.Instruction) > 2000 || len(r.Label) > 180 || r.DelaySeconds < 0 || r.DelaySeconds > 3600 || r.Hourly < 1 || r.Hourly > 20 || q.Hours < 1 || q.Hours > 168 || r.DelaySeconds >= q.Hours*3600 {
-		return preview, say.Errorf("请填写任务，期限 1 至 168 小时，每小时最多 1 至 20 次，等待须短于期限")
+	r := store.PersonalRule{When: strings.TrimSpace(cfg.When), Profile: cfg.Profile, Tier: cfg.Tier, Executor: cfg.Executor, Label: strings.TrimSpace(cfg.Label), Instruction: strings.TrimSpace(cfg.Instruction), Hourly: cfg.Hourly, Once: cfg.Once, DelaySeconds: cfg.DelaySeconds}
+	if r.Instruction == "" || len(r.Instruction) > 2000 || len(r.When) > 1000 || len(r.Label) > 180 || r.DelaySeconds < 0 || r.DelaySeconds > 3600 || r.Hourly < 1 || r.Hourly > 20 || q.Hours != untilStopped && (q.Hours < 1 || q.Hours > 720 || r.DelaySeconds >= q.Hours*3600) {
+		return preview, say.Errorf("请填写任务，期限最长 30 天或一直有效，每小时最多 1 至 20 次，等待须短于期限")
 	}
-	switch q.Scope {
-	case "chat":
-	case "thread":
-		if seed.Thread == "" {
-			return preview, say.Errorf("这条记录没有可核实的话题编号")
-		}
-		r.Thread = seed.Thread
-	case "reply":
-		r.Anchor = seed.ID
-	default:
-		return preview, say.Errorf("请指定跟进范围")
+	seal, e := ruleScope(ctx, h, s, q, &r)
+	if e != nil {
+		return preview, e
 	}
 	_, profile, e := ruleProfile(ctx, h, &r, true)
 	if e != nil {
@@ -119,18 +170,20 @@ func previewPersonalRule(ctx context.Context, h *Hub, s store.PersonalSource, q 
 	if at <= 0 || at > now.UnixMilli() || now.UnixMilli()-at > int64((10*time.Minute)/time.Millisecond) {
 		return preview, say.Errorf("预演已过期，请重新核对")
 	}
-	r.Until = time.UnixMilli(at).Add(time.Duration(q.Hours) * time.Hour).UnixMilli()
+	if q.Hours != untilStopped {
+		r.Until = time.UnixMilli(at).Add(time.Duration(q.Hours) * time.Hour).UnixMilli()
+	}
 	raw, _ := json.Marshal(r)
 	preview.Rule, preview.At, preview.Writer = r, at, writerNow(ctx, h, r, profile)
-	preview.Pin = domain.ComputeHash("personal-rule-v1", s.ID, s.Epoch, s.RuleEpoch, s.Binding.Pin, q.Key, seed.Text, seed.Revision, string(raw))
+	preview.Pin = domain.ComputeHash("personal-rule-v1", s.ID, s.Epoch, s.RuleEpoch, s.Binding.Pin, seal, string(raw))
 	if q.Action == "preview-rule" {
-		rows, e := h.vault.SearchPersonalChat(ctx, s, "", seed.Chat, now)
+		rows, e := h.vault.SearchPersonalChat(ctx, s, "", r.Chat, now)
 		if e != nil {
 			return preview, e
 		}
 		for _, item := range rows {
 			preview.Sample++
-			if r.Matches(item.Record) {
+			if item.Sender != s.Binding.Account && r.Matches(item.Record) {
 				preview.Matches++
 			}
 		}

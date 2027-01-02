@@ -1,8 +1,11 @@
 package hub
 
 import (
+	"context"
 	"encoding/json"
+	"fmt"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -82,7 +85,9 @@ func TestALiveSourceKeepsToWhatCameAfterItWasTurnedOn(t *testing.T) {
 	sync := func(cursor string, gap bool, records ...larkarchive.Record) time.Duration {
 		t.Helper()
 		next = larkarchive.Page{Next: cursor, Gap: gap, Records: records}
-		return syncPersonal(ctx, h, source())
+		wait := syncPersonal(ctx, h, source())
+		processPersonalDraft(ctx, h, source())
+		return wait
 	}
 	kept := func() string {
 		t.Helper()
@@ -158,5 +163,78 @@ func TestALiveSourceKeepsToWhatCameAfterItWasTurnedOn(t *testing.T) {
 	}
 	if got := kept(); strings.Contains(got, "while-off") || !strings.Contains(got, "asked-again") || !strings.Contains(got, "after-a-gap") {
 		t.Fatalf("kept %q", got)
+	}
+}
+
+// A model takes longer than the plugin keeps its line without a reader. Reading
+// goes on meanwhile, or each draft would end in a gap that stops the next.
+func TestPersonalReadsGoOnWhileADraftIsWritten(t *testing.T) {
+	h := newTestHub(t)
+	ctx, stop := context.WithCancel(t.Context())
+	defer stop()
+	if h.vault == nil {
+		h.vault, _ = store.NewVault(h.store, make([]byte, 32))
+	}
+	binding := larkarchive.Binding{Name: "x", Tenant: "t", Account: "me", Provider: "larkagentx", LiveOnly: true, Pin: "bound"}
+	var reads atomic.Int32
+	asked, answer := make(chan int32, 1), make(chan struct{})
+	release := sync.OnceFunc(func() { close(answer) })
+	defer release()
+	at := time.Now().UnixMilli()
+	reader := newStopDevice(t, h, "reader", func(d *stopDevice, _ *domain.Node) {
+		d.version, d.runs = "test", nil
+		d.answer = func(m protocol.WireMessage) any {
+			var q larkarchive.Request
+			if m.Method != larkarchive.Method || json.Unmarshal(m.Params, &q) != nil {
+				return nil
+			}
+			n := reads.Add(1)
+			p := larkarchive.Page{Binding: binding, Part: q.Part, Next: fmt.Sprint("c", n)}
+			if n == 2 {
+				p.Records = []larkarchive.Record{{Kind: "message", ID: "m", Chat: "room", Sender: "peer", Text: "hi", Incoming: true, Live: true, At: time.Now().UnixMilli()}}
+			}
+			return p
+		}
+	})
+	newStopDevice(t, h, "writer", func(d *stopDevice, _ *domain.Node) {
+		d.version, d.runs = "test", []domain.HarnessKind{domain.HarnessCC}
+		d.answer = func(m protocol.WireMessage) any {
+			if m.Method != protocol.MethodAskOnce {
+				return nil
+			}
+			asked <- reads.Load()
+			<-answer
+			return protocol.AskOnceResult{Text: "draft"}
+		}
+	})
+	s := store.PersonalSource{ID: "s", Node: reader.id, Agent: true, Enabled: true, Days: 7, Updated: at, Cursor: "c0", Binding: binding,
+		Rules: []store.PersonalRule{{ID: "r", Chat: "room", Instruction: "x", Since: at - 1000, Hourly: 5}}}
+	if e := h.vault.SavePersonal(ctx, s, nil, h.now()); e != nil {
+		t.Fatal(e)
+	}
+	go watchPersonal(ctx, h)
+	var before int32
+	select {
+	case before = <-asked:
+	case <-time.After(15 * time.Second):
+		t.Fatal("nobody was asked")
+	}
+	for end := time.Now().Add(15 * time.Second); reads.Load() < before+2; time.Sleep(20 * time.Millisecond) {
+		if time.Now().After(end) {
+			t.Fatal("reading stopped while a draft was written")
+		}
+	}
+	release()
+	for end := time.Now().Add(10 * time.Second); ; time.Sleep(20 * time.Millisecond) {
+		l, e := h.vault.PersonalSources(ctx)
+		if e != nil {
+			t.Fatal(e)
+		}
+		if rows, e := h.vault.PersonalSearch(ctx, l[0], "", false, h.now()); e == nil && len(rows) == 1 && rows[0].Draft == "draft" {
+			return
+		}
+		if time.Now().After(end) {
+			t.Fatal("the draft was not kept")
+		}
 	}
 }
