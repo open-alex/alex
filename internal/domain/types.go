@@ -633,6 +633,7 @@ type ToolRun struct {
 	SessionID      SessionID  `json:"session_id"`
 	ThreadID       ThreadID   `json:"thread_id"`
 	MessageID      MessageID  `json:"message_id,omitempty"`
+	InputID        MessageID  `json:"-"`    // the sentence it was done for, as far as a ThreadWindow knows
 	Kind           string     `json:"kind"` // "command" | "file" | "mcp" | "search" | "thinking"
 	Tool           string     `json:"tool"`
 	Target         string     `json:"target,omitempty"`

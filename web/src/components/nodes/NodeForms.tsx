@@ -8,7 +8,8 @@ import { Dialog } from "@/components/kit/dialog";
 import { TextCell, TextField } from "@/components/kit/form";
 import { Grid, Stack, Text } from "@/components/kit/layout";
 import { Code } from "@/components/kit/parts";
-import { labelWords, sameLabels, USUAL, type Labels } from "./labels";
+import { LabelChips } from "./LabelChips";
+import { labelList, sameLabels, USUAL, type Labels } from "./labels";
 
 type Save = (body: { name?: string; labels?: Labels }) => Promise<unknown>;
 
@@ -119,7 +120,7 @@ export function LabelsDialog({ nodes, save, close }: { nodes: NodeInfo[]; save: 
           list.current?.querySelector<HTMLInputElement>("[data-label-row]:nth-last-child(2) input")?.focus();
         }}>{t`添加标签`}</Button>
       </Stack>
-      {Object.keys(reported).length > 0 && <Text size="xs" tone="soft">{t`设备自己上报，不能改：`}{labelWords(reported)}</Text>}
+      {Object.keys(reported).length > 0 && <Stack className="gap-1.5"><Text size="xs" tone="soft">{t`设备自己上报，不能改：`}</Text><LabelChips of={labelList(reported)} /></Stack>}
     </Sheet>
   );
 }

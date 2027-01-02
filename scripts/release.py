@@ -908,10 +908,10 @@ def remember_bases(site, placed, commit):
                 key = path.name[len(prefix):]
                 if key != commit and re.fullmatch(r"[0-9a-f]{40}", key) and not path.is_symlink() and path.is_file():
                     saved.append((priority.get(key, 0), path.stat().st_mtime_ns, path))
-            # place() 总是原子替换，硬链接不会随下次发布一起改写。
             with tempfile.TemporaryDirectory(dir=folder) as tmp:
                 link = Path(tmp) / "base"
-                os.link(program, link, follow_symlinks=False)
+                # 不能用硬链接：macOS 会把在跑的程序认成另一个名字，已经允许的文件夹又要重新允许。
+                place(program, link, clone=True)
                 # 先腾出名额。旧文件不可移除时不再增加缓存。
                 for _, _, path in sorted(saved, reverse=True)[BASES_PER_PLATFORM - 1:]:
                     path.unlink()
