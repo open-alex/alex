@@ -5,6 +5,9 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"errors"
+	"path/filepath"
+	"regexp"
 	"time"
 
 	"github.com/open-alex/alex/internal/domain"
@@ -226,6 +229,38 @@ func (s *Store) StepsSince(ctx context.Context, threadID domain.ThreadID, from t
 	}
 	defer func() { _ = rows.Close() }()
 	return scanToolRuns(rows)
+}
+
+// WhoWorksIn is the conversation that a worktree is of: the one Alex made it for, or the first
+// that added it with a command of its own, which no session names. Having looked in there says
+// nothing, so of any other worktree nobody knows.
+func (s *Store) WhoWorksIn(ctx context.Context, node domain.NodeID, dir string, since time.Time) (id domain.ThreadID, err error) {
+	err = s.reader.QueryRowContext(ctx, `SELECT thread_id FROM sessions WHERE node_id=?1 AND worktree_path=?2 ORDER BY rowid DESC LIMIT 1`, node, dir).Scan(&id)
+	if !errors.Is(err, sql.ErrNoRows) {
+		return id, err
+	}
+	name := filepath.Join(filepath.Base(filepath.Dir(dir)), filepath.Base(dir))                        // it may be given from the home directory on
+	adds, err := regexp.Compile(`worktree add [^&;|\\\n]*` + regexp.QuoteMeta(name) + `(?:[^-\w.]|$)`) // and not what the same command does next
+	if err != nil {
+		return "", err
+	}
+	rows, err := s.reader.QueryContext(ctx, `SELECT r.thread_id,r.target,r.input_preview FROM tool_runs r JOIN sessions s ON s.id=r.session_id
+ WHERE s.node_id=?1 AND r.kind<>'mcp' AND rtrim(r.started_at,'Z')>=rtrim(?3,'Z') AND instr(r.target||' '||r.input_preview,?2)>0 AND instr(r.target||' '||r.input_preview,'worktree add ')>0
+ ORDER BY rtrim(r.started_at,'Z'),r.rowid`, node, name, since.UTC().Format(time.RFC3339Nano))
+	if err != nil {
+		return "", err
+	}
+	defer func() { _ = rows.Close() }()
+	for rows.Next() {
+		var target, input string
+		if err = rows.Scan(&id, &target, &input); err != nil {
+			return "", err
+		}
+		if adds.MatchString(target) || adds.MatchString(input) {
+			return id, nil
+		}
+	}
+	return "", cmp.Or(rows.Err(), sql.ErrNoRows)
 }
 
 func (s *Store) ListToolRunsByThread(ctx context.Context, threadID domain.ThreadID, limit int) ([]domain.ToolRun, error) {

@@ -167,6 +167,9 @@ func lookAtDir(ctx context.Context) func(protocol.WorkdirInfo) (any, error) {
 				info.Repository = strings.TrimSpace(shared)
 			}
 		}
+		if info.Open = nil; info.Beside && info.GitRoot != "" {
+			info.Open = openChanges(ctx, info.GitRoot)
+		}
 		if info.Compare {
 			state := &protocol.CheckoutState{}
 			if root := info.GitRoot; root != "" {

@@ -1065,6 +1065,24 @@ func probeDirectory(ctx context.Context, nh *NodeHub, id domain.NodeID, cwd stri
 	return info, err
 }
 
+// changesAt asks a device what is being changed in the other worktrees of a repository. A
+// turn is waiting for it, so that is not for long. An older device says nothing of them.
+func (nh *NodeHub) changesAt(ctx context.Context, id domain.NodeID, dir string) (info protocol.WorkdirInfo, err error) {
+	nh.mu.RLock()
+	nc := nh.conns[id]
+	supported := nc != nil && nc.workdirProbe
+	nh.mu.RUnlock()
+	if !supported || ctx.Value(nodeReadLoopKey{}) == id {
+		return info, errors.New("cannot be asked")
+	}
+	defer during(ctx, tookDirectory)()
+	raw, err := nh.callRPC(ctx, id, protocol.MethodNodeWorkdirInfo, protocol.WorkdirInfo{Dir: dir, Beside: true}, 2*time.Second)
+	if err == nil {
+		err = json.Unmarshal(raw, &info)
+	}
+	return info, err
+}
+
 // lookedAt is what is known of a directory. Its device is only asked if it was not
 // asked before, and not for long.
 func (nh *NodeHub) lookedAt(ctx context.Context, id domain.NodeID, dir string) protocol.WorkdirInfo {

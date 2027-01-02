@@ -189,6 +189,20 @@ type WorkdirInfo struct {
 	Exists    *bool          `json:"exists,omitempty"` // left out by a device that does not look
 	// Repository is the git directory that all worktrees of a repository share.
 	Repository string `json:"repository,omitempty"`
+	// Beside asks for what is being changed in the other worktrees of that repository.
+	Beside bool         `json:"beside,omitempty"`
+	Open   []OpenChange `json:"open,omitempty"`
+}
+
+// OpenChange is what a worktree has that the others do not have yet.
+type OpenChange struct {
+	Dir     string    `json:"dir"`
+	Branch  string    `json:"branch,omitempty"`
+	Subject string    `json:"subject,omitempty"` // of the latest commit
+	Commits int       `json:"commits,omitempty"`
+	Files   []string  `json:"files,omitempty"`
+	Total   int       `json:"total"` // files, also those left out
+	At      time.Time `json:"at"`
 }
 
 // Missing tells whether the device looked for the directory and it is not there.

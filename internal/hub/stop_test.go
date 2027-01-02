@@ -54,10 +54,11 @@ type stopDevice struct {
 	looksUp chan struct{}       // holds back what it finds in a directory
 	dirs    []string            // the directories it has, if it can tell
 	tree    *protocol.CheckoutState
-	git     bool     // they are repositories
-	shared  string   // or worktrees of the one with this git directory
-	changed []string // the copies on it with something that is not in his directory, if it can tell
-	leaves  bool     // it goes as soon as it has told of a directory
+	git     bool                  // they are repositories
+	open    []protocol.OpenChange // what others have in their worktrees
+	shared  string                // or worktrees of the one with this git directory
+	changed []string              // the copies on it with something that is not in his directory, if it can tell
+	leaves  bool                  // it goes as soon as it has told of a directory
 	repos   []protocol.RepositoryIdentity
 	answer  func(protocol.WireMessage) any // what it says to anything else it knows
 	runs    []domain.HarnessKind
@@ -226,9 +227,7 @@ func (d *stopDevice) read(c *websocket.Conn, ready chan struct{}) {
 			}
 			reply.Result, _ = json.Marshal(out)
 		case msg.Method == protocol.MethodNodeWorkdirInfo && d.dirs != nil:
-			var asked struct {
-				Dir string `json:"dir"`
-			}
+			var asked protocol.WorkdirInfo
 			_ = json.Unmarshal(msg.Params, &asked)
 			if rest, ok := strings.CutPrefix(asked.Dir, "~"); ok {
 				asked.Dir = "/home/" + deviceName(d.id) + rest
@@ -238,7 +237,11 @@ func (d *stopDevice) read(c *websocket.Conn, ready chan struct{}) {
 				root = asked.Dir
 			}
 			exists := slices.Contains(d.dirs, asked.Dir)
-			reply.Result, _ = json.Marshal(protocol.WorkdirInfo{Dir: asked.Dir, Exists: &exists, GitRoot: root, Repository: d.shared, Checkout: d.tree})
+			info := protocol.WorkdirInfo{Dir: asked.Dir, Exists: &exists, GitRoot: root, Repository: d.shared, Checkout: d.tree}
+			if asked.Beside {
+				info.Open = d.open
+			}
+			reply.Result, _ = json.Marshal(info)
 			if d.leaves {
 				d.send(reply, nil)
 				_ = c.CloseNow()
