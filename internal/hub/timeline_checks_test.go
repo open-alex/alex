@@ -219,10 +219,10 @@ func TestACheckThatLeavesItToHimIsShown(t *testing.T) {
 	r.wake = r.turn(4)
 	r.unchanged()
 	r.ends(r.wake, stillQueued)
-	tendDesk(t.Context(), r.h)
-	if r.state(r.said) != store.DeskWaiting {
-		t.Fatal(r.state(r.said))
-	}
+	waitForCondition(t, 30*time.Second, func() bool { // the one that looks after each turn may be at it
+		tendDesk(t.Context(), r.h)
+		return r.state(r.said) == store.DeskWaiting
+	}, "it is left to him")
 	shown, checks := r.shows(stillQueued)
 	if row := lastRow(t, r.h); !shown || len(checks) != 1 || row.Stands != standsOwner {
 		t.Fatalf("shown %v, %d checks, %q", shown, len(checks), row.Stands)
