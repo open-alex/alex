@@ -1,6 +1,8 @@
 import { t } from "@lingui/core/macro";
 import { useState } from "react";
 import { api, type DeskMatter, type ProgressSnapshot } from "@/api/client";
+import { Button } from "@/components/kit/button";
+import { Flex } from "@/components/kit/layout";
 import { useRefreshWork } from "@/components/MissionActions";
 import type { useGoOn } from "@/lib/useGoOn";
 
@@ -63,30 +65,29 @@ export function useDeskActions(work: Work, items: DeskMatter[]) {
     } finally { pending(false); }
   }
 
-  const close = (rows: DeskMatter[]) => <>
-    <button type="button" disabled={busy || !rows.length} onClick={() => void apply(rows, "complete")}>{t`完成`}</button>
-    <button type="button" disabled={busy || !rows.length} onClick={() => void apply(rows, "shelve")}>{t`放下`}</button>
-  </>;
+  const act = (rows: DeskMatter[], action: Action, name: string, variant?: "ghost") =>
+    <Button size="xs" variant={variant} disabled={busy || !rows.length} onClick={() => void apply(rows, action)}>{name}</Button>;
   const batch = items.some(eligible) && (selection ?
-    <div className="ax-desk-acts" data-desk-batch>
-      <span>{t`已选 ${selected.length} 件`}</span>{close(selected)}
-      <button type="button" disabled={busy} onClick={() => select(null)}>{t`取消`}</button>
-    </div> :
+    <Flex wrap className="text-xs" data-desk-batch>
+      <span>{t`已选 ${selected.length} 件`}</span>{act(selected, "complete", t`完成`)}{act(selected, "shelve", t`放下`, "ghost")}
+      <Button size="xs" variant="ghost" disabled={busy} onClick={() => select(null)}>{t`取消`}</Button>
+    </Flex> :
     <button type="button" className="hm-to ax-task-rest" disabled={busy} onClick={() => select([])}>{t`批量处理`}</button>);
   function controls(it: DeskMatter, hasContinue = false) {
     if (!eligible(it)) return null;
     const id = deskKey(it);
-    return <div className="ax-desk-acts">
+    return <Flex wrap className="gap-1.5 px-2 pt-1 pb-2 text-xs" data-desk-acts>
       {selection ? <label>
         <input type="checkbox" aria-label={it.title} checked={selection.includes(id)} disabled={busy}
           onChange={e => select(e.target.checked ? [...selection, id] : selection.filter(k => k !== id))} />
         {t`选择`}
       </label> : <>
-        {close([it])}
+        {act([it], "complete", t`完成`)}
         {/* Which of several conversations is to go on, he says there. */}
-        {!hasContinue && !it.same && (it.thread_id || it.revision) && <button type="button" disabled={busy} onClick={() => void apply([it], "continue")}>{t`继续`}</button>}
+        {!hasContinue && !it.same && (it.thread_id || it.revision) && act([it], "continue", t`继续`)}
+        {act([it], "shelve", t`放下`, "ghost")}
       </>}
-    </div>;
+    </Flex>;
   }
   const split = (it: DeskMatter) => <button type="button" disabled={busy} onClick={() => void apply([it], "split")}>{t`拆开`}</button>;
   /** In a batch: a whole group at once, also what is folded away. The count says how many. */
