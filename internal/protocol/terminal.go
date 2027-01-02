@@ -29,6 +29,12 @@ const (
 	TerminalWindow = 256 << 10
 )
 
+// What a terminal went with while the program of its device was not there.
+const (
+	LostWithService  = "service"
+	LostWithComputer = "computer"
+)
+
 type LeaveSession struct {
 	SessionID domain.SessionID `json:"session_id"`
 }

@@ -306,7 +306,7 @@ func (nh *NodeHub) finishRegistration(ctx context.Context, nc *nodeConn, p proto
 	nc.forks = p.Forks
 	nc.oneTool = p.OneTool
 	nc.ways = reported(p)
-	nh.terminals.registered(nodeID, p.Terminals)
+	nh.terminals.registered(nodeID, p.Terminals, p.LostTerminals)
 	nc.desk = p.Desk
 	nc.wraps, nc.steerFiles = p.Wraps, p.SteerFiles
 	nc.version = p.Version

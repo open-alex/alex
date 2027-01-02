@@ -6,13 +6,13 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"maps"
 	"net"
 	"os"
-	"os/exec"
 	"path/filepath"
-	"strings"
 	"time"
 
+	"github.com/open-alex/alex/internal/apart"
 	"github.com/open-alex/alex/internal/domain"
 	"github.com/open-alex/alex/internal/protocol"
 	"github.com/open-alex/alex/internal/say"
@@ -51,6 +51,12 @@ func (d *Daemon) liveTerminals() (list []protocol.TerminalInfo) {
 		list = append(list, t.TerminalInfo)
 	}
 	return list
+}
+
+func (d *Daemon) terminalsLost() map[string]string {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return maps.Clone(d.lostTerminals)
 }
 
 // infoOf is what t is now. What the owner calls it changes while it runs.
@@ -112,8 +118,9 @@ func (d *Daemon) openTerminal(ctx context.Context) func(protocol.TerminalOpen) (
 	}
 }
 
-// startKeeper leaves the keeper outside of what ends with this program. A systemd unit
-// takes everything along that was ever started in it, unless that has a scope of its own.
+// startKeeper leaves the keeper outside of what ends with this program. Where it cannot have a
+// scope of its own it stays in the unit of this program. An upgrade and a restart from the page
+// leave it alone there too, since this process goes on with another program then.
 func (d *Daemon) startKeeper(ctx context.Context, path string) error {
 	exe, err := os.Executable()
 	if err != nil {
@@ -129,24 +136,11 @@ func (d *Daemon) startKeeper(ctx context.Context, path string) error {
 		}
 	}
 	env = append(env, OnThePage+"=1")
-	start := func(args ...string) error {
-		ctx, cancel := context.WithTimeout(ctx, terminalStart)
-		defer cancel()
-		cmd := exec.CommandContext(ctx, args[0], args[1:]...) // #nosec G204 -- this program itself
-		cmd.Env = env
-		if out, err := cmd.CombinedOutput(); err != nil {
-			return errors.New(cmp.Or(strings.TrimSpace(string(out)), err.Error()))
-		}
-		return nil
+	unscoped, err := apart.Start(ctx, env, exe, "node", "terminal", path)
+	if err == nil && unscoped != nil && d.cfg.Service == protocol.ServiceSystemd {
+		Log.Printf("%q has no scope of its own for a terminal. That outlives an upgrade, but ends when systemd restarts the service: %v", d.cfg.NodeName, unscoped)
 	}
-	if d.cfg.Service == protocol.ServiceSystemd {
-		err := start("systemd-run", "--user", "--scope", "--collect", "--quiet", "--", exe, "node", "terminal", path)
-		if err == nil {
-			return nil
-		}
-		Log.Printf("%q has no scope for a terminal, so that ends with the next upgrade: %v", d.cfg.NodeName, err)
-	}
-	return start(exe, "node", "terminal", path)
+	return err
 }
 
 // meetKeeper connects to a keeper and listens to it from then on.
@@ -188,7 +182,18 @@ func (d *Daemon) findTerminals(ctx context.Context) {
 			Log.Printf("%q cannot read %s: %v", d.cfg.NodeName, path, err)
 			continue
 		}
-		if err = d.meetKeeper(context.WithoutCancel(ctx), s, path, 0); err != nil { // it went with the computer
+		if err = d.meetKeeper(context.WithoutCancel(ctx), s, path, 0); err != nil { // it went with the service or the computer
+			why := protocol.LostWithService
+			if s.StartedAt.Before(bootedAt()) {
+				why = protocol.LostWithComputer
+			}
+			d.mu.Lock()
+			if d.lostTerminals == nil {
+				d.lostTerminals = map[string]string{}
+			}
+			d.lostTerminals[s.ID] = why
+			d.mu.Unlock()
+			_ = os.Remove(s.Socket)
 			d.terminalEnded(ctx, s.TerminalInfo, path, protocol.TerminalEnded{Cut: true, Code: -1})
 		}
 	}

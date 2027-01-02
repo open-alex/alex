@@ -2512,6 +2512,8 @@
   "这条对话还没有开始，没有可以打开的目录": "This conversation has not started, so there is no directory to open",
   "这次打开已经过期，请重试": "This attempt has expired. Try again",
   "这个终端已经结束了": "This terminal has ended",
+  "这台设备上的 Alex 服务重启了，这个终端没能留下，里面的程序已经停了": "The Alex service on this device was restarted. This terminal did not survive that, and its program has stopped",
+  "这台设备重新开机了，这个终端和里面的程序都停了": "This device was restarted, which ended this terminal and its program",
   "这种执行器不能只回答一次，请用 Claude 或 Codex": "This executor cannot answer just once. Use Claude or Codex",
   "这种接入方式发不了私聊": "This kind of connection cannot send direct messages",
   "这种格式我还读不了": "I cannot read this format yet",
