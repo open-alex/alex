@@ -105,6 +105,10 @@ func (s *Store) migrateDesk(ctx context.Context) error {
    item TEXT PRIMARY KEY, root TEXT NOT NULL, reviewed INTEGER NOT NULL DEFAULT 0
  );
  CREATE INDEX IF NOT EXISTS idx_desk_group ON desk_groups(root);
+ CREATE TABLE IF NOT EXISTS desk_covers(
+   wide TEXT NOT NULL, narrow TEXT NOT NULL, wide_version TEXT NOT NULL, narrow_version TEXT NOT NULL,
+   verdict TEXT NOT NULL, PRIMARY KEY(wide,narrow)
+ );
  CREATE TABLE IF NOT EXISTS desk_refs(
    thread_id TEXT NOT NULL, turn TEXT NOT NULL, ref TEXT NOT NULL, root TEXT NOT NULL,
    PRIMARY KEY(thread_id,turn,ref)

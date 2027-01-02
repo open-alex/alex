@@ -148,7 +148,7 @@ export function gather({ progress, results = [], missions = [], missionTitle = (
     const it = known && !known.desk ? known : put(m.title, m.id);
     it.desk = m;
     it.thread = m.thread_id;
-    name(it, goal, m.result_id, m.id);
+    name(it, goal, m.result_id, m.id, ...m.same?.map((one) => one.id) ?? []);
   }
   for (const m of missions) {
     const it = by.get(m.ID) ?? put(missionTitle(m), m.ID);

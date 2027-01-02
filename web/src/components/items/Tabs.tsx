@@ -246,17 +246,19 @@ export function Talk({ it, open, item, split }: Part & { split?: () => void }) {
   for (const th of mission?.threads ?? []) threads.set(th.ID, { id: th.ID, title: it.wait?.thread_id === th.ID && it.wait.commit && th.Title.includes(it.wait.commit) ? it.wait.title : th.Title, note: `${stateName(th.Status)} · ${waitTime(th.UpdatedAt)}` });
   for (const r of results) for (const th of r.threads) if (!threads.has(th.id)) threads.set(th.id, th);
   if (item.thread && !threads.has(item.thread)) threads.set(item.thread, { id: item.thread, title: item.desk?.source || it.threadTitle || item.title });
-  const beside = [...new Map(results.flatMap((r) => r.beside ?? []).map((x) => [x.id, x])).values()].filter((x) => !item.ids.includes(x.id)), history = item.desk?.history ?? [];
-  const closed = mission && ["completed", "archived"].includes(mission.mission.Status), reply = item.desk?.reply ? "?reply=" + encodeURIComponent(item.desk.reply) : "";
+  for (const one of item.desk?.same ?? []) threads.set(one.thread_id!, { id: one.thread_id!, title: one.source || one.title, note: one.title });
+  const replies = new Map([item.desk, ...item.desk?.same ?? []].map((one) => [one?.thread_id, one?.reply]));
+  const beside = [...new Map(results.flatMap((r) => r.beside ?? []).map((x) => [x.id, x])).values()].filter((x) => !item.ids.includes(x.id)), history = item.desk?.history ?? [], same = item.desk?.same;
+  const closed = mission && ["completed", "archived"].includes(mission.mission.Status);
   if (it.reading) return <Reading of={it.reading} />;
   return (
     <>
       {said.length > 0 && <Sec name={t`你说的`} bare>{said.map((x) => <Text key={x} block data-said className="leading-6 whitespace-pre-wrap [overflow-wrap:anywhere]">{x}</Text>)}</Sec>}
-      <Sec name={t`对话`} note={t`过程都在对话里，事项只收结果`} acts={mission ? !closed && it.mine && <Button onClick={() => open("link")}>{t`关联对话`}</Button> : item.thread && it.mine && !item.desk?.remainder && <Button onClick={() => open("new")}>{t`转为事项`}</Button>}>
-        {[...threads.values()].map((th) => <Row key={th.id} title={th.title || t`没有标题`} note={th.note} control={[<Go key="o" variant="secondary" to={"/c/" + th.id + (th.id === item.thread ? reply : "")}>{t`打开对话`}</Go>]} />)}
+      <Sec name={t`对话`} note={same ? t`都在等同一件事` : t`过程都在对话里，事项只收结果`} acts={same ? split && <Button onClick={split}>{t`拆开`}</Button> : mission ? !closed && it.mine && <Button onClick={() => open("link")}>{t`关联对话`}</Button> : item.thread && it.mine && !item.desk?.remainder && <Button onClick={() => open("new")}>{t`转为事项`}</Button>}>
+        {[...threads.values()].map((th) => <Row key={th.id} title={th.title || t`没有标题`} note={th.note} control={[<Go key="o" variant="secondary" to={"/c/" + th.id + (replies.get(th.id) ? "?reply=" + encodeURIComponent(replies.get(th.id)!) : "")}>{t`打开对话`}</Go>]} />)}
         {!threads.size && <Row title={t`还没有关联对话`} note={t`可关联本人已有讨论，也可在推进时新建。`} />}
       </Sec>
-      {history.length > 0 && <Sec name={t`之前的说法`} note={t`${history.length} 次`} acts={split && <Button onClick={split}>{t`拆开`}</Button>}>{history.map((old) => <Row key={old.id} title={old.title} control={[<Go key="o" variant="secondary" to={"/c/" + item.thread + (old.reply ? "?reply=" + encodeURIComponent(old.reply) : "")}>{t`定位回复`}</Go>]} />)}</Sec>}
+      {history.length > 0 && <Sec name={t`之前的说法`} note={t`${history.length} 次`} acts={!same && split && <Button onClick={split}>{t`拆开`}</Button>}>{history.map((old) => <Row key={old.id} title={old.title} control={[<Go key="o" variant="secondary" to={"/c/" + item.thread + (old.reply ? "?reply=" + encodeURIComponent(old.reply) : "")}>{t`定位回复`}</Go>]} />)}</Sec>}
       {beside.length > 0 && <Sec name={t`同一条对话还做了`}>{beside.map((x) => <Row key={x.id} title={<Jump to={"/missions/" + x.id} className="no-underline">{x.title}</Jump>} control={[<Go key="o" variant="secondary" to={"/missions/" + x.id}>{t`打开`}</Go>]} />)}</Sec>}
       <Sec name={t`归属`} acts={mission && it.mine && <Button onClick={() => open("belong")}>{projectID ? t`换项目` : t`放进项目`}</Button>}>
         <Row title={project ?? t`独立事项`} note={project ? t`项目` : t`没有归进项目`} control={[projectID ? <Go key="o" variant="secondary" to={"/projects/" + projectID}>{t`打开`}</Go> : <Go key="o" variant="secondary" to="/projects">{t`管理项目`}</Go>]} />

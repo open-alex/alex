@@ -23,6 +23,7 @@ type deskMatter struct {
 	Version    string              `json:"version,omitempty"`
 	History    []store.DeskVersion `json:"history,omitempty"`
 	Remainder  string              `json:"remainder,omitempty"`
+	Same       []deskMatter        `json:"same,omitempty"` // what other conversations wait for and is settled by this one
 	Released   bool                `json:"released,omitempty"`
 	Revision   int                 `json:"revision,omitempty"`
 	Input      domain.MessageID    `json:"input,omitempty"`
@@ -548,6 +549,11 @@ func showDesk(ctx context.Context, h *Hub, d frontDesk, p *Progress) error {
 			}
 		}
 	}
+	covers, err := h.store.DeskCovers(ctx)
+	if err != nil {
+		return err
+	}
+	list = oncePerAsk(list, covers)
 	slices.SortFunc(list, func(a, b deskMatter) int { return cmp.Or(b.Since.Compare(a.Since), cmp.Compare(a.ID, b.ID)) })
 	p.Desk = list
 	return deskReviews(ctx, h, p, results)

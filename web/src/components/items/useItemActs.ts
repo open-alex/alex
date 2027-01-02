@@ -20,7 +20,7 @@ export function can(it: Item, act: ItemAct): boolean {
   if (it.broke) return act === "continue";
   if (it.state === "off" || ended(it)) return false;
   // What was sorted out of a reply for him to settle can also go on as it is.
-  if (act === "continue" && it.state === "you") return !!it.desk?.remainder && !it.ops.length && eligible(it.desk);
+  if (act === "continue" && it.state === "you") return !!it.desk?.remainder && !it.desk.same && !it.ops.length && eligible(it.desk);
   if (act === "continue") return !["you", "doing", "done", "todo"].includes(it.state) && !it.ops.some((op) => op.item.wait_id) && !!(it.desk ? it.desk.thread_id || it.desk.revision : it.mission ? it.mission.Status === "paused" || it.state === "stuck" || it.state === "review" : seen(it));
   if (it.desk) return eligible(it.desk) || act === "shelve" && !!seen(it);
   if (["you", "doing"].includes(it.state)) return false;

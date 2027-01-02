@@ -51,6 +51,11 @@ func sortDeskReply(ctx context.Context, h *Hub, th domain.Thread, command string
 // Old rows and new, unnumbered registrations follow the same path. A failed
 // query is retryable. Never compare a missing report or a manually split pair.
 func reconcileWraps(ctx context.Context, h *Hub, tid domain.ThreadID) {
+	matchWithin(ctx, h, tid)
+	compareAsks(ctx, h)
+}
+
+func matchWithin(ctx context.Context, h *Hub, tid domain.ThreadID) {
 	c := readClassifier(ctx, h)
 	if !c.On || !containsCandidate(c.Candidates, onThisDevice) {
 		return
