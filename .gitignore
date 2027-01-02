@@ -37,3 +37,4 @@ Thumbs.db
 .pnpm-store/
 web/dist/
 internal/server/webui/dist/
+site/out/

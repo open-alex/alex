@@ -16,11 +16,12 @@ from know import know  # noqa: E402
 from models import models  # noqa: E402
 from plan import plan  # noqa: E402
 from route import route  # noqa: E402
+from shift import shift  # noqa: E402
 from kit import DARK, LIGHT  # noqa: E402
 from loop import loop  # noqa: E402
 from choose import select  # noqa: E402
 
-SCENES = {"hero": hero, "select": select, "know": know, "route": route, "devices": devices, "models": models, "loop": loop, "plan": plan}
+SCENES = {"hero": hero, "shift": shift, "select": select, "know": know, "route": route, "devices": devices, "models": models, "loop": loop, "plan": plan}
 OUT = Path(__file__).resolve().parents[1]
 
 
@@ -32,9 +33,17 @@ def write(name: str, text: str, seams: list[str]) -> None:
         print("  the loop does not close:", seam)
 
 
+NIGHT = {"hero"}  # scenes that bring their own background: one file serves both themes
+
+
 def main(names: list[str]) -> None:
     for name in names or SCENES:
         for lang in ("en", "zh"):
+            if name in NIGHT:
+                for phone in (False, True):
+                    scene = SCENES[name](DARK, lang, phone)
+                    write(f"{name}{'-phone' if phone else ''}.{lang}.svg", scene.render(), scene.seams)
+                continue
             for theme in (LIGHT, DARK):
                 scene = SCENES[name](theme, lang)
                 write(f"{name}.{lang}.{theme['name']}.svg", scene.render(), scene.seams)
