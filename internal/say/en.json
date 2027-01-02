@@ -3047,6 +3047,7 @@
   "等到 %s 接着推": "Goes on at %s",
   "等「%s」": "Waiting for “%s”",
   "等分出去的核查回来": "Waiting for the parallel checks to come back",
+  "等派出去的 %d 件做完": "Waiting for %d handed-out tasks to finish",
   "额度用完了，约 %s 恢复，到时接着推": "The quota is used up. It should be back around %s, and the goal goes on then",
   "你在终端里接着这条对话，交还以后接着推": "You have this chat in a terminal. The goal goes on once you hand it back",
   "等这一轮的改动检查完": "Waiting for the changes of this round to be checked",
