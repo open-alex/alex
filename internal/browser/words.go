@@ -146,8 +146,8 @@ func opened(block cipher.Block, value []byte) string {
 }
 
 // putLogins has the browser keep them. Only its own page for passwords can do that, and
-// no conversation gets to see that page.
-func (k *keeper) putLogins(all []Login) error {
+// no conversation gets to see that page. It says how many are kept.
+func (k *keeper) putLogins(all []Login) (int, error) {
 	k.mu.Lock()
 	k.making++
 	k.mu.Unlock()
@@ -162,37 +162,39 @@ func (k *keeper) putLogins(all []Login) error {
 	}
 	m := <-got
 	if m.Error != nil || json.Unmarshal(m.Result, &at) != nil {
-		return errors.New("no page for passwords")
+		return 0, errors.New("no page for passwords")
 	}
 	defer k.chrome.send("", "Target.closeTarget", map[string]any{"targetId": at.ID}, nil)
 	if err := k.chrome.ask("", "Target.attachToTarget", map[string]any{"targetId": at.ID, "flatten": true}, &s); err != nil {
-		return err
+		return 0, err
 	}
 	list, _ := json.Marshal(all)
 	var said struct {
 		Result struct {
-			Value string `json:"value"`
+			Value int `json:"value"`
 		} `json:"result"`
 	}
 	for end := time.Now().Add(15 * time.Second); ; time.Sleep(50 * time.Millisecond) {
 		err := k.chrome.ask(s.Session, "Runtime.evaluate", map[string]any{"awaitPromise": true, "returnByValue": true, "expression": `(async (all) => {
-  if (document.readyState !== "complete" || !globalThis.chrome?.passwordsPrivate) return "";
+  if (document.readyState !== "complete" || !globalThis.chrome?.passwordsPrivate) return -1;
   const its = chrome.passwordsPrivate, groups = await its.getCredentialGroups();
-  for (const { url, name, password } of all) {
+  let kept = 0;
+  for (const { url, name, password } of all) try {
     const host = new URL(url).origin;
     for (const old of groups.flatMap((it) => it.entries))
       if (old.username === name && old.affiliatedDomains.some((it) => { try { return new URL(it.url).origin === host } catch { return false } })) its.removeCredential(old.id, old.storedIn);
     await its.addPassword({ url, username: name, password, note: "", useAccountStore: false });
-  }
-  return "done";
-})(` + string(list) + `).catch(() => "failed")`}, &said)
+    kept++;
+  } catch {}
+  return kept;
+})(` + string(list) + `)`}, &said)
 		switch {
-		case err != nil || said.Result.Value == "failed":
-			return errors.New("the browser did not keep the passwords")
-		case said.Result.Value == "done":
-			return nil
+		case err != nil:
+			return 0, err
+		case said.Result.Value >= 0:
+			return said.Result.Value, nil
 		case time.Now().After(end):
-			return errors.New("the page for passwords did not open")
+			return 0, errors.New("the page for passwords did not open")
 		}
 	}
 }

@@ -26,7 +26,8 @@ function broughtWords(got: import("@/api/client").BrowserBrought): string {
   if (got.history) bits.push(t`浏览记录`);
   if (got.marks) bits.push(t`书签`);
   let text = bits.length ? t`已导入：${bits.join("、")}` : t`没有可导入的`;
-  if (got.failed.length) text += t`。${got.failed.join("、")} 没成功`;
+  if (got.failed.length) text += t`。${got.failed.join("、")} 的登录没带过来`;
+  if (got.none?.length) text += t`。${got.none.join("、")} 在那个浏览器里没有登录`;
   if (got.without) text += t`。${got.without}`;
   return text;
 }
@@ -291,7 +292,7 @@ export function BrowserPanel({ thread, device, busy, full, onFull, onClose, onGi
         ) : null)}
       </div>
       <ImportSignIns thread={thread} here={device} open={importing} onOpenChange={setImporting} onDone={(got) => {
-        toast(broughtWords(got), got.failed.length || got.without ? { bad: true } : {});
+        toast(broughtWords(got), got.failed.length || got.none?.length || got.without ? { bad: true } : {});
         // 开着的正是刚导入的站点，就重新打开，登录马上看得见。
         const host = tab && !drives ? URL.parse(tab.url)?.hostname ?? "" : "";
         if (got.sites.some((it) => host === it || host.endsWith("." + it))) say({ do: "reload" });

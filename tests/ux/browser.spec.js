@@ -227,6 +227,10 @@ async function hisChrome(home, shop) {
   await chrome.pages()[0].goto(shop.url + "/orders");
   await chrome.pages()[0].waitForTimeout(500);
   await chrome.close();
+  // 他有几个用户，上次用的是另一个。
+  const state = JSON.parse(await readFile(join(data, "Local State"), "utf8"));
+  Object.assign(state.profile, { last_used: "Profile 3", last_active_profiles: ["Profile 3"] });
+  await writeFile(join(data, "Local State"), JSON.stringify(state));
   await writeFile(join(data, "Default", "Bookmarks"), JSON.stringify({ roots: { bookmark_bar: { type: "folder", name: "bar", children: [{ type: "url", name: "常买的", url: shop.url + "/mine" }] } } }));
   return data;
 }

@@ -3104,5 +3104,6 @@
   "这台设备现在不在线，连上后再试": "This device is offline. Try again when it is connected",
   "没有说从哪里导入什么": "It was not said what to import from where",
   "这条对话还没有开始，没有可以导入的浏览器": "This conversation has not started, so there is no browser to import into",
-  "仅限本人": "Only for the owner"
+  "仅限本人": "Only for the owner",
+  "有 %d 个密码没能存下": "%d passwords could not be kept"
 }

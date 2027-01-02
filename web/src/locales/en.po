@@ -84,10 +84,15 @@ msgstr ". "
 msgid "。{0}"
 msgstr ". {0}"
 
+#. placeholder {0}: got.none.join("、")
+#: src/components/browser/BrowserPanel.tsx
+msgid "。{0} 在那个浏览器里没有登录"
+msgstr ". That browser is not signed in to {0}"
+
 #. placeholder {0}: got.failed.join("、")
 #: src/components/browser/BrowserPanel.tsx
-msgid "。{0} 没成功"
-msgstr ". {0} did not come over"
+msgid "。{0} 的登录没带过来"
+msgstr ". The sign-in to {0} did not come over"
 
 #: src/pages/settings/bot.tsx
 msgid "（会改）"
