@@ -159,7 +159,7 @@ func (d *device) watch(talk string) *watcher {
 				Found  []Place `json:"found"`
 				Marks  []Place `json:"marks"`
 			}
-			if json.Unmarshal(raw, &c); c.Copied != nil {
+			if _ = json.Unmarshal(raw, &c); c.Copied != nil {
 				w.said <- *c.Copied
 				continue
 			}
