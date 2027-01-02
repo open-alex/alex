@@ -532,12 +532,22 @@ test("LarkAgentX 核对后才归档，重复消息只保留一条，未授权不
       await expect(page.getByText(/^彩排群 · /)).toHaveCount(1, { timeout: 500 });
       await expect(page.getByText("fixture-me", { exact: true })).toHaveCount(0, { timeout: 500 });
     }).toPass({ timeout: 15000 });
+    // Who it is, and that an app spoke for him, stand beside the name as in Feishu.
+    await expect(async () => {
+      await find("zhouyi");
+      await expect(page.getByText("zhouyi.x", { exact: true })).toHaveCount(1, { timeout: 500 });
+      await expect(page.getByText("发自 日报助手", { exact: true })).toHaveCount(1, { timeout: 500 });
+    }).toPass({ timeout: 15000 });
+    await expect(page.getByText("群聊", { exact: true })).toHaveCount(1);
+    await expect(page.getByText("机器人", { exact: true })).toHaveCount(0);
     await capture(page, "lark-names");
     await page.getByRole("button", { name: "编号", exact: true }).click();
     await expect(page.getByText("oc_room", { exact: true })).toBeVisible();
     await find("oc_room");
     await expect(page.getByText("fixture-me", { exact: true })).toHaveCount(1);
     await expect(page.getByText("值班助手", { exact: true })).toHaveCount(1);
+    await expect(page.getByText("机器人", { exact: true })).toHaveCount(1);
+    await expect(page.getByText("benren", { exact: true })).toHaveCount(1);
     await expect(page.getByText("我", { exact: true })).toHaveCount(1);
     await expect(page.getByText(/^未知发送人（尾号/)).toHaveCount(1);
 

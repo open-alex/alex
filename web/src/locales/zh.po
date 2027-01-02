@@ -6163,6 +6163,11 @@ msgstr "发布详情"
 msgid "发现 {0} 个仓库 · 可导入 {1} 个。跳过隐藏目录、依赖、符号链接和已有项目。"
 msgstr "发现 {0} 个仓库 · 可导入 {1} 个。跳过隐藏目录、依赖、符号链接和已有项目。"
 
+#. placeholder {0}: r.AppName
+#: src/pages/settings/personal.tsx
+msgid "发自 {0}"
+msgstr "发自 {0}"
+
 #: src/components/chat/chatUtils.ts
 msgid "发起审批请求"
 msgstr "发起审批请求"
@@ -7284,8 +7289,8 @@ msgstr "命令行"
 
 #. placeholder {0}: r.ChatName
 #: src/pages/settings/personal.tsx
-msgid "和 {0} 的私聊"
-msgstr "和 {0} 的私聊"
+msgid "和 {0}"
+msgstr "和 {0}"
 
 #. placeholder {0}: twin + 1
 #: src/components/models/TierSheet.tsx
@@ -12511,6 +12516,10 @@ msgstr "放进闲聊"
 msgid "放进项目"
 msgstr "放进项目"
 
+#: src/pages/settings/personal.tsx
+msgid "数字员工"
+msgstr "数字员工"
+
 #: src/pages/health/model.ts
 msgid "数据备份"
 msgstr "数据备份"
@@ -13704,6 +13713,7 @@ msgid "本轮已结束"
 msgstr "本轮已结束"
 
 #: src/pages/settings/groups.tsx
+#: src/pages/settings/personal.tsx
 msgid "机器人"
 msgstr "机器人"
 
@@ -16493,6 +16503,10 @@ msgid "由它答，或者派出去再跟到底"
 msgstr "由它答，或者派出去再跟到底"
 
 #: src/pages/settings/personal.tsx
+msgid "由应用代发"
+msgstr "由应用代发"
+
+#: src/pages/settings/personal.tsx
 msgid "由机器人发到群里"
 msgstr "由机器人发到群里"
 
@@ -18224,6 +18238,7 @@ msgstr "群分享"
 msgid "群编号"
 msgstr "群编号"
 
+#: src/pages/settings/personal.tsx
 #: src/pages/SettingsPage.tsx
 msgid "群聊"
 msgstr "群聊"

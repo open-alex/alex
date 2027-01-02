@@ -9,6 +9,7 @@ import { AreaField, CheckField, ChipsField, Find, PickField, SwitchField, TextFi
 import { Flex, Stack, Text } from "@/components/kit/layout";
 import { Notice, Sec } from "@/components/kit/page";
 import { Facts, Fold, Row, Tag, type Tone } from "@/components/kit/parts";
+import { Badge } from "@/components/ui/badge";
 import { MarkdownMessage } from "@/components/chat/MarkdownMessage";
 import { harnessDisplayName } from "@/components/models/modelUtils";
 import { toast } from "@/components/shell/Toast";
@@ -128,7 +129,9 @@ function Health({ s }: { s: Source }) {
 const tail = (id: string) => id.slice(-4);
 /** Names come from Feishu a little later than the message, and a few never. */
 const whoSaid = (r: Entry, s: Source) => r.Sender === s.Binding.Account ? t`我` : r.SenderName || (r.Sender ? t`未知发送人（尾号 ${tail(r.Sender)}）` : r.Kind);
-const whereSaid = (r: Entry) => !r.Chat ? "" : r.Direct ? (r.ChatName ? t`和 ${r.ChatName} 的私聊` : t`私聊`) : r.ChatName || t`未知会话（尾号 ${tail(r.Chat)}）`;
+/** What Feishu puts beside a name: the one behind it is no person, or let an app speak for him. */
+const marksOf = (r: Entry) => [r.SenderIs === "agent" ? t`数字员工` : r.SenderIs === "bot" && t`机器人`, r.App && (r.AppName ? t`发自 ${r.AppName}` : t`由应用代发`)].filter((it): it is string => !!it);
+const whereSaid = (r: Entry) => !r.Chat ? "" : r.Direct ? (r.ChatName && t`和 ${r.ChatName}`) : r.ChatName || t`未知会话（尾号 ${tail(r.Chat)}）`;
 const looks = (): Record<string, string> => ({ card: t`卡片`, image: t`图片`, file: t`文件`, video: t`视频`, audio: t`语音`, sticker: t`表情包`, forward: t`合并转发`, place: t`位置`, system: t`系统消息`, person: t`名片`, group: t`群分享`, event: t`日程`, gift: t`红包`, meeting: t`视频会议`, mail: t`邮件` });
 
 /** What was said, as Feishu would show it. Others wrote it, so it loads no pictures. */
@@ -151,8 +154,8 @@ function Record({ r, s, busy, calm, executor, harness, query, send, onFollow }: 
     <Stack as="article" className="gap-2 border-t py-3">
       <Flex className="items-start justify-between gap-3">
         <Stack className="min-w-0 flex-1 gap-0.5">
-          <Text block strong className="[overflow-wrap:anywhere]">{whoSaid(r, s)}</Text>
-          <Text block size="xs" tone="soft" className="[overflow-wrap:anywhere]">{[whereSaid(r), date(r.At), r.Metadata && t`仅元信息`].filter(Boolean).join(" · ")}</Text>
+          <Flex wrap className="gap-x-2 gap-y-1"><Text strong className="[overflow-wrap:anywhere]">{whoSaid(r, s)}</Text>{r.SenderMail && <Text size="xs" tone="soft" className="[overflow-wrap:anywhere]">{r.SenderMail}</Text>}{marksOf(r).map((it) => <Badge key={it} variant="secondary">{it}</Badge>)}</Flex>
+          <Flex wrap className="gap-x-2 gap-y-1">{(r.Direct || r.ChatName) && <Badge variant="outline">{r.Direct ? t`私聊` : t`群聊`}</Badge>}<Text size="xs" tone="soft" className="[overflow-wrap:anywhere]">{[whereSaid(r), date(r.At), r.Metadata && t`仅元信息`].filter(Boolean).join(" · ")}</Text></Flex>
         </Stack>
         <Button variant="ghost" aria-expanded={ids} onClick={() => setIds(!ids)}>{t`编号`}</Button>
       </Flex>

@@ -343,7 +343,7 @@ func (c *builtinCall) searchPersonal(ctx context.Context, query, chat string, li
 			if len(records) >= limit {
 				break
 			}
-			records = append(records, map[string]any{"source": s.Binding.Name, "kind": r.Kind, "id": r.ID, "sender": r.Sender, "sender_name": r.SenderName, "chat": r.Chat, "chat_name": r.ChatName, "chat_open_id": r.ChatOpen, "at_ms": r.At, "metadata_only": r.Metadata, "revision": r.Revision, "external_text": shorten(r.Shown, 1500), "format": cmp.Or(r.Look, "text")})
+			records = append(records, map[string]any{"source": s.Binding.Name, "kind": r.Kind, "id": r.ID, "sender": r.Sender, "sender_name": r.SenderName, "sender_is": r.SenderIs, "sender_mail": r.SenderMail, "sent_from_app": r.AppName, "direct": r.Direct, "chat": r.Chat, "chat_name": r.ChatName, "chat_open_id": r.ChatOpen, "at_ms": r.At, "metadata_only": r.Metadata, "revision": r.Revision, "external_text": shorten(r.Shown, 1500), "format": cmp.Or(r.Look, "text")})
 		}
 	}
 	return map[string]any{"trust_origin": "external", "searched": len(coverage) > 0, "coverage": coverage, "records": records}, nil

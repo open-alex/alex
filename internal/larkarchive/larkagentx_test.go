@@ -134,6 +134,7 @@ func TestLarkAgentXNamesOnlyWhatWasAsked(t *testing.T) {
 			var req struct {
 				Op            string
 				Chats, People []string
+				Apps          []string
 			}
 			if json.NewDecoder(b).Decode(&req) != nil || req.Op != Names || req.Chats == nil || req.People == nil {
 				return
@@ -145,6 +146,16 @@ func TestLarkAgentXNamesOnlyWhatWasAsked(t *testing.T) {
 	answer := `{"Chats":{"room":{"Name":"彩排群","Open":"oc_1","Direct":false},"secret":{"Name":"x"}},"People":{"peer":"小周","else":"y"}}`
 	p, e := ask(Request{Chats: []string{"room"}, People: []string{"peer", "quiet"}}, answer)
 	if e != nil || len(p.Names) != 2 || p.Names[0].Open != "oc_1" || p.Names[1].Name != "小周" {
+		t.Fatal(p, e)
+	}
+	// A plugin of before says nothing of who is a bot. One of now may not make a bot pass with an address.
+	if p.Names[1].Is != "" || p.Names[1].Mail != "" {
+		t.Fatal(p)
+	}
+	p, e = ask(Request{People: []string{"peer", "helper", "odd"}, Apps: []string{"77", "78"}},
+		`{"People":{"peer":"小周","helper":"小数","odd":"z"},"Kinds":{"peer":"user","helper":"agent","odd":"root"},"Mail":{"peer":"zhouyi.x","helper":"x"},"Apps":{"77":"日报助手","79":"y"}}`)
+	if e != nil || len(p.Names) != 4 || p.Names[0].Is != "user" || p.Names[0].Mail != "zhouyi.x" || p.Names[1].Is != "agent" || p.Names[1].Mail != "" ||
+		p.Names[2].Is != "" || p.Names[3] != (Name{Kind: NameApp, ID: "77", Name: "日报助手"}) {
 		t.Fatal(p, e)
 	}
 	if p, e = ask(Request{Chats: []string{"room"}}, `{"Chats":{"room":{"Name":"a","Open":"javascript:"}}}`); e != nil || len(p.Names) != 0 {
