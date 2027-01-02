@@ -3028,6 +3028,7 @@
   "先不开工，要开始时说一声。": "Nothing begins yet. Say so when it should. ",
   "Alex 会一轮轮推到做完，或者要你定的时候。中途可以随时补话，说「停下」才停。": "Alex goes on round by round until it is done or needs you. Add to it whenever you like. It stops only when you say stop. ",
   "你说先不推了。": "You said to leave it for now.",
+  "这只是之前登记的等待，不是目标。": "That was only something to wait for, not a goal.",
   "这条对话没有正在自动推进的目标。是别的在等的事，用 cancel_wait": "No goal is going on by itself in this chat. For anything else that waits, use cancel_wait",
   "目标先不推了，做过的都留着。要接着推，说一声，或者点「继续」。": "The goal is on hold, and what was done stays. To go on, say so or press Resume.",
   "推到第 %d 轮，看起来做完了": "It looks done after round %d",
