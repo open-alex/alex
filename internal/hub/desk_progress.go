@@ -492,6 +492,8 @@ func showDesk(ctx context.Context, h *Hub, d frontDesk, p *Progress) error {
 		switch item.Kind {
 		case "need_owner":
 			row.State = resultOwner
+		case "pending":
+			row.Detail = say.T("停下了，没有在接着做")
 		case "review":
 			row.State = "replied"
 		case store.RemainderLeft:

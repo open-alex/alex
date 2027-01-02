@@ -47,8 +47,18 @@ for (const width of [1440, 390]) {
     await settledPanel(panel(page), { parentDialog: width === 390 });
     await fits(page);
     await capture(page, "wrap-" + width);
+    // 每件点开都写着为什么在这里、每个按钮点了会怎样。
+    const asked = await unfoldHere(page, "补充收货地址");
+    await expect(asked.locator("[data-how]")).toHaveText("要你做的就是上面这件。办好了点「完成」，有话要说就去对话里答复。");
+    await capture(page, "how-you-" + width);
+    const stopped = await unfoldHere(page, "核对报价单的税率");
+    await expect(stopped.locator("[data-next]")).toContainText("停下了，没有在接着做");
+    await expect(stopped.locator("[data-how]")).toHaveText("点「继续」，Alex 在原对话里接着做。已经办好点「完成」，不做了点「放下」。");
+    await settledPanel(panel(page), { parentDialog: width === 390 });
+    await fits(page);
+    await capture(page, "how-stuck-" + width);
     const sent = page.waitForRequest(r => r.url().endsWith("/chat/send") && r.method() === "POST");
-    await button(await unfoldHere(page, "核对报价单的税率"), "继续").click();
+    await button(stopped, "继续").click();
     expect((await sent).postDataJSON()).toMatchObject({ thread_id: first, prompt: "继续处理「核对报价单的税率」" });
     for (const [title, action] of [["复核运费", "完成"], ["核对币种", "放下"], ["补充收货地址", "完成"], ["核对报价单的税率", "完成"]]) {
       await button(await unfoldHere(page, title), action).click();
@@ -257,6 +267,7 @@ for (const width of [1440, 390]) {
     await page.reload();
     await openBar(page);
     await expect(inPanel(page, "review").locator("[data-item]"), "办完的等他看过").toHaveText([/已预订周日/]);
+    await expect((await unfoldHere(page, "已预订周日")).locator("[data-how]")).toHaveText("看过没问题点「完成」，要改点「退回修改」。");
     await expect(owner).toHaveText([/确认展览预算/]);
     await settledPanel(panel(page), { parentDialog: width === 390 });
     await capture(page, "owner-home-" + width);
