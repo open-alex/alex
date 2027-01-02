@@ -18,7 +18,7 @@ export interface Line {
 }
 
 export function connect({ way, ticket, open, hear, link: tell }: {
-  way: "terminal" | "browser";
+  way: "terminal" | "browser" | "desktop";
   /** 空的是还没好，过一会儿再来拿。自己已经说明白了为什么不连，就回 null。 */
   ticket: () => Promise<string | undefined | null>;
   /** 连上了，先说的第一句 */

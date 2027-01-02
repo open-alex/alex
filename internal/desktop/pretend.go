@@ -24,6 +24,7 @@ func Pretend(in io.Reader, out io.Writer, path string) error {
 	}
 	defer func() { _ = f.Close() }()
 	p := &pretender{log: f, shows: "rest"}
+	Stuns = nil // it asks nobody outside
 	h := &host{m: p, notice: func(on bool) { p.write("seen %v", on) }}
 	h.run(in, out)
 	return nil

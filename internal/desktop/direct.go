@@ -22,9 +22,16 @@ const (
 	tooLarge = 1180 // for one packet
 )
 
-// Stuns tell a device how it looks from outside. They learn its address, and nothing of
-// what goes on.
+// Stuns tell the two ends how each looks from outside. They learn its address, and nothing
+// of what goes on. The page has them from here.
 var Stuns = []string{"stun:stun.chat.bilibili.com:3478", "stun:stun.cloudflare.com:3478", "stun:stun.l.google.com:19302"}
+
+func outside() []webrtc.ICEServer {
+	if len(Stuns) == 0 {
+		return nil
+	}
+	return []webrtc.ICEServer{{URLs: Stuns}}
+}
 
 // direct is a way from this device to the page with nothing of Alex between.
 type direct struct {
@@ -79,7 +86,7 @@ func answerTo(v *visit, sdp string) (*direct, string, error) {
 	set := webrtc.SettingEngine{}
 	set.SetICETimeouts(3*time.Second, 6*time.Second, time.Second)
 	pc, err := webrtc.NewAPI(webrtc.WithMediaEngine(media), webrtc.WithInterceptorRegistry(between), webrtc.WithSettingEngine(set)).
-		NewPeerConnection(webrtc.Configuration{ICEServers: []webrtc.ICEServer{{URLs: Stuns}}})
+		NewPeerConnection(webrtc.Configuration{ICEServers: outside()})
 	if err != nil {
 		return nil, "", err
 	}

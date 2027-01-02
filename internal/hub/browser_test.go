@@ -26,6 +26,7 @@ func TestTheBrowserOfAgentsOnlyLooksAtAlex(t *testing.T) {
 		"/api/v1/threads/thr_none/browser":  nil,
 		"/api/v1/threads/thr_none/terminal": map[string]any{"shell": true},
 		"/api/v1/terminals/term_none/end":   nil,
+		"/api/v1/nodes/nod_test/desktop":    nil,
 	} {
 		if w := webCall(t, h, "POST", path, body, inBrowser); w.Code != http.StatusForbidden && w.Code != http.StatusMethodNotAllowed {
 			t.Errorf("POST %s: %d %s", path, w.Code, w.Body)

@@ -725,6 +725,9 @@ export interface BrowserWant { source: string; sites?: string[]; passwords?: boo
 /** 导入之后的结果。 */
 export interface BrowserBrought { sites: string[]; failed: string[]; history: number; marks: number; logins: number; without?: string; /** 挑了，可是那个浏览器里没有它的登录 */ none?: string[] }
 
+/** 远程桌面多三种：off 是本人没打开，asks 是打开了、那边的系统还没允许看屏幕，unfit 是那种系统还不支持。 */
+export type DesktopWay = "open" | "off" | "asks" | "closed" | "none" | "unfit" | "old";
+export interface DesktopStanding { way: DesktopWay; /** 鼠标和键盘能不能用 */ types?: boolean; /** 要在系统设置里允许的那个程序 */ program?: string; /** macOS 的版本 */ system?: string }
 export interface NodeInfo {
   ID: string;
   Name: string;
@@ -743,7 +746,7 @@ export interface NodeInfo {
   /** 它自己说由什么管着：none 是前台跑的，关掉终端就停。旧程序不说。 */
   Service?: "systemd" | "launchd" | "guard" | "none";
   /** 本人能用哪些方式连上它，只在连着时有。closed 是它限定了目录，none 是它那里没有，old 是它那一版还不会。 */
-  Ways?: Partial<Record<"terminal" | "browser", "open" | "closed" | "none" | "old">>;
+  Ways?: Partial<Record<"terminal" | "browser", "open" | "closed" | "none" | "old">> & { desktop?: DesktopWay };
   LastSeenAt: string;
   /** 那台设备上的 Alex 程序和电脑什么时候启动的，是它上次连上时报的。旧程序不报。 */
   StartedAt?: string;
@@ -2245,6 +2248,10 @@ export const api = {
     reqJSON<{ id?: string; ticket?: string; stopping?: boolean }>(`/api/v1/threads/${encodeURIComponent(threadId)}/terminal`, { method: "POST", headers: webHeaders, body: JSON.stringify(body) }),
   openBrowser: (threadId: string) =>
     reqJSON<{ ticket: string }>(`/api/v1/threads/${encodeURIComponent(threadId)}/browser`, { method: "POST", headers: webHeaders }),
+  openDesktop: (device: string) => reqJSON<{ ticket: string }>(`/api/v1/nodes/${encodeURIComponent(device)}/desktop`, { method: "POST", headers: webHeaders }),
+  /** 打开或者关掉；ask 是让那边的系统弹出来问。什么都不给就只看看现在怎样。 */
+  setDesktop: (device: string, body: { open?: boolean; ask?: boolean } = {}) =>
+    reqJSON<DesktopStanding>(`/api/v1/nodes/${encodeURIComponent(device)}/desktop/setup`, { method: "POST", headers: webHeaders, body: JSON.stringify(body) }),
   browserSources: (device: string) => reqJSON<BrowserSource[] | null>(`/api/v1/devices/${encodeURIComponent(device)}/browser/sources`, { headers: webHeaders }).then((it) => it ?? []),
   browserSites: (device: string, source: string) =>
     reqJSON<BrowserSite[] | null>(`/api/v1/devices/${encodeURIComponent(device)}/browser/sites?source=${encodeURIComponent(source)}`, { headers: webHeaders }).then((it) => it ?? []),

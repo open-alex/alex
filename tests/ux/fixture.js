@@ -117,6 +117,8 @@ export const test = base.extend({
   // Whether the computer the Hub runs on takes work as well. Without it a test has
   // only the devices it connects itself, and none once they have left.
   here: [true, { option: true }],
+  // A made-up screen for the devices, and where they write what is done with it. See internal/desktop/pretend.go.
+  desktop: [false, { option: true }],
   // Whatever does not go to a stand-in never leaves this computer.
   sealed: [false, { option: true }],
   // Where else, besides the Hub's own directory, projects may be.
@@ -125,11 +127,11 @@ export const test = base.extend({
     const home = await realpath(await mkdtemp(join(tmpdir(), "alex-ux-")));
     try { await use(home); } finally { await rm(home, { recursive: true, force: true }); }
   },
-  site: async ({ hubHome: home, entry, hubZone, initialPermission, toolPath, claude, codex, volume, here, sealed, roots }, use, info) => {
+  site: async ({ hubHome: home, entry, hubZone, initialPermission, toolPath, claude, codex, volume, here, desktop, sealed, roots }, use, info) => {
     const binary = resolve(process.env.UX_BIN || "./bin/alex");
     const programs = Object.entries({ claude, codex }).filter(([, script]) => script);
     for (const [name, script] of programs) await writeFile(join(home, name), script, { mode: 0o700 });
-    const options = { cwd: home, env: { PATH: (programs.length ? home + ":" : "") + (toolPath ?? process.env.PATH), HOME: home, TMPDIR: tmpdir(), ALEX_HOME: home, ...(hubZone && { TZ: hubZone }), ...(sealed && { HTTPS_PROXY: "http://127.0.0.1:9" }) } };
+    const options = { cwd: home, env: { PATH: (programs.length ? home + ":" : "") + (toolPath ?? process.env.PATH), HOME: home, TMPDIR: tmpdir(), ALEX_HOME: home, ...(hubZone && { TZ: hubZone }), ...(desktop && { ALEX_DESKTOP_PRETEND: join(home, "desktop.log") }), ...(sealed && { HTTPS_PROXY: "http://127.0.0.1:9" }) } };
     const others = new Map();
     let child, hop, log = "";
     try {

@@ -16,6 +16,7 @@ import { cannotAsk, formatRelativeTime, healthBadgeMeta, healthNote, unrestricte
 import { toast } from "@/components/shell/Toast";
 import { isUnread, Reading, Unread } from "@/components/Unread";
 import { stateLine, useWorkStatus } from "@/lib/workStatus";
+import { Connect } from "./Connect";
 import { DeleteNodeDialog } from "./DeleteNodeDialog";
 import { DeviceSessions } from "./DeviceSessions";
 import { NodeCapacity } from "./NodeCapacity";
@@ -65,6 +66,7 @@ export function DeviceDetail({ node: n, nodes, alex, onRemoved }: { node: NodeIn
           <Notice data-node-service={n.Name} title={t`关掉终端就会断开`} act={<Button onClick={() => setAsk("service")} aria-label={t`把 ${n.Name} 装成后台服务`}>{t`装成后台服务`}</Button>}>{t`它是在终端里前台跑的，重启设备后也不会自己连回来。`}</Notice>
         )}
         <Stack className="gap-8">
+          {owner && !n.Refused && <Connect of={n} />}
           {online && <Sec name={t`正在做`}>{busy(n) ? <Jobs of={n} /> : <Row title={<Text tone="soft">{t`现在没有在做的`}</Text>} />}</Sec>}
           <Repos of={n} />
           <Runners of={n} nodes={nodes} again={again} />

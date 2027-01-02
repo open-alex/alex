@@ -167,7 +167,7 @@ func (v *visit) tell() {
 	v.mu.Lock()
 	at := v.at.ID
 	v.mu.Unlock()
-	v.say(map[string]any{"displays": v.m.displays(), "at": at, "locked": v.m.locked(), "types": v.m.mayType()})
+	v.say(map[string]any{"displays": v.m.displays(), "at": at, "locked": v.m.locked(), "types": v.m.mayType(), "stuns": Stuns})
 }
 
 // tend is done twice a second.

@@ -96,7 +96,7 @@ type Daemon struct {
 	checks     map[string]context.CancelFunc // of projects, by job
 	pendingMCP map[string]chan protocol.MCPProxyResponse
 	terminals  map[string]*keptTerminal
-	views      map[string]*browserView           // by viewer
+	views      map[string]*browserView // by viewer
 	desk       desk
 	outsiders  map[domain.ThreadID]*outsiderTurn // the last one of each conversation
 	onUndo     func(step string, i int) error    // a test stops an undo half way
