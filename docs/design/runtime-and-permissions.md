@@ -263,7 +263,13 @@
 
 `cc`、`codex` 和 `pi` 的 `cli_resume_cmd` 是 `alex node resume <session_id>`，在跑这段对话的设备上执行。它从设备日志取原生会话号和托管配置，找到执行器自己的记录文件，进入原来的目录再启动执行器；启动前先用设备自己的凭据告诉 Hub 这段对话已被终端接管，网页、飞书和定时任务从此不再往里写。记录或目录没了时说明原因，不启动。上一轮还没结束（设备已经收下、还没有结束记录），或者 Hub 连不上时也不启动，除非加上 `--now`。`agy` 没有可核对的记录文件，仍给原生命令。
 
-对话也能在网页里接管，或者只开一个命令行。两种终端都走设备现有的那条 WSS：Hub 用 `hub.terminal_open` 打开，之后双向发 `terminal.frame`，每帧最多 16 KB，在途最多 256 KB，网页画完一段才放下一段。浏览器到 Hub 另有一个 WebSocket，凭 `POST /api/v1/threads/{thread}/terminal` 给出的一次性票据进来，30 秒内有效。程序跑在 `alex node terminal` 这个独立进程里，设备程序重启、升级后按 `terminals/*.json` 接回；systemd 下另开 scope，开不成时终端随升级结束。退出程序就交还给 Alex，被掐断的不自动交还。输入输出不落库，独立进程只在内存里留最近 2 MB。设备限定了目录又没有 `full_access` 时不提供。
+网页连接一台设备有几种方式，设备注册时说自己开放哪几种，写法见 `protocol/ways.go`；设备页的「连接」一种一行，开不了的写明原因。浏览器到 Hub 都走 `GET /api/v1/connect`，凭各方式的接口给出的一次性票据进来，30 秒内有效；Hub 到设备走现有的那条 WSS。票据、转发、断线重连、登录过期就断开这些只有一份（`hub/relay.go`、`web/src/api/connect.ts`），只有本人自己的页面拿得到票据，Agent 的浏览器和执行器拿不到。加一种方式要写：`protocol` 里一个名字和注册时的一项、`reported` 和 `allWays` 里各一行、一个给票据的接口、`Connect.tsx` 里一行。
+
+- **终端**是设备自己的，不需要对话，也可以从对话旁边开在它干活的目录里（`hub/terminal.go`）。Hub 用 `hub.terminal_open` 打开，之后双向发 `terminal.frame`，每帧最多 16 KB，在途最多 256 KB，网页画完一段才放下一段。程序跑在 `alex node terminal` 这个独立进程里，设备程序重启、升级后按 `terminals/*.json` 接回；systemd 下另开 scope，开不成时终端随升级结束。一台最多 8 个，同一个只在最后打开的那一处显示。标签用本人起的名字，没有就用正在前面跑的程序名，不含参数。输入输出不落库、不写日志，独立进程只在内存里留最近 2 MB。
+- **接管对话**是终端的使用者（`hub/terminal_takeover.go`）：先停下正在跑的那一轮，再开一个终端运行 `alex node resume`。退出程序就交还给 Alex，被掐断的不自动交还，另有一个终端还接着同一段对话时也不交还。升级前的设备只会这一种，照样能用。
+- **浏览器**可以在对话旁边看，也可以从设备页直接打开，那时的标签是设备自己的，登录各处共用。
+
+设备限定了目录又没有 `full_access` 时，这几种都不提供。
 
 转到终端时 Hub 用 `hub.leave_session` 让设备放开这段会话：Codex 的 `app-server` 一轮结束后留着等下一句，而 Codex 只让一个程序写同一段会话。`alex node resume` 启动支持 `--no-daemon` 的 Codex 时带上它，否则它的常驻服务在本人退出后仍占着会话，Alex 接不回来。
 

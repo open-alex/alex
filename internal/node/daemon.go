@@ -456,6 +456,7 @@ func (d *Daemon) connectOnce(ctx context.Context) error {
 		Forks:            true,
 		OneTool:          true,
 		Terminal:         d.terminalAccess(),
+		Shells:           true,
 		Terminals:        d.liveTerminals(),
 		Browser:          d.browserAccess(),
 		Desktop:          d.desktopWay(ctx),
@@ -745,7 +746,7 @@ func (d *Daemon) handleWire(ctx context.Context, c *websocket.Conn, msg protocol
 	case protocol.MethodTerminalOpen:
 		d.finishes(func() { answer(ctx, d, c, msg, d.openTerminal(context.WithoutCancel(ctx))) })
 	case protocol.MethodTerminalFrame: // in the order it was typed
-		d.toTerminal(msg.Params)
+		d.toTerminal(context.WithoutCancel(ctx), msg.Params)
 	case protocol.MethodBrowserFrame:
 		d.toBrowser(context.WithoutCancel(ctx), msg.Params)
 	case protocol.MethodDesktopFrame:

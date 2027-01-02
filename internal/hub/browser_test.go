@@ -24,7 +24,9 @@ func TestTheBrowserOfAgentsOnlyLooksAtAlex(t *testing.T) {
 		"/api/v1/chat/send":                 said,
 		"/api/v1/approvals/none/resolve":    map[string]string{"decision": "approve"},
 		"/api/v1/threads/thr_none/browser":  nil,
-		"/api/v1/threads/thr_none/terminal": map[string]any{"shell": true},
+		"/api/v1/threads/thr_none/takeover": nil,
+		"/api/v1/terminals":                 map[string]any{"node": "nod_mac"},
+		"/api/v1/terminals/term_none/open":  nil,
 		"/api/v1/terminals/term_none/end":   nil,
 		"/api/v1/nodes/nod_test/desktop":    nil,
 	} {
@@ -43,6 +45,7 @@ func TestTheBrowserOfAgentsOnlyLooksAtAlex(t *testing.T) {
 // A ticket is all that lets a page in to a device, whichever way it goes.
 func TestATicketLetsInOnce(t *testing.T) {
 	r, now := newSwitchboard(), time.Now()
+	nh := &NodeHub{relay: r, terminals: newTerminals()}
 	ticket := func(to pass) string {
 		t.Helper()
 		token, err := r.ticket(to, now)
@@ -68,7 +71,7 @@ func TestATicketLetsInOnce(t *testing.T) {
 	}
 	frame := []byte(`{"viewer":"` + p.viewer + `","text":{"tabs":[]}}`)
 	browserWrote(r, "nod_b", frame)
-	terminalWrote(r, "nod_a", frame)
+	nh.terminalWrote("nod_a", frame)
 	if all, _ := p.take(); len(all) != 0 {
 		t.Error("another device, or another way, drew on the page")
 	}

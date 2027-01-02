@@ -12,6 +12,8 @@ import { NodesPage, RepositoriesMoved } from "@/pages/NodesPage";
 import { OutsidePage } from "@/pages/OutsidePage";
 import { OverviewPage } from "@/pages/OverviewPage";
 import { DesktopPage } from "@/pages/DesktopPage";
+import { DeviceBrowserPage } from "@/pages/DeviceBrowserPage";
+import { TerminalPage } from "@/pages/TerminalPage";
 import { KnowledgePage } from "@/pages/KnowledgePage";
 import { NowInSettings, SettingsPage } from "@/pages/SettingsPage";
 import { OldTelemetry, RunPage } from "@/pages/health/RunPage";
@@ -55,6 +57,8 @@ function Pages() {
         <Route path="/profiles/:profileId" component={SettingsPage} />
         <Route path="/nodes/:nodeId?" component={NodesPage} />
         <Route path="/nodes/:nodeId/desktop" component={DesktopPage} />
+        <Route path="/nodes/:nodeId/browser" component={DeviceBrowserPage} />
+        <Route path="/nodes/:nodeId/terminal/:terminalId?" component={TerminalPage} />
         <Route path="/nodes/:nodeId/sessions/:source/:sessionId" component={OutsidePage} />
         <Route path="/models"><NowInSettings section="tiers" /></Route>
         <Route path="/knowledge/:recordId?" component={KnowledgePage} />

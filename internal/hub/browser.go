@@ -62,4 +62,16 @@ func browserRoutes(h *Hub, mux *http.ServeMux) {
 		}
 		grant(h, w, pass{way: protocol.WayBrowser, node: last.NodeID, about: string(thread)}, nil)
 	})
+	// The same browser without a conversation: these tabs are of the device itself.
+	mux.HandleFunc("POST /api/v1/devices/{device}/browser", func(w http.ResponseWriter, r *http.Request) {
+		node := domain.NodeID(r.PathValue("device"))
+		if err := h.nodes.reach(node, protocol.WayBrowser); err != nil {
+			unreachable(w, err)
+			return
+		}
+		grant(h, w, pass{way: protocol.WayBrowser, node: node, about: ofTheDevice}, nil)
+	})
 }
+
+// ofTheDevice stands where the browser of a device wants to hear whose tabs to show.
+const ofTheDevice = "device"

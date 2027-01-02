@@ -197,10 +197,15 @@ var doors = map[string]door{
 	"POST /api/v1/threads/{thread}/detach":           {who: whoseItIs, say: threadIsHis},
 	"POST /api/v1/sessions/{session}/detach":         {who: whoseItIs, say: threadIsHis}, // also the device it is on, see fromItsDevice
 	"POST /api/v1/sessions/{session}/handback":       {who: whoseItIs, say: threadIsHis},
-	"POST /api/v1/threads/{thread}/terminal":         {who: ownerSettingsPage, say: terminalIsHis}, // a command line on the device
-	"POST /api/v1/threads/{thread}/browser":          {who: ownerSettingsPage, say: browserIsHis},  // signed in as he is
-	"POST /api/v1/threads/{thread}/browser/import":   {who: ownerSettingsPage, say: browserIsHis},  // bring his own sign-ins over
-	"POST /api/v1/nodes/{node}/desktop":              {who: ownerSettingsPage, say: desktopIsHis},  // everything that he sees and can do there
+	"POST /api/v1/terminals":                         {who: ownerSettingsPage, say: terminalIsHis}, // a command line on a device
+	"POST /api/v1/terminals/{terminal}/open":         {who: ownerSettingsPage, say: terminalIsHis},
+	"PUT /api/v1/terminals/{terminal}":               {who: ownerSettingsPage, say: terminalIsHis},
+	"POST /api/v1/threads/{thread}/takeover":         {who: ownerSettingsPage, say: terminalIsHis},
+	"POST /api/v1/threads/{thread}/browser":          {who: ownerSettingsPage, say: browserIsHis}, // signed in as he is
+	"POST /api/v1/threads/{thread}/browser/import":   {who: ownerSettingsPage, say: browserIsHis}, // bring his own sign-ins over
+	"POST /api/v1/devices/{device}/browser":          {who: ownerSettingsPage, say: browserIsHis},
+	"POST /api/v1/devices/{device}/browser/import":   {who: ownerSettingsPage, say: browserIsHis},
+	"POST /api/v1/nodes/{node}/desktop":              {who: ownerSettingsPage, say: desktopIsHis}, // everything that he sees and can do there
 	"POST /api/v1/nodes/{node}/desktop/setup":        {who: ownerSettingsPage, say: desktopIsHis},
 	"POST /api/v1/terminals/{terminal}/end":          {who: ownerSettingsPage, say: terminalIsHis},
 	"POST /api/v1/sessions/{session}/undo":           {who: whoseItIs, say: threadIsHis},

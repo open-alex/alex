@@ -5,6 +5,8 @@ const (
 	WayTerminal = "terminal"
 	WayBrowser  = "browser"
 	WayDesktop  = "desktop"
+	// WayTakeover is a terminal that belongs to a conversation. Devices offered that first.
+	WayTakeover = "takeover"
 )
 
 // What a device says of each when it registers. Older ones say nothing of what came after

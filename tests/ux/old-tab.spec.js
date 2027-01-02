@@ -65,9 +65,13 @@ test("断网时打开命令行，说的是网络，不说成有新版本", async
   await expect(open).toBeVisible();
   await context.setOffline(true);
   await open.click();
-  await expect(page.getByRole("alert").filter({ hasText: "网络断了，连上以后刷新，就可以继续用这里" })).toBeVisible();
+  const beside = page.getByRole("region", { name: "旁边的终端" });
+  await expect(beside.getByRole("alert")).toContainText("网络");
   await expect(notice(page)).toHaveCount(0);
   await capture(page, "old-tab-offline");
+  await context.setOffline(false);
+  await beside.getByRole("button", { name: "新开终端" }).click();
+  await expect(page.locator("[data-web-terminal=live]")).toBeVisible();
 });
 
 test("上线后旧页面预览文件：不说成文件坏了，已经打开的照样能看", async ({ page, request, made }) => {

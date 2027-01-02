@@ -814,6 +814,11 @@ msgstr "{0}/{1} 条有证据"
 msgid "{0}/{1} 能用带资源文件的技能"
 msgstr "{0}/{1} 能用带资源文件的技能"
 
+#. placeholder {0}: formatRelativeTime(it.started_at)
+#: src/components/nodes/Connect.tsx
+msgid "{0}开的"
+msgstr "{0}开的"
+
 #. placeholder {0}: formatRelativeTime(page.scanned)
 #: src/components/nodes/DeviceSessions.tsx
 msgid "{0}扫描"
@@ -1170,6 +1175,14 @@ msgstr "{name} 留在菜单里"
 msgid "{name} 的桌面"
 msgstr "{name} 的桌面"
 
+#: src/pages/DeviceBrowserPage.tsx
+msgid "{name} 的浏览器"
+msgstr "{name} 的浏览器"
+
+#: src/pages/TerminalPage.tsx
+msgid "{name} 的终端"
+msgstr "{name} 的终端"
+
 #: src/components/desktop/DesktopSetup.tsx
 msgid "{name} 的远程桌面"
 msgstr "{name} 的远程桌面"
@@ -1440,6 +1453,11 @@ msgstr "《{title}》里你问过的"
 msgid "「{0}」"
 msgstr "「{0}」"
 
+#. placeholder {0}: names[now]
+#: src/components/terminal/Deck.tsx
+msgid "「{0}」，更多操作"
+msgstr "「{0}」，更多操作"
+
 #. placeholder {0}: one.name
 #: src/components/shell/filed.ts
 msgid "「{0}」{text}"
@@ -1455,6 +1473,11 @@ msgstr "「{0}」不再列在这里"
 #: src/pages/projects/Place.tsx
 msgid "「{0}」在 {1} 上"
 msgstr "「{0}」在 {1} 上"
+
+#. placeholder {0}: it.title
+#: src/components/nodes/Connect.tsx
+msgid "「{0}」在这里继续"
+msgstr "「{0}」在这里继续"
 
 #. placeholder {0}: done.display_name || name
 #: src/pages/settings/feishuSetup.tsx
@@ -1525,6 +1548,10 @@ msgstr "「{0}」里的对话"
 msgid "「{0}」里的相关对话都会带上这一条。"
 msgstr "「{0}」里的相关对话都会带上这一条。"
 
+#: src/pages/TerminalPage.tsx
+msgid "「{name}」上没有开着的终端"
+msgstr "「{name}」上没有开着的终端"
+
 #: src/components/shell/Tree.tsx
 msgid "「{name}」的更多操作"
 msgstr "「{name}」的更多操作"
@@ -1532,18 +1559,6 @@ msgstr "「{name}」的更多操作"
 #: src/components/items/Tabs.tsx
 msgid "「{name}」要改的"
 msgstr "「{name}」要改的"
-
-#: src/components/chat/TakeOver.tsx
-msgid "「{node}」上的 Alex 版本太旧，更新后才能在网页里打开。"
-msgstr "「{node}」上的 Alex 版本太旧，更新后才能在网页里打开。"
-
-#: src/components/chat/TakeOver.tsx
-msgid "「{node}」现在不在线，连上后才能在网页里打开。"
-msgstr "「{node}」现在不在线，连上后才能在网页里打开。"
-
-#: src/components/chat/TakeOver.tsx
-msgid "「{node}」限定了工作目录，没有开放网页终端。"
-msgstr "「{node}」限定了工作目录，没有开放网页终端。"
 
 #: src/pages/projects/Place.tsx
 msgid "「{project}」不再关联这个仓库，在各台设备上的目录一起移除。"
@@ -1744,7 +1759,7 @@ msgstr "Alex 替项目提交前，你就那处改动说过的话、你说之前�
 msgid "Alex 查到的"
 msgstr "Alex 查到的"
 
-#: src/components/browser/useBeside.tsx
+#: src/components/beside/useBeside.tsx
 msgid "Alex 正在用浏览器"
 msgstr "Alex 正在用浏览器"
 
@@ -1764,7 +1779,7 @@ msgstr "Alex 生成标题"
 msgid "Alex 的名字和头像"
 msgstr "Alex 的名字和头像"
 
-#: src/components/browser/useBeside.tsx
+#: src/components/beside/useBeside.tsx
 msgid "Alex 等你在浏览器里操作"
 msgstr "Alex 等你在浏览器里操作"
 
@@ -1982,6 +1997,10 @@ msgstr "三个月内"
 msgid "三档有什么不同"
 msgstr "三档有什么不同"
 
+#: src/components/terminal/Screen.tsx
+msgid "上"
+msgstr "上"
+
 #: src/components/kit/page.tsx
 msgid "上一件"
 msgstr "上一件"
@@ -2138,6 +2157,10 @@ msgstr "上线情况"
 #: src/components/home/Publishing.tsx
 msgid "上线检查中"
 msgstr "上线检查中"
+
+#: src/components/terminal/Screen.tsx
+msgid "下"
+msgstr "下"
 
 #: src/shell/CommandPalette.tsx
 msgid "下一个等你处理的对话"
@@ -2981,6 +3004,11 @@ msgstr "从《{0}》里拿出来了"
 msgid "从「{0}」开出来的"
 msgstr "从「{0}」开出来的"
 
+#. placeholder {0}: it.title
+#: src/components/nodes/Connect.tsx
+msgid "从「{0}」开的"
+msgstr "从「{0}」开的"
+
 #. placeholder {0}: of.from.title
 #: src/components/chat/Branch.tsx
 msgid "从「{0}」的这里分出来"
@@ -3787,6 +3815,7 @@ msgstr "便宜快速"
 #: src/components/models/ModelDefaults.tsx
 #: src/components/nodes/NodeCapacity.tsx
 #: src/components/nodes/NodeForms.tsx
+#: src/components/terminal/TerminalAsk.tsx
 #: src/components/TriggerDrawer.tsx
 #: src/pages/health/Use.tsx
 #: src/pages/knowledge/dialogs.tsx
@@ -4587,6 +4616,14 @@ msgstr "关了 {0} 个标签"
 #: src/pages/settings/profile.tsx
 msgid "关于你"
 msgstr "关于你"
+
+#: src/components/terminal/Deck.tsx
+msgid "关掉"
+msgstr "关掉"
+
+#: src/components/terminal/Deck.tsx
+msgid "关掉「{name}」"
+msgstr "关掉「{name}」"
 
 #: src/pages/knowledge/Sources.tsx
 msgid "关掉以后条目还在，只是不带进对话。"
@@ -5884,6 +5921,7 @@ msgid "单独指定谁来写"
 msgstr "单独指定谁来写"
 
 #: src/components/browser/BrowserPanel.tsx
+#: src/components/terminal/BesideTerminal.tsx
 msgid "占满"
 msgstr "占满"
 
@@ -6123,7 +6161,7 @@ msgstr "去掉引用"
 msgid "去掉这一条"
 msgstr "去掉这一条"
 
-#: src/components/browser/useBeside.tsx
+#: src/components/beside/useBeside.tsx
 msgid "去操作"
 msgstr "去操作"
 
@@ -6666,6 +6704,10 @@ msgstr "只有在 MCP 服务里授权为「只读」、在这里选为「只查�
 msgid "只有本人能在网页里打开终端。"
 msgstr "只有本人能在网页里打开终端。"
 
+#: src/pages/TerminalPage.tsx
+msgid "只有本人能打开终端"
+msgstr "只有本人能打开终端"
+
 #: src/pages/settings/judge.tsx
 msgid "只有通过话题测试的本机模型才能自动归类。其他情况只给建议。"
 msgstr "只有通过话题测试的本机模型才能自动归类。其他情况只给建议。"
@@ -6976,6 +7018,10 @@ msgstr "可选目录"
 msgid "台、项"
 msgstr "台、项"
 
+#: src/components/terminal/Screen.tsx
+msgid "右"
+msgstr "右"
+
 #: src/components/shell/SplitItems.tsx
 msgid "右边开一条新对话"
 msgstr "右边开一条新对话"
@@ -7178,6 +7224,7 @@ msgid "名片"
 msgstr "名片"
 
 #: src/components/nodes/NodeForms.tsx
+#: src/components/terminal/TerminalAsk.tsx
 #: src/components/TriggerDrawer.tsx
 msgid "名称"
 msgstr "名称"
@@ -7382,8 +7429,6 @@ msgstr "命令成功 {0} 次"
 msgid "命令未成功 {0} 次"
 msgstr "命令未成功 {0} 次"
 
-#: src/components/chat/TalkTop.tsx
-#: src/components/chat/WebTerminal.tsx
 #: src/components/nodes/HubDialog.tsx
 #: src/pages/settings/tiers.tsx
 msgid "命令行"
@@ -7459,6 +7504,7 @@ msgid "和它有关的版本一起忘记，不能撤销。原对话保留。"
 msgstr "和它有关的版本一起忘记，不能撤销。原对话保留。"
 
 #: src/components/browser/BrowserPanel.tsx
+#: src/components/terminal/BesideTerminal.tsx
 msgid "和对话并排"
 msgstr "和对话并排"
 
@@ -7524,6 +7570,10 @@ msgstr "哪里要改"
 msgid "四"
 msgstr "四"
 
+#: src/components/nodes/BackTo.tsx
+msgid "回到"
+msgstr "回到"
+
 #: src/pages/DesktopPage.tsx
 msgid "回到{name}"
 msgstr "回到{name}"
@@ -7546,8 +7596,8 @@ msgstr "回到最新"
 msgid "回到列表"
 msgstr "回到列表"
 
-#: src/components/chat/WebTerminal.tsx
 #: src/components/items/Tabs.tsx
+#: src/pages/ChatPage.tsx
 #: src/review/main.tsx
 msgid "回到对话"
 msgstr "回到对话"
@@ -7646,6 +7696,10 @@ msgstr "回答"
 #: src/pages/settings/bot.tsx
 msgid "回答的时候"
 msgstr "回答的时候"
+
+#: src/components/terminal/Screen.tsx
+msgid "回车"
+msgstr "回车"
 
 #: src/components/chat/Composer.tsx
 msgid "回车发送，Shift+回车换行"
@@ -7748,6 +7802,10 @@ msgstr "在全部里找"
 msgid "在别的工具里聊的，只能看"
 msgstr "在别的工具里聊的，只能看"
 
+#: src/components/terminal/Deck.tsx
+msgid "在别的设备上新开"
+msgstr "在别的设备上新开"
+
 #: src/components/chat/Composer.tsx
 msgid "在副本里改"
 msgstr "在副本里改"
@@ -7772,9 +7830,9 @@ msgstr "在原来那条对话里"
 msgid "在发布里，状态不明"
 msgstr "在发布里，状态不明"
 
-#: src/components/chat/TakeOver.tsx
-msgid "在同一个目录里跑命令，对话照常进行。别和 Alex 同时改一个文件。"
-msgstr "在同一个目录里跑命令，对话照常进行。别和 Alex 同时改一个文件。"
+#: src/components/chat/TalkTop.tsx
+msgid "在同一个目录里跑命令，对话照常进行"
+msgstr "在同一个目录里跑命令，对话照常进行"
 
 #: src/pages/settings/groups.tsx
 #: src/pages/SettingsPage.tsx
@@ -7797,6 +7855,10 @@ msgstr "在哪台设备上"
 #: src/pages/projects/Place.tsx
 msgid "在哪里做"
 msgstr "在哪里做"
+
+#: src/components/chat/TakeOver.tsx
+msgid "在对话旁边开一个终端，目录是同一个，对话照常进行。别和 Alex 同时改一个文件。"
+msgstr "在对话旁边开一个终端，目录是同一个，对话照常进行。别和 Alex 同时改一个文件。"
 
 #: src/pages/ItemsPage.tsx
 msgid "在对话里交代一件事，做的过程和结果都会列在这里。也可以先写下目标。"
@@ -7947,6 +8009,10 @@ msgstr "在这个终端里前台运行，关掉终端就断开。之后随时可
 #: src/components/nodes/DeviceDetail.tsx
 msgid "在这台设备上能做到哪一步"
 msgstr "在这台设备上能做到哪一步"
+
+#: src/components/terminal/BesideTerminal.tsx
+msgid "在这条对话干活的目录里开一个终端，对话照常进行"
+msgstr "在这条对话干活的目录里开一个终端，对话照常进行"
 
 #: src/pages/ChatPage.tsx
 msgid "在这里打开"
@@ -8135,6 +8201,7 @@ msgstr "复制回复内容"
 
 #: src/components/desktop/DesktopPanel.tsx
 #: src/components/desktop/DesktopSetup.tsx
+#: src/components/terminal/Deck.tsx
 msgid "复制好了"
 msgstr "复制好了"
 
@@ -8145,6 +8212,10 @@ msgstr "复制对话 ID"
 #: src/components/models/CatalogDialog.tsx
 msgid "复制模型 ID"
 msgstr "复制模型 ID"
+
+#: src/components/terminal/Deck.tsx
+msgid "复制画面里的字"
+msgstr "复制画面里的字"
 
 #: src/components/chat/TableReader.tsx
 msgid "复制表格"
@@ -8851,6 +8922,10 @@ msgstr "工具栏"
 #: src/components/chat/TalkInfo.tsx
 msgid "工程标识"
 msgstr "工程标识"
+
+#: src/components/terminal/Screen.tsx
+msgid "左"
+msgstr "左"
 
 #: src/components/shell/Frame.tsx
 #: src/shell/Shell.tsx
@@ -10104,6 +10179,10 @@ msgstr "开始运行「{0}」"
 msgid "开着"
 msgstr "开着"
 
+#: src/components/terminal/Deck.tsx
+msgid "开着的终端"
+msgstr "开着的终端"
+
 #: src/pages/health/model.ts
 msgid "异常"
 msgstr "异常"
@@ -10982,6 +11061,10 @@ msgstr "打开新标签页"
 msgid "打开桌面"
 msgstr "打开桌面"
 
+#: src/components/nodes/Connect.tsx
+msgid "打开浏览器"
+msgstr "打开浏览器"
+
 #: src/components/preview/FilePreview.tsx
 msgid "打开的文件"
 msgstr "打开的文件"
@@ -10997,6 +11080,11 @@ msgstr "打开知识库"
 #: src/pages/ChatPage.tsx
 msgid "打开终端"
 msgstr "打开终端"
+
+#. placeholder {0}: names[i]
+#: src/components/nodes/Connect.tsx
+msgid "打开终端「{0}」"
+msgstr "打开终端「{0}」"
 
 #: src/components/chat/chatUtils.ts
 msgid "打开网页"
@@ -11019,8 +11107,8 @@ msgid "打开这条对话"
 msgstr "打开这条对话"
 
 #: src/components/home/Failed.tsx
-msgid "打开那台设备的命令行"
-msgstr "打开那台设备的命令行"
+msgid "打开那台设备的终端"
+msgstr "打开那台设备的终端"
 
 #. placeholder {0}: p.Project
 #: src/pages/knowledge/Library.tsx
@@ -11504,7 +11592,7 @@ msgstr "拖动「{0}」排先后，也可以按上下键"
 msgid "拖动排顺序，关掉的收进「更多」。在左栏里直接拖也行。手机底栏放前 {BAR} 个。"
 msgstr "拖动排顺序，关掉的收进「更多」。在左栏里直接拖也行。手机底栏放前 {BAR} 个。"
 
-#: src/components/browser/useBeside.tsx
+#: src/components/beside/Side.tsx
 #: src/components/shell/PaneStage.tsx
 msgid "拖动调整大小"
 msgstr "拖动调整大小"
@@ -11521,8 +11609,8 @@ msgstr "拟稿要求"
 msgid "拿不准"
 msgstr "拿不准"
 
-#: src/components/chat/WebTerminal.tsx
 #: src/components/desktop/DesktopPanel.tsx
+#: src/components/terminal/Screen.tsx
 msgid "拿回来"
 msgstr "拿回来"
 
@@ -11917,6 +12005,10 @@ msgstr "接管命令"
 #: src/components/browser/BrowserPanel.tsx
 msgid "接管浏览器"
 msgstr "接管浏览器"
+
+#: src/components/chat/TalkTop.tsx
+msgid "接管的终端"
+msgstr "接管的终端"
 
 #: src/pages/projects/Setup.tsx
 msgid "推分支开 PR"
@@ -12374,6 +12466,11 @@ msgstr "收起浏览器"
 msgid "收起目标"
 msgstr "收起目标"
 
+#: src/components/chat/TalkTop.tsx
+#: src/components/terminal/BesideTerminal.tsx
+msgid "收起终端"
+msgstr "收起终端"
+
 #: src/components/items/Tabs.tsx
 msgid "收起结果"
 msgstr "收起结果"
@@ -12507,6 +12604,8 @@ msgstr "改叫法"
 
 #: src/components/items/Dialogs.tsx
 #: src/components/items/One.tsx
+#: src/components/nodes/Connect.tsx
+#: src/components/terminal/Deck.tsx
 #: src/components/topics/TopicMenu.tsx
 msgid "改名"
 msgstr "改名"
@@ -12969,6 +13068,11 @@ msgstr "新开或手动选中的对话会记住这一档，自动归到旧对话
 msgid "新开或手动选中的对话会记住这一档，自动归到旧对话时只管这一句。自动接到旧对话时，沿用两者中更严格的一档"
 msgstr "新开或手动选中的对话会记住这一档，自动归到旧对话时只管这一句。自动接到旧对话时，沿用两者中更严格的一档"
 
+#: src/components/nodes/Connect.tsx
+#: src/components/terminal/Deck.tsx
+msgid "新开终端"
+msgstr "新开终端"
+
 #: src/components/shell/TabStrip.tsx
 msgid "新标签"
 msgstr "新标签"
@@ -13033,6 +13137,10 @@ msgstr "旁支收起来了，在「已归档」里"
 #: src/components/shell/PaneTools.tsx
 msgid "旁支还在做，先留在标签里"
 msgstr "旁支还在做，先留在标签里"
+
+#: src/components/terminal/BesideTerminal.tsx
+msgid "旁边的终端"
+msgstr "旁边的终端"
 
 #: src/components/chat/MarkdownMessage.tsx
 msgid "旅程图"
@@ -14058,7 +14166,7 @@ msgstr "查找标签"
 msgid "查档案"
 msgstr "查档案"
 
-#: src/components/browser/useBeside.tsx
+#: src/components/beside/useBeside.tsx
 msgid "查看"
 msgstr "查看"
 
@@ -14548,7 +14656,7 @@ msgstr "正在做、检查或排队上线"
 msgid "正在做的不会停。话可以先写，连上再发。"
 msgstr "正在做的不会停。话可以先写，连上再发。"
 
-#: src/components/chat/WebTerminal.tsx
+#: src/components/terminal/Screen.tsx
 msgid "正在停下这一轮，停好就打开"
 msgstr "正在停下这一轮，停好就打开"
 
@@ -14679,7 +14787,8 @@ msgstr "正在打开 {name} 的桌面"
 msgid "正在打开浏览器"
 msgstr "正在打开浏览器"
 
-#: src/components/chat/WebTerminal.tsx
+#: src/components/terminal/Deck.tsx
+#: src/components/terminal/Screen.tsx
 msgid "正在打开终端"
 msgstr "正在打开终端"
 
@@ -15752,6 +15861,10 @@ msgstr "没有这个名字的标签"
 msgid "没有这个站点"
 msgstr "没有这个站点"
 
+#: src/pages/TerminalPage.tsx
+msgid "没有这台设备"
+msgstr "没有这台设备"
+
 #: src/pages/projects/Work.tsx
 msgid "没有这样的事项"
 msgstr "没有这样的事项"
@@ -16028,6 +16141,7 @@ msgstr "测试连接通过，机器人是「{0}」"
 
 #: src/components/browser/BrowserPanel.tsx
 #: src/components/chat/TalkTop.tsx
+#: src/components/nodes/Connect.tsx
 msgid "浏览器"
 msgstr "浏览器"
 
@@ -16035,7 +16149,7 @@ msgstr "浏览器"
 msgid "浏览器不让复制，请选中命令自己复制"
 msgstr "浏览器不让复制，请选中命令自己复制"
 
-#: src/components/browser/useBeside.tsx
+#: src/components/beside/useBeside.tsx
 msgid "浏览器交还给你了，接着做"
 msgstr "浏览器交还给你了，接着做"
 
@@ -16717,6 +16831,10 @@ msgstr "用这个目录"
 msgid "用这台设备上的 lark-cli"
 msgstr "用这台设备上的 lark-cli"
 
+#: src/components/nodes/Connect.tsx
+msgid "用这台设备的网络上网，登录过的各条对话也用得上"
+msgstr "用这台设备的网络上网，登录过的各条对话也用得上"
+
 #: src/components/models/TierSheet.tsx
 msgid "用途说明"
 msgstr "用途说明"
@@ -16826,6 +16944,10 @@ msgstr "留空就是长期有效。"
 #: src/pages/knowledge/dialogs.tsx
 msgid "留空就是长期有效。过期以后不再带进对话。"
 msgstr "留空就是长期有效。过期以后不再带进对话。"
+
+#: src/components/terminal/TerminalAsk.tsx
+msgid "留空就显示正在跑的程序，或者所在的目录。"
+msgstr "留空就显示正在跑的程序，或者所在的目录。"
 
 #: src/components/items/Dialogs.tsx
 msgid "留空就沿用现在的目标"
@@ -17457,6 +17579,10 @@ msgstr "视频"
 msgid "视频会议"
 msgstr "视频会议"
 
+#: src/components/nodes/Connect.tsx
+msgid "离开以后，里面的程序接着跑"
+msgstr "离开以后，里面的程序接着跑"
+
 #: src/components/browser/BrowserPanel.tsx
 msgid "离开这个网页？没保存的会丢"
 msgstr "离开这个网页？没保存的会丢"
@@ -17626,7 +17752,7 @@ msgid "程序没有在限定时间内传完，设备的网络太慢或没有回�
 msgstr "程序没有在限定时间内传完，设备的网络太慢或没有回应。"
 
 #. placeholder {0}: now.code
-#: src/components/chat/WebTerminal.tsx
+#: src/components/terminal/Screen.tsx
 msgid "程序退出了，返回 {0}"
 msgstr "程序退出了，返回 {0}"
 
@@ -18072,9 +18198,17 @@ msgstr "类图"
 msgid "类型"
 msgstr "类型"
 
+#: src/components/terminal/Screen.tsx
+msgid "粘贴"
+msgstr "粘贴"
+
 #: src/pages/settings/connections.tsx
 msgid "粘贴 JSON 或 TOML"
 msgstr "粘贴 JSON 或 TOML"
+
+#: src/components/terminal/Screen.tsx
+msgid "粘贴到终端"
+msgstr "粘贴到终端"
 
 #: src/lib/attachments.ts
 msgid "粘贴的长文字"
@@ -18187,15 +18321,22 @@ msgid "细调哪个主题"
 msgstr "细调哪个主题"
 
 #: src/components/chat/TalkTop.tsx
-#: src/components/chat/WebTerminal.tsx
+#: src/components/nodes/Connect.tsx
+#: src/components/terminal/terminals.ts
+#: src/pages/TerminalPage.tsx
 msgid "终端"
 msgstr "终端"
 
-#: src/components/chat/WebTerminal.tsx
+#. placeholder {0}: shells.n
+#: src/components/chat/TalkTop.tsx
+msgid "终端 {0}"
+msgstr "终端 {0}"
+
+#: src/components/terminal/Screen.tsx
 msgid "终端已断开，不知道里面做到了哪一步"
 msgstr "终端已断开，不知道里面做到了哪一步"
 
-#: src/components/chat/WebTerminal.tsx
+#: src/components/terminal/Screen.tsx
 msgid "终端按键"
 msgstr "终端按键"
 
@@ -18211,6 +18352,10 @@ msgstr "终端接管…"
 #: src/components/chat/TalkInfo.tsx
 msgid "终端接管命令"
 msgstr "终端接管命令"
+
+#: src/components/terminal/Screen.tsx
+msgid "终端画面"
+msgstr "终端画面"
 
 #: src/pages/ChatPage.tsx
 msgid "终端里的程序退出了，对话交还给 Alex 了"
@@ -18233,13 +18378,27 @@ msgstr "经过 Alex 服务器，它看不到画面"
 msgid "经验"
 msgstr "经验"
 
-#: src/pages/ChatPage.tsx
-msgid "结束命令行"
-msgstr "结束命令行"
+#: src/components/terminal/TerminalAsk.tsx
+msgid "结束"
+msgstr "结束"
+
+#. placeholder {0}: calledOf(it)
+#: src/components/terminal/TerminalAsk.tsx
+msgid "结束「{0}」？"
+msgstr "结束「{0}」？"
+
+#: src/components/terminal/Deck.tsx
+msgid "结束「{name}」"
+msgstr "结束「{name}」"
 
 #: src/pages/settings/notice.tsx
 msgid "结束时只提醒仍需处理的事。免打扰不会批准操作，也不会替你做选择。"
 msgstr "结束时只提醒仍需处理的事。免打扰不会批准操作，也不会替你做选择。"
+
+#: src/components/nodes/Connect.tsx
+#: src/components/terminal/Deck.tsx
+msgid "结束终端"
+msgstr "结束终端"
 
 #: src/components/items/Tabs.tsx
 #: src/pages/health/Use.tsx
@@ -18285,6 +18444,10 @@ msgstr "给你 45 秒先在网页处理。10 分钟内的普通提醒合并到�
 #: src/pages/settings/system.tsx
 msgid "给登记过的其他人用。令牌只留在打开着的这一页，刷新就没了"
 msgstr "给登记过的其他人用。令牌只留在打开着的这一页，刷新就没了"
+
+#: src/components/terminal/TerminalAsk.tsx
+msgid "给终端起个名字"
+msgstr "给终端起个名字"
 
 #: src/components/topics/TopicMenu.tsx
 msgid "给这件事改名"
@@ -18963,6 +19126,10 @@ msgstr "要求"
 msgid "要看一下"
 msgstr "要看一下"
 
+#: src/components/terminal/Screen.tsx
+msgid "要粘贴的"
+msgstr "要粘贴的"
+
 #: src/components/items/Here.tsx
 #: src/components/items/One.tsx
 msgid "要补的话"
@@ -19074,10 +19241,12 @@ msgstr "设为默认档位"
 #: src/components/items/Tabs.tsx
 #: src/components/nodes/RepositoryImport.tsx
 #: src/pages/DesktopPage.tsx
+#: src/pages/DeviceBrowserPage.tsx
 #: src/pages/health/Use.tsx
 #: src/pages/NewDirectory.tsx
 #: src/pages/settings/personal.tsx
 #: src/pages/settings/skills.tsx
+#: src/pages/TerminalPage.tsx
 msgid "设备"
 msgstr "设备"
 
@@ -19175,6 +19344,10 @@ msgstr "设备控制和数据访问"
 #: src/pages/settings/extensions.tsx
 msgid "设备插件 · 文本处理"
 msgstr "设备插件 · 文本处理"
+
+#: src/components/terminal/Screen.tsx
+msgid "设备断开了，连上以后自动接回。关机的话，里面的程序也就停了"
+msgstr "设备断开了，连上以后自动接回。关机的话，里面的程序也就停了"
 
 #: src/pages/settings/market.tsx
 msgid "设备无法写入插件目录"
@@ -20806,8 +20979,13 @@ msgstr "这个浏览器"
 #: src/components/browser/BrowserPanel.tsx
 #: src/components/desktop/DesktopPanel.tsx
 #: src/components/desktop/DesktopSetup.tsx
+#: src/components/terminal/Deck.tsx
 msgid "这个浏览器不让写剪贴板"
 msgstr "这个浏览器不让写剪贴板"
+
+#: src/components/terminal/Screen.tsx
+msgid "这个浏览器不让网页读剪贴板，请长按下面的框粘贴。"
+msgstr "这个浏览器不让网页读剪贴板，请长按下面的框粘贴。"
 
 #: src/components/desktop/DesktopPanel.tsx
 msgid "这个浏览器解不开中转来的画面，正在找直连的路。换成新一点的 Chrome、Edge 或 Safari 就能用"
@@ -20821,9 +20999,13 @@ msgstr "这个浏览器里没有登录过的站点。"
 msgid "这个目录在设备给对话限定的范围之外。在这里做事，对话的权限要选「完全放开」。"
 msgstr "这个目录在设备给对话限定的范围之外。在这里做事，对话的权限要选「完全放开」。"
 
-#: src/components/chat/WebTerminal.tsx
+#: src/components/terminal/Screen.tsx
 msgid "这个终端已在别处打开"
 msgstr "这个终端已在别处打开"
+
+#: src/components/terminal/Screen.tsx
+msgid "这个终端已经结束了"
+msgstr "这个终端已经结束了"
 
 #: src/components/browser/BrowserPanel.tsx
 msgid "这个网页崩溃了"
@@ -20946,6 +21128,10 @@ msgstr "这句说得对吗？"
 msgid "这台设备"
 msgstr "这台设备"
 
+#: src/components/terminal/terminals.ts
+msgid "这台设备上没有找到 Chrome 这类浏览器"
+msgstr "这台设备上没有找到 Chrome 这类浏览器"
+
 #: src/components/browser/ImportSignIns.tsx
 msgid "这台设备上没有用过 Chrome 这类浏览器，Safari 的导不了。"
 msgstr "这台设备上没有用过 Chrome 这类浏览器，Safari 的导不了。"
@@ -20967,6 +21153,7 @@ msgid "这台设备上的 Alex 是在终端里前台跑的，关掉终端就断�
 msgstr "这台设备上的 Alex 是在终端里前台跑的，关掉终端就断开，重启设备也不会自己起来。在那台设备上另开一个终端运行："
 
 #: src/components/desktop/DesktopSetup.tsx
+#: src/components/terminal/terminals.ts
 msgid "这台设备上的 Alex 版本太旧，升级以后就能用"
 msgstr "这台设备上的 Alex 版本太旧，升级以后就能用"
 
@@ -20999,6 +21186,7 @@ msgid "这台设备不在线，换一台，或者先选「先不定」。"
 msgstr "这台设备不在线，换一台，或者先选「先不定」。"
 
 #: src/components/desktop/DesktopSetup.tsx
+#: src/components/terminal/terminals.ts
 msgid "这台设备不在线，连上以后就能用"
 msgstr "这台设备不在线，连上以后就能用"
 
@@ -21071,6 +21259,7 @@ msgid "这台设备还没有只读来源。请在设备程序目录的 feishu-so
 msgstr "这台设备还没有只读来源。请在设备程序目录的 feishu-sources.json 登记 LarkAgentX 只读插件，凭据只保存在设备上。"
 
 #: src/components/desktop/DesktopSetup.tsx
+#: src/components/terminal/terminals.ts
 msgid "这台设备限定了工作目录，没有开放"
 msgstr "这台设备限定了工作目录，没有开放"
 
@@ -21156,6 +21345,11 @@ msgstr "这条对话在终端里继续"
 #: src/components/chat/Composer.tsx
 msgid "这条对话完全放开"
 msgstr "这条对话完全放开"
+
+#. placeholder {0}: terminal.n
+#: src/components/chat/TalkTop.tsx
+msgid "这条对话开着 {0} 个终端"
+msgstr "这条对话开着 {0} 个终端"
 
 #: src/components/topics/TopicMenu.tsx
 msgid "这条对话归到哪件事"
@@ -21407,7 +21601,7 @@ msgstr "连接异常"
 msgid "连接断了，正在接回"
 msgstr "连接断了，正在接回"
 
-#: src/components/chat/WebTerminal.tsx
+#: src/components/terminal/Screen.tsx
 msgid "连接断了，正在接回。终端里的程序还在跑"
 msgstr "连接断了，正在接回。终端里的程序还在跑"
 
@@ -21529,6 +21723,10 @@ msgstr "退回这一版"
 msgid "送达率仅计最终成功与失败"
 msgstr "送达率仅计最终成功与失败"
 
+#: src/components/terminal/Screen.tsx
+msgid "送进终端"
+msgstr "送进终端"
+
 #: src/components/MissionActions.tsx
 msgid "适合需要多轮推进和验收的目标。保存不执行任务，修订历史将保留。"
 msgstr "适合需要多轮推进和验收的目标。保存不执行任务，修订历史将保留。"
@@ -21578,6 +21776,10 @@ msgstr "选一句你说过的话，记住当时为什么这样定。"
 #: src/pages/settings/personal.tsx
 msgid "选一台设备"
 msgstr "选一台设备"
+
+#: src/components/terminal/Deck.tsx
+msgid "选中了就只复制选中的"
+msgstr "选中了就只复制选中的"
 
 #. placeholder {0}: clean.length
 #: src/components/nodes/RepositoryChange.tsx
@@ -21868,10 +22070,19 @@ msgstr "采集设备"
 msgid "里。主机器人默认不在群里说话，有人 @ 过它，那个群就会列在这里，由你打开。"
 msgstr "里。主机器人默认不在群里说话，有人 @ 过它，那个群就会列在这里，由你打开。"
 
+#. placeholder {0}: it.running
+#: src/components/terminal/TerminalAsk.tsx
+msgid "里面的 {0} 还在跑，会一起停下。"
+msgstr "里面的 {0} 还在跑，会一起停下。"
+
 #. placeholder {0}: project.name
 #: src/components/MergeProject.tsx
 msgid "里面的东西都放进你选的项目，「{0}」这个归类就没有了。"
 msgstr "里面的东西都放进你选的项目，「{0}」这个归类就没有了。"
+
+#: src/components/terminal/TerminalAsk.tsx
+msgid "里面的程序会停下，画面也不再保留。"
+msgstr "里面的程序会停下，画面也不再保留。"
 
 #. placeholder {0}: s.Inside!.length
 #: src/components/nodes/RepositoryChange.tsx
@@ -21975,7 +22186,6 @@ msgstr "重置"
 
 #: src/components/browser/BrowserPanel.tsx
 #: src/components/browser/ImportSignIns.tsx
-#: src/components/chat/WebTerminal.tsx
 #: src/components/desktop/DesktopPanel.tsx
 #: src/components/home/AnswerRow.tsx
 #: src/components/home/Matters.tsx
@@ -21985,6 +22195,7 @@ msgstr "重置"
 #: src/components/kit/button.tsx
 #: src/components/MissionReply.tsx
 #: src/components/shell/Tree.tsx
+#: src/components/terminal/Screen.tsx
 #: src/components/Unread.tsx
 #: src/pages/ChatPage.tsx
 #: src/pages/health/Board.tsx

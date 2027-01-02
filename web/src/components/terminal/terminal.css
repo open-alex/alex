@@ -1,0 +1,34 @@
+/* A terminal on the page. It has the colours of the page, and what stands in it is black, white or coloured as its program says. */
+.look .hm-term { position: relative; display: flex; flex: 1; flex-direction: column; min-width: 0; min-height: 0; background: var(--surface, var(--bg)); color: var(--text); }
+.look .hm-term[hidden] { display: none; }
+.look .hm-term-screen { flex: 1; min-height: 0; margin: 8px 4px 8px 14px; overflow: hidden; }
+.look .hm-term .xterm-viewport { background: transparent !important; }
+.look .hm-term-note { position: absolute; z-index: 5; top: 14px; left: 50%; display: flex; align-items: center; gap: 10px; width: max-content; max-width: calc(100% - 24px); padding: 8px 14px; transform: translateX(-50%); border: 1px solid var(--hairline); border-radius: 14px; background: var(--surface, var(--bg)); color: var(--text); font-size: var(--text-control); box-shadow: 0 6px 24px rgb(0 0 0 / .18); }
+.look .hm-term-note > [data-slot=button] { flex: none; }
+.look .hm-term-keys { display: flex; flex: none; gap: 4px; padding: 6px 8px; overflow-x: auto; scrollbar-width: none; }
+.look .hm-term-keys > button { display: inline-flex; flex: 1 0 auto; align-items: center; justify-content: center; min-width: 34px; height: 38px; padding: 0 5px; border-radius: 8px; background: color-mix(in oklab, var(--text) 8%, transparent); color: inherit; font: 500 13px/1 var(--aui-font-mono); touch-action: manipulation; }
+.look .hm-term-keys > button:active { background: color-mix(in oklab, var(--text) 18%, transparent); }
+.look .hm-term-keys > button[aria-pressed=true] { background: var(--text); color: var(--bg); }
+.look .hm-term-keys svg { width: 16px; height: 16px; }
+
+/* Above the tabs at the bottom of a phone, or above the keyboard that takes their place. */
+.look .app[data-tier=mobile] .hm-term { padding-bottom: calc(var(--mob-bnav-h) + 14px + var(--sab-eff)); }
+.look[data-kb-open=true] .app[data-tier=mobile] .hm-term { padding-bottom: var(--hm-kb, 0px); }
+
+/* The terminals that are open, each a tab. */
+.look .tm { display: flex; flex: 1 1 0%; flex-direction: column; min-width: 0; min-height: 0; background: var(--surface, var(--bg)); color: var(--text); }
+.look .tm-top { display: flex; flex: none; align-items: center; gap: 2px; height: 44px; padding: 0 8px; }
+.look .tm-tabs { display: flex; flex: 0 1 auto; align-items: center; gap: 2px; min-width: 0; overflow-x: auto; scrollbar-width: none; }
+.look .tm-tab { display: flex; flex: 0 0 auto; align-items: center; max-width: 240px; height: 30px; border-radius: 8px; color: var(--secondary); transition: color .15s, background .15s; }
+.look .tm-tab > [role=tab] { display: flex; align-items: center; gap: 7px; min-width: 0; height: 100%; padding: 0 10px; border-radius: inherit; font-size: var(--text-control); text-align: start; }
+.look .tm-tab > [role=tab]:focus-visible { outline: 2px solid var(--ring, currentColor); outline-offset: -2px; }
+.look .tm-tab small { flex: none; max-width: 110px; overflow: hidden; color: var(--secondary); font-size: var(--text-caption); opacity: .8; text-overflow: ellipsis; white-space: nowrap; }
+.look .tm-tab[data-on] { padding-right: 3px; background: color-mix(in oklab, var(--text) 8%, transparent); color: var(--text); }
+.look .tm-tab[data-on] > [role=tab] { padding-right: 4px; }
+.look .tm-tab:not([data-on]):hover { background: color-mix(in oklab, var(--text) 4%, transparent); }
+.look .tm-dot { flex: none; width: 6px; height: 6px; border-radius: 50%; background: var(--working-fg); }
+.look .tm-dot[data-off] { background: var(--secondary); opacity: .5; }
+.look .tm-empty { display: flex; flex: 1; flex-direction: column; align-items: center; justify-content: center; gap: 12px; padding: 24px; color: var(--secondary); font-size: var(--text-control); text-align: center; }
+.look .tm-empty > svg { width: 28px; height: 28px; opacity: .5; }
+.look .app[data-tier=mobile] .tm-tab { height: 36px; }
+@media (prefers-reduced-motion: reduce) { .look .tm-tab { transition: none; } }

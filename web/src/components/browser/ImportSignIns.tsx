@@ -9,7 +9,7 @@ import { CheckField, Find, PickField, SwitchField } from "@/components/kit/form"
 import { Spinner } from "@/components/kit/button";
 
 /** 把本人自己浏览器里的登录、浏览记录和书签，导入 Alex 的浏览器。数据只在本人的设备之间走，中间的总台看不到。 */
-export function ImportSignIns({ thread, here, open, onOpenChange, onDone }: { thread: string; /** 这条对话所在的设备 */ here?: string; open: boolean; onOpenChange: (open: boolean) => void; onDone: (got: BrowserBrought) => void }) {
+export function ImportSignIns({ at, here, open, onOpenChange, onDone }: { /** 导入到哪，见 api.openBrowser */ at: string; /** 它在哪台设备上 */ here?: string; open: boolean; onOpenChange: (open: boolean) => void; onDone: (got: BrowserBrought) => void }) {
   const nodesQ = useQuery({ queryKey: ["nodes"], queryFn: api.nodes, enabled: open });
   const online = (nodesQ.data ?? []).filter((n) => n.Status === "online");
   const [device, setDevice] = useState("");
@@ -36,7 +36,7 @@ export function ImportSignIns({ thread, here, open, onOpenChange, onDone }: { th
   const canWord = sites.some((s) => s.password);
 
   const run = useMutation({
-    mutationFn: () => api.importBrowser(thread, from, { source: source!.id, sites: want, passwords: passwords && want.length > 0, history, marks }),
+    mutationFn: () => api.importBrowser(at, from, { source: source!.id, sites: want, passwords: passwords && want.length > 0, history, marks }),
     onSuccess: (got) => { onDone(got); onOpenChange(false); },
   });
 
