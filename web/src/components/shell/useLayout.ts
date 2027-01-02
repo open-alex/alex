@@ -3,6 +3,7 @@ import { useMutation, useQuery, useQueryClient, type QueryClient } from "@tansta
 import { useCallback } from "react";
 import { api, type PageLayout } from "@/api/client";
 import { unreached } from "@/api/webAccess";
+import { arranged, menuOf, present, relisted, usualOf } from "./pages";
 import { toast } from "./Toast";
 
 const KEY = ["layout"];
@@ -56,4 +57,11 @@ export function useLayout() {
     [mutate, qc],
   );
   return { layout: query.data ?? kept(), save };
+}
+
+/** 菜单上现在有哪几页，照什么先后。左栏、手机和设置里排的是同一份。 */
+export function useMenu() {
+  const { layout, save } = useLayout(), messages = !!layout.messages, open = !!layout.menu?.open;
+  const whole = arranged(layout.menu, messages);
+  return { list: present(whole, messages), usual: usualOf(messages), open, messages, store: (next: string[], opened = open) => save({ menu: menuOf(relisted(next, whole), opened, messages) }) };
 }

@@ -432,51 +432,60 @@ async function bindFixture(page, hubHome) {
 
 test.describe("从域名进来", () => {
   test.use({ entry: "domain" });
-  test("@我的和私聊整理成要你回的事，能挑答法、收起、放回；在飞书里回了就自己消失，重点群只留要紧的", async ({ page, hubHome, request }) => {
+  test("接上消息来源才有「消息」，@我的和私聊整理成等你回的事，能挑答法、收起、放回；在飞书里回了就自己消失，重点群只留要紧的", async ({ page, hubHome, request }) => {
     test.setTimeout(150_000);
     expect((await request.put("/api/v1/tiers/fast", { data: { candidates: [{ harness: "fake" }] } })).ok()).toBe(true);
     await page.goto("/");
+    // Nothing is attached: no page for it in the menu, nor in the search.
+    const entry = page.locator(".hm-nav").getByRole("link", { name: "消息", exact: true });
+    await expect(page.locator(".hm-nav").getByRole("link", { name: "项目", exact: true })).toBeVisible();
+    await expect(entry).toHaveCount(0);
+    await page.goto("/messages");
+    await expect(page.getByText("还没接上消息来源")).toBeVisible();
+    await expect(page.getByRole("link", { name: "去接上" })).toHaveAttribute("href", "/settings?section=mine");
     const feishu = await bindFixture(page, hubHome);
     try {
-      await page.getByRole("link", { name: "飞书", exact: true }).first().click();
-      await expect(page).toHaveURL(/\/feishu$/);
+      // It comes by itself, where the page is open already.
+      await expect(entry).toBeVisible();
+      await entry.click();
+      await expect(page).toHaveURL(/\/messages$/);
       // Nothing goes to a model before he starts it, and he is told to which.
       await expect(page.getByText(/从现在起的消息会交给模型/)).toBeVisible();
-      await capture(page, "feishu-start");
+      await expect(page.getByText("让 Alex 替你看飞书")).toBeVisible();
+      await capture(page, "messages-start");
       await page.getByRole("button", { name: "开始整理" }).click();
       await expect(page.getByText("没有要你看的")).toBeVisible();
 
       const [asked] = await feishu.says({ content: "今晚能切流吗？", at_me: true }, { content: "大家中午吃什么" }, { chat_id: "pair", content: "在吗" }, { chat_id: "pair", content: "帮我批一下扩容单" }, { from_id: "bot", content: "巡检一切正常" });
-      const rows = page.locator("[data-matter]"), switchover = page.locator("[data-matter=at]"), approve = page.locator("[data-matter=dm]");
-      await expect(rows).toHaveCount(2, { timeout: 60_000 });
+      const cards = page.locator("[data-matter]"), switchover = page.locator("[data-matter=at]"), approve = page.locator("[data-matter=dm]");
+      const waits = page.getByRole("region", { name: "等你回", exact: true }), know = page.getByRole("region", { name: "知道就行", exact: true });
+      await expect(cards).toHaveCount(2, { timeout: 60_000 });
+      await expect(waits.locator("[data-matter]")).toHaveCount(2);
       await expect(switchover).toContainText("今晚能切流吗？");
-      await expect(switchover).toContainText("小周 · 彩排群");
-      await expect(approve).toContainText("小周 · 私聊");
+      await expect(switchover).toContainText("小周 · 彩排群 · @你");
+      await expect(switchover.getByTitle("飞书")).toBeVisible();
+      await expect(page.getByRole("group", { name: "来自" }), "只有一个来源，不用挑").toHaveCount(0);
 
-      // Several messages in a row are one matter, with all of them to read.
-      await approve.getByRole("button").first().click();
-      const detail = page.locator("article");
-      await expect(detail.getByText("在吗", { exact: true })).toBeVisible();
-      await expect(detail.getByText("帮我批一下扩容单", { exact: true })).toBeVisible();
-      await expect(detail.getByText("收到，我看一下。")).toBeVisible();
+      // Several messages in a row are one matter. What he could answer is there without opening anything.
+      await expect(approve).toContainText("小周 · 私聊");
+      await expect(approve).toContainText("「在吗」「帮我批一下扩容单」");
+      await expect(approve.getByText("收到，我看一下。")).toBeVisible();
+      await expect(approve).not.toContainText("大家中午吃什么");
 
       // What is his to decide comes with the ways to decide it.
-      await switchover.getByRole("button").first().click();
-      await expect(detail.getByText("可以，就这么办。")).toBeVisible();
-      await detail.getByRole("radio", { name: "先不" }).click();
-      await expect(detail.getByText("先等等，明天给你准信。")).toBeVisible();
-      await expect(page.getByRole("link", { name: "去飞书" })).toHaveAttribute("href", "https://applink.feishu.cn/client/chat/open?openChatId=oc_room");
-      await detail.getByRole("button", { name: "改一改" }).click();
-      await detail.getByLabel("回复内容").fill("后天再切");
-      for (const scheme of ["light", "dark"]) {
-        await page.emulateMedia({ colorScheme: scheme });
-        await capture(page, "feishu-matter-" + scheme);
-      }
-      await expect(detail).not.toContainText("大家中午吃什么");
+      await expect(switchover.getByText("可以，就这么办。")).toBeVisible();
+      await switchover.getByRole("radio", { name: "先不" }).click();
+      await expect(switchover.getByText("先等等，明天给你准信。")).toBeVisible();
+      await switchover.getByRole("button", { name: "改一改" }).click();
+      await switchover.getByLabel("回复内容").fill("后天再切");
+      await page.context().grantPermissions(["clipboard-read", "clipboard-write"]);
+      await page.evaluate(() => { window.open = (to) => { window.went = to; return null; }; });
+      await switchover.getByRole("button", { name: "复制，去飞书回" }).click();
+      await expect.poll(() => page.evaluate(() => window.went)).toBe("https://applink.feishu.cn/client/chat/open?openChatId=oc_room");
+      expect(await page.evaluate(() => navigator.clipboard.readText())).toBe("后天再切");
 
       // Put away by mistake, it comes back.
-      await approve.getByRole("button").first().click();
-      await detail.getByRole("button", { name: "不用回" }).click();
+      await approve.getByRole("button", { name: "不用回" }).click();
       await expect(approve).toHaveCount(0);
       await page.getByRole("button", { name: "放回去" }).click();
       await expect(approve).toHaveCount(1);
@@ -485,7 +494,7 @@ test.describe("从域名进来", () => {
       await feishu.says({ from_id: "me", parent_id: asked, content: "可以" });
       await expect(switchover).toHaveCount(0, { timeout: 20_000 });
       await feishu.says({ from_id: "me", chat_id: "pair", content: "批了" });
-      await expect(rows).toHaveCount(0, { timeout: 20_000 });
+      await expect(cards).toHaveCount(0, { timeout: 20_000 });
 
       // A group is picked by its name, with what to look for in it.
       await page.getByRole("button", { name: "关注什么" }).click();
@@ -502,7 +511,6 @@ test.describe("从域名进来", () => {
       await expect(drawer.getByText("彩排群")).toBeVisible();
       await expect(drawer.getByText("只看割接")).toBeVisible();
       await expect(drawer.getByText(/今天问了 \d+ 次/)).toBeVisible();
-      await capture(page, "feishu-settings");
       await drawer.getByRole("switch", { name: "私聊我的" }).click();
       await expect(drawer.getByRole("switch", { name: "私聊我的" })).not.toBeChecked();
       await page.reload();
@@ -512,37 +520,91 @@ test.describe("从域名进来", () => {
       await expect(drawer.getByText("彩排群")).toBeVisible();
       await page.keyboard.press("Escape");
 
-      // On the phone the list comes first, then the one he opens, and the way back.
-      await page.setViewportSize({ width: 390, height: 844 });
+      // Who calls him in a group he watches, and next to it what else went on there: one does not
+      // take the place of the other. Somebody else being called there is not him.
       await feishu.says({ content: "复盘文档你看了吗？", at_me: true });
-      await page.goto("/feishu");
-      await expect(rows).toHaveCount(1, { timeout: 60_000 });
-      await capture(page, "feishu-phone");
-      await rows.getByRole("button").first().click();
-      await expect(page.getByText("可以这样回")).toBeVisible();
-      await expect(page.locator("article")).toHaveCSS("opacity", "1"); // it fades in
-      await capture(page, "feishu-phone-open");
-      expect(await page.locator("main").evaluate(el => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
-      await page.getByRole("button", { name: "飞书", exact: true }).click();
-      await expect(rows).toHaveCount(1);
-
-      // Somebody else is called in a group he watches. Nobody waits for him there.
+      await expect(waits.locator("[data-matter=at]")).toHaveCount(1, { timeout: 60_000 });
       await feishu.says(...Array.from({ length: 29 }, (_, i) => ({ content: `闲聊 ${i}` })), { content: "要紧：@小王 割接单得补一个" });
-      const other = page.locator("[data-matter=room]");
+      const other = know.locator("[data-matter=room]");
       await expect(other).toHaveCount(1, { timeout: 60_000 });
-      const under = (name) => page.locator(".k-group", { has: page.getByRole("button", { name }) }).locator("[data-matter]");
-      await expect(under(/^知道就行/)).toHaveAttribute("data-matter", "room");
-      await expect(under(/^要你回/)).toHaveAttribute("data-matter", "at");
-      await page.setViewportSize({ width: 1440, height: 900 });
-      await other.getByRole("button").first().click();
-      await expect(page.locator("article").getByText("要紧：@小王 割接单得补一个", { exact: true })).toBeVisible();
-      await expect(page.getByText("可以这样回")).toHaveCount(0);
-      await expect(page.getByRole("button", { name: "知道了" })).toBeVisible();
-      await capture(page, "feishu-room-other");
+      await expect(waits.locator("[data-matter]")).toHaveCount(1);
+      await expect(know.getByRole("region", { name: "彩排群" })).toBeVisible();
+      await expect(other.getByText("小周", { exact: true }), "原话先收着").toHaveCount(0);
+      await other.getByRole("button", { expanded: false }).click();
+      await expect(other.getByText("小周", { exact: true })).toBeVisible();
+
+      // An old link of a notice opens the same matter, and the phone has all of it in one column.
+      const { Matters } = await page.evaluate(async () => (await fetch("/api/v1/channels/feishu/personal", { method: "POST", headers: { "Content-Type": "application/json", "X-Alex-Web": "1" }, body: JSON.stringify({ Action: "matters" }) })).json());
+      const called = Matters.find((m) => m.Kind === "at").ID;
+      await page.setViewportSize({ width: 390, height: 844 });
+      await page.goto("/feishu?at=" + called);
+      await expect(page).toHaveURL("/messages?at=" + called);
+      await expect(waits.locator("[data-matter=at]")).toBeInViewport();
+      await expect(page.getByRole("navigation", { name: "页面", exact: true }).getByRole("link", { name: "消息" })).toHaveAttribute("aria-current", "page");
+      expect(await page.locator("main").evaluate(el => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
+      await know.getByRole("button", { name: "知道了" }).first().click();
+      await expect(know).toHaveCount(0);
+      await waits.getByRole("button", { name: "不用回" }).click();
+      await expect(page.getByText(/链接里的那件事不在这里了/)).toBeVisible();
     } finally {
       await feishu.stop();
     }
   });
+});
+
+test("几个应用的消息放在一页，各自标明来自哪里，能只看一个，收起时各归各", async ({ page }) => {
+  const at = Date.now(), msg = (Key, Sender, SenderName, Text, more = {}) => ({ Key, ID: Key, Kind: "message", Chat: "c1", ChatName: "缓存迁移推进群", Sender, SenderName, SenderIs: "user", At: at - 60_000, Text, Shown: Text, Transfer: {}, ...more });
+  const source = (ID, App) => ({ ID, App, Binding: { Name: ID, Provider: App.ID, LiveOnly: true, Account: "me", Tenant: "t" }, Enabled: true, Days: 30, Watch: { At: true, Direct: true }, Called: {} });
+  const feishu = { ID: "feishu", Name: "飞书" }, slack = { ID: "slack", Name: "Slack" };
+  let Matters = [
+    { ID: "a", Source: "one", App: feishu, Link: "https://applink.feishu.cn/x", Kind: "at", Title: "今晚 22 点能不能切流？", Need: true, At: at, Replies: [{ When: "可以", Text: "可以，22 点开始。切之前在群里说一声，我盯着。" }, { When: "先不", Text: "先等等，我看完压测再定。" }], Messages: [msg("m1", "zhou", "小周", "压测过了，今晚能切流吗？窗口是 22:00 到 23:00")] },
+    { ID: "b", Source: "two", App: slack, Kind: "dm", Title: "评审时间要你确认", Need: true, At: at - 1000, Replies: [{ When: "", Text: "可以，周三下午我有空。" }], Messages: [msg("m2", "mia", "Mia", "在吗", { Chat: "c2", ChatName: "", Private: true }), msg("m3", "mia", "Mia", "评审挪到周三下午行不行？", { Chat: "c2", ChatName: "", Private: true })] },
+    { ID: "c", Source: "one", App: feishu, Link: "https://applink.feishu.cn/y", Kind: "room", Title: "华东集群内存涨到 82%，还没自动恢复", Need: false, At: at, Messages: [msg("m4", "bot", "巡检", "内存 82%", { Chat: "c3", ChatName: "巡检告警群", SenderIs: "bot" })] },
+    { ID: "d", Source: "one", App: feishu, Link: "https://applink.feishu.cn/y", Kind: "room", Title: "备份任务延迟 40 分钟，已补跑完", Need: false, At: at - 9000, Messages: [msg("m5", "li", "小李", "补跑完了", { Chat: "c3", ChatName: "巡检告警群" })] },
+    { ID: "e", Source: "two", App: slack, Kind: "room", Title: "新旧套餐额度算法不同，要看购买时间", Need: false, At: at - 20_000, Messages: ["新版的额度好像合并了，旧的还是分开的", "搞不懂这个会员体系", "估计看什么时候买的", "老套餐还在", "新买的按新的算", "那我明天问问", "好"].map((words, i) => msg("n" + i, ["chen", "yong", "shen"][i % 3], ["小陈", "阿勇", "沈同学"][i % 3], words, { Chat: "c1", ChatName: "工具交流群" })) },
+  ];
+  const settled = [];
+  await page.route("**/api/v1/settings/layout", async (route) => { const r = await route.fetch(); await route.fulfill({ response: r, json: { ...(await r.json()), messages: true } }); });
+  await page.route("**/api/v1/channels/feishu/personal", (route) => {
+    const q = route.request().postDataJSON();
+    if (q.Action === "matter-done") { settled.push([q.ID, q.MatterID]); Matters = Matters.filter((m) => m.ID !== q.MatterID); }
+    return route.fulfill({ json: { Sources: [source("one", feishu), source("two", slack)], Devices: [], Writer: { Node: "n", Harness: "fake", Model: "m" }, Matters } });
+  });
+  const waits = page.getByRole("region", { name: "等你回", exact: true }), know = page.getByRole("region", { name: "知道就行", exact: true }), from = page.getByRole("group", { name: "来自" });
+  for (const width of [1440, 390]) {
+    await page.setViewportSize({ width, height: 900 });
+    await page.goto("/messages");
+    await expect(waits.locator("[data-matter]")).toHaveCount(2);
+    await expect(waits.getByText("复制，去飞书回")).toBeVisible();
+    await expect(waits.getByTitle("Slack")).toBeVisible();
+    await expect(know.getByRole("region")).toHaveCount(2); // one for each group, though both apps number theirs alike
+    const talk = know.locator("[data-matter]").filter({ hasText: "新旧套餐" });
+    await talk.getByRole("button", { expanded: false }).click();
+    await expect(talk.getByText("老套餐还在")).toBeVisible();
+    await expect(talk.getByText("那我明天问问")).toHaveCount(0);
+    for (const scheme of ["light", "dark"]) {
+      await page.emulateMedia({ colorScheme: scheme });
+      await capture(page, `messages-${width}-${scheme}`);
+    }
+    await talk.getByRole("button", { name: "看全部 7 条" }).click();
+    await expect(talk.getByText("那我明天问问")).toBeVisible();
+    expect(await page.locator("main").evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
+    if (width > 768) {
+      const [left, right] = [await waits.boundingBox(), await know.boundingBox()];
+      expect(right.x, "并排").toBeGreaterThan(left.x + left.width);
+    } else expect((await know.boundingBox()).y, "先看等他回的").toBeGreaterThan((await waits.boundingBox()).y);
+  }
+  await from.getByRole("radio", { name: "Slack" }).click();
+  await expect(page.locator("[data-matter]")).toHaveCount(2);
+  await from.getByRole("radio", { name: "全部" }).click();
+  await know.getByRole("region", { name: "巡检告警群" }).getByRole("button", { name: "都知道了" }).click();
+  await expect(know.getByRole("region", { name: "巡检告警群" })).toHaveCount(0);
+  expect(settled.sort()).toEqual([["one", "c"], ["one", "d"]]);
+  await expect(page.getByText("已收起 2 件")).toBeVisible();
+  // Each app has what is looked at in it.
+  await page.getByRole("button", { name: "关注什么" }).click();
+  const drawer = page.getByRole("dialog", { name: "关注什么" });
+  await expect(drawer.getByRole("radio", { name: "Slack" })).toBeVisible();
 });
 
 test("LarkAgentX 核对后才归档，重复消息只保留一条，未授权不开启 Agent", async ({ page, hubHome }) => {

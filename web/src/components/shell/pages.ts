@@ -15,6 +15,8 @@ export interface Page {
 export const HOME = "/";
 /** 对话就是左栏下半截那份清单，所以桌面的菜单里不另列；手机底栏有它。 */
 export const TALKS = "/c";
+/** 别人发给他的。从哪个应用来都在这一页，一个都没接上就没有这一页。 */
+export const MESSAGES = "/messages";
 const SETTINGS = "/settings", RUN = "/health";
 export const dailyPage: Page = { path: "/health?view=day", name: t`每日反馈`, icon: "calendarClock", under: RUN };
 
@@ -23,7 +25,7 @@ export const PAGES: Page[] = [
   { path: HOME, name: t`总台`, icon: "home" },
   { path: TALKS, name: t`对话`, icon: "chat" },
   { path: "/missions", name: t`事项`, icon: "spec", words: [t`全部事项`, t`全部进度`, t`目标`, t`推进记录`, t`成果`, t`交付物`, t`正在做`, t`等你`, t`等条件`, t`需要我`, t`刚完成`] },
-  { path: "/feishu", name: t`飞书`, icon: "at", words: [t`@我`, t`私聊`, t`重点群`, t`要你回`] },
+  { path: MESSAGES, name: t({ message: "消息", context: "导航" }), icon: "at", words: [t`飞书`, t`@我`, t`私聊`, t`重点群`, t`等你回`] },
   { path: "/projects", name: t`项目`, icon: "folder" },
   { path: "/knowledge", name: t`知识库`, icon: "context", words: [t`长期记忆`, t`文档`, t`归档`, t`回收区`] },
   { path: "/nodes", name: t({ message: "设备", context: "导航" }), icon: "monitor", words: [t`配对`, t`执行器`, t`并发`] },
@@ -40,7 +42,7 @@ export const PAGES: Page[] = [
 /** 这几页搬进了设置，旧地址照旧打开。 */
 const IN_SETTINGS = ["/models", "/channels", "/profiles"];
 /** 并进别的页的那些：旧链接打开的是并成的那一页，他在菜单里排过的位置也留给它。 */
-const JOINED: Record<string, string> = { "/progress": "/missions", "/results": "/missions", "/repositories": "/nodes" };
+const JOINED: Record<string, string> = { "/progress": "/missions", "/results": "/missions", "/repositories": "/nodes", "/feishu": MESSAGES };
 
 const IN_MENU = PAGES.filter((p) => !p.under).map((p) => p.path);
 /** 手机的底栏放菜单的前这么几项，第五格是「更多」。 */
@@ -64,27 +66,33 @@ export const placeOf = (pathname: string) => pageAt(pathname).path === HOME ? "h
 
 /** 菜单就是一份排好的名单，这一格后面的都收在「更多」里。 */
 export const CUT = "|";
-export const usual = [...IN_MENU.slice(0, SHOWN), CUT, ...IN_MENU.slice(SHOWN)];
+/** 菜单上有的那几页。没接上来源时少一页，后面的往前补。 */
+export const present = (list: string[], messages: boolean) => messages ? list : list.filter((path) => path !== MESSAGES);
+export function usualOf(messages: boolean) {
+  const all = present(IN_MENU, messages);
+  return [...all.slice(0, SHOWN), CUT, ...all.slice(SHOWN)];
+}
 
 export function cut(list: string[]) {
   const at = list.indexOf(CUT);
   return [list.slice(0, at), list.slice(at + 1)] as const;
 }
 
-/** 照他存下来的排。现在没有的页去掉，后来新加的接在最后，总台不会收起来。 */
-export function arranged(menu?: { order: string[]; more: string[] }): string[] {
-  if (!menu?.order?.length) return usual;
+/** 照他存下来的排。现在没有的页去掉，后来新加的接在最后，总台不会收起来。「消息」这会儿不在菜单上，它的位置也留着。 */
+export function arranged(menu: { order: string[]; more: string[] } | undefined, messages: boolean): string[] {
+  if (!menu?.order?.length) return usualOf(messages);
   const known = (list: string[]) => list.map((path) => JOINED[path] ?? path).filter((path) => IN_MENU.includes(path));
   const list = [...new Set([...known(menu.order), CUT, ...known(menu.more ?? []), ...IN_MENU])];
   return allowed(list) ? list : [HOME, ...list.filter((path) => path !== HOME)];
 }
 
-/** 桌面的菜单不列对话和设置：对话是下面那棵树，设置是左下角一直在的齿轮。挪完以后它们还跟在原来那一项后面，手机上的顺序不变。 */
+/** 桌面的菜单不列对话和设置：对话是下面那棵树，设置是左下角一直在的齿轮。 */
 const ELSEWHERE = [TALKS, SETTINGS];
 export const listed = (list: string[]) => list.filter((path) => !ELSEWHERE.includes(path));
+/** 没列出来的那几页，挪完以后还跟在原来那一项后面，别处的顺序不变。 */
 export function relisted(next: string[], was: string[]) {
   const whole = [...next];
-  was.forEach((path, i) => ELSEWHERE.includes(path) && !whole.includes(path) && whole.splice(whole.indexOf(was[i - 1]!) + 1, 0, path));
+  was.forEach((path, i) => !whole.includes(path) && whole.splice(whole.indexOf(was[i - 1]!) + 1, 0, path));
   return whole;
 }
 
@@ -93,7 +101,7 @@ export const allowed = (list: string[]) => list.indexOf(HOME) < list.indexOf(CUT
 export const same = (a: string[], b: string[]) => a.join() === b.join();
 
 /** 桌面和手机共用同一份顺序。恢复默认时留空，以后新入口可以跟随默认布局。 */
-export function menuOf(list: string[], open: boolean) {
-  const [order, more] = same(list, usual) ? [[], []] : cut(list);
+export function menuOf(list: string[], open: boolean, messages: boolean) {
+  const [order, more] = same(present(list, messages), usualOf(messages)) ? [[], []] : cut(list);
   return { order, more, open };
 }

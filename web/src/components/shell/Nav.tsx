@@ -9,21 +9,19 @@ import { Icon } from "@/components/look/Icon";
 import { LookPortal } from "@/components/look/Look";
 import { Item, Line, Menu, Sheet, useFocus, useKeys, useOutside } from "@/components/look/Menu";
 import { Slides } from "./motion";
-import { arranged, BAR, CUT, cut, HOME, listed, menuOf, pageOf, relisted, same, TALKS, usual, type Page } from "./pages";
+import { BAR, CUT, cut, HOME, listed, pageOf, same, type Page } from "./pages";
 import { toast } from "./Toast";
-import { useLayout } from "./useLayout";
+import { useMenu } from "./useLayout";
 import { flipped, moved, slots, useSorting } from "./useSorting";
 
 /** 左栏上面的菜单。能拖着排，能收进「更多」；排成什么样存在 Alex 那里，换一个浏览器也是这样。 */
 export function Nav({ at, owner }: { at: Page; owner: number }) {
-  const { layout, save } = useLayout();
-  const whole = arranged(layout.menu), kept = listed(whole), opened = !!layout.menu?.open;
+  const { list: whole, open: opened, store } = useMenu(), kept = listed(whole);
   const box = useRef<HTMLElement>(null), row = useRef<HTMLElement>(null);
   const [said, setSaid] = useState("");
   const [menu, setMenu] = useState({ open: false, path: HOME });
   const [setting, setSetting] = useState(false);
 
-  const store = (list: string[], open: boolean) => save({ menu: menuOf(relisted(list, whole), open) });
   const put = (list: string[] | undefined, path?: string) => {
     if (!list) return;
     store(list, opened);
@@ -186,7 +184,7 @@ export function NavSheet({ list, put, ...sheet }: Setting) {
 }
 
 function Usual({ list, put, onDone }: Pick<Setting, "list" | "put"> & { onDone?: () => void }) {
-  const base = list.includes(TALKS) ? usual : listed(usual);
+  const base = useMenu().usual.filter((path) => list.includes(path));
   return (
     <Act variant="ghost" size="xs" disabled={same(list, base)} onClick={() => {
       put(base);

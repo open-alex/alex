@@ -909,6 +909,8 @@ export interface PageLayout {
   projects?: string[];
   /** 设备照他排的先后，写的是编号。不在里面的是新的，排在最后 */
   devices?: string[];
+  /** 有没有接上别人发消息给他的应用。只读，存的时候不带 */
+  messages?: boolean;
 }
 
 /** What the list of conversations is narrowed to. q is looked for in titles only. */

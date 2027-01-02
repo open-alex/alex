@@ -1155,8 +1155,8 @@ test.describe("三千件事项", () => {
 test("手机底栏有事项，模型从更多里的设置进", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto("/");
-  await expect(bar(page).locator("a, button")).toHaveText(["总台", "对话", "事项", "飞书", "更多"]);
-  await expect((await openMore(page)).getByRole("menuitem")).toHaveText(["项目", "知识库", "设备", "自动化", "运行", "设置", "搜索", "调整菜单"]);
+  await expect(bar(page).locator("a, button")).toHaveText(["总台", "对话", "事项", "项目", "更多"]);
+  await expect((await openMore(page)).getByRole("menuitem")).toHaveText(["知识库", "设备", "自动化", "运行", "设置", "搜索", "调整菜单"]);
   await capture(page, "more");
   await page.keyboard.press("Escape");
   await visit(page, "模型");

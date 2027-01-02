@@ -46,7 +46,7 @@ func TestWatchedMessagesBecomeMatters(t *testing.T) {
 		}
 		return l[0]
 	}
-	s := store.PersonalSource{ID: "s", Epoch: "e", Enabled: true, Days: 7, Updated: now.Now().UnixMilli(), Binding: larkarchive.Binding{Pin: "pin", Account: "me", LiveOnly: true}}
+	s := store.PersonalSource{ID: "s", Epoch: "e", Enabled: true, Days: 7, Updated: now.Now().UnixMilli(), Binding: larkarchive.Binding{Provider: "larkagentx", Pin: "pin", Account: "me", LiveOnly: true}}
 	n := 0
 	say := func(chat, sender, text string, more ...func(*larkarchive.Record)) string {
 		t.Helper()
@@ -93,7 +93,14 @@ func TestWatchedMessagesBecomeMatters(t *testing.T) {
 		if e != nil {
 			t.Fatal(e)
 		}
-		return v.Matters
+		out := []store.PersonalMatter{}
+		for _, m := range v.Matters {
+			if m.App.ID != "feishu" {
+				t.Fatal("not said where it is from", m.App)
+			}
+			out = append(out, m.PersonalMatter)
+		}
+		return out
 	}
 	if read(time.Hour) != 0 {
 		t.Fatal("asked though he wanted nothing")
@@ -133,7 +140,7 @@ func TestWatchedMessagesBecomeMatters(t *testing.T) {
 	}
 	now.move(noticeDelay)
 	list, e := waitingMessages(ctx, h, since)
-	if e != nil || len(list) != 1 || list[0].title != "问今晚能不能切流" || list[0].why != "推进群" || list[0].path() != "/feishu?at="+first {
+	if e != nil || len(list) != 1 || list[0].title != "问今晚能不能切流" || list[0].why != "推进群" || list[0].path() != "/messages?at="+first {
 		t.Fatal(list, e)
 	}
 	var clear int
