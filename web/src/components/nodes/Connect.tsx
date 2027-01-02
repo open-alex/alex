@@ -10,6 +10,7 @@ import { Glyph, Row } from "@/components/kit/parts";
 import { formatRelativeTime } from "@/components/models/modelUtils";
 import { TerminalAsk, type Asks } from "@/components/terminal/TerminalAsk";
 import { homely, namesOf, terminalAt, useNewTerminal, useTerminals, whyNot } from "@/components/terminal/terminals";
+import { DesktopRow } from "./DesktopRow";
 import { nodeAt } from "./NodeVersion";
 
 /** 不在设备旁边时怎么连上它：每种方式一行，开着的终端列在终端下面。现在连不上的写明为什么。新加一种方式就加一行。 */
@@ -34,6 +35,7 @@ export function Connect({ of: n }: { of: NodeInfo }) {
         })}
         <Row hooks={{ "data-connect": "browser" }} lead={<Glyph><Globe /></Glyph>} title={t`浏览器`} note={noBrowser || t`用这台设备的网络上网，登录过的各条对话也用得上`}
           control={[!noBrowser && <Button key="open" onClick={() => navigate(nodeAt(n.ID) + "/browser")}>{t`打开浏览器`}</Button>]} />
+        <DesktopRow of={n} />
       </Sec>
       {asks && <TerminalAsk asks={asks} close={() => setAsks(undefined)} />}
     </>

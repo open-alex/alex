@@ -725,8 +725,11 @@ export interface BrowserWant { source: string; sites?: string[]; passwords?: boo
 /** 导入之后的结果。 */
 export interface BrowserBrought { sites: string[]; failed: string[]; history: number; marks: number; logins: number; without?: string; /** 挑了，可是那个浏览器里没有它的登录 */ none?: string[] }
 
+/** 远程桌面多三种：off 是本人没打开，asks 是打开了、那边的系统还没允许看屏幕，unfit 是那种系统还不支持。 */
+export type DesktopWay = "open" | "off" | "asks" | "closed" | "none" | "unfit" | "old";
+export interface DesktopStanding { way: DesktopWay; /** 鼠标和键盘能不能用 */ types?: boolean; /** 要在系统设置里允许的那个程序 */ program?: string; /** macOS 的版本 */ system?: string }
 /** closed 是设备限定了目录，none 是它那里没有，old 是它那一版还不会。takeover 是接着一条对话的终端，旧设备也会。 */
-export type Ways = Partial<Record<"terminal" | "takeover" | "browser", "open" | "closed" | "none" | "old">>;
+export type Ways = Partial<Record<"terminal" | "takeover" | "browser", "open" | "closed" | "none" | "old">> & { desktop?: DesktopWay };
 export interface TerminalSize { cols: number; rows: number }
 export interface TerminalTicket { id: string; node: string; ticket: string }
 /** 设备上开着的一个终端。 */
@@ -2278,6 +2281,10 @@ export const api = {
     reqJSON<Partial<TerminalTicket> & { stopping?: boolean }>(`/api/v1/threads/${encodeURIComponent(threadId)}/takeover`, { method: "POST", headers: webHeaders, body: JSON.stringify(size) }),
   /** at 是 threads/编号 或者 devices/编号：看一条对话的那几页，还是这台设备自己的。 */
   openBrowser: (at: string) => reqJSON<{ ticket: string }>(`/api/v1/${at}/browser`, { method: "POST", headers: webHeaders }),
+  openDesktop: (device: string) => reqJSON<{ ticket: string }>(`/api/v1/nodes/${encodeURIComponent(device)}/desktop`, { method: "POST", headers: webHeaders }),
+  /** 打开或者关掉；ask 是让那边的系统弹出来问。什么都不给就只看看现在怎样。 */
+  setDesktop: (device: string, body: { open?: boolean; ask?: boolean } = {}) =>
+    reqJSON<DesktopStanding>(`/api/v1/nodes/${encodeURIComponent(device)}/desktop/setup`, { method: "POST", headers: webHeaders, body: JSON.stringify(body) }),
   browserSources: (device: string) => reqJSON<BrowserSource[] | null>(`/api/v1/devices/${encodeURIComponent(device)}/browser/sources`, { headers: webHeaders }).then((it) => it ?? []),
   browserSites: (device: string, source: string) =>
     reqJSON<BrowserSite[] | null>(`/api/v1/devices/${encodeURIComponent(device)}/browser/sites?source=${encodeURIComponent(source)}`, { headers: webHeaders }).then((it) => it ?? []),
