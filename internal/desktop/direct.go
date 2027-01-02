@@ -190,10 +190,10 @@ func (d *direct) picture(n uint32, p picture) {
 	for i, one := range packets {
 		one.Timestamp = uint32(p.at.Microseconds() * 9 / 100)
 		if d.delay != 0 {
-			_ = one.Header.SetExtension(d.delay, []byte{0, 0, 0}) // none at all
+			_ = one.SetExtension(d.delay, []byte{0, 0, 0}) // none at all
 		}
 		if d.count != 0 {
-			_ = one.Header.SetExtension(d.count, binary.BigEndian.AppendUint16(nil, d.next))
+			_ = one.SetExtension(d.count, binary.BigEndian.AppendUint16(nil, d.next))
 			d.flying[int(d.next)%len(d.flying)] = flown{n: n, seq: d.next, last: i == len(packets)-1, used: true}
 			d.next++
 		}

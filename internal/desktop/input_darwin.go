@@ -176,11 +176,6 @@ func (h *hands) letGo() {
 	}
 }
 
-func (h *hands) end() {
-	h.letGo()
-	mac.release(h.source)
-}
-
 // pointers says so whenever it looks different.
 func pointers(stop <-chan struct{}, tell func(pointer)) {
 	var last []byte
