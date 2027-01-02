@@ -274,4 +274,5 @@ test("别的程序和 Alex 自己的浏览器打不开，画面和输入不留�
     if (!is?.isFile() || is.size > 50e6) continue;
     expect((await readFile(at)).includes(secret), file).toBe(false);
   }
+  expect(site.log().includes(secret), "Hub 的日志").toBe(false);
 });
