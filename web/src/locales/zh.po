@@ -1651,6 +1651,11 @@ msgstr "Alex · 仅 HTTP"
 msgid "Alex 不再往里写，直到你点「交还给 Alex」。"
 msgstr "Alex 不再往里写，直到你点「交还给 Alex」。"
 
+#. placeholder {0}: doing(last)
+#: src/components/browser/BrowserPanel.tsx
+msgid "Alex 刚才：{0}"
+msgstr "Alex 刚才：{0}"
+
 #: src/pages/health/model.ts
 msgid "Alex 判断与归类"
 msgstr "Alex 判断与归类"
@@ -1658,6 +1663,10 @@ msgstr "Alex 判断与归类"
 #: src/pages/settings/feishuSetup.tsx
 msgid "Alex 助理"
 msgstr "Alex 助理"
+
+#: src/components/browser/BrowserPanel.tsx
+msgid "Alex 在用"
+msgstr "Alex 在用"
 
 #: src/pages/health/Board.tsx
 msgid "Alex 在这台"
@@ -1685,6 +1694,10 @@ msgstr "Alex 替项目提交前，你就那处改动说过的话、你说之前�
 msgid "Alex 查到的"
 msgstr "Alex 查到的"
 
+#: src/components/browser/useBeside.tsx
+msgid "Alex 正在用浏览器"
+msgstr "Alex 正在用浏览器"
+
 #: src/api/client.ts
 msgid "Alex 没有正常回应（{status}），请稍后再试"
 msgstr "Alex 没有正常回应（{status}），请稍后再试"
@@ -1701,6 +1714,10 @@ msgstr "Alex 生成标题"
 msgid "Alex 的名字和头像"
 msgstr "Alex 的名字和头像"
 
+#: src/components/browser/useBeside.tsx
+msgid "Alex 等你在浏览器里操作"
+msgstr "Alex 等你在浏览器里操作"
+
 #: src/pages/health/Use.tsx
 msgid "Alex 自己"
 msgstr "Alex 自己"
@@ -1716,6 +1733,11 @@ msgstr "Alex 飞书机器人"
 #: src/components/home/Reply.tsx
 msgid "Alex，{at}"
 msgstr "Alex，{at}"
+
+#. placeholder {0}: doing(step)
+#: src/components/browser/BrowserPanel.tsx
+msgid "Alex：{0}"
+msgstr "Alex：{0}"
 
 #: src/pages/settings/connections.tsx
 msgid "Claude Code 和 Codex 能按需查找已授权的工具，agy 和 Pi 暂不支持。群聊只能用你在对应机器人档案里另选的只读工具。"
@@ -1959,6 +1981,10 @@ msgstr "上传中…"
 #: src/lib/attachments.ts
 msgid "上传失败"
 msgstr "上传失败"
+
+#: src/components/browser/BrowserPanel.tsx
+msgid "上传文件"
+msgstr "上传文件"
 
 #. placeholder {0}: clockTime(last.at)
 #. placeholder {0}: formatDayTime(last.at, now)
@@ -2719,6 +2745,7 @@ msgstr "交给总台"
 msgid "交谈中"
 msgstr "交谈中"
 
+#: src/components/browser/BrowserPanel.tsx
 #: src/pages/ChatPage.tsx
 msgid "交还给 Alex"
 msgstr "交还给 Alex"
@@ -3326,6 +3353,14 @@ msgstr "你叫我"
 msgid "你在别处说的、打算的事"
 msgstr "你在别处说的、打算的事"
 
+#: src/components/browser/BrowserPanel.tsx
+msgid "你在操作"
+msgstr "你在操作"
+
+#: src/components/browser/BrowserPanel.tsx
+msgid "你在操作，Alex 等着"
+msgstr "你在操作，Alex 等着"
+
 #: src/pages/settings/profile.tsx
 msgid "你在网页或飞书私聊里说话，Alex 都会用你的称呼、偏好和相关记忆。群聊和没认出是你的消息从来不带。"
 msgstr "你在网页或飞书私聊里说话，Alex 都会用你的称呼、偏好和相关记忆。群聊和没认出是你的消息从来不带。"
@@ -3926,6 +3961,7 @@ msgstr "做到"
 msgid "做到 {0} 还没完，也会先问你。"
 msgstr "做到 {0} 还没完，也会先问你。"
 
+#: src/components/browser/BrowserPanel.tsx
 #: src/components/Products.tsx
 msgid "做好了"
 msgstr "做好了"
@@ -4040,6 +4076,10 @@ msgstr "停止"
 #: src/components/chat/FlowDialog.tsx
 msgid "停止分工"
 msgstr "停止分工"
+
+#: src/components/browser/BrowserPanel.tsx
+msgid "停止加载"
+msgstr "停止加载"
 
 #: src/components/chat/Composer.tsx
 msgid "停止执行"
@@ -4577,6 +4617,7 @@ msgstr "关闭"
 msgid "关闭 {0}"
 msgstr "关闭 {0}"
 
+#: src/components/browser/BrowserPanel.tsx
 #: src/components/shell/TabStrip.tsx
 msgid "关闭 {name}"
 msgstr "关闭 {name}"
@@ -5149,6 +5190,10 @@ msgstr "切换为自动换行"
 msgid "切换分支"
 msgstr "切换分支"
 
+#: src/components/browser/BrowserPanel.tsx
+msgid "切换标签"
+msgstr "切换标签"
+
 #: src/components/chat/chatUtils.ts
 msgid "列出项目"
 msgstr "列出项目"
@@ -5491,6 +5536,10 @@ msgstr "前景色"
 msgid "前置事项"
 msgstr "前置事项"
 
+#: src/components/browser/BrowserPanel.tsx
+msgid "前进"
+msgstr "前进"
+
 #: src/components/home/Steps.tsx
 msgid "前面还有 {before} 步"
 msgstr "前面还有 {before} 步"
@@ -5715,6 +5764,10 @@ msgstr "单位是分钟。先存着，没人 @ 它也自己接，这一步还没
 #: src/pages/SettingsPage.tsx
 msgid "单独指定的地方"
 msgstr "单独指定的地方"
+
+#: src/components/browser/BrowserPanel.tsx
+msgid "占满"
+msgstr "占满"
 
 #: src/pages/settings/judge.tsx
 msgid "占用订阅额度"
@@ -5943,6 +5996,10 @@ msgstr "去掉引用"
 msgid "去掉这一条"
 msgstr "去掉这一条"
 
+#: src/components/browser/useBeside.tsx
+msgid "去操作"
+msgstr "去操作"
+
 #: src/pages/health/model.ts
 msgid "去模型与执行器"
 msgstr "去模型与执行器"
@@ -6103,6 +6160,7 @@ msgstr "取回"
 msgid "取回了《{0}》"
 msgstr "取回了《{0}》"
 
+#: src/components/browser/BrowserPanel.tsx
 #: src/components/chat/ChangesView.tsx
 #: src/components/chat/Composer.tsx
 #: src/components/chat/EditSaid.tsx
@@ -7023,6 +7081,10 @@ msgstr "后续在等这件事"
 msgid "后续工作"
 msgstr "后续工作"
 
+#: src/components/browser/BrowserPanel.tsx
+msgid "后退"
+msgstr "后退"
+
 #: src/components/items/Tabs.tsx
 msgid "后面在等它的"
 msgstr "后面在等它的"
@@ -7241,6 +7303,10 @@ msgstr "和它是一件事的：《{0}》，{1} 条"
 msgid "和它有关的版本一起忘记，不能撤销。原对话保留。"
 msgstr "和它有关的版本一起忘记，不能撤销。原对话保留。"
 
+#: src/components/browser/BrowserPanel.tsx
+msgid "和对话并排"
+msgstr "和对话并排"
+
 #: src/pages/settings/bot.tsx
 msgid "和现在的内容一样。"
 msgstr "和现在的内容一样。"
@@ -7405,6 +7471,10 @@ msgstr "回滚至 v{0} 草稿"
 #: src/components/MeetPortrait.tsx
 msgid "回看这次记录"
 msgstr "回看这次记录"
+
+#: src/components/browser/BrowserPanel.tsx
+msgid "回答"
+msgstr "回答"
 
 #: src/pages/settings/bot.tsx
 msgid "回答的时候"
@@ -7671,9 +7741,17 @@ msgstr "在终端里继续"
 msgid "在网页里打开原来的会话，Alex 先不往里写。退出后交还给 Alex。"
 msgstr "在网页里打开原来的会话，Alex 先不往里写。退出后交还给 Alex。"
 
+#: src/components/browser/BrowserPanel.tsx
+msgid "在网页里输入"
+msgstr "在网页里输入"
+
 #: src/pages/settings/groups.tsx
 msgid "在群里只查不改。发之前先检查一遍，没有把握的不进群，放到"
 msgstr "在群里只查不改。发之前先检查一遍，没有把握的不进群，放到"
+
+#: src/components/browser/BrowserPanel.tsx
+msgid "在自己的浏览器里打开"
+msgstr "在自己的浏览器里打开"
 
 #: src/pages/settings/system.tsx
 msgid "在装着 Alex 的设备上打开，就是你本人"
@@ -7804,6 +7882,14 @@ msgstr "填写称呼"
 #: src/components/nodes/RepositoryChange.tsx
 msgid "填完整路径；只填名字就留在原来的目录里"
 msgstr "填完整路径；只填名字就留在原来的目录里"
+
+#: src/components/browser/BrowserPanel.tsx
+msgid "填表"
+msgstr "填表"
+
+#: src/components/browser/BrowserPanel.tsx
+msgid "处理弹窗"
+msgstr "处理弹窗"
 
 #: src/pages/SettingsPage.tsx
 msgid "备份"
@@ -10328,6 +10414,10 @@ msgstr "恢复以后"
 msgid "恢复以后会回到原来的清单里。"
 msgstr "恢复以后会回到原来的清单里。"
 
+#: src/components/browser/BrowserPanel.tsx
+msgid "恢复原来大小"
+msgstr "恢复原来大小"
+
 #: src/pages/AutomationsPage.tsx
 msgid "恢复后会运行"
 msgstr "恢复后会运行"
@@ -10454,6 +10544,10 @@ msgstr "我记下的，你看对不对"
 msgid "或者自己写…"
 msgstr "或者自己写…"
 
+#: src/components/browser/BrowserPanel.tsx
+msgid "截图"
+msgstr "截图"
+
 #. placeholder {0}: i + 1
 #: src/components/chat/StepPictures.tsx
 msgid "截图 {0}"
@@ -10512,6 +10606,7 @@ msgstr "手机底栏放前 {BAR} 个"
 msgid "打不开"
 msgstr "打不开"
 
+#: src/components/browser/BrowserPanel.tsx
 #: src/components/items/Product.tsx
 #: src/components/items/Tabs.tsx
 #: src/components/Meet.tsx
@@ -10634,6 +10729,10 @@ msgstr "打开左侧栏，等你 {ownerCount} 件"
 #: src/components/MeetPortrait.tsx
 msgid "打开当时的对话"
 msgstr "打开当时的对话"
+
+#: src/components/browser/BrowserPanel.tsx
+msgid "打开新标签页"
+msgstr "打开新标签页"
 
 #: src/components/preview/FilePreview.tsx
 msgid "打开的文件"
@@ -11142,6 +11241,10 @@ msgstr "拉取失败，请检查地址、网络和设备的 Git 凭据"
 msgid "拒绝"
 msgstr "拒绝"
 
+#: src/components/browser/BrowserPanel.tsx
+msgid "拖动"
+msgstr "拖动"
+
 #. placeholder {0}: it.Name
 #: src/components/nodes/Devices.tsx
 msgid "拖动「{0}」排先后，也可以按上下键"
@@ -11151,6 +11254,7 @@ msgstr "拖动「{0}」排先后，也可以按上下键"
 msgid "拖动排顺序，关掉的收进「更多」。在左栏里直接拖也行。手机底栏放前 {BAR} 个。"
 msgstr "拖动排顺序，关掉的收进「更多」。在左栏里直接拖也行。手机底栏放前 {BAR} 个。"
 
+#: src/components/browser/useBeside.tsx
 #: src/components/shell/PaneStage.tsx
 msgid "拖动调整大小"
 msgstr "拖动调整大小"
@@ -11308,6 +11412,10 @@ msgstr "按设备"
 #: src/lib/permission.ts
 msgid "按设备规则"
 msgstr "按设备规则"
+
+#: src/components/browser/BrowserPanel.tsx
+msgid "按键"
+msgstr "按键"
 
 #: src/pages/settings/capability.tsx
 msgid "按需启用"
@@ -11539,9 +11647,17 @@ msgstr "接着说…"
 msgid "接着说《{headerTitle}》"
 msgstr "接着说《{headerTitle}》"
 
+#: src/components/browser/BrowserPanel.tsx
+msgid "接管"
+msgstr "接管"
+
 #: src/pages/ChatPage.tsx
 msgid "接管命令"
 msgstr "接管命令"
+
+#: src/components/browser/BrowserPanel.tsx
+msgid "接管浏览器"
+msgstr "接管浏览器"
 
 #: src/pages/projects/Setup.tsx
 msgid "推分支开 PR"
@@ -11746,6 +11862,10 @@ msgstr "搜索完整模型目录"
 msgid "搜索对话"
 msgstr "搜索对话"
 
+#: src/components/browser/BrowserPanel.tsx
+msgid "搜索或输入网址"
+msgstr "搜索或输入网址"
+
 #: src/pages/knowledge/Sources.tsx
 msgid "搜索提取记录"
 msgstr "搜索提取记录"
@@ -11904,6 +12024,10 @@ msgstr "操作等我批准"
 msgid "操作记录"
 msgstr "操作记录"
 
+#: src/components/browser/BrowserPanel.tsx
+msgid "操作页面"
+msgstr "操作页面"
+
 #: src/pages/settings/executors.tsx
 msgid "支持"
 msgstr "支持"
@@ -11977,6 +12101,11 @@ msgstr "收起文件路径 {name}"
 #: src/components/RouteQuestions.tsx
 msgid "收起早先没听准的"
 msgstr "收起早先没听准的"
+
+#: src/components/browser/BrowserPanel.tsx
+#: src/components/chat/TalkTop.tsx
+msgid "收起浏览器"
+msgstr "收起浏览器"
 
 #: src/components/items/GoalBar.tsx
 msgid "收起目标"
@@ -12248,6 +12377,7 @@ msgstr "放回输入框"
 msgid "放在这里"
 msgstr "放在这里"
 
+#: src/components/browser/BrowserPanel.tsx
 #: src/components/chat/MarkdownMessage.tsx
 #: src/pages/health/Board.tsx
 msgid "放大"
@@ -12572,6 +12702,10 @@ msgstr "新开或手动选中的对话会记住这一档，自动归到旧对话
 msgid "新标签"
 msgstr "新标签"
 
+#: src/components/browser/BrowserPanel.tsx
+msgid "新标签页"
+msgstr "新标签页"
+
 #. placeholder {0}: stateOf(review, assistant)
 #: src/pages/settings/assistant.tsx
 msgid "新版本 · {0}"
@@ -12884,6 +13018,7 @@ msgstr "暂时用不了"
 msgid "暂时读不到待处理对话"
 msgstr "暂时读不到待处理对话"
 
+#: src/components/browser/BrowserPanel.tsx
 #: src/components/chat/TalkTop.tsx
 #: src/components/shell/Nav.tsx
 #: src/components/shell/Phone.tsx
@@ -13630,6 +13765,10 @@ msgstr "查找标签"
 msgid "查档案"
 msgstr "查档案"
 
+#: src/components/browser/useBeside.tsx
+msgid "查看"
+msgstr "查看"
+
 #. placeholder {0}: g.name
 #: src/components/shell/Tree.tsx
 msgid "查看「{0}」进行中的 {runs} 条对话"
@@ -14224,6 +14363,10 @@ msgstr "正在恢复"
 #: src/pages/settings/personal.tsx
 msgid "正在恢复订阅"
 msgstr "正在恢复订阅"
+
+#: src/components/browser/BrowserPanel.tsx
+msgid "正在打开浏览器"
+msgstr "正在打开浏览器"
 
 #: src/components/chat/WebTerminal.tsx
 msgid "正在打开终端"
@@ -15547,9 +15690,18 @@ msgstr "测试连接"
 msgid "测试连接通过，机器人是「{0}」"
 msgstr "测试连接通过，机器人是「{0}」"
 
+#: src/components/browser/BrowserPanel.tsx
+#: src/components/chat/TalkTop.tsx
+msgid "浏览器"
+msgstr "浏览器"
+
 #: src/components/chat/TakeOver.tsx
 msgid "浏览器不让复制，请选中命令自己复制"
 msgstr "浏览器不让复制，请选中命令自己复制"
+
+#: src/components/browser/useBeside.tsx
+msgid "浏览器交还给你了，接着做"
+msgstr "浏览器交还给你了，接着做"
 
 #: src/pages/settings/look.tsx
 msgid "浏览器未能保存外观设置。"
@@ -15805,6 +15957,10 @@ msgstr "点一个就保存，下一件事起生效。"
 #: src/components/nodes/Devices.tsx
 msgid "点上面的「配对设备」，把第一台接进来。"
 msgstr "点上面的「配对设备」，把第一台接进来。"
+
+#: src/components/browser/BrowserPanel.tsx
+msgid "点击"
+msgstr "点击"
 
 #: src/components/chat/MentionList.tsx
 msgid "点名会话"
@@ -16482,6 +16638,10 @@ msgstr "看 {0} 个授权目录"
 msgid "看 {0} 的详情"
 msgstr "看 {0} 的详情"
 
+#: src/components/chat/TalkTop.tsx
+msgid "看 Alex 打开的网页，也可以自己操作"
+msgstr "看 Alex 打开的网页，也可以自己操作"
+
 #. placeholder {0}: r.title
 #: src/components/items/Tabs.tsx
 msgid "看「{0}」"
@@ -16716,6 +16876,10 @@ msgstr "知道了"
 msgid "硬件"
 msgstr "硬件"
 
+#: src/components/browser/BrowserPanel.tsx
+msgid "确定"
+msgstr "确定"
+
 #: src/components/chat/ChangesView.tsx
 msgid "确认丢掉"
 msgstr "确认丢掉"
@@ -16902,6 +17066,10 @@ msgstr "视频"
 msgid "视频会议"
 msgstr "视频会议"
 
+#: src/components/browser/BrowserPanel.tsx
+msgid "离开这个网页？没保存的会丢"
+msgstr "离开这个网页？没保存的会丢"
+
 #: src/components/chat/FlowDialog.tsx
 #: src/components/chat/MentionList.tsx
 #: src/components/models/ExecSheet.tsx
@@ -16990,6 +17158,10 @@ msgstr "移出"
 #: src/pages/knowledge/Library.tsx
 msgid "移出我的画像"
 msgstr "移出我的画像"
+
+#: src/components/browser/BrowserPanel.tsx
+msgid "移到"
+msgstr "移到"
 
 #: src/components/nodes/RepositoryChange.tsx
 msgid "移动"
@@ -17238,6 +17410,10 @@ msgstr "等你 {waits} 件，其中 {broken} 件没做完"
 msgid "等你 1 件，没做完"
 msgstr "等你 1 件，没做完"
 
+#: src/components/browser/BrowserPanel.tsx
+msgid "等你：{asks}"
+msgstr "等你：{asks}"
+
 #: src/components/chat/Process.tsx
 #: src/components/chat/Talk.tsx
 #: src/components/chat/TalkTop.tsx
@@ -17297,6 +17473,10 @@ msgstr "等多久没人回答"
 #: src/components/chat/TalkInfo.tsx
 msgid "等它停下"
 msgstr "等它停下"
+
+#: src/components/browser/BrowserPanel.tsx
+msgid "等待"
+msgstr "等待"
 
 #. placeholder {0}: r.DelaySeconds
 #: src/pages/settings/personal.tsx
@@ -17830,6 +18010,10 @@ msgstr "编辑配置"
 msgid "编辑项目"
 msgstr "编辑项目"
 
+#: src/components/browser/BrowserPanel.tsx
+msgid "缩小"
+msgstr "缩小"
+
 #. placeholder {0}: missing.join(t`；`)
 #: src/components/items/Tabs.tsx
 msgid "缺：{0}"
@@ -17867,6 +18051,10 @@ msgstr "缺证据"
 msgid "网关会过滤未订阅的事件，序号差不能换算成缺失消息数。"
 msgstr "网关会过滤未订阅的事件，序号差不能换算成缺失消息数。"
 
+#: src/components/browser/BrowserPanel.tsx
+msgid "网址"
+msgstr "网址"
+
 #: src/components/LoadLater.tsx
 msgid "网络断了，连上以后刷新，就可以继续用这里"
 msgstr "网络断了，连上以后刷新，就可以继续用这里"
@@ -17890,9 +18078,17 @@ msgstr "网页、提示和飞书卡片用这种语言。你和 Alex 说什么语
 msgid "网页上可以选哪些目录"
 msgstr "网页上可以选哪些目录"
 
+#: src/components/browser/BrowserPanel.tsx
+msgid "网页在问"
+msgstr "网页在问"
+
 #: src/pages/settings/personal.tsx
 msgid "网页对话里的 Agent 也能这样按会话查"
 msgstr "网页对话里的 Agent 也能这样按会话查"
+
+#: src/components/browser/BrowserPanel.tsx
+msgid "网页标签"
+msgstr "网页标签"
 
 #: src/components/shell/Tree.tsx
 #: src/components/topics/TopicMenu.tsx
@@ -19063,6 +19259,10 @@ msgstr "读取飞书历史"
 msgid "读过 {0} 条，跳过 {1} 条，还有 {2} 条没读，其中 {3} 条会再试。"
 msgstr "读过 {0} 条，跳过 {1} 条，还有 {2} 条没读，其中 {3} 条会再试。"
 
+#: src/components/browser/BrowserPanel.tsx
+msgid "读页面"
+msgstr "读页面"
+
 #: src/pages/health/Use.tsx
 msgid "谁发起的"
 msgstr "谁发起的"
@@ -19122,6 +19322,10 @@ msgstr "调整清单的宽度"
 #: src/components/items/Tabs.tsx
 msgid "调整目标"
 msgstr "调整目标"
+
+#: src/components/browser/BrowserPanel.tsx
+msgid "调整窗口"
+msgstr "调整窗口"
 
 #: src/components/shell/Nav.tsx
 #: src/components/shell/Phone.tsx
@@ -19342,6 +19546,7 @@ msgstr "转到自己的终端"
 msgid "轻量任务"
 msgstr "轻量任务"
 
+#: src/components/browser/BrowserPanel.tsx
 #: src/pages/health/Use.tsx
 msgid "输入"
 msgstr "输入"
@@ -19540,6 +19745,10 @@ msgstr "近期文档标题"
 #: src/components/OwnerAsk.tsx
 msgid "返回"
 msgstr "返回"
+
+#: src/components/browser/BrowserPanel.tsx
+msgid "返回上一页"
+msgstr "返回上一页"
 
 #: src/pages/ChatPage.tsx
 msgid "返回最新对话"
@@ -19811,6 +20020,10 @@ msgstr "还没有对话在它上面做过。"
 #: src/pages/settings/feishuScan.tsx
 msgid "还没有建机器人，也没有存下什么。"
 msgstr "还没有建机器人，也没有存下什么。"
+
+#: src/components/browser/BrowserPanel.tsx
+msgid "还没有打开网页。在上面写网址，或者让 Alex 去看"
+msgstr "还没有打开网页。在上面写网址，或者让 Alex 去看"
 
 #: src/components/nodes/DeviceSessions.tsx
 msgid "还没有扫描过，设备连上后再扫描。"
@@ -20135,6 +20348,10 @@ msgstr "这个模型已移除，请换一个或到设置里恢复。"
 msgid "这个浏览器"
 msgstr "这个浏览器"
 
+#: src/components/browser/BrowserPanel.tsx
+msgid "这个浏览器不让写剪贴板"
+msgstr "这个浏览器不让写剪贴板"
+
 #: src/components/ProjectDirectoryBrowser.tsx
 msgid "这个目录在设备给对话限定的范围之外。在这里做事，对话的权限要选「完全放开」。"
 msgstr "这个目录在设备给对话限定的范围之外。在这里做事，对话的权限要选「完全放开」。"
@@ -20142,6 +20359,10 @@ msgstr "这个目录在设备给对话限定的范围之外。在这里做事，
 #: src/components/chat/WebTerminal.tsx
 msgid "这个终端已在别处打开"
 msgstr "这个终端已在别处打开"
+
+#: src/components/browser/BrowserPanel.tsx
+msgid "这个网页崩溃了"
+msgstr "这个网页崩溃了"
 
 #: src/pages/settings/groups.tsx
 msgid "这个群现在关着，打开以后下面的才起作用。"
@@ -20687,6 +20908,10 @@ msgstr "连接异常"
 msgid "连接断了，正在接回。终端里的程序还在跑"
 msgstr "连接断了，正在接回。终端里的程序还在跑"
 
+#: src/components/browser/BrowserPanel.tsx
+msgid "连接断了，正在接回。页面还在"
+msgstr "连接断了，正在接回。页面还在"
+
 #: src/pages/health/model.ts
 msgid "连接方式"
 msgstr "连接方式"
@@ -20882,6 +21107,7 @@ msgstr "选完就开始"
 msgid "选已有的"
 msgstr "选已有的"
 
+#: src/components/browser/BrowserPanel.tsx
 #: src/components/home/DeskActions.tsx
 msgid "选择"
 msgstr "选择"
@@ -21150,6 +21376,10 @@ msgstr "重启后还没连回来"
 msgid "重启服务"
 msgstr "重启服务"
 
+#: src/components/browser/BrowserPanel.tsx
+msgid "重新加载"
+msgstr "重新加载"
+
 #: src/pages/settings/bot.tsx
 msgid "重新勾上"
 msgstr "重新勾上"
@@ -21220,6 +21450,7 @@ msgstr "重新连接"
 msgid "重置"
 msgstr "重置"
 
+#: src/components/browser/BrowserPanel.tsx
 #: src/components/chat/WebTerminal.tsx
 #: src/components/home/AnswerRow.tsx
 #: src/components/home/Matters.tsx
@@ -21259,6 +21490,10 @@ msgstr "链接权限"
 #: src/pages/health/Board.tsx
 msgid "链路延迟"
 msgstr "链路延迟"
+
+#: src/components/browser/BrowserPanel.tsx
+msgid "键盘"
+msgstr "键盘"
 
 #: src/pages/settings/notice.tsx
 msgid "长任务做完了，你还没看过"

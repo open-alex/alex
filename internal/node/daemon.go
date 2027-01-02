@@ -95,6 +95,7 @@ type Daemon struct {
 	checks     map[string]context.CancelFunc // of projects, by job
 	pendingMCP map[string]chan protocol.MCPProxyResponse
 	terminals  map[string]*keptTerminal
+	views      map[string]*browserView           // by viewer
 	outsiders  map[domain.ThreadID]*outsiderTurn // the last one of each conversation
 	onUndo     func(step string, i int) error    // a test stops an undo half way
 }
@@ -411,6 +412,7 @@ func (d *Daemon) connectOnce(ctx context.Context) error {
 	defer d.update.discard()
 	defer d.stage.detach()
 	defer d.leaveTerminals() // whoever looked at one did so over this connection
+	defer d.leaveBrowser()
 	d.mu.Lock()
 	d.conn = c
 	d.mu.Unlock()
@@ -451,6 +453,7 @@ func (d *Daemon) connectOnce(ctx context.Context) error {
 		OneTool:          true,
 		Terminal:         d.terminalAccess(),
 		Terminals:        d.liveTerminals(),
+		Browser:          d.browserAccess(),
 		Desk:             true,
 		Wraps:            true,
 		SteerFiles:       true,
@@ -738,6 +741,8 @@ func (d *Daemon) handleWire(ctx context.Context, c *websocket.Conn, msg protocol
 		d.finishes(func() { answer(ctx, d, c, msg, d.openTerminal(context.WithoutCancel(ctx))) })
 	case protocol.MethodTerminalFrame: // in the order it was typed
 		d.toTerminal(msg.Params)
+	case protocol.MethodBrowserFrame:
+		d.toBrowser(context.WithoutCancel(ctx), msg.Params)
 	case protocol.MethodAskOnce:
 		d.finishes(func() { d.serveAskOnce(ctx, c, msg) }) // it has an executor of its own
 	case protocol.MethodAnswerOutsider:
@@ -1236,6 +1241,7 @@ func (d *Daemon) execDispatch(ctx, fetching context.Context, p protocol.Dispatch
 		ExtRevision:    p.ExtRevision,
 		MCPSocketPath:  socket.Path(),
 		BrowserDir:     d.browserFor(p, grant),
+		BrowserOf:      p.ThreadID,
 		CleanEnv:       cleanEnv,
 	})
 	if err != nil {

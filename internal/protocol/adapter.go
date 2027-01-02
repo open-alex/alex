@@ -74,7 +74,8 @@ type AdapterStartRequest struct {
 	Attachments    []StagedAttachment
 	ExtRevision    int
 	MCPSocketPath  string
-	BrowserDir     string // where the device keeps browsers for turns, "" if this one gets none
+	BrowserDir     string          // where the device keeps its browser, "" if this turn gets none
+	BrowserOf      domain.ThreadID // the conversation whose pages it sees there
 	CleanEnv       []string
 }
 

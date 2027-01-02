@@ -446,14 +446,39 @@ func terminalOver(ctx context.Context, h *Hub, ev protocol.NodeEventParams, th d
 	}()
 }
 
-func streamTerminal(h *Hub, w http.ResponseWriter, r *http.Request, id string) {
-	token := ""
+// offeredTicket is what the page was given a moment ago. Of a connection like this it can
+// only choose the protocols.
+func offeredTicket(r *http.Request) string {
 	for _, offered := range strings.Split(r.Header.Get("Sec-WebSocket-Protocol"), ",") {
-		if rest, ok := strings.CutPrefix(strings.TrimSpace(offered), terminalTicket); ok {
-			token = rest
+		if token, ok := strings.CutPrefix(strings.TrimSpace(offered), terminalTicket); ok {
+			return token
 		}
 	}
-	page, ok := h.nodes.terminals.enter(id, token, time.Now())
+	return ""
+}
+
+// whileSignedIn returns once the page is gone, or whoever has it open is no longer signed in.
+func whileSignedIn(ctx context.Context, h *Hub, c *websocket.Conn, r *http.Request) {
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(terminalPing):
+		}
+		if g := h.cfg.PrivateWeb; g != nil && !g.stillIn(r) {
+			return
+		}
+		limit, done := context.WithTimeout(ctx, terminalPing)
+		err := c.Ping(limit)
+		done()
+		if err != nil {
+			return
+		}
+	}
+}
+
+func streamTerminal(h *Hub, w http.ResponseWriter, r *http.Request, id string) {
+	page, ok := h.nodes.terminals.enter(id, offeredTicket(r), time.Now())
 	if !ok {
 		http.Error(w, say.T("这次打开已经过期，请重试"), http.StatusForbidden)
 		return
@@ -478,22 +503,7 @@ func streamTerminal(h *Hub, w http.ResponseWriter, r *http.Request, id string) {
 	}()
 	go func() {
 		defer cancel()
-		for {
-			select {
-			case <-ctx.Done():
-				return
-			case <-time.After(terminalPing):
-			}
-			if g := h.cfg.PrivateWeb; g != nil && !g.stillIn(r) {
-				return
-			}
-			limit, done := context.WithTimeout(ctx, terminalPing)
-			err := c.Ping(limit)
-			done()
-			if err != nil {
-				return
-			}
-		}
+		whileSignedIn(ctx, h, c, r)
 	}()
 	for {
 		frames, over := page.take()

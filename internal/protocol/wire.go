@@ -235,6 +235,7 @@ type NodeRegisterParams struct {
 	TurnRights       bool                 `json:"turn_rights,omitempty"` // a turn may do less, or more again, than the one before it in its session
 	Forks            bool                 `json:"forks,omitempty"`       // knows DispatchCommandParams.Fork
 	Terminal         string               `json:"terminal,omitempty"`    // TerminalsOpen or TerminalsClosed
+	Browser          string               `json:"browser,omitempty"`     // BrowserOpen, BrowserClosed or BrowserNone
 	Terminals        []TerminalInfo       `json:"terminals,omitempty"`   // those that are there now
 	OneTool          bool                 `json:"one_tool,omitempty"`    // keeps to DispatchCommandParams.OnlyTool
 	Desk             bool                 `json:"desk,omitempty"`        // knows DispatchCommandParams.Desk

@@ -46,6 +46,7 @@ var (
 	threadIsHis     = say.Later("这条对话不是你开的，只能看。本人请用自己的网页，或在装着 Alex 的那台设备上用 alex 命令")
 	wordsAreHis     = say.Later("这句话只有本人能改发法或删掉")
 	terminalIsHis   = say.Later("终端只有本人能在自己的网页里打开和关闭")
+	browserIsHis    = say.Later("浏览器只有本人能在自己的网页里看和操作")
 	approvalIsHis   = say.Later("只有本人能批准或拒绝，请在网页或飞书里批")
 	choiceIsHis     = say.Later("这是问本人的，只有本人能选，请在网页或飞书里选")
 	feishuIsHis     = say.Later("飞书渠道只有本人能管理")
@@ -196,6 +197,7 @@ var doors = map[string]door{
 	"POST /api/v1/sessions/{session}/detach":         {who: whoseItIs, say: threadIsHis}, // also the device it is on, see fromItsDevice
 	"POST /api/v1/sessions/{session}/handback":       {who: whoseItIs, say: threadIsHis},
 	"POST /api/v1/threads/{thread}/terminal":         {who: ownerSettingsPage, say: terminalIsHis}, // a command line on the device
+	"POST /api/v1/threads/{thread}/browser":          {who: ownerSettingsPage, say: browserIsHis},  // signed in as he is
 	"POST /api/v1/terminals/{terminal}/end":          {who: ownerSettingsPage, say: terminalIsHis},
 	"POST /api/v1/sessions/{session}/undo":           {who: whoseItIs, say: threadIsHis},
 	"POST /api/v1/sessions/{session}/worktree/merge": {who: whoseItIs, say: threadIsHis},
@@ -353,6 +355,11 @@ func atTheDoor(h *Hub, w http.ResponseWriter, r *http.Request) bool {
 	if !listed || strings.TrimSuffix(r.URL.Path, "/") != path.Clean(r.URL.Path) {
 		deviceLog.Printf("refused %s %q: nobody has said who may do that, see doors.go", r.Method, r.URL.Path)
 		http.Error(w, say.T("%s %s 没有执行：Alex 没有这个接口，或者还没有登记谁能用它（internal/hub/doors.go）", r.Method, r.URL.Path), http.StatusMethodNotAllowed)
+		return false
+	}
+	// An agent uses the browser in which the owner has signed in, here as well perhaps.
+	if r.Method != http.MethodGet && r.Method != http.MethodHead && strings.Contains(r.UserAgent(), protocol.BrowserMark) {
+		http.Error(w, say.T("在 Alex 的浏览器里打开 Alex 只能看。要改什么，请用你自己的浏览器"), http.StatusForbidden)
 		return false
 	}
 	if d.lets(r.Context(), h, r, thingIn(pattern, r.URL.Path)) {
