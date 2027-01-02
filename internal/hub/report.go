@@ -60,8 +60,8 @@ func (b *timeline) reports(ctx context.Context, rows []*timelineRow) error {
 		}
 		last := r.Text
 		if m, ok := whole[r.line.ID]; ok && !m.Truncated {
-			if all, n := strings.TrimSpace(m.Content), r.step.turn.Last; n < len(all) {
-				last, r.More = strings.ToValidUTF8(all[len(all)-n:], ""), true
+			if all := strings.TrimSpace(m.Content); lastAnswer(r, all, false) != all {
+				last, r.More = lastAnswer(r, all, false), true
 			}
 		}
 		if short := conclusion(last); r.More || lettersOf(short) != lettersOf(last) {
@@ -69,6 +69,14 @@ func (b *timeline) reports(ctx context.Context, rows []*timelineRow) error {
 		}
 	}
 	return nil
+}
+
+// lastAnswer is the last of the answers that a turn gave one after the other.
+func lastAnswer(r *timelineRow, all string, cut bool) string {
+	if whole := strings.TrimSpace(all); !cut && r.step != nil && r.step.turn != nil && r.step.turn.Last > 0 && r.step.turn.Last < len(whole) {
+		return strings.ToValidUTF8(whole[len(whole)-r.step.turn.Last:], "")
+	}
+	return all
 }
 
 // finishedTurns lists long work that got done and that no page has shown him since. What

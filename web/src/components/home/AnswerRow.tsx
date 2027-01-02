@@ -5,7 +5,7 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { memo, useEffect, useLayoutEffect, useState } from "react";
 import { Link, useLocation } from "wouter";
 import { api, type TimelineRow } from "@/api/client";
-import { useSeen } from "@/components/chat/useSeen";
+import { useSeen } from "@/lib/useSeen";
 import { TurnOf, WrittenAt } from "@/components/chat/DeviceFile";
 import { MarkdownMessage } from "@/components/chat/MarkdownMessage";
 import { Files } from "@/components/home/Bubble";
@@ -23,6 +23,7 @@ import { TopicTool } from "@/components/topics/TopicMenu";
 import { TopicName } from "@/components/topics/TopicName";
 import type { Quoted } from "@/lib/choice";
 import { left } from "./left";
+import { Needed } from "./Matters";
 import { hourOf } from "./SaidRow";
 import { useWhole } from "./useTimeline";
 
@@ -31,6 +32,7 @@ interface Props {
   separated?: string;
   /** 上面紧挨着的就是它答的那一句，不用再说一遍答的是哪句。 */
   follows: boolean;
+  needs: NonNullable<TimelineRow["needs"]>;
   /** 这条对话连着第几次停在同一个原因上。 */
   times?: number;
   /** 刚才一直看着它写出来，写完不收起。 */
@@ -38,6 +40,7 @@ interface Props {
   onAsked: (id: string) => boolean;
   onGoOn: (thread: string) => void;
   onQuote: (it: Quoted) => void;
+  onOwner: () => void;
 }
 
 /** 摊开没有，记着，点进对话再回来还是这样。 */
@@ -53,7 +56,7 @@ function useOpened(turn: string, watched = false) {
 const quotable = (row: TimelineRow) => (row.kind === "failed" ? row.wrote : row.id.endsWith(":end") ? undefined : row.id);
 
 /** 一轮的结果、回执，和 Alex 自己来说的。 */
-export const AnswerRow = memo(function AnswerRow({ row, separated, follows, times, watched, onAsked, onGoOn, onQuote }: Props) {
+export const AnswerRow = memo(function AnswerRow({ row, separated, follows, needs, times, watched, onAsked, onGoOn, onQuote, onOwner }: Props) {
   const [, navigate] = useLocation();
   const { kind, thread } = row;
   useSeen(thread.id, false, 0, row.unread_reply ? row.id : undefined);
@@ -99,6 +102,7 @@ export const AnswerRow = memo(function AnswerRow({ row, separated, follows, time
           {row.topic_advice && <TopicAdvice thread={thread.id} advice={row.topic_advice} />}
           {failed && <Failure row={row} times={times} onGoOn={onGoOn} />}
           {row.choice && <Ways of={row.choice} />}
+          <Needed thread={thread.id} needs={needs} onOwner={onOwner} />
           {whole.isError && !whole.data && open && <p role="alert" className="hm-note">{t`没读到`} <Button size="xs" onClick={() => void whole.refetch()}>{t`重试`}</Button></p>}
         </>
       }

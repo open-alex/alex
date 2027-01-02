@@ -122,9 +122,10 @@ test("总台查分支时原地回答，开始改文件即离座，下一条接�
     await page.reload();
     await expect(page.locator("main [data-user-message]")).toHaveText([question, extra]);
     await expect(page.locator("main")).toContainText(reply);
-    const result = page.locator("[data-timeline] [data-report=done]");
+    const result = page.locator("[data-matter]");
     await expect(result).toHaveCount(1);
     await expect(result).toContainText(later);
+    await result.locator("[data-f=cell]").click();
     await expect(result.locator("[data-f=thread]")).toHaveAttribute("href", new RegExp(first.thread_id));
     await expect(page.locator("[data-timeline] [data-task-card], [data-timeline] [data-steps]")).toHaveCount(0);
     expect(steers).toEqual([]);
@@ -253,7 +254,7 @@ for (const desk of [true, false]) {
       await expect(page.locator("main [data-user-message]")).toHaveText([question, correction]);
       await expect(queue).toHaveCount(0);
       if (desk) {
-        await expect(page.locator("[data-report=done]")).toHaveCount(1);
+        await expect(page.locator("[data-matter]")).toHaveCount(1);
         await expect(page.locator("[data-timeline] [data-run-part], [data-timeline] [data-steps]")).toHaveCount(0);
       }
       expect(steers).toHaveLength(1);

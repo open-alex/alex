@@ -127,7 +127,7 @@ func TestShortcutsDoNotSpread(t *testing.T) {
 		{"Hub code that writes to the database itself", "internal/hub", `\.go$`, `\.Writer\(\)`, 18},
 		{"Hub code that reads the database itself", "internal/hub", `\.go$`, `\.Reader\(\)`, 117},
 		{"imports of components/home in components/chat", "web/src/components/chat", `\.tsx?$`, `from "@/components/home`, 40},
-		{"imports of components/chat in components/home", "web/src/components/home", `\.tsx?$`, `from "@/components/chat`, 38},
+		{"imports of components/chat in components/home", "web/src/components/home", `\.tsx?$`, `from "@/components/chat`, 37},
 		{"imports of components or pages in lib", "web/src/lib", `\.tsx?$`, `from "@/(components|pages)`, 6},
 		{"imports of components or pages in api", "web/src/api", `\.tsx?$`, `from "@/(components|pages)`, 0},
 	} {

@@ -175,7 +175,7 @@ func (d deskRecords) putDown(n store.DeskRemainder) bool {
 	}
 	switch n.Kind {
 	case "need_owner":
-		return working && d.saidSince(n.Thread, n.Last)
+		return answeredThere(working, d.saidSince(n.Thread, n.Last))
 	case "review":
 		return working || n.Made || d.saidSince(n.Thread, n.Last)
 	case "missing": // an answer is an answer, also where the executor did not say what is left
@@ -183,6 +183,10 @@ func (d deskRecords) putDown(n store.DeskRemainder) bool {
 	}
 	return working || d.sent[n.Thread]
 }
+
+// answeredThere tells of something he was asked to do that he has answered since, and the
+// conversation goes on with that. The home page goes by it as well, see stand.
+func answeredThere(working, said bool) bool { return working && said }
 
 func (d deskRecords) outcome(it ProgressItem, state string) (ProgressItem, string) {
 	t := d.threads[it.Thread]

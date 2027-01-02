@@ -21,7 +21,7 @@ import { TalkTop, type View } from "@/components/chat/TalkTop";
 import { FlowDialog, FlowOrigin, branchOf, flowActive } from "@/components/chat/FlowDialog";
 import { threadActivity } from "@/components/chat/threadActivity";
 import { useChatStream } from "@/components/chat/useChatStream";
-import { useSeen } from "@/components/chat/useSeen";
+import { useSeen } from "@/lib/useSeen";
 import { ChangesView, type Ask } from "@/components/chat/ChangesView";
 import { TalkInfo } from "@/components/chat/TalkInfo";
 import { useDesk } from "@/components/home/Desk";
