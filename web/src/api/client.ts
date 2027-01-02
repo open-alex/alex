@@ -1091,14 +1091,18 @@ export interface Project {
 }
 
 /** Go names the project in capitals, the rest as it is sent back. */
-/** 除了代码所在的那台，还有哪些设备能接这个项目的活。 */
-export type ProjectSpares = {
-  able: boolean;
+/** 一个仓库除了所在的那台，还有哪些设备能接它的活，从哪个分支开始。 */
+export type RepositorySpares = {
+  id: string;
   name: string;
+  /** 项目默认在它里面做 */
+  main?: boolean;
   home: string;
   branch: string;
-  devices: { id: string; name: string; online: boolean; on: boolean; ready: boolean; problem?: string }[];
+  /** has：那台设备上本来就有这个仓库的目录，不用另留一份 */
+  devices: { id: string; name: string; online: boolean; has?: boolean; on: boolean; ready: boolean; problem?: string }[];
 };
+export type ProjectSpares = { repositories: RepositorySpares[] };
 export interface ProjectPolicy {
   ID: string;
   node_id: string;
@@ -2398,8 +2402,8 @@ export const api = {
   saveHandIn: (project_id: string, { to, how }: HandIn) =>
     reqJSON<unknown>("/api/v1/projects/hand-in", { method: "PUT", headers: webHeaders, body: JSON.stringify({ project_id, to, how }) }),
   projectSpares: (id: string) => reqJSON<ProjectSpares>("/api/v1/projects/spares?project=" + encodeURIComponent(id), { headers: webHeaders, cache: "no-store" }),
-  saveProjectSpares: (project_id: string, nodes: string[], branch: string) =>
-    reqJSON<ProjectSpares>("/api/v1/projects/spares", { method: "PUT", headers: webHeaders, body: JSON.stringify({ project_id, nodes, branch }) }),
+  saveProjectSpares: (project_id: string, repository_id: string, nodes: string[], branch: string) =>
+    reqJSON<ProjectSpares>("/api/v1/projects/spares", { method: "PUT", headers: webHeaders, body: JSON.stringify({ project_id, repository_id, nodes, branch }) }),
   projects: () => reqJSON<Project[]>("/api/v1/projects", { headers: webHeaders }),
   deleteProject: (id: string) => reqJSON<{ id: string }>("/api/v1/projects?id=" + encodeURIComponent(id), { method: "DELETE", headers: webHeaders }),
   filing: () => reqJSON<Filing>("/api/v1/projects/filing", { headers: webHeaders, cache: "no-store" }),

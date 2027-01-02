@@ -131,16 +131,17 @@ func whereTo(ctx context.Context, h *Hub, sess domain.Session, name, device stri
 		why = func(to string) string { return say.T("要用的文件在 %s 上，换过去接着做", to) }
 		// A named, approved spare does not need an entry in the device's
 		// repository inventory. Prepare it only after the current turn syncs.
-		if s, ok := spareCalled(ctx, h, func(s spareRepo) bool {
-			if s.Remote == "" || !slices.Contains(s.Nodes, only.ID) {
-				return false
+		fits := func(s spareRepo) bool { return s.Remote != "" && slices.Contains(s.Nodes, only.ID) }
+		var s spareRepo
+		ok := false
+		if name != "" {
+			if s, ok, err = spareNamed(ctx, h, name, fits); err != nil {
+				return nil, "", why, err
 			}
-			if name == "" {
-				w, found := spareWorkAt(ctx, h, sess.NodeID, sess.CWD)
-				return found && w.matches(s)
-			}
-			return slices.ContainsFunc(s.called, func(c string) bool { return strings.EqualFold(c, name) })
-		}); ok {
+		} else if w, found := spareWorkAt(ctx, h, sess.NodeID, sess.CWD); found {
+			s, ok = spareCalled(ctx, h, func(s spareRepo) bool { return fits(s) && w.matches(s) })
+		}
+		if ok {
 			return []repoLocation{{Node: only.ID, Name: only.Name, RepositoryIdentity: protocol.RepositoryIdentity{Remote: s.Remote}}}, s.Name, why, nil
 		}
 		if name == "" {
@@ -378,13 +379,11 @@ func devicesFor(ctx context.Context, h *Hub, here domain.NodeID) map[string]stri
 		case n.ID == here:
 			out[string(n.ID)] = n.Name + "，就是这台"
 			var ready []string
-			for _, s := range allSpares(ctx, h) {
-				if slices.Contains(s.ready(ctx, h), here) {
-					ready = append(ready, "「"+s.Name+"」")
-				}
+			for _, s := range readyOn(ctx, h, here) {
+				ready = uniqueAppend(ready, "「"+s.Name+"」（id "+s.ID+"）")
 			}
 			if len(ready) > 0 {
-				out[string(n.ID)] += "。" + strings.Join(ready, "、") + "的代码在这台也备好了：用 " + goToRepositoryTool + "，name 写它，不写 device，就在这里做，不用换设备"
+				out[string(n.ID)] += "。" + strings.Join(ready, "、") + "的代码在这台也备好了：用 " + goToRepositoryTool + "，name 写它的 id，不写 device，就在这里做，不用换设备"
 			}
 		case h.nodes.IsOnline(n.ID):
 			out[string(n.ID)] = n.Name + "，在线，上面的仓库用 " + goToRepositoryTool + " 换过去做"

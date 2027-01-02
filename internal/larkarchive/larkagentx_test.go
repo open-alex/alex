@@ -104,8 +104,11 @@ func TestLarkAgentXReplayAndGaps(t *testing.T) {
 	if e != nil || p.Gap || !p.More || p.Next != "a.3" || len(p.Records) != 3 || p.Records[0].Incoming || p.Records[1].Incoming || !p.Records[2].Live || p.Records[2].Thread != "topic" {
 		t.Fatal(p, e)
 	}
+	if p.Records[0].Fresh || !p.Records[1].Fresh || !p.Records[2].Fresh { // a bot speaks as well
+		t.Fatal(p)
+	}
 	q.Recover = true
-	if p, e = batch.page(&src, q); e != nil || p.Records[2].Live {
+	if p, e = batch.page(&src, q); e != nil || p.Records[2].Live || p.Records[1].Fresh {
 		t.Fatal("replayed live", p, e)
 	}
 	q.Recover = false

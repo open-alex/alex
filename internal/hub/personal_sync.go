@@ -2,6 +2,7 @@ package hub
 
 import (
 	"context"
+	"errors"
 	"reflect"
 	"slices"
 	"time"
@@ -24,7 +25,7 @@ func commitPersonalPage(ctx context.Context, h *Hub, s *store.PersonalSource, p 
 	} else {
 		// No history source is trusted to classify its own records as live.
 		for i := range p.Records {
-			p.Records[i].Live = false
+			p.Records[i].Live, p.Records[i].Fresh = false, false
 		}
 	}
 	for _, chat := range p.WithdrawnChats {
@@ -83,7 +84,7 @@ func personalPage(ctx context.Context, h *Hub, s store.PersonalSource, part stri
 	}
 	if q.Recover {
 		for i := range p.Records {
-			p.Records[i].Live = false
+			p.Records[i].Live, p.Records[i].Fresh = false, false
 		}
 	}
 	return p, nil
@@ -129,9 +130,6 @@ func syncPersonal(ctx context.Context, h *Hub, s store.PersonalSource) time.Dura
 			return retry
 		}
 	}
-	if !more && s.Partial == "" && !s.Resuming {
-		processPersonalDraft(ctx, h, s)
-	}
 	if part == larkarchive.Changes {
 		return time.Second
 	}
@@ -175,7 +173,10 @@ func syncSupplements(ctx context.Context, h *Hub, s *store.PersonalSource) bool 
 }
 
 func processPersonalDraft(ctx context.Context, h *Hub, s store.PersonalSource) {
-	if !s.Agent || s.Gap || len(s.Rules) == 0 {
+	if !s.Enabled || !s.Agent || s.Gap || s.Resuming || s.Partial != "" || s.Problem != "" || len(s.Rules) == 0 {
+		return
+	}
+	if s.Binding.LiveOnly && s.Coverage.Head > s.Coverage.Sequence { // it may have been taken back in what is still to come
 		return
 	}
 	rows, err := h.vault.PersonalSearch(ctx, s, "", true, h.now())
@@ -193,7 +194,12 @@ func processPersonalDraft(ctx context.Context, h *Hub, s store.PersonalSource) {
 				continue
 			}
 		}
-		if err := draftPersonal(ctx, h, s, r, rule); err != nil {
+		err := draftPersonal(ctx, h, s, r, rule)
+		if errors.Is(err, store.ErrPersonalLimit) {
+			_ = h.vault.PersonalTask(ctx, s, r, "pending", "capped")
+			continue
+		}
+		if err != nil {
 			// A policy failure never runs under a different agent or identity.
 			_ = h.vault.PersonalTask(ctx, s, r, "pending", "review")
 		}
@@ -214,6 +220,7 @@ func watchPersonal(ctx context.Context, h *Hub) {
 	}
 	finished := make(chan result)
 	running := map[string]bool{}
+	drafted, drafting := make(chan string), map[string]bool{}
 	due := map[string]time.Time{}
 	tick := time.NewTicker(time.Second)
 	defer tick.Stop()
@@ -224,6 +231,8 @@ func watchPersonal(ctx context.Context, h *Hub) {
 		case r := <-finished:
 			delete(running, r.id)
 			due[r.id] = time.Now().Add(r.after)
+		case id := <-drafted:
+			delete(drafting, id)
 		case now := <-tick.C:
 			list, err := h.vault.PersonalSources(ctx)
 			if err != nil {
@@ -231,6 +240,17 @@ func watchPersonal(ctx context.Context, h *Hub) {
 			}
 			for _, s := range list {
 				when, seen := due[s.ID]
+				// A draft takes longer than the plugin keeps its line without a reader.
+				if seen && !drafting[s.ID] && len(s.Rules) > 0 {
+					drafting[s.ID] = true
+					go func() {
+						processPersonalDraft(ctx, h, s)
+						select {
+						case drafted <- s.ID:
+						case <-ctx.Done():
+						}
+					}()
+				}
 				if running[s.ID] || now.Before(when) && (!s.Enabled || !s.Resuming || s.Problem != "") {
 					continue
 				}

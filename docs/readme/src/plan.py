@@ -4,14 +4,15 @@ from kit import HOLD, LIN, OUT, PHONE, SOFT, Scene, Wire
 
 BEAT = 2.8  # a sentence every so often, each to another device
 TO = (0, 1, 2, 0)
+NAMES = {"claude": "Claude Code", "codex": "Codex", "antigravity": "Antigravity"}
 
 
 def script(S: Scene) -> tuple[list, list, list, list]:
     say = S.say
     doors = [("web", say("网页", "Web"), ""), ("phone", say("手机", "Phone"), ""), ("terminal", say("命令行", "Terminal"), ""), ("chat", "IM", say("已接飞书", "Feishu / Lark"))]
     does = [("pointer", say("分流", "Routing"), say("这句话归哪条对话", "which chat it is for")), ("server", say("调度", "Scheduling"), say("标签、忙闲、执行器", "labels, load, executors")),
-            ("shield", say("交付", "Delivery"), say("检查、提交、回执", "checks, commits, receipts")), ("lock", say("把关", "Permission"), say("审批、密钥、权限", "approvals, secrets, limits")),
-            ("data", say("记录", "Record"), say("对话、目标、知识库", "chats, goals, knowledge"))]
+            ("shield", say("交付", "Delivery"), say("检查、提交、交付回执", "checks, commits, receipts")), ("lock", say("把关", "Permission"), say("审批、密钥、权限", "approvals, secrets, limits")),
+            ("data", say("记录", "Record"), say("对话、进度、知识库", "chats, progress, knowledge"))]
     nodes = [("monitor", "mac-studio", "display=yes", ["claude", "codex", "antigravity"]), ("server", "linux-dev", "net=corp", ["codex", "claude"]), ("chip", "gpu-box", "gpu=a100", ["claude"])]
     plugs = [("note", "Skills", say("做事的方法", "know-how")), ("bolt", "MCP", say("外部工具", "outside tools")), ("plus", "Plugins", say("前两样打包装", "both in one package")), ("quote", "Hooks", say("关口上的规则", "rules at the gate"))]
     return doors, does, nodes, plugs
@@ -22,7 +23,7 @@ def plan(theme: dict, lang: str, phone: bool = False) -> Scene:
         "zh": "架构：网页、手机、命令行和 IM 都是渠道，IM 目前接了飞书。话进到 Hub，由它分流、调度、把关、核对和记录。每台设备上的 Node 主动连到 Hub，在本机跑 Claude Code、Codex 和 Antigravity。Skills、MCP、Plugins 和 Hooks 从下方接入。",
         "en": "Architecture. Web, phone, terminal and IM are channels, and Feishu / Lark is the IM connected today. The Hub routes, schedules, guards, checks and records. The Node on each device dials out to the Hub and runs Claude Code, Codex and Antigravity locally. Skills, MCP, plugins and hooks plug in below.",
     }[lang]
-    S = Scene(PHONE, 760, 12, theme, lang, 6.0, says) if phone else Scene(960, 560, 12, theme, lang, 6.0, says)
+    S = Scene(PHONE, 788, 12, theme, lang, 6.0, says) if phone else Scene(960, 560, 12, theme, lang, 6.0, says)
     doors, does, nodes, plugs = script(S)
     c, blue, teal, green, violet, end, say = S.c, S.c["blue"], S.c["teal"], S.c["green"], S.c["violet"], S.dur, S.say
     top = 30
@@ -35,7 +36,7 @@ def plan(theme: dict, lang: str, phone: bool = False) -> Scene:
         outward = [Wire.down(*out, x + nw / 2, y) for x, y in node]
         ends = [(x + nw / 2, y) for x, y in node]
         S.add(S.glow("mid", S.w / 2, 285, 220, 230, blue, c["glow"] * 0.9))
-        heads = [(0, 16, say("渠道", "Channels"), "start"), (0, 470, say("设备", "Devices"), "start")]
+        heads = [(0, 16, say("渠道", "Channels"), "start"), (0, 470, "Node", "start")]
     else:
         dw, dh, hx, hy, hw, hh, nw, nh = 196, 84, 300, top, 300, 400, 256, 120
         door = [(0, top + i * 105.33) for i in range(4)]
@@ -45,7 +46,7 @@ def plan(theme: dict, lang: str, phone: bool = False) -> Scene:
         outward = [Wire.across(*out, x, y + nh / 2) for x, y in node]
         ends = [(x, y + nh / 2) for x, y in node]
         S.add(S.dots(12, 10, 948, 450, 24, reach=(500, 250)), S.glow("mid", 450, 230, 300, 215, blue, c["glow"] * 0.9))
-        heads = [(dw / 2, 16, say("渠道：话从哪来", "Channels: where words come in"), "middle"), (hx + hw / 2, 16, say("中枢：怎么办", "Hub: what to do"), "middle"), (704 + nw / 2, 16, say("设备：在哪做", "Devices: where it runs"), "middle")]
+        heads = [(dw / 2, 16, say("渠道：话从哪来", "Channels: where you speak"), "middle"), (hx + hw / 2, 16, say("Hub：怎么办", "Hub: what to do"), "middle"), (704 + nw / 2, 16, say("Node：在哪台设备上做", "Node: one on each device"), "middle")]
     for x, y, head, anchor in heads:
         S.add(S.text(x, y, head, 13, 600, c["ink3"], anchor))
     back = [Wire(*reversed(wire.points)) for wire in outward]
@@ -97,16 +98,29 @@ def plan(theme: dict, lang: str, phone: bool = False) -> Scene:
             S.add(S.icon(icon, x + 32, y + 36, 21, c["ink"], 1.6), S.text(x + 56, y + 41.5, name, 16, 600))
             chip, wide = S.chip(0, 0, label, 11.5, pad=6.5, h=21)
             S.add(f'<g transform="translate({x + nw - 14 - wide:g} {y + 36:g})">{chip}</g>')
-            left, size = x + 56, 34
+            # each executor with its name, as many to a line as fit
+            rx, ry = x + 22, y + 74
+            for run in runs:
+                wide = 23 + S.wide(NAMES[run], 13)
+                if rx + wide > x + nw - 12:
+                    rx, ry = x + 22, ry + 25
+                S.add(S.brand(run, rx + 8, ry, 16), S.text(rx + 23, ry + 4.7, NAMES[run], 13, 500, c["ink2"]))
+                rx += wide + 16
+            continue
         for q, run in enumerate(runs):
-            rx, ry = left + q * (size + 6), y + (74 if phone else 66)
+            rx, ry = left + q * (size + 6), y + 74
             S.add(S.rect(rx, ry, size, size, 9, c["chip"]), S.brand(run, rx + size / 2, ry + size / 2, 18))
+    if phone:  # no room for the names in the cards
+        rx = (S.w - sum(23 + S.wide(name, 13) for name in NAMES.values()) - 32) / 2
+        for run, name in NAMES.items():
+            S.add(S.brand(run, rx + 8, 624, 16), S.text(rx + 23, 628.7, name, 13, 500, c["ink2"]))
+            rx += 39 + S.wide(name, 13)
 
     # the rail with what plugs in
-    ry = 646 if phone else 462
+    ry = 674 if phone else 462
     cols, rw, rh, gap = (2, 184, 46, 12) if phone else (4, 228, 72, 16)
     if phone:
-        S.add(S.text(0, 634, say("能力：能装什么", "What plugs in"), 13, 600, c["ink3"]))
+        S.add(S.text(0, 662, say("能力：能装什么", "What plugs in"), 13, 600, c["ink3"]))
     else:
         S.add(S.path(f"M{hx + hw / 2:g} {hy + hh:g}V{ry:g}", c["wire"], 1.5, dash="3 5"))
     for i, (icon, name, sub) in enumerate(plugs):

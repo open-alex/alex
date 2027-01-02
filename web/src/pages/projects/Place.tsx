@@ -3,13 +3,13 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Folder, GitBranch } from "lucide-react";
 import { useState } from "react";
 import { useLocation } from "wouter";
-import { api, type Project, type ProjectSpares as Spares } from "@/api/client";
+import { api, type Project, type RepositorySpares as Spares } from "@/api/client";
 import { Button } from "@/components/kit/button";
 import { Confirm, Dialog } from "@/components/kit/dialog";
 import { CheckField, TextField } from "@/components/kit/form";
-import { Stack, Text } from "@/components/kit/layout";
+import { Flex, Stack, Text } from "@/components/kit/layout";
 import { Sec } from "@/components/kit/page";
-import { Empty, Glyph, Row, Tag, type Tone } from "@/components/kit/parts";
+import { Empty, Fold, Glyph, Row, Rows, Tag, type Tone } from "@/components/kit/parts";
 import { useRefreshWork } from "@/components/MissionActions";
 import { directoryKind } from "@/components/ProjectDirectoryBrowser";
 import { Reading } from "@/components/Unread";
@@ -106,32 +106,38 @@ function Drop({ spot: { repo, dir }, now, leads, project, save, onClose }: { spo
   );
 }
 
-/** 代码只在一台设备上时，让别的设备也能接这个项目的活。 */
+/** 代码只在一台设备上时，让别的设备也能接。每个仓库各选各的设备和分支。 */
 function Takers({ project: p }: { project: Project }) {
-  const git = p.folders.some((f) => f.vcs === "git"), [open, setOpen] = useState(false);
+  const git = p.folders.some((f) => f.vcs === "git"), [open, setOpen] = useState<string>();
   const spares = useQuery({
     queryKey: ["projectSpares", p.id],
     queryFn: () => api.projectSpares(p.id),
     enabled: git,
     // 第一次要把整个仓库取过去，做好了这里自己变。
-    refetchInterval: (q) => (q.state.data?.devices.some((d) => d.on && d.online && !d.ready && !d.problem) ? 3000 : false),
+    refetchInterval: (q) => (q.state.data?.repositories.some((r) => r.devices.some((d) => d.on && d.online && !d.ready && !d.problem)) ? 3000 : false),
   });
-  const now = spares.data;
-  if (!git || now?.able === false) return null;
+  const list = spares.data?.repositories, asked = list?.find((r) => r.id === open);
+  if (!git || list?.length === 0) return null;
+  const set = (r: Spares) => r.devices.some((d) => d.on), shown = list?.filter((r) => r.main || set(r)) ?? [], rest = list?.filter((r) => !shown.includes(r)) ?? [];
+  const row = (r: Spares) => (
+    <Row key={r.id} hooks={{ "data-spares": r.name }} lead={<Glyph><GitBranch /></Glyph>} title={r.name}
+      note={<Stack className="gap-1">
+        <Text size="xs" tone="soft">{[t`代码在 ${[r.home, ...r.devices.filter((d) => d.has).map((d) => d.name)].join(t`、`)}`, set(r) && (r.branch ? t`别的设备从 ${r.branch} 开始` : t`别的设备从默认分支开始`)].filter(Boolean).join(" · ")}</Text>
+        {set(r) && <Flex wrap className="gap-x-3 gap-y-1">{r.devices.filter((d) => d.on).map((d) => {
+          const [tone, word] = takes(d);
+          return <Tag key={d.id} tone={tone} dashed={tone === "faint"}>{d.name} {word}</Tag>;
+        })}</Flex>}
+      </Stack>}
+      control={[<Button key="set" onClick={() => setOpen(r.id)}>{t`调整`}</Button>]} />
+  );
   return (
-    <Sec name={t`哪些设备能接`} note={now && t`「${now.name}」在 ${now.home} 上`} acts={now && <Button onClick={() => setOpen(true)}>{t`调整`}</Button>}>
-      {now ? (
-        <>
-          <Row title={now.home} note={t`代码本来就在这里`} value={<Tag tone="good">{t`能接`}</Tag>} />
-          {now.devices.filter((d) => d.on).map((d) => {
-            const [tone, word] = takes(d);
-            return <Row key={d.id} hooks={{ "data-spare": d.name }} title={d.name} note={spareLine(d)} value={<Tag tone={tone} dashed={tone === "faint"}>{word}</Tag>} />;
-          })}
-          {!now.devices.some((d) => d.on) && <Text block size="xs" tone="faint" className="px-3 py-2">{t`别的设备还不能接。在「调整」里选上，它们会留一份代码。`}</Text>}
-        </>
-      ) : <Reading of={spares} />}
-      {open && now && <Adjust project={p} saved={now} onClose={() => setOpen(false)} />}
-    </Sec>
+    <>
+      <Sec name={t`哪些设备能接`} note={t`每个仓库单独设`}>
+        {list ? shown.map(row) : <Reading of={spares} />}
+      </Sec>
+      {rest.length > 0 && <Stack className={shown.length ? "-mt-4" : ""}><Fold name={t`还没让别的设备接的仓库`} note={String(rest.length)} start={!shown.length}><Stack className="px-3"><Rows label={t`还没让别的设备接的仓库`}>{rest.map(row)}</Rows></Stack></Fold></Stack>}
+      {asked && <Adjust key={asked.id} project={p} saved={asked} onClose={() => setOpen(undefined)} />}
+    </>
   );
 }
 type Device = Spares["devices"][number];
@@ -144,17 +150,19 @@ function spareLine(d: Device) {
 }
 
 function Adjust({ project, saved, onClose }: { project: Project; saved: Spares; onClose: () => void }) {
-  const before = saved.devices.filter((d) => d.on).map((d) => d.id), qc = useQueryClient(), { busy, run } = useDoing();
+  // 打开后只看当时的选择：背后的状态还在变，不能盖掉正在改的。
+  const [before] = useState(() => saved.devices.filter((d) => d.on).map((d) => d.id)), qc = useQueryClient(), { busy, run } = useDoing();
   const [on, setOn] = useState(before), [branch, setBranch] = useState(saved.branch);
   const changed = branch.trim() !== saved.branch || on.length !== before.length || on.some((id) => !before.includes(id));
+  const offer = saved.devices.filter((d) => !d.has || d.on);
   return (
-    <Dialog open onOpenChange={(open) => { if (!open) onClose(); }} title={t`哪些设备能接`} note={t`选中的设备会留一份代码。是私有仓库又有写权限时，Alex 会自动同步任务分支，其他情况在对话里说明提交留在哪。`}
+    <Dialog open onOpenChange={(open) => { if (!open) onClose(); }} title={t`哪些设备能接「${saved.name}」`} note={t`只管这一个仓库。选中的设备会留一份代码。是私有仓库又有写权限时，Alex 会自动同步任务分支，其他情况在对话里说明提交留在哪。`}
       foot={<><Button onClick={onClose}>{t`取消`}</Button><Button variant="primary" disabled={!changed} loading={busy} onClick={() => run(async () => {
-        qc.setQueryData(["projectSpares", project.id], await api.saveProjectSpares(project.id, on, branch.trim()));
+        qc.setQueryData(["projectSpares", project.id], await api.saveProjectSpares(project.id, saved.id, on, branch.trim()));
         onClose();
       })}>{t`保存`}</Button></>}>
-      {saved.devices.length ? saved.devices.map((d) => <CheckField key={d.id} name={d.name} note={spareLine(d)} checked={on.includes(d.id)} onChange={(yes) => setOn(yes ? [...on, d.id] : on.filter((id) => id !== d.id))} />) : <Text size="xs" tone="soft">{t`没有别的设备。到「设备」里接一台，就能选它。`}</Text>}
-      <TextField name={t`从哪个分支开始`} value={branch} onChange={setBranch} placeholder={t`仓库的默认分支`} />
+      {offer.length ? offer.map((d) => <CheckField key={d.id} name={d.name} note={spareLine(d)} checked={on.includes(d.id)} onChange={(yes) => setOn(yes ? [...on, d.id] : on.filter((id) => id !== d.id))} />) : <Text size="xs" tone="soft">{t`没有别的设备。到「设备」里接一台，就能选它。`}</Text>}
+      <TextField name={t`从哪个分支开始`} value={branch} onChange={setBranch} placeholder={t`这个仓库的默认分支`} />
     </Dialog>
   );
 }

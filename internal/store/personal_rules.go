@@ -12,7 +12,8 @@ import (
 )
 
 // Only opaque handles, deadlines and the time a model call was reserved
-// belong here. The instruction, scope, draft and message stay encrypted.
+// belong here. That time is negative when it was about something else, which
+// uses up nothing of what the rule may write. The instruction, scope, draft and message stay encrypted.
 const personalWorkSQL = `
  CREATE TABLE IF NOT EXISTS personal_work(
  source TEXT NOT NULL, object TEXT NOT NULL, rule TEXT NOT NULL, due INTEGER NOT NULL,
@@ -22,12 +23,15 @@ const personalWorkSQL = `
 `
 
 type PersonalRule struct {
-	ID, Label                                 string
-	Tier                                      string        // who drafts, in the order of that tier
-	Executor                                  domain.NodeID // the only device it may go to, or empty
-	Profile, ProfileName                      string
-	ProfileVersion                            int64
+	ID, Label            string
+	Tier                 string        // who drafts, in the order of that tier
+	Executor             domain.NodeID // the only device it may go to, or empty
+	Profile, ProfileName string
+	ProfileVersion       int64
+	// Without a conversation it is any of them, without a sender anybody in it.
 	Chat, Sender, Thread, Anchor, Instruction string
+	When                                      string // what it has to be about, for the model to tell
+	Bots                                      bool   // those of bots and digital employees count as well
 	Since, Until                              int64
 	DelaySeconds, Hourly                      int
 	Once                                      bool
@@ -47,8 +51,11 @@ func (s *PersonalSource) LoadRules() {
 func (r PersonalRule) Active(at int64) bool {
 	return r.ID != "" && at > r.Since && (r.Until == 0 || at < r.Until)
 }
+
+// Matches leaves it to who asks that it is none of the owner's own.
 func (r PersonalRule) Matches(m larkarchive.Record) bool {
-	if m.Kind != "message" || !m.Incoming || m.Metadata || m.Deleted || m.Chat != r.Chat || m.Sender == "" || m.Sender != r.Sender {
+	if r.Chat == "" && r.Sender == "" || m.Kind != "message" || !m.Incoming && !r.Bots || m.Metadata || m.Deleted || m.Sender == "" ||
+		r.Chat != "" && m.Chat != r.Chat || r.Sender != "" && m.Sender != r.Sender {
 		return false
 	}
 	if r.Anchor != "" {
@@ -58,12 +65,12 @@ func (r PersonalRule) Matches(m larkarchive.Record) bool {
 }
 
 func (s PersonalSource) Match(m larkarchive.Record, now time.Time) (PersonalRule, bool) {
-	if !s.Enabled || !s.Agent || s.Gap || s.Resuming || !s.Permits(m) || !m.Live || m.Sender == s.Binding.Account || m.At > now.UnixMilli() || m.At < now.Add(-5*time.Minute).UnixMilli() {
+	if !s.Enabled || !s.Agent || s.Gap || s.Resuming || !s.Permits(m) || !m.Live && !m.Fresh || m.Sender == s.Binding.Account || m.At > now.UnixMilli() || m.At < now.Add(-5*time.Minute).UnixMilli() {
 		return PersonalRule{}, false
 	}
 	var pick PersonalRule
 	for _, rule := range s.Rules {
-		if !rule.Matches(m) || !rule.Active(m.At) || !rule.Active(now.UnixMilli()) {
+		if !m.Live && !rule.Bots || !rule.Matches(m) || !rule.Active(m.At) || !rule.Active(now.UnixMilli()) {
 			continue
 		}
 		if pick.ID != "" {
@@ -102,6 +109,10 @@ func stopPersonalWork(ctx context.Context, tx *sql.Tx, s PersonalSource, now tim
 	return e
 }
 
+// ChecksMost is how many messages an hour a model may be asked about for one rule
+// that goes by what they are about. Its own limit counts only what was written.
+const ChecksMost = 60
+
 var ErrPersonalLimit = errors.New("personal rule limit reached")
 
 // Count attempted calls, including interrupted ones. A retry after a lost
@@ -118,6 +129,14 @@ func reservePersonalWork(ctx context.Context, tx *sql.Tx, s PersonalSource, r Pe
 		limit = 1
 	}
 	var count int
+	if rule.When != "" {
+		if e := tx.QueryRowContext(ctx, `SELECT count(*) FROM personal_work WHERE source=? AND rule=? AND abs(claimed)>?`, s.ID, rule.ID, now.Add(-time.Hour).UnixMilli()).Scan(&count); e != nil {
+			return e
+		}
+		if count >= ChecksMost {
+			return ErrPersonalLimit
+		}
+	}
 	if limit > 0 {
 		if e := tx.QueryRowContext(ctx, `SELECT count(*) FROM personal_work WHERE source=? AND rule=? AND claimed>?`, s.ID, rule.ID, cutoff).Scan(&count); e != nil {
 			return e
@@ -137,13 +156,13 @@ func reservePersonalWork(ctx context.Context, tx *sql.Tx, s PersonalSource, r Pe
 }
 
 type RuleProgress struct {
-	Waiting, Running, Drafts, Review, Calls int
-	Next, Last                              int64
+	Waiting, Running, Drafts, Review, Calls, Passed, Capped int
+	Next, Last                                              int64
 }
 
 func (v *Vault) PersonalProgress(ctx context.Context, s PersonalSource) (map[string]RuleProgress, error) {
 	rows, e := v.store.reader.QueryContext(ctx, `SELECT w.rule,sum(r.task='pending'),sum(r.task='running'),sum(r.task='draft'),sum(r.task='review'),
- sum(w.claimed>0),coalesce(min(CASE WHEN r.task='pending' THEN w.due END),0),max(w.claimed)
+ sum(w.claimed<>0),sum(w.claimed<0),sum(r.task='capped'),coalesce(min(CASE WHEN r.task='pending' THEN w.due END),0),max(abs(w.claimed))
  FROM personal_work w JOIN personal_records r ON r.source=w.source AND r.object=w.object WHERE w.source=? GROUP BY w.rule`, s.ID)
 	if e != nil {
 		return nil, e
@@ -153,7 +172,7 @@ func (v *Vault) PersonalProgress(ctx context.Context, s PersonalSource) (map[str
 	for rows.Next() {
 		var id string
 		var p RuleProgress
-		if e = rows.Scan(&id, &p.Waiting, &p.Running, &p.Drafts, &p.Review, &p.Calls, &p.Next, &p.Last); e != nil {
+		if e = rows.Scan(&id, &p.Waiting, &p.Running, &p.Drafts, &p.Review, &p.Calls, &p.Passed, &p.Capped, &p.Next, &p.Last); e != nil {
 			return nil, e
 		}
 		if _, ok := s.RuleByID(id); ok {
