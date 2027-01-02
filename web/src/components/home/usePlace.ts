@@ -101,6 +101,8 @@ export function usePlace(onTop: () => void, keep: { follow: boolean; places: Pla
   /** 里面的几行，随着页面自己变；和上次看的时候有几行。 */
   const rows = useRef<HTMLCollectionOf<Element>>(undefined);
   const many = useRef(0);
+  /** 下面刚多出一行是什么时候。行先到、里面的字后到，都算这一下。 */
+  const added = useRef(-Infinity);
   const below = useRef(false);
   const [more, setMore] = useState(false);
   const [resting, setResting] = useState(keep.follow);
@@ -168,7 +170,7 @@ export function usePlace(onTop: () => void, keep: { follow: boolean; places: Pla
         to = at;
       }
       const time = performance.now();
-      left = reducedMotion() ? 0 : Math.max(0, left - Math.min(time - last, steady ? 60 : GLIDE));
+      left = reducedMotion() ? 0 : Math.max(0, left - Math.min(time - last, steady ? 34 : GLIDE));
       last = time;
       gliding.current = left ? requestAnimationFrame(step) : 0;
       now = to - far * (left / GLIDE) ** 3;
@@ -208,7 +210,8 @@ export function usePlace(onTop: () => void, keep: { follow: boolean; places: Pla
       const end = box.scrollHeight - box.clientHeight;
       if (box.clientHeight === tall.current && Math.abs(end - top.current) <= 2 && box.scrollTop < end - 2) return;
       // 正在写的字要紧跟。下面多出一行，是说了一句、又开始一件：滑过去，正看着的字不跳。接着来的、收起来的输入框都合在这一段里。多出大半屏的直接到。
-      if (rows.current && rows.current.length > many.current && end - box.scrollTop > 2 && end - box.scrollTop < box.clientHeight / 2 && performance.now() - began.current > 1000 && !document.hidden) return glide(toLast, true);
+      if (rows.current && rows.current.length > many.current) added.current = performance.now();
+      if (performance.now() - added.current < 300 && end - box.scrollTop > 2 && end - box.scrollTop < box.clientHeight / 2 && performance.now() - began.current > 1000 && !document.hidden) return glide(toLast, true);
       box.scrollTop = box.scrollHeight;
     } else if (Math.abs(box.scrollTop - top.current) > 1 && gap() > 2 && performance.now() - hand.current < 500) {
       // The same for who reads further up: he has just moved, and the scroll event that says so is still to come.
