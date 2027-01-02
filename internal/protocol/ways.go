@@ -18,6 +18,7 @@ const (
 	WayOff    = "off"    // the owner has not turned it on there
 	WayAsks   = "asks"   // its system wants his consent first, which he gives there
 	WayUnfit  = "unfit"  // not on a system like this yet
+	WayDark   = "dark"   // it has a desktop, but no display now that would show it
 	WayOld    = "old"
 	WayAway   = "away"
 )

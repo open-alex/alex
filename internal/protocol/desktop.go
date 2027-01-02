@@ -16,6 +16,7 @@ type DesktopFrame struct {
 	Start  bool   `json:"start,omitempty"` // to the device: a page is there
 	Leave  bool   `json:"leave,omitempty"` // to the device: no longer
 	Over   string `json:"over,omitempty"`  // from it: why there is nothing more
+	Way    string `json:"way,omitempty"`   // from it, for the Hub and no page: how it stands by now
 	Text   []byte `json:"text,omitempty"`
 	Data   []byte `json:"data,omitempty"`
 }

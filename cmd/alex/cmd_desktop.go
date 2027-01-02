@@ -20,7 +20,7 @@ func runDesktopCmd(args []string) error {
 		if args[0] == "serve" {
 			return desktop.Pretend(os.Stdin, os.Stdout, path)
 		}
-		return json.NewEncoder(os.Stdout).Encode(desktop.Standing{State: desktop.Ready, Types: true})
+		return json.NewEncoder(os.Stdout).Encode(desktop.Standing{State: desktop.PretendState(path), Types: true})
 	}
 	if err := node.StartedByDevice(); err != nil {
 		return err

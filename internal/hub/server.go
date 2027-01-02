@@ -164,6 +164,7 @@ func New(st *store.Store, vault *store.Vault, cfg Config) *Hub {
 	h.nodes.onBack = func(was domain.Node, before store.NodeSince, p protocol.NodeRegisterParams) {
 		excuseRestart(h, was, before, p)
 	}
+	h.nodes.onWays = func(id domain.NodeID) { h.bus.Publish("node.updated", map[string]any{"node_id": id}) }
 	h.nodes.onStranger = func(id domain.NodeID) { h.bus.Publish("node.updated", map[string]any{"node_id": id, "online": false}) }
 	h.nodes.onAnswer = func(ctx context.Context, conn *nodeConn, id string, refused *protocol.WireError) {
 		answerHeard(ctx, h, conn, domain.ApprovalID(id), refused)

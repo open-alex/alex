@@ -13,6 +13,7 @@ export function whyNoDesktop(way: DesktopWay | undefined): string {
   switch (way) {
     case "open": case "off": case "asks": return "";
     case "closed": return t`这台设备限定了工作目录，没有开放`;
+    case "dark": return t`现在没有可用的显示器，打开盖子或接上显示器就能用`;
     case "none": return t`这台设备没有图形桌面，用终端或者浏览器`;
     case "unfit": return t`还不支持这种系统，现在只有 Mac 能用`;
     case "old": return t`这台设备上的 Alex 版本太旧，升级以后就能用`;
@@ -37,11 +38,11 @@ export function DesktopSetup({ device, name, open, onOpenChange, onReady }: { de
   told.current = onReady;
   useEffect(() => { if (open) mutate({}); else reset(); }, [open, mutate, reset]);
   useEffect(() => { if (now?.way === "open") told.current?.(); }, [now?.way]);
-  const close = () => onOpenChange(false), off = now?.way === "off", why = now && whyNoDesktop(now.way);
+  const close = () => onOpenChange(false), off = now?.way === "off", dark = now?.way === "dark", why = now && whyNoDesktop(now.way);
   return (
     <Dialog open={open} onOpenChange={onOpenChange} title={off || !now ? t`在网页里用 ${name} 的桌面` : t`${name} 的远程桌面`}
-      foot={!now || why ? undefined : off ? <><Button variant="ghost" onClick={close}>{t`取消`}</Button><Button variant="primary" loading={set.isPending} onClick={() => mutate({ open: true })}>{t`开启`}</Button></>
-        : <><Button variant="ghost" disabled={set.isPending} onClick={() => mutate({ open: false }, { onSuccess: close })}>{t`关闭远程桌面`}</Button>{ready ? <Button variant="primary" onClick={close}>{t`完成`}</Button> : <Button variant="primary" loading={set.isPending} onClick={() => mutate({})}>{t`我允许了，再看看`}</Button>}</>}>
+      foot={!now || (why && !dark) ? undefined : off ? <><Button variant="ghost" onClick={close}>{t`取消`}</Button><Button variant="primary" loading={set.isPending} onClick={() => mutate({ open: true })}>{t`开启`}</Button></>
+        : <><Button variant="ghost" disabled={set.isPending} onClick={() => mutate({ open: false }, { onSuccess: close })}>{t`关闭远程桌面`}</Button>{ready ? <Button variant="primary" onClick={close}>{t`完成`}</Button> : <Button variant="primary" loading={set.isPending} onClick={() => mutate({})}>{dark ? t`再看看` : t`我允许了，再看看`}</Button>}</>}>
       {set.error ? <Flex className="justify-between"><Text tone="bad" role="alert">{set.error.message}</Text><Retry onClick={() => mutate({})} /></Flex>
         : !now ? <Flex role="status"><Spinner /><Text tone="soft">{t`正在看它现在怎样`}</Text></Flex>
         : why ? <Text block>{why}</Text>

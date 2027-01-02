@@ -4991,6 +4991,10 @@ msgstr "再看 {0} 版"
 msgid "再看更早的"
 msgstr "再看更早的"
 
+#: src/components/desktop/DesktopSetup.tsx
+msgid "再看看"
+msgstr "再看看"
+
 #: src/components/OwnerList.tsx
 msgid "再等多久"
 msgstr "再等多久"
@@ -16743,6 +16747,10 @@ msgstr "现在提醒一次"
 #: src/pages/settings/personal.tsx
 msgid "现在是 {0} 上的 {1}"
 msgstr "现在是 {0} 上的 {1}"
+
+#: src/components/desktop/DesktopSetup.tsx
+msgid "现在没有可用的显示器，打开盖子或接上显示器就能用"
+msgstr "现在没有可用的显示器，打开盖子或接上显示器就能用"
 
 #: src/components/nodes/DeviceDetail.tsx
 msgid "现在没有在做的"

@@ -89,6 +89,8 @@ func (d *Daemon) desktopStanding(ctx context.Context) (s protocol.DesktopStandin
 		s.Way = protocol.WayOpen
 	case desktop.NoScreen:
 		s.Way = protocol.WayNone
+	case desktop.NoDisplay:
+		s.Way = protocol.WayDark
 	case desktop.Unsupported:
 		s.Way = protocol.WayUnfit
 	}
@@ -220,6 +222,10 @@ func (k *desk) start(ctx context.Context, d *Daemon) {
 
 func (k *desk) run(ctx context.Context, d *Daemon, tell <-chan protocol.DesktopFrame) string {
 	s := d.desktopStanding(ctx)
+	if ctx.Err() != nil {
+		return "ended"
+	}
+	d.desktopToHub(ctx, protocol.DesktopFrame{Way: s.Way})
 	if s.Way != protocol.WayOpen {
 		return desktopWhy(s.Way)
 	}
@@ -262,16 +268,21 @@ func (k *desk) run(ctx context.Context, d *Daemon, tell <-chan protocol.DesktopF
 		if json.Unmarshal(raw, &f) != nil {
 			continue
 		}
-		if f.Over != "" {
-			k.mu.Lock()
-			delete(k.viewers, f.Viewer)
-			if len(k.viewers) == 0 && k.idle != nil {
-				k.idle.Reset(20 * time.Second)
-			}
-			k.mu.Unlock()
-			f.Over = desktopWhy(f.Over)
+		if f.Over == "" {
+			d.desktopToHub(ctx, f)
+			continue
 		}
+		k.left(f.Viewer, 20*time.Second)
+		way := d.desktopLost(ctx, f.Over)
+		if way == "" {
+			f.Over = desktopWhy(f.Over)
+			d.desktopToHub(ctx, f)
+			continue
+		}
+		f.Over = desktopWhy(way)
+		d.desktopToHub(ctx, protocol.DesktopFrame{Way: way})
 		d.desktopToHub(ctx, f)
+		k.left(f.Viewer, 0) // a program keeps what it was allowed when it began, so the next page has a new one
 	}
 	err = cmd.Wait()
 	if said := wrong.String(); said != "" && ctx.Err() == nil {
@@ -280,15 +291,45 @@ func (k *desk) run(ctx context.Context, d *Daemon, tell <-chan protocol.DesktopF
 	return "ended"
 }
 
+// left is when one page no longer looks. Without another the program goes after a while.
+func (k *desk) left(viewer string, after time.Duration) {
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	delete(k.viewers, viewer)
+	if len(k.viewers) == 0 && k.idle != nil {
+		k.idle.Reset(after)
+	}
+}
+
+// desktopLost is how this device stands once its program has lost the screen, or nothing if
+// it ended for another reason.
+func (d *Daemon) desktopLost(ctx context.Context, over string) string {
+	switch over {
+	case desktop.NotAllowed:
+		return protocol.WayAsks
+	case desktop.NoScreen:
+		return protocol.WayNone
+	case desktop.NoDisplay:
+		return protocol.WayDark
+	case "stopped", "failed": // the program cannot tell why, one that has just begun can
+		if way := d.desktopStanding(ctx).Way; ctx.Err() == nil {
+			return way
+		}
+	}
+	return ""
+}
+
 // desktopWhy is for the owner, except for what his page knows by itself.
 func desktopWhy(over string) string {
 	switch over {
 	case "cut":
 		return say.T("有人在这台设备上点了「断开」")
-	case desktop.NotAllowed, protocol.WayAsks:
+	case protocol.WayAsks:
 		return say.T("这台设备的系统还没有允许 Alex 看屏幕")
-	case desktop.NoScreen, protocol.WayNone:
+	case protocol.WayNone:
 		return say.T("这台设备没有图形桌面")
+	case protocol.WayDark:
+		return say.T("这台设备现在没有可用的显示器，打开盖子或接上显示器再试")
 	case protocol.WayUnfit:
 		return say.T("这台设备的系统还不支持远程桌面")
 	case protocol.WayOff, protocol.WayClosed:
