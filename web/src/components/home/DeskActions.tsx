@@ -18,7 +18,7 @@ export const deskKey = (it: DeskMatter): string => [it.id, it.version, it.input,
 export async function runDesk(work: Work, it: DeskMatter, action: Action) {
   const id = it.mission_id;
   if (action === "continue") {
-    if (it.thread_id) return work.onGoOn(it.thread_id, it.remainder ? t`继续处理「${it.title}」` : undefined);
+    if (it.thread_id) return it.remainder ? work.onGoOn(it.thread_id, t`继续处理「${it.title}」`, true) : work.onGoOn(it.thread_id);
     if (id) await api.instructMission(id, { instruction: t`继续`, request_id: crypto.randomUUID(), resume: true });
   } else if (it.remainder && it.thread_id) {
     await api.changeThread(it.thread_id, { settle: action, remainder_id: it.id, remainder_version: it.version, same: it.same?.map((one) => ({ thread_id: one.thread_id!, remainder_id: one.id, remainder_version: one.version! })) });

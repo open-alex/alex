@@ -176,8 +176,8 @@ export function OverviewPage() {
     if (!again) choose({ quote: undefined, mentions: undefined, into: undefined, direct: false, urgent: false, permission: was.permission === "bypass" ? undefined : was.permission });
   };
   /** 断了的那件接着做，就是在它那条里说一声「继续」。框旁边选好的留给他自己的下一句。 */
-  const goOn = useCallback(async (thread_id: string, words = t`继续`) => {
-    say({ ...sentence(words), picked: {} }, async (_, it) => (external_msg_id) => api.sendChat({ ...contents(it), thread_id, external_msg_id }));
+  const goOn = useCallback(async (thread_id: string, words = t`继续`, note?: boolean) => {
+    say({ ...sentence(words), picked: {} }, async (_, it) => (external_msg_id) => api.sendChat({ ...contents(it), thread_id, external_msg_id, goes_on: note }));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [noOnlineNodes]);
   /** 他说过的回到输入框里，接在已经写着的下面。 */

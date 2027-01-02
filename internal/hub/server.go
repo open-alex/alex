@@ -345,6 +345,7 @@ type SendRequest struct {
 	PickedNode           bool                    `json:"picked_node,omitempty"`    // explicitly selected, even if unchanged
 	ConfirmedHost        bool                    `json:"confirmed_host,omitempty"` // answer to a host choice
 	CWDNode              string                  `json:"cwd_node,omitempty"`       // device on which a directory was selected
+	GoesOn               bool                    `json:"goes_on,omitempty"`        // a button that has work go on said it. What it quotes is a note of Alex's, and no order of his
 	FromChatPage         bool                    `json:"from_chat_page,omitempty"` // UI origin only; never grants access
 	Recognition          *projectRecognition     `json:"project_recognition,omitempty"`
 	saidAt               string                  // where the owner said what is now handed to another executor

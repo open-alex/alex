@@ -10,12 +10,12 @@ import { contents, giveUp, noDevice, send, sentence } from "./composer";
  */
 export function useGoOn() {
   const qc = useQueryClient();
-  return useCallback(async (thread_id: string, words = t`继续`) => {
+  return useCallback(async (thread_id: string, words = t`继续`, /** 引的是 Alex 记的那件事，不是他写的 */ note?: boolean) => {
     const it = { ...sentence(words), picked: {} };
     await send("home", it, {
       arrived: () => ["thread", "threads", "timeline", "progress", "status"].forEach((key) => void qc.invalidateQueries({ queryKey: [key] })),
       away: () => noDevice(qc),
-      post: async (_, it) => (external_msg_id) => api.sendChat({ ...contents(it), thread_id, external_msg_id }),
+      post: async (_, it) => (external_msg_id) => api.sendChat({ ...contents(it), thread_id, external_msg_id, goes_on: note }),
     });
     const why = giveUp(it.number);
     if (why) throw new Error(t`没送到：${why}`);

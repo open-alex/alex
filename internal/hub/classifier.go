@@ -412,7 +412,7 @@ func (p nameable) heed(req *SendRequest, a map[string]decide.Answer) {
 // within placePatience the owner named nothing, and the sentence goes where it
 // would have gone. After two such sentences in a row the next ones do not wait.
 func hearPlace(ctx context.Context, h *Hub, req *SendRequest, tid domain.ThreadID) {
-	if !ownWords(ctx, h, *req) || req.ConfirmedHost && req.PickedNode && req.NodeName != "" {
+	if req.GoesOn || !ownWords(ctx, h, *req) || req.ConfirmedHost && req.PickedNode && req.NodeName != "" {
 		return
 	}
 	p := placesToName(ctx, h, *req, tid)
@@ -433,7 +433,7 @@ func hearPlace(ctx context.Context, h *Hub, req *SendRequest, tid domain.ThreadI
 // nothing more. In the same breath it asks who is to do it if not, or from now on.
 // Without a sure answer in time the sentence goes to that work like any other.
 func saysStop(ctx context.Context, h *Hub, req *SendRequest, tid domain.ThreadID) bool {
-	if !ownWords(ctx, h, *req) || len(req.AssetIDs) > 0 {
+	if req.GoesOn || !ownWords(ctx, h, *req) || len(req.AssetIDs) > 0 {
 		return false
 	}
 	live, err := h.store.LiveTurns(ctx, tid)
