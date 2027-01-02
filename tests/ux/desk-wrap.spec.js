@@ -1,5 +1,5 @@
 import { test, expect, capture, settledPanel } from "./fixture.js";
-import { count, fits, here, inPanel, matter, nothing, openBar, panel, tally, unfoldHere } from "./home.js";
+import { count, fits, here, inPanel, matter, nothing, openBar, panel, tally, unfoldHere, openMade } from "./home.js";
 import { asks } from "./tools.js";
 import { counts, only } from "./sidebar.js";
 import { batch, group, inGroup, more, nextStep, openItem, part } from "./items.js";
@@ -107,16 +107,17 @@ for (const width of [1440, 390]) {
       const long = await busyDesk(page);
       expect(long).toHaveLength(80);
       await page.goto("/");
-      await expect(count(page, "needs")).toHaveText(tally("要你处理", 52));
+      await expect(count(page, "needs")).toHaveText(tally("要你处理", 3));
       const list = await openBar(page), rows = (state) => inPanel(page, state).locator("[data-item]");
       await settledPanel(list, { parentDialog: phone });
-      expect(await list.locator("[data-item-group]").evaluateAll(all => all.map(el => el.dataset.itemGroup))).toEqual(["you", "stuck", "review", "doing"]);
+      expect(await list.locator("[data-item-group]").evaluateAll(all => all.map(el => el.dataset.itemGroup))).toEqual(["you", "stuck", "doing", "review"]);
       await expect(rows("you")).toHaveCount(3);
       await expect(rows("stuck")).toHaveCount(3);
-      await expect(rows("review")).toHaveCount(5);
-      if (!phone) await expect(rows("review").first()).toBeInViewport({ ratio: 1 });
+      await expect(rows("review"), "有结果的不催他，先收着").toHaveCount(0);
       await expect(inPanel(page, "review").locator("[data-count]")).toHaveText("44");
       await capture(page, "busy-" + width);
+      await openMade(page);
+      await expect(rows("review")).toHaveCount(5);
       // 一行里写不下的标题，点开那一件看得到全文，不靠指着看。
       const wide = await unfoldHere(page, long);
       await expect.poll(() => wide.evaluate((el, long) => [...el.querySelectorAll("*")].some((one) => one.textContent === long && one.scrollWidth <= one.clientWidth + 1), long)).toBe(true);
@@ -132,17 +133,17 @@ for (const width of [1440, 390]) {
 
       await page.goto("/missions?view=all");
       const bar = await batch(page), review = group(page, "review"), all = (name) => page.getByRole("checkbox", { name: "全选" + name });
-      await all("待验收").check();
+      await all("有结果").check();
       await expect(bar).toContainText("已选 44 件");
       await review.locator("[data-item]").first().getByRole("checkbox").uncheck();
       await expect(bar).toContainText("已选 43 件");
-      await all("待验收").check();
+      await all("有结果").check();
       await all("没做完").check();
       await expect(bar).toContainText("已选 49 件");
       await button(bar, "完成").click({ trial: true });
       await button(bar, "放下").click({ trial: true });
       await capture(page, "whole-" + width);
-      await all("待验收").uncheck();
+      await all("有结果").uncheck();
       await expect(bar).toContainText("已选 5 件");
       await button(bar, "退出").click();
       await expect(bar).toHaveCount(0);
@@ -216,7 +217,7 @@ for (const width of [1440, 390]) {
     await expect(listed).toHaveCount(1);
     // 改口的三轮是一件，没订的音响是另一件，在「没做完」里。页签上的数是列着的行数。
     await expect(inGroup(page, "stuck")).toHaveText(/预订展厅音响/);
-    await expect(page.getByRole("tab", { name: /^要你处理/ })).toHaveText("要你处理2");
+    await expect(page.getByRole("tab", { name: /^待收尾/ })).toHaveText("待收尾2");
     await openItem(page, "先核实开放日", { view: "all", state: "you" });
     await expect(inGroup(page, "done").filter({ hasText: "开放日" })).toHaveCount(0);
     const row = nextStep(page);
@@ -241,7 +242,7 @@ for (const width of [1440, 390]) {
     await listed.getByRole("button").click();
     await button(nextStep(page), "完成").click();
     await page.goto("/missions");
-    await expect(page.getByRole("tab", { name: /^要你处理/ })).toBeVisible();
+    await expect(page.getByRole("tab", { name: /^待收尾/ })).toBeVisible();
     await expect(listed).toHaveCount(0);
     expect((await read()).map(x => x.title).sort()).toEqual(["核实可用日期", "预订展厅音响"].sort());
   });
@@ -262,10 +263,12 @@ for (const width of [1440, 390]) {
     await openBar(page);
     const owner = inPanel(page, "you").locator("[data-item]");
     await expect(owner).toHaveCount(2);
+    await unfoldHere(page, "选开放日期");
     await send(wrap("选周日", "已经订好。", { pending: [ref + "! 已预订周日"] }), tid);
     await expect(here(page, "已预订周日"), "正看着的那件不挪走，就地换成新的说法").toBeVisible();
     await page.reload();
     await openBar(page);
+    await openMade(page);
     await expect(inPanel(page, "review").locator("[data-item]"), "办完的等他看过").toHaveText([/已预订周日/]);
     await expect((await unfoldHere(page, "已预订周日")).locator("[data-how]")).toHaveText("看过没问题点「完成」，要改点「退回修改」。");
     await expect(owner).toHaveText([/确认展览预算/]);

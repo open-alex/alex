@@ -1,10 +1,10 @@
 import { t } from "@lingui/core/macro";
 import { useMutation } from "@tanstack/react-query";
 import { createContext, useContext, useRef, type ReactNode } from "react";
-import { useLocation } from "wouter";
 import { api, type ProgressItem } from "@/api/client";
 import { placeOf, RELEASES, useReleases } from "@/components/home/Publishing";
 import { MarkdownMessage } from "@/components/chat/MarkdownMessage";
+import { useDeskId } from "@/components/home/Desk";
 import { DeskSources } from "@/components/home/DeskSources";
 import { useNoNeed } from "@/components/home/NoNeed";
 import { Button, Go, type ButtonProps } from "@/components/kit/button";
@@ -13,7 +13,7 @@ import { Menu, Panel, type MenuEntry } from "@/components/kit/parts";
 import { OwnerReceipt, Rows, Uncommitted, type RowProps, type useToApprove } from "@/components/OwnerList";
 import { toast } from "@/components/shell/Toast";
 import { WaitContext } from "@/components/WaitContext";
-import { MARKS, type Item } from "@/lib/items";
+import { MARKS, talkOf, type Item } from "@/lib/items";
 import { itemLine } from "@/lib/itemWords";
 import { useStage } from "@/lib/stage";
 import type { useGoOn } from "@/lib/useGoOn";
@@ -95,7 +95,7 @@ function Uncertain({ it }: Props) {
 
 function State({ item, it, now, open, go, review, settle, owner }: Props) {
   const { state } = item, { data } = it, op = item.ops[0]?.item, thread = item.thread, line = itemLine(item, data), tone = MARKS[state].tone;
-  const [, navigate] = useLocation(), there = "/c/" + thread + (item.desk?.reply ? "?reply=" + encodeURIComponent(item.desk.reply) : "");
+  const there = talkOf(item, useDeskId()) ?? "";
   const talk = (name: string, variant: "secondary" | "ghost" = "secondary") => thread && <Go variant={variant} to={there}>{name}</Go>;
   const act = (act: ItemAct, name: string, variant: "primary" | "secondary" | "ghost" = "secondary") => it.mine && can(item, act) && <Once key={act} variant={variant} loading={settle.doing === act} disabled={!!settle.doing} onClick={() => void settle.run(act)}>{name}</Once>;
   const say = it.mine && thread && <Button onClick={() => open("say")}>{t`退回修改`}</Button>;
@@ -106,16 +106,16 @@ function State({ item, it, now, open, go, review, settle, owner }: Props) {
     case "stuck": {
       const release = item.results.length > 0 && item.desk?.state !== "failed";
       return <Panel tone={tone} title={line || t`没有做完`} note={item.desk?.quote || (item.desk?.source && item.desk.source !== item.title ? t`出自「${item.desk.source}」` : undefined) || (release ? t`做出来的都在，交付还差一步。` : t`可以从断开的地方接着做。`)}
-        foot={<>{act("continue", t`继续`, "primary")}{act("complete", t`完成`)}{act("shelve", t`放下`, "ghost")}{talk(t`打开对话`, "ghost")}</>}>
+        foot={<>{act("continue", t`继续`)}{act("complete", t`完成`)}{act("shelve", t`放下`, "ghost")}{talk(t`打开对话`, "ghost")}</>}>
         {it.mine && can(item, "continue") && how(can(item, "complete") ? t`点「继续」，Alex 在原对话里接着做。已经办好点「完成」，不做了点「放下」。` : t`点「继续」，Alex 在原对话里接着做。`)}
       </Panel>;
     }
     case "review": {
       const missing = it.standards?.missing ?? [], unchecked = item.desk?.unchecked_note ?? item.results[0]?.unchecked_note, open_ = review && review.criteria.length > review.checked.length;
-      const title = missing.length ? t`还缺 ${missing.length} 条证据` : it.standards ? t`标准都有证据，看一眼就能收` : unchecked ? t`做出来了，有一处没验证` : t`做出来了，等你看过`;
+      const title = missing.length ? t`还缺 ${missing.length} 条证据` : it.standards ? t`标准都有证据，看一眼就能收` : unchecked ? t`做出来了，有一处没验证` : t`做出来了，有空看一眼`;
       const why = missing.length ? missing.join(t`；`) : unchecked || line;
       return <Panel tone={tone} title={title} note={why}
-        foot={<>{open_ ? <Button variant="primary" onClick={() => go("check")}>{t`去逐条核对`}</Button> : act("complete", t`完成`, "primary")}{say}{act("shelve", t`放下`, "ghost")}<Menu label={t`其他处理`} items={[it.mine && can(item, "continue") && { label: t`继续`, onSelect: () => void settle.run("continue") }, !!thread && { label: t`看回复`, onSelect: () => navigate(there) }]} /></>}>
+        foot={<>{open_ ? <Button variant="primary" onClick={() => go("check")}>{t`去逐条核对`}</Button> : act("complete", t`完成`, "primary")}{talk(t`打开对话`)}{say}{act("shelve", t`放下`, "ghost")}{it.mine && can(item, "continue") && <Menu label={t`其他处理`} items={[{ label: t`继续`, onSelect: () => void settle.run("continue") }]} />}</>}>
         {it.mine && !open_ && can(item, "complete") && how(say ? t`看过没问题点「完成」，要改点「退回修改」。` : t`看过没问题点「完成」。`)}
       </Panel>;
     }

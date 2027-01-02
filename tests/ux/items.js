@@ -7,7 +7,7 @@ export const itemRow = (page, text) => page.locator("[data-items] [data-item]").
 /** 打开着的那一件，和它上面「下一步」那一块。 */
 export const openedItem = (page) => page.locator("[data-item-page]");
 export const nextStep = (page) => page.locator("[data-next]");
-/** 换一个视图：「要你处理」「进行中」「完成」「全部」。 */
+/** 换一个视图：「待收尾」「进行中」「完成」「全部」。 */
 export async function view(page, name) {
   const tab = page.getByRole("tablist", { name: "事项的视图" }).getByRole("tab", { name: new RegExp("^" + name) });
   await tab.click();

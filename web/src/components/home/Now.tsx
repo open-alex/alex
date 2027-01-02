@@ -4,24 +4,25 @@ import type { ProgressItem, TimelinePage } from "@/api/client";
 import { ItemHere } from "@/components/items/Here";
 import { StateMark } from "@/components/items/ItemList";
 import { useProjects, useWaiting } from "@/components/items/useWaiting";
-import { Button, Go } from "@/components/kit/button";
+import { Button, Go, GoThere } from "@/components/kit/button";
 import { Chips } from "@/components/kit/form";
 import { Flex, Grow, Stack, Text, Title } from "@/components/kit/layout";
 import { Fold, Group, Mark, Row } from "@/components/kit/parts";
 import { Sheet } from "@/components/look/Menu";
 import { OwnerReceipt } from "@/components/OwnerList";
 import { Reading, Unread } from "@/components/Unread";
-import { asks, stateMeans, stateName, VIEWS, type Item, type ItemState } from "@/lib/items";
+import { asks, needsHim, stateMeans, stateName, talkOf, VIEWS, type Item, type ItemState } from "@/lib/items";
 import { itemLine, waitOf } from "@/lib/itemWords";
 import { useStage } from "@/lib/stage";
 import type { useGoOn } from "@/lib/useGoOn";
 import { useItems } from "@/lib/useItems";
 import { clockTime, waitTime } from "@/lib/workStatus";
 import { Clock } from "./Clock";
+import { useDeskId } from "./Desk";
 import { isActive, Release, type Releases } from "./Publishing";
 
-/** What he looks at now: what waits for him in the order he takes it, and what runs. All else is on the items page. */
-const NOW = [...VIEWS.mine, "doing"] as const satisfies readonly ItemState[];
+/** What he looks at now: what waits for him, what stopped, what runs, and last what came of it, which he reads when he likes. All else is on the items page. */
+const NOW = ["you", "stuck", "doing", "review"] as const satisfies readonly ItemState[];
 type NowState = (typeof NOW)[number];
 const SHORT: Record<NowState, number> = { you: 50, stuck: 3, review: 5, doing: 5 };
 const mine = (state: ItemState) => (VIEWS.mine as readonly ItemState[]).includes(state);
@@ -30,16 +31,16 @@ export interface Topic { title: string; members?: TimelinePage["task_scope"]; lo
 /** Kept by the page, so that what is open stays open when the sheet is shut, or another conversation is looked at. */
 export function useNow(goOn: ReturnType<typeof useGoOn>, topic?: Topic) {
   const all = useItems(""), { data, readAt } = all, waiting = useWaiting(all.items, data, readAt, goOn), projects = useProjects();
-  const [only, setOnly] = useState(false), [more, setMore] = useState<NowState[]>([]), [shut, setShut] = useState<NowState[]>([]);
+  const [only, setOnly] = useState(false), [more, setMore] = useState<NowState[]>([]), [shut, setShut] = useState<NowState[]>(["review"]);
   const inTopic = (it: Item) => !!topic?.members && (it.mission ? [it.mission.ID] : it.ids).some((id) => topic.members!.missions?.includes(id))
     || !!topic?.members && [it.thread, ...it.ops.map((op) => op.item.thread_id), ...it.results.map((r) => r.thread_id)].some((id) => !!id && topic.members!.threads.includes(id));
   const narrow = only && !!topic, scoped = narrow ? all.items.filter(inTopic) : all.items;
 
   const placed = useRef(new Map<string, { state: NowState; at: number; item: Item }>());
   // The first one is open when he comes, and when something comes to an empty list. What follows after he dealt with it is not: it would stand under his finger.
-  const [chosen, choose] = useState<string | null>(), first = useRef<string>(undefined), top = scoped.find((it) => it.state === "you") ?? scoped.find((it) => it.state === "stuck") ?? scoped.find((it) => it.state === "review");
+  const [chosen, choose] = useState<string | null>(), first = useRef<string>(undefined), top = scoped.find((it) => it.state === "you") ?? scoped.find((it) => it.state === "stuck");
   if (all.ready && data && !first.current) first.current = top?.id;
-  if (all.ready && !top && !waiting.busy(chosen ?? first.current ?? "")) {
+  if (all.ready && !top && !scoped.some((it) => it.state === "review") && !waiting.busy(chosen ?? first.current ?? "")) {
     first.current = undefined;
     // What he once opened by hand is over as well, so the next one opens by itself again.
     const was = placed.current.get(chosen ?? "")?.state;
@@ -68,16 +69,16 @@ export function useNow(goOn: ReturnType<typeof useGoOn>, topic?: Topic) {
   });
   placed.current = new Map(groups.flatMap(({ state, items }) => items.map((item, at) => [item.id, { state, at, item }] as const)));
 
-  const count = (list: Item[], test: (state: ItemState) => boolean) => list.filter((it) => test(it.state)).length;
+  const count = (state: ItemState) => all.items.filter((it) => it.state === state).length;
   const workspaces = data?.can_answer ? (data.workspaces ?? []).filter((w) => w.thread_id && (!narrow || topic!.members?.threads.includes(w.thread_id))) : [];
   return {
     all, data, readAt, waiting, projects, topic, only: narrow, setOnly, groups, workspaces, open,
     choose: (id: string) => choose(id === open ? null : id),
     more, setMore, shut, setShut,
-    /** How many he has to look at, everywhere and here. */
-    needs: count(all.items, mine), here: count(scoped, mine),
-    doing: count(all.items, (s) => s === "doing"),
-    later: count(scoped, (s) => s === "wait" || s === "todo"),
+    /** How many he has to do something about, everywhere and here. */
+    needs: all.items.filter(needsHim).length, here: scoped.filter(needsHim).length,
+    doing: count("doing"), /** Stopped, and not in that number already */ stuck: all.items.filter((it) => it.state === "stuck" && !needsHim(it)).length, made: count("review"),
+    later: scoped.filter((it) => it.state === "wait" || it.state === "todo").length,
   };
 }
 export type NowWork = ReturnType<typeof useNow>;
@@ -85,13 +86,13 @@ export type NowWork = ReturnType<typeof useNow>;
 /** Over the pane, and on top of the sheet. */
 export const NowHead = ({ now }: { now: NowWork }) => (
   <Flex className="w-full pr-1">
-    <Title level={2}>{t`要你处理`}</Title>{now.needs > 0 && <Text size="xs" tone="faint" className="tabular-nums" data-needs>{now.needs}</Text>}
+    <Title level={2}>{now.needs || !now.groups.some((g) => g.items.length) ? t`要你处理` : t`没有要你处理的`}</Title>{now.needs > 0 && <Text size="xs" tone="faint" className="tabular-nums" data-needs>{now.needs}</Text>}
     <Grow /><Go to="/missions" className="-mr-2">{t`全部事项`}</Go>
   </Flex>
 );
 
 function NowRow({ it, now }: { it: Item; now: NowWork }) {
-  const { data, open, choose, projects, waiting, readAt } = now, here = open === it.id, wait = it.state === "wait" ? waitOf(it, data) : undefined, stage = useStage(wait?.broke ? null : wait);
+  const { data, open, choose, projects, waiting, readAt } = now, there = talkOf(it, useDeskId()), here = open === it.id, wait = it.state === "wait" ? waitOf(it, data) : undefined, stage = useStage(wait?.broke ? null : wait);
   const line = stage?.line ?? itemLine(it, data), run = it.state === "doing" ? it.ops.find((op) => op.lane === "doing" && op.item.phase === "running")?.item : undefined, n = asks(it);
   return (
     <Stack role="listitem" className={here ? "mb-2" : undefined} onKeyDown={(e) => {
@@ -102,7 +103,7 @@ function NowRow({ it, now }: { it: Item; now: NowWork }) {
       choose(it.id);
     }}>
       <Row title={it.title} note={here || !line || line === it.title ? undefined : line} lead={<StateMark state={it.state} />} expanded={here} onOpen={() => choose(it.id)}
-        time={run?.since ? <Clock since={run.since} className="tabular-nums" /> : it.at ? <span title={waitTime(it.at)}>{clockTime(it.at)}</span> : ""} end={!here && it.state === "you" && n > 1 ? t`${n} 样` : undefined} hooks={{ "data-item": it.id, "data-state": it.state }} bare />
+        time={run?.since ? <Clock since={run.since} className="tabular-nums" /> : it.at ? <span title={waitTime(it.at)}>{clockTime(it.at)}</span> : ""} end={!here && it.state === "you" && n > 1 ? t`${n} 样` : undefined} hooks={{ "data-item": it.id, "data-state": it.state }} control={[there && <GoThere key="talk" to={there} label={t`打开「${it.title}」的对话`} />]} bare />
       {here && <Stack className="px-2 pt-0.5"><ItemHere item={it} data={data} now={readAt} filed={{ project: projects.name(it), projectID: projects.id(it) }} waiting={waiting} /></Stack>}
     </Stack>
   );
@@ -164,7 +165,7 @@ const Workspace = ({ of: w }: { of: ProgressItem }) => <Row title={w.title} note
 
 /** A phone has no pane beside it: one line over the composer says how much there is, and opens the same list. */
 export function NowStrip({ now, releases, open, onOpen }: { now: NowWork; releases: Releases; open: boolean; onOpen: (open: boolean) => void }) {
-  const button = useRef<HTMLButtonElement>(null), { needs, doing, workspaces, waiting: { owner } } = now, going = releases.going.length, any = needs + doing + going + workspaces.length > 0;
+  const button = useRef<HTMLButtonElement>(null), { needs, doing, stuck, made, workspaces, waiting: { owner } } = now, going = releases.going.length, busy = needs + stuck + doing + going > 0, any = busy || made + workspaces.length > 0;
   // When all is done, what was said about the last one can still be read, and then the sheet goes by itself. Opened with nothing in it, it stays and says so.
   const [had, setHad] = useState(false);
   if (had !== (open && (had || any))) setHad(open && (had || any));
@@ -180,9 +181,10 @@ export function NowStrip({ now, releases, open, onOpen }: { now: NowWork; releas
       {any && (
         <button ref={button} type="button" className="hm-strip" data-work-bar aria-haspopup="dialog" aria-expanded={open} onClick={() => onOpen(true)}>
           {needs > 0 && <span data-bar="needs"><Mark tone="warn" />{t`要你处理 ${needs}`}</span>}
+          {stuck > 0 && <span data-bar="stuck"><Mark tone="bad" />{t`没做完 ${stuck}`}</span>}
           {doing > 0 && <span data-bar="doing"><Mark tone="live" />{t`在做 ${doing}`}</span>}
           {going > 0 && <span data-releases-going><Mark tone={releases.stuck ? "warn" : "live"} />{t`发布 ${going}`}</span>}
-          {!needs && !doing && !going && <span>{t`工作区改动`}</span>}
+          {!busy && <span>{made > 0 ? t`有结果 ${made}` : t`工作区改动`}</span>}
         </button>
       )}
       <Sheet open={open} onClose={() => onOpen(false)} anchor={button} title={needs ? t`要你处理 ${needs}` : t`现在`}>
@@ -194,8 +196,11 @@ export function NowStrip({ now, releases, open, onOpen }: { now: NowWork; releas
 
 /** 抽屉停在底部，长高就把每一条往上顶。摊开以后来了新的、刚按过哪一条，都先不长高，正要按的那一条还在原处。新来的点了才让它长。 */
 function Steady({ now, releases, children }: { now: NowWork; releases: Releases; children: ReactNode }) {
-  const { groups, waiting: { owner } } = now, box = useRef<HTMLDivElement>(null), [cap, setCap] = useState<number>(), tall = useRef(0);
-  const ids = [...groups.flatMap((g) => g.items.map((it) => it.id)), ...releases.going.map((r) => "release " + (r.commit ?? r.title))], known = useRef(ids);
+  const { groups, shut, waiting: { owner } } = now, box = useRef<HTMLDivElement>(null), [cap, setCap] = useState<number>(), tall = useRef(0);
+  const ids = [...groups.flatMap((g) => shut.includes(g.state) ? [] : g.items.map((it) => it.id)), ...releases.going.map((r) => "release " + (r.commit ?? r.title))], known = useRef(ids);
+  // A group he folds or unfolds brings nothing new.
+  const folds = useRef(shut);
+  if (folds.current !== shut) { folds.current = shut; known.current = ids; }
   const came = ids.filter((id) => !known.current.includes(id)).length, pressed = !!owner.receipt || !!owner.problem || owner.rows.some((r) => r.doing || r.said);
   useLayoutEffect(() => {
     if (!came && !pressed) setCap(undefined);

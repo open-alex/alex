@@ -229,7 +229,7 @@ export async function toTerminal(page) {
   await expect(page.locator("[data-in-terminal]")).toBeVisible();
 }
 
-/** 要他处理几件（needs：等你、没做完、待验收）、在做几件（doing）。桌面写在右边那一栏的头上和「在做」那一组上，手机是输入框上面那一条。一件都没有就都不写。 */
+/** 要他处理几件（needs：只数真要他动手的，没做完的另写，有结果的不催）、在做几件（doing）。桌面写在右边那一栏的头上和「在做」那一组上，手机是输入框上面那一条。一件都没有就都不写。 */
 export const bar = (page) => page.locator("[data-work-bar], [data-needs], .rb [data-item-group=doing]");
 export const count = (page, name) => page.locator({ needs: "[data-needs], [data-work-bar] [data-bar=needs]", doing: ".rb [data-item-group=doing] [data-count], [data-work-bar] [data-bar=doing]" }[name]);
 export const tally = (words, n) => new RegExp(`^(${words} )?${n}$`);
@@ -237,10 +237,20 @@ export const tally = (words, n) => new RegExp(`^(${words} )?${n}$`);
 export const panel = (page) => page.locator("[data-work-panel]");
 /** 里面的一行，写着它是哪种状态（data-state）。 */
 export const here = (page, text) => panel(page).locator("[role=listitem]").filter({ has: page.locator("[data-item]") }).filter(text ? { hasText: text } : {});
-/** 里面的一组：you 等你、stuck 没做完、review 待验收、doing 在做、held 没上线的。 */
+/** 里面的一组：you 等你、stuck 没做完、review 有结果、doing 在做、held 没上线的。 */
 export const inPanel = (page, state) => panel(page).locator(`[data-item-group=${state}]`);
+/** 有结果的先收着，只写几件。点开才列。 */
+export async function openMade(page) {
+  const head = inPanel(page, "review").getByRole("button", { name: /^有结果/ });
+  if (await head.getAttribute("aria-expanded") !== "true") await head.click();
+  await expect(inPanel(page, "review").locator("[data-item]").first()).toBeVisible();
+  return inPanel(page, "review");
+}
 /** 点开一行，就地看要他做什么。已经开着就不动。 */
 export async function unfoldHere(page, text) {
+  const made = inPanel(page, "review").locator("[data-count]");
+  await expect(here(page, text).first().or(made).first()).toBeVisible();
+  if (!(await here(page, text).count())) await openMade(page);
   const row = here(page, text).first(), turn = row.locator("[data-item] button[aria-expanded]").first();
   await expect(turn).toBeVisible();
   if (await turn.getAttribute("aria-expanded") !== "true") await turn.click();

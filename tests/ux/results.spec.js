@@ -3,7 +3,7 @@ import { mkdir, mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test as base, expect, capture, settledPanel } from "./fixture.js";
-import { here, inPanel, openBar, panel, unfoldHere } from "./home.js";
+import { here, inPanel, openBar, panel, unfoldHere, openMade } from "./home.js";
 import { batch, group, inGroup, itemRow, more, nextStep, noteOf, openedItem, part, view } from "./items.js";
 import { publish } from "./publishing.js";
 import { asks } from "./tools.js";
@@ -49,6 +49,7 @@ for (const width of [390, 1440]) {
     expect((await request.put("/api/v1/desk", { data: { on: true } })).ok()).toBeTruthy();
     await page.goto("/");
     await openBar(page);
+    await openMade(page);
     const code = here(page, "结算按钮不再错开"), at = (state) => code.locator(`[data-item][data-state=${state}]`);
     await expect(inPanel(page, "review").locator("[data-item]")).toHaveCount(2);
     await expect(at("review"), "只有本地提交，不算上线").toHaveCount(1);
@@ -116,6 +117,7 @@ for (const width of [390, 1440]) {
 
     await page.goto("/");
     await openBar(page);
+    await openMade(page);
     await expect(at("review")).toHaveCount(1);
     await unfoldHere(page, "查清为什么会错开");
     await expect(noteOf(code)).toContainText(/上线前的回复.*\d+:\d+.*手机和桌面都对齐了，还没上线/);
@@ -218,6 +220,7 @@ test("合批发布只算线上版本实际包含的提交，首页和结果页�
   expect((await request.post("/api/v1/chat/send", { data: { harness: "fake", cwd: repo, prompt: "修复分页 [FAKE:TOOL:alex_product:" + JSON.stringify(material) + "]" } })).ok()).toBeTruthy();
   await page.goto("/");
   await openBar(page);
+  await openMade(page);
   const row = here(page, "打印页"), is = (state) => expect(row.locator(`[data-item][data-state=${state}]`)).toHaveCount(1, { timeout: 10000 });
   await is("review");
   const publish = async (commit, version, ...attempts) => {
@@ -361,6 +364,7 @@ for (const guarded of [false, true]) test(guarded ? "一起算完成，没逐项
   expect((await receipts()).map(item => item.title)).toEqual(guarded ? ["运单导出"] : []);
   await page.goto("/");
   await openBar(page);
+  if (guarded) await openMade(page);
   await expect(here(page)).toHaveCount(guarded ? 1 : 0);
 });
 

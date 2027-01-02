@@ -96,7 +96,7 @@ for (const width of [1440, 390]) {
 
     await bar(page).getByRole("link", { name: "去确认" }).click();
     await expect(page).toHaveURL(new RegExp("/missions/" + thread.thread.MissionID));
-    await expect(openedItem(page)).toHaveAttribute("data-state", "review");
+    await expect(openedItem(page)).toHaveAttribute("data-state", "you");
     await part(page, "进展");
     const rounds = page.getByRole("region", { name: "自动推进", exact: true });
     await expect(rounds).toContainText("看起来做完了");

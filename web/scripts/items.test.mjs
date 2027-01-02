@@ -5,7 +5,7 @@ import { test } from "node:test";
 
 // The words are made when the page is built. Here they only have to be something.
 registerHooks({ resolve: (name, at, next) => name === "@lingui/core/macro" ? { url: "data:text/javascript,export const t=(s,...v)=>String.raw({raw:s},...v)", shortCircuit: true } : next(name, at) });
-const { asks, bare, find, gather, oldState, shipOf, STATES, VIEWS, viewOf } = await import("../src/lib/items.ts");
+const { asks, bare, find, gather, needsHim, oldState, shipOf, STATES, talkOf, VIEWS, viewOf } = await import("../src/lib/items.ts");
 
 const at = (n) => `2026-12-${String(n).padStart(2, "0")}T08:00:00Z`;
 const progress = (more = {}) => ({ doing: [], owner: [], waiting: [], done: [], summary: "", can_answer: true, ...more });
@@ -83,7 +83,7 @@ test("without a desk the lane of the progress says it", () => {
     interrupted: [op({ thread_id: "thr_2", phase: "outcome_unknown" })], doing: [op({ thread_id: "thr_3" })], waiting: [op({ mission_id: "mis_3" })],
     replied: [op({ mission_id: "mis_4" })], idle: [op({ mission_id: "mis_5" })], done: [op({ thread_id: "thr_4", phase: "replied" })],
   }) });
-  assert.deepEqual(states(items), { thr_1: "you", mis_1: "stuck", mis_2: "review", thr_2: "stuck", thr_3: "doing", mis_3: "wait", mis_4: "review", mis_5: "todo", thr_4: "done" });
+  assert.deepEqual(states(items), { thr_1: "you", mis_1: "stuck", mis_2: "you", thr_2: "stuck", thr_3: "doing", mis_3: "wait", mis_4: "review", mis_5: "todo", thr_4: "done" });
   assert.ok(find(items, "thr_4").unsaid, "nobody has said that it is done");
 });
 test("two approvals of one conversation are two things to decide", () => {
@@ -134,4 +134,12 @@ test("a name that came out of a reply keeps its words and loses its marks", () =
   assert.equal(bare(undefined), "");
   const [it] = gather({ progress: progress({ desk: [matter("m1", "owner", { title: "! 看板 **好了**" })] }) });
   assert.equal(it.title, "看板 好了");
+});
+
+test("only what he has to do is said to need him: not what stopped, and not what is there to read", () => {
+  const desk = (id, state, more) => ({ id, state, title: id, thread_id: "thr_" + id, since: "2027-01-02T01:00:00Z", ...more });
+  const list = gather({ progress: { owner: [], interrupted: [], doing: [], waiting: [], replied: [], idle: [], done: [], desk: [desk("ask", "owner", { reply: "msg_1" }), desk("left", "failed", { remainder: "pending" }), desk("read", "replied")] } });
+  assert.deepEqual(list.filter(needsHim).map((it) => it.title), ["ask"]);
+  assert.equal(talkOf(list.find((it) => it.title === "ask")), "/c/thr_ask?reply=msg_1");
+  assert.equal(talkOf(list.find((it) => it.title === "ask"), "thr_ask"), "/?reply=msg_1");
 });

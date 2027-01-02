@@ -15,7 +15,7 @@ for (const width of [390, 1440])
       await page.goto("/");
       await visit(page, "事项");
       await expect(
-        page.getByRole("tablist", { name: "事项的视图" }).getByRole("tab", { name: /^要你处理/ }),
+        page.getByRole("tablist", { name: "事项的视图" }).getByRole("tab", { name: /^待收尾/ }),
       ).toHaveAttribute("aria-selected", "true", { timeout: 3000 });
       await expect(page.getByText("飞书摘要")).toHaveCount(0);
       await capture(page, "work-overview");

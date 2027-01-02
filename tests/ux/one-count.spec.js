@@ -28,7 +28,7 @@ test.describe("域名入口", () => {
 
     await (await inMenu(page, "事项")).click();
     const lane = group(page, "you"), stopped = group(page, "stuck");
-    await expect(page.getByRole("tab", { name: /^要你处理/ })).toHaveText("要你处理2");
+    await expect(page.getByRole("tab", { name: /^待收尾/ })).toHaveText("待收尾2");
     await expect(lane.locator("[data-item]"), "要他定的那件").toHaveCount(1);
     await expect(stopped.locator("[data-item]"), "没做完的接着列，算在上面那个数里").toHaveCount(1);
     await expect(stopped).toContainText("没做完");

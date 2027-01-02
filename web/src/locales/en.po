@@ -3844,9 +3844,8 @@ msgid "做出来了，有一处没验证"
 msgstr "It is made. One thing was not verified"
 
 #: src/components/items/Next.tsx
-#: src/lib/items.ts
-msgid "做出来了，等你看过"
-msgstr "It is made and waits for you to look"
+msgid "做出来了，有空看一眼"
+msgstr "Made. Have a look when you like"
 
 #: src/components/items/Gallery.tsx
 msgid "做出来的网页、图片、代码和结论会列在这里。"
@@ -3906,6 +3905,10 @@ msgstr "Starts by itself once that is done"
 #: src/pages/projects/Setup.tsx
 msgid "做完怎么交"
 msgstr "When work is done"
+
+#: src/lib/items.ts
+msgid "做完或者答复了，有空再看，不看也行"
+msgstr "Finished or answered. Read it when you like, or not at all"
 
 #: src/pages/knowledge/records.ts
 #: src/pages/knowledge/Sources.tsx
@@ -9974,6 +9977,10 @@ msgstr "Queued"
 msgid "待授权"
 msgstr "To authorize"
 
+#: src/pages/ItemsPage.tsx
+msgid "待收尾"
+msgstr "To wrap up"
+
 #: src/pages/settings/tiers.tsx
 msgid "待核实"
 msgstr "To verify"
@@ -10015,11 +10022,6 @@ msgstr "Needs sign-in"
 #: src/components/chat/Composer.tsx
 msgid "待选设备"
 msgstr "Choose a device"
-
-#: src/lib/items.ts
-#: src/pages/projects/states.ts
-msgid "待验收"
-msgstr "To accept"
 
 #: src/pages/settings/capability.tsx
 msgid "待验证"
@@ -10437,6 +10439,11 @@ msgstr "Open {name}"
 #: src/components/home/TaskCard.tsx
 msgid "打开《{title}》"
 msgstr "Open {title}"
+
+#. placeholder {0}: it.title
+#: src/components/home/Now.tsx
+msgid "打开「{0}」的对话"
+msgstr "Open the conversation of “{0}”"
 
 #: src/pages/settings/profile.tsx
 msgid "打开「对我生效」"
@@ -12911,10 +12918,6 @@ msgstr "With two or more devices, or any project, what you say inside a chat goe
 msgid "有了新的一版"
 msgstr "Superseded"
 
-#: src/pages/ItemsPage.tsx
-msgid "有了结果或需要你定的，会先出现在这里。"
-msgstr "Results to look at and things to decide show up here first."
-
 #: src/components/items/Tabs.tsx
 msgid "有了网页、代码、图片或结论，会先放在这里。"
 msgstr "Pages, code, pictures and findings show up here."
@@ -13027,8 +13030,14 @@ msgid "有独立工作区授权的设备使用受管环境，个人指令、技�
 msgstr "Devices with their own workspace grant run in a managed environment; personal instructions, skills and MCP are no longer inherited by folder"
 
 #: src/components/items/Tabs.tsx
+#: src/lib/items.ts
+#: src/pages/projects/states.ts
 msgid "有结果"
 msgstr "Has a result"
+
+#: src/components/home/Now.tsx
+msgid "有结果 {made}"
+msgstr "{made} with results"
 
 #: src/components/items/Tabs.tsx
 #: src/lib/workStatus.ts
@@ -14493,6 +14502,10 @@ msgstr "Could not save: {0}"
 msgid "没做完"
 msgstr "Not done"
 
+#: src/components/home/Now.tsx
+msgid "没做完 {stuck}"
+msgstr "{stuck} unfinished"
+
 #: src/components/items/Next.tsx
 msgid "没做完，先放着了"
 msgstr "Not finished, put aside for now"
@@ -14872,6 +14885,10 @@ msgstr "No archived conversations"
 msgid "没有归进项目"
 msgstr "Not in a project"
 
+#: src/pages/ItemsPage.tsx
+msgid "没有待收尾的"
+msgstr "Nothing to wrap up"
+
 #: src/pages/knowledge/Library.tsx
 msgid "没有忘记的"
 msgstr "Nothing forgotten"
@@ -15030,7 +15047,7 @@ msgstr "No executor is ready."
 msgid "没有落后"
 msgstr "Up to date"
 
-#: src/pages/ItemsPage.tsx
+#: src/components/home/Now.tsx
 msgid "没有要你处理的"
 msgstr "Nothing needs you"
 
@@ -16365,10 +16382,6 @@ msgstr "Which changes to look at"
 #: src/components/Meet.tsx
 msgid "看哪些设备"
 msgstr "Which devices"
-
-#: src/components/items/Next.tsx
-msgid "看回复"
-msgstr "View reply"
 
 #: src/components/items/Rounds.tsx
 msgid "看回答"
@@ -18053,7 +18066,6 @@ msgid "要你做的就是上面这件。办好了点「完成」，有话要说�
 msgstr "What you need to do is what it says above. Press Done once you have, or answer in the conversation."
 
 #: src/components/home/Now.tsx
-#: src/pages/ItemsPage.tsx
 #: src/pages/OverviewPage.tsx
 msgid "要你处理"
 msgstr "Needs you"
@@ -18061,6 +18073,10 @@ msgstr "Needs you"
 #: src/components/home/Now.tsx
 msgid "要你处理 {needs}"
 msgstr "Needs you {needs}"
+
+#: src/pages/ItemsPage.tsx
+msgid "要你定的、没做完的、有了结果的，都先列在这里。"
+msgstr "What you decide, what stopped and what has results is listed here first."
 
 #: src/lib/items.ts
 msgid "要你批准、选择或拿主意"
