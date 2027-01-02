@@ -14,6 +14,10 @@ Use [the deployment guide](docs/deploy.md) for a deployment. Do not put a live d
 
 The animated pictures are drawn by scripts, in two languages and for light, dark and narrow pages. After a change run `uv run docs/readme/src/build.py`. Run `node docs/readme/src/shot.mjs bin/alex` for new screenshots, which show the real app with made-up data. Do not edit the files in `docs/readme` by hand.
 
+## Website
+
+The page at <https://open-alex.github.io/alex/> is `site/page.html`, with both languages side by side as `[[English||中文]]`. Build it with `python3 site/build.py` and open it through a local web server, for example `python3 -m http.server -d site/out`. It takes its pictures from `docs/readme`. A push to `release/preview` that changes either of them publishes it.
+
 ## License of contributions
 
 Unless you state otherwise, contributions you submit are licensed under the [Apache License 2.0](LICENSE), as its section 5 describes. Do not add code whose terms do not allow this. List third-party materials in [NOTICE](NOTICE).
