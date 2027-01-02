@@ -3,16 +3,16 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>[[Alex · Close the tabs in your head||Alex · 关掉脑子里那堆标签页]]</title>
-<meta name="description" content="[[Self-hosted chief of staff for Claude Code, Codex and Antigravity. It sorts, watches, checks and remembers. You decide.||自托管的工程参谋，带着 Claude Code、Codex 和 Antigravity 在你自己的机器上干活。分拣、盯着、核对、记着归它，拿主意归你。]]">
-<meta name="theme-color" content="#05070b">
+<title>[[Alex · Hand it over. You decide.||Alex · 事情交给它，主意留给你]]</title>
+<meta name="description" content="[[Self-hosted. Work computer, home computer, spare mini PC: together they are your personal cloud. Say one sentence and Alex picks the machine, gets it done with Claude Code and Codex, and checks it.||自托管。公司的、家里的、吃灰的电脑，连起来就是你的个人智云。说一句话，Alex 自己挑机器，带着 Claude Code 和 Codex 做完，查过才交。]]">
+<meta name="theme-color" content="#f3f5f7">
 <link rel="canonical" href="https://open-alex.github.io/alex/[[||zh/]]">
 <link rel="alternate" hreflang="en" href="https://open-alex.github.io/alex/">
 <link rel="alternate" hreflang="zh-CN" href="https://open-alex.github.io/alex/zh/">
 <link rel="alternate" hreflang="x-default" href="https://open-alex.github.io/alex/">
 <meta property="og:type" content="website">
-<meta property="og:title" content="[[Alex. Close the tabs in your head.||Alex：关掉脑子里那堆标签页。]]">
-<meta property="og:description" content="[[Your coding agents, on your own machines. Alex sorts, watches, checks and remembers. You decide.||你的编程智能体，在你自己的机器上干活。分拣、盯着、核对、记着，都归 Alex。你只管拿主意。]]">
+<meta property="og:title" content="[[Alex. Hand it over. You decide.||Alex：事情交给它，主意留给你。]]">
+<meta property="og:description" content="[[All your machines, one personal cloud for your coding agents. Alex picks, watches, checks and remembers.||把你所有的机器连成一朵个人智云，给你的编程智能体用。挑机器、盯着、核对、记着，都归 Alex。]]">
 <meta property="og:url" content="https://open-alex.github.io/alex/[[||zh/]]">
 <meta property="og:image" content="https://open-alex.github.io/alex/assets/[[og-en.jpg||og-zh.jpg]]">
 <meta property="og:image:width" content="1280">
@@ -21,175 +21,159 @@
 <link rel="icon" href="[[||../]]assets/icon.svg" type="image/svg+xml">
 <link rel="preload" href="[[||../]]assets/geist.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="[[||../]]assets/site.css">
+<link rel="stylesheet" href="[[||../]]assets/win.css">
 </head>
 <body>
-<a class="skip" href="#why">[[Skip to content||跳到正文]]</a>
-<header class="bar" id="top">
-  <a class="logo" href="#top"><svg viewBox="0 0 64 64" aria-hidden="true"><path d="M25.9 9h11.4l11.8 26.2H37l-5.6-12.4-14.3 32.7H5.2Z" fill="#fff" stroke="#fff" stroke-width="1.6" stroke-linejoin="round"/><circle cx="52" cy="48.7" r="7.6" fill="#339cff"/></svg>Alex</a>
-  <nav aria-label="[[Main||主导航]]">
-    <a href="#why">[[Why||为什么]]</a>
-    <a href="#architecture">[[Architecture||架构]]</a>
-    <a href="#plugins">[[Plugins||插件]]</a>
-    <a href="#start">[[Quickstart||快速开始]]</a>
-    <a class="lang" href="[[zh/||../]]" lang="[[zh-CN||en]]">[[中文||English]]</a>
-    <a class="gh" href="https://github.com/open-alex/alex">GitHub</a>
-  </nav>
-</header>
-
+<a class="skip" href="#machines">[[Skip to content||跳到正文]]</a>
 <main>
 <section class="hero" id="hero">
-  <canvas id="hole" aria-hidden="true"></canvas>
-  <div class="thoughts" id="thoughts" aria-hidden="true" data-list="[[Is it stuck again?|Is CI green yet?|Did the backup run?|Is it really fixed?|Out of quota again|Which machine was it?|Explain it all again|Was that merged?|Where did I say that?|Renew the certificate|What was I doing?||是不是又卡住了？|CI 过了没？|昨晚备份跑了吗？|真的修好了？|额度又用完了|在哪台机器上来着？|又要从头讲一遍|那个分支合了没？|这话我在哪说过？|证书该续了|我刚才做到哪了？]]"></div>
-  <div class="words">
-    <p class="kind">[[Open source · Self-hosted · For Claude Code and Codex||开源 · 自托管 · 给 Claude Code 和 Codex 用]]</p>
-    <h1>[[Close the tabs<br>in your head.||关掉脑子里<br>那堆标签页。]]</h1>
-    <p>[[Your coding agents, on your own machines.<br>Alex sorts, watches, checks and remembers.||你的编程智能体，在你自己的机器上干活。<br>分拣、盯着、核对、记着，都归 Alex。]]<br><b>[[You decide.||你只管拿主意。]]</b></p>
+  <canvas id="world" aria-hidden="true"></canvas>
+  <header>
+    <a class="logo" href="#hero">Alex</a>
+    <a class="wide" href="#pool">[[Your machines||你的机器]]</a>
+    <a class="wide" href="#architecture">[[Architecture||架构]]</a>
+    <a class="wide" href="#plugins">[[Plugins||插件]]</a>
+    <a class="wide" href="#start">[[Quickstart||快速开始]]</a>
+    <a href="[[zh/||../]]" lang="[[zh-CN||en]]">[[中文||English]]</a>
+    <a class="gh" href="https://github.com/open-alex/alex">GitHub</a>
+  </header>
+  <div id="words">
+    <h1>[[Hand it over.<br>You decide.||事情交给它，<br>主意留给你。]]</h1>
+    <p><b>[[Alex turns all your computers into one personal cloud.||Alex 把你所有的电脑，连成一朵个人智云。]]</b> [[At work, at home or gathering dust. Say one sentence. It picks the machine and gets it done with Claude Code and Codex.||公司的、家里的、吃灰的都算。说一句话，它自己挑合适又最闲的那台，带着 Claude Code 和 Codex 做完。]]</p>
     <div class="actions"><a class="go" href="#start">[[Run it on your machine||在自己的机器上跑起来]]</a><a class="quiet" href="https://github.com/open-alex/alex">[[Read the source||看源码]]</a></div>
-    <form id="say" autocomplete="off">
-      <label for="thought">[[What is on your mind?||你现在惦记着什么？]]</label>
-      <div class="field">
-        <input id="thought" maxlength="32" placeholder="[[Type it, press Enter, let go||写下来，按回车，放手]]" enterkeyhint="send">
-        <button type="submit" aria-label="[[Let go of it||放手]]"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m5 12 7-7 7 7M12 19V5"/></svg></button>
-      </div>
-      <small>[[Try letting go of one. It never leaves this page.||试着放下一件。你写的字不会离开这一页。]]</small>
-    </form>
+    <form id="drop" autocomplete="off"><input maxlength="14" aria-label="[[Something on your mind||一件惦记的事]]" placeholder="[[Drop in something on your mind||把一件惦记的事丢进去]]" enterkeyhint="send"><button>[[Drop||丢]]</button></form>
   </div>
-  <div class="ask" id="ask" role="group" aria-label="[[The one that is yours||留给你的那一件]]">
-    <span>[[Only this one is yours||只有这件要你定]]</span>
-    <b data-done="[[Done. Nothing else needs you.||定了。没有别的要你操心。]]">[[Which format should the export use?||账单导出默认用哪种格式？]]</b>
-    <div><button type="button">CSV <i>[[recommended||推荐]]</i></button><button type="button">Excel</button></div>
+  <div id="ask" role="group" aria-label="[[The one that is yours||留给你的那一件]]" inert><small></small><b></b><p></p><div><button type="button"></button><button type="button"></button></div></div>
+  <div id="ground" aria-hidden="true"><ul id="pool-bar"></ul><div class="cloud"><b>[[Your personal cloud||你的个人智云]]</b><span>[[5 machines, 15 slots||5 台机器，15 个位置，一个入口]]</span></div></div>
+</section>
+
+<section class="pool" id="pool"><div class="in">
+  <div>
+    <h2>[[Forget which<br>computer.||别管哪台电脑，<br>只管说。]]</h2>
+    <p class="lead">[[At work, at home or in a drawer: a machine that runs Alex joins the same pool. New work first looks at what it needs, then goes to the one with the most room. Chats, progress and memory are the same on all of them.||公司的、家里的、抽屉里的，装上 Alex 就进同一个池子。新活先看条件，再去最闲的那台。换到哪台，对话、进度和记忆都是同一份。]]</p>
+    <ul class="fine">
+      <li>[[macOS and Linux, on Intel, AMD or ARM: laptops, mini PCs, cloud machines. Every 2 cores with 4 GiB make one slot.||macOS 和 Linux，x86 或 ARM，笔记本、迷你主机、云主机都行。每 2 核加 4 GiB 内存算一个位置。]]</li>
+      <li>[[Each machine you add lets more jobs run at once. One job still runs on one machine: small ones do not combine into a big one.||多接一台，就能多做几件。一件活只在一台上跑，几台小的拼不成一台大的。]]</li>
+      <li>[[Work on a project goes to machines that have it. What must stay at the company, you tie to its network with a label.||项目的活只去有这个项目的机器。要留在公司的，贴个标签，就只在公司那台上做。]]</li>
+      <li>[[The phone is for talking and deciding, not for computing.||手机用来交代和拍板，不当算力。]]</li>
+    </ul>
   </div>
-  <p class="count" id="count" aria-hidden="true"><span>[[On your mind||还惦记着]]</span><i></i><b>12</b></p>
-</section>
-
-<section class="why" id="why">
-  <div class="pin">
-    <div class="head">
-      <h2><span class="a">[[Cognitive transfer||认知转移]]</span><span class="b">[[Cognitive offloading||认知卸载]]</span></h2>
-      <p class="a">[[Agents took the typing. You got the watching, the nudging, the checking and the remembering. The load changed shape and stayed in your head.||智能体接走了敲代码，换回来的是盯进度、催、核对和记事。担子换了个样子，还压在你脑子里。]]</p>
-      <p class="b">[[The load really leaves, and something you can trust holds it. The judgment stays with you, because it is yours to make.||担子真的离开你，交给一个信得过的地方拿着。判断留给你，因为那本来就该你做。]]</p>
-    </div>
-    <div class="shelves" id="shelves">
-      <div class="shelf you"><b>[[You||你]]</b></div>
-      <div class="shelf alex"><b><span class="a">[[Agents||智能体]]</span><span class="b">Alex</span></b></div>
-      <ol>
-        <li class="code">[[Write the code||写代码]]</li>
-        <li>[[Split the work||拆活、挑谁来做]]</li>
-        <li>[[Watch it||盯着卡没卡住]]</li>
-        <li>[[Mind the quota||额度用完去换人]]</li>
-        <li>[[Check the fix||核对真修好没有]]</li>
-        <li>[[Keep track||记着还有什么没完]]</li>
-        <li>[[Explain again||又从头讲一遍]]</li>
-        <li class="mine">[[Decide||拿主意]]</li>
-      </ol>
-    </div>
+  <div id="machines">
+    <p class="sum"><b id="seats"></b> <span>[[slots on <i id="many"></i> machines||个位置，来自 <i id="many"></i> 台机器]]</span></p>
+    <div class="jobs" role="group" aria-label="[[Hand over a job||交代一件活]]"></div>
+    <output aria-live="polite"></output>
+    <ul></ul>
+    <button type="button" id="more">[[+ Connect the old gaming PC||+ 把旧游戏本也接进来]]</button>
   </div>
-</section>
+</div></section>
 
-<section class="real" id="real">
-  <figure class="app"><picture><source media="(max-width: 640px)" srcset="[[||../]]img/[[app-phone.en.webp||app-phone.zh.webp]]"><img loading="lazy" src="[[||../]]img/[[app.en.dark.webp||app.zh.dark.webp]]" alt="[[The Alex home page with chats, the timeline and what waits for you.||Alex 的总台：对话、时间线和等你决定的事。]]"></picture>
-    <figcaption><b>[[The real app, with sample data.||真实界面，数据是示例。]]</b> <span class="wide">[[Chats by project on the left, one timeline in the middle. On the right, what waits for you and what is running.||左边是按项目分的对话，中间是一条时间线，右边是等你定的事和正在做的事。]]</span></figcaption></figure>
-</section>
+<section class="try" id="try"><div class="in">
+  <div class="head"><h2>[[Say it once,<br>watch it finish.||说一句，<br>看它走完。]]</h2><p class="lead">[[No project to pick, no session to open. Try it: type something below, or settle the question when it comes up.||不选项目，不开会话。下面就能试：打一句话，或者等它来问你，替它拿个主意。]]</p></div>
+  <div id="app"></div>
+  <p class="note">[[A working copy of the real home page with made-up work. What you type stays on this page.||照真实首页做的可操作样例，数据是编的。你打的字不会离开这一页。]]</p>
+</div></section>
 
-<section class="does" id="does">
-  <h2>[[What leaves your head||替你卸下什么]]</h2>
-  <article>
-    <div><h3>[[Sorting||分拣]]</h3><p class="gist">[[One message, the right chat and machine||说一句，就到对的对话和机器]]</p><p>[[No project to pick, no session to open. Not sure what you mean? It asks with buttons.||不选项目，不开会话。拿不准你说的是哪件，就摆按钮问你。]]</p><small>[[Sorting by meaning needs a small model: local, or one from Claude or Codex.||按意思分拣要先接一个小模型，本机的、Claude 或 Codex 里的都行。]]</small></div>
-    <picture><source media="(max-width: 640px)" srcset="[[||../]]img/[[route-phone.en.svg||route-phone.zh.svg]]"><img loading="lazy" width="960" height="430" src="[[||../]]img/[[route.en.dark.svg||route.zh.dark.svg]]" alt="[[Five sentences from the web, a phone and IM each find their chat. For the last one Alex shows two buttons.||网页、手机和 IM 里的五句话各自找到对话，最后一句没听准，摆出两个按钮。]]"></picture>
-  </article>
-  <article>
-    <div><h3>[[Watching||盯着]]</h3><p class="gist">[[Out of quota? The next model goes on||额度用完，下一个模型接着做]]</p><p>[[One stops at step five, the next starts at step six. Its handover note comes from the record: your request, the changed files, the finished steps. Waiting for CI costs no tokens.||一个停在第五步，下一个从第六步开始。交接单照记录写：你的原话、改过的文件、做完的步骤。等 CI 不花 token。]]</p></div>
-    <picture><source media="(max-width: 640px)" srcset="[[||../]]img/[[models-phone.en.svg||models-phone.zh.svg]]"><img loading="lazy" width="960" height="440" src="[[||../]]img/[[models.en.dark.svg||models.zh.dark.svg]]" alt="[[Codex stops after step five and Claude Code goes on from step six until the checks pass.||Codex 停在第五步，Claude Code 从第六步接着做，直到检查通过。]]"></picture>
-  </article>
-  <article>
-    <div><h3>[[Checking||核对]]</h3><p class="gist">[[“Fixed” counts once it passes||「改好了」，要查过才算]]</p><p>[[Your check command runs on its own in a clean copy. What fails goes back with its output, what passes is committed.||你的检查命令在一份干净的副本里独立跑。没过，带着输出退回去；过了，才提交。]]</p><small>[[Switched on per project, for chats in auto or ask mode. Your own commands run on macOS only for now. ||按项目开启，对话要用「自动」或「询问」。自己写的检查命令目前只能在 macOS 上跑。]]<a href="https://github.com/open-alex/alex/blob/release/preview/docs/[[how-it-works.md#a-reply-is-not-a-delivery||how-it-works.zh-CN.md#回复了不算查过才算]]">[[How to||怎么开]]</a></small></div>
-    <picture><source media="(max-width: 640px)" srcset="[[||../]]img/[[loop-phone.en.svg||loop-phone.zh.svg]]"><img loading="lazy" width="960" height="400" src="[[||../]]img/[[loop.en.dark.svg||loop.zh.dark.svg]]" alt="[[A change fails its first check, goes back, passes the second one, is committed and ends with a receipt.||改动第一轮检查没过，退回去改，第二轮通过后提交，最后给出回执。]]"></picture>
-  </article>
-  <article>
-    <div><h3>[[Remembering||记着]]</h3><p class="gist">[[Say it once||说过一次，不用再说]]</p><p>[[It becomes versioned Markdown that you can read, edit and have it forget. The few entries that matter come along with your next job.||落成带版本的 Markdown，你能看、能改、能让它忘掉。下次开工，要紧的那几条自己跟上。]]</p></div>
-    <picture><source media="(max-width: 640px)" srcset="[[||../]]img/[[know-phone.en.svg||know-phone.zh.svg]]"><img loading="lazy" width="960" height="430" src="[[||../]]img/[[know.en.dark.svg||know.zh.dark.svg]]" alt="[[Two memories come along with a sentence, and a new one gets a second version.||两条记忆跟着一句话带上，新记下的那条出现第二版。]]"></picture>
-  </article>
-</section>
-
-<section class="arch" id="architecture">
-  <h2>[[Four parts, one job each||四个部分，各管一件事]]</h2>
-  <p class="lead">[[Alex itself is one binary. The executors are the official command lines you already have.||Alex 本身是一个二进制文件，执行器就是你已经装好的官方命令行。]]</p>
-  <picture><source media="(max-width: 640px)" srcset="[[||../]]img/[[plan-phone.en.svg||plan-phone.zh.svg]]"><img loading="lazy" width="960" height="560" src="[[||../]]img/[[plan.en.dark.svg||plan.zh.dark.svg]]" alt="[[Channels bring sentences to the Hub. Nodes dial out to the Hub and run the executors. Skills, MCP, plugins and hooks plug in below.||渠道把话送进 Hub，Node 主动连到 Hub 并运行执行器，Skills、MCP、Plugins 和 Hooks 从下方接入。]]"></picture>
-  <dl>
-    <div><dt>[[Channel||渠道]]</dt><dd>[[Takes messages in, sends replies and choices out.||把话带进来，把回复和选项带出去。]]</dd><dd class="never">[[Never decides what a message means||从不判断一句话是什么意思]]</dd></div>
-    <div><dt>Hub</dt><dd>[[Decides and records: routing, scheduling, delivery, permission, knowledge.||判断和记录：分流、调度、交付、把关、知识库。]]</dd><dd class="never">[[Never runs an agent||从不跑智能体]]</dd></div>
-    <div><dt>Node</dt><dd>[[Works on a device. Dials out, and keeps a journal while offline.||在设备上干活。主动连到 Hub，断网先记在本地。]]</dd><dd class="never">[[Never opens a port||从不开端口]]</dd></div>
-    <div><dt>[[Executor||执行器]]</dt><dd>[[The official Claude Code, Codex or Antigravity, with your own login. Antigravity works without Alex’s own tools.||官方的 Claude Code、Codex 或 Antigravity，用你自己的登录。Antigravity 能干活，但用不了 Alex 自带的工具。]]</dd><dd class="never">[[Never sees the secrets Alex keeps||从来看不到 Alex 代管的密钥]]</dd></div>
-  </dl>
-  <div class="channels">
-    <p><b>[[IM is a channel, not the foundation.||IM 是渠道，不是地基。]]</b> [[Web, phone and terminal work without it, and all of them share one timeline: settle it in one, and it is settled everywhere. Feishu / Lark is the one IM connected so far. Another one takes Go code today.||没有它，网页、手机和命令行照常用。几个渠道共一条时间线，一处定了，处处都定了。目前接好的 IM 是飞书，再接一个要写 Go。]]</p>
-    <ul><li class="on">[[Web||网页]]</li><li class="on">[[Phone||手机]]</li><li class="on">[[Terminal||命令行]]</li><li class="on">[[Feishu / Lark||飞书]]</li><li>[[The next IM||下一个 IM]]</li></ul>
+<section class="why" id="plank"><div class="pin">
+  <div class="head">
+    <div class="a"><h2>[[Agents moved<br>the load.||智能体只是<br>把担子挪了挪。]]</h2><p class="lead">[[They took the typing. You got the machines, the watching, the quotas and the checking. That is cognitive transfer.||它接走了敲代码，换回来的是挑机器、盯进度、换模型、核对。担子还压在你这头。这叫认知转移。]]</p></div>
+    <div class="b"><h2>[[Alex<br>takes it.||Alex 把它<br>接过去。]]</h2><p class="lead">[[Everything but the decision goes to something you can trust to hold it. That is cognitive offloading.||除了拿主意，都交给一个信得过的地方拿着。判断留给你，因为那本来就该你做。这叫认知卸载。]]</p></div>
   </div>
-  <p class="free"><b>[[You are never locked in.||不锁住你。]]</b> [[There is no agent loop of our own, and the official system prompt is never overridden. ||不自造智能体循环，不覆写官方的系统提示词。]]<code>alex node resume</code> [[takes a Claude Code or Codex chat back to your terminal at any time.||随时把 Claude Code 或 Codex 的对话拿回终端接着干。]]</p>
-</section>
+  <ul class="names" aria-hidden="true"><li>[[Write code||写代码]]</li><li>[[Pick a machine||挑机器]]</li><li>[[Watch it||盯进度]]</li><li>[[Mind quotas||换模型]]</li><li>[[Check it||核对]]</li><li>[[Keep track||记着]]</li><li>[[Explain again||又讲一遍]]</li><li>[[Decide||拿主意]]</li></ul>
+  <div class="scale"><svg class="foot" viewBox="4 8 56 48.3" aria-hidden="true"><path d="M25.9 9h11.4l11.8 26.2H37l-5.6-12.4-14.3 32.7H5.2Z" fill="#10151e" stroke="#10151e" stroke-width="1.6" stroke-linejoin="round"/><circle cx="52" cy="48.7" r="7.6" fill="#339cff"/></svg>
+    <div class="beam"><ul><li>[[Write code||写代码]]</li><li>[[Pick a machine||挑机器]]</li><li>[[Watch it||盯进度]]</li><li>[[Mind quotas||换模型]]</li><li>[[Check it||核对]]</li><li>[[Keep track||记着]]</li><li>[[Explain again||又讲一遍]]</li><li>[[Decide||拿主意]]</li></ul><b>[[You||你]]</b><b><span class="a">[[Agents||智能体]]</span><span class="b">Alex</span></b></div><i class="floor"></i></div>
+</div></section>
 
-<section class="plug" id="plugins">
-  <h2>[[Plugins: teach it something new||插件：教它新本事]]</h2>
-  <p class="lead">[[Write what you keep repeating as a skill, and what must never happen as a hook. Then stop thinking about it. There are four ways to extend Alex. All start switched off, and installing never grants anything.||反复交代的写成 Skill，绝不许做的写成 Hook，定一次就不用再惦记。扩展方式有四种，装上时都是关着的，安装不等于授权。]]</p>
+<section class="way" id="way"><div class="in">
+  <h2>[[One job, all the way.||一件活，怎么走完。]]</h2>
+  <picture><source media="(max-width: 760px)" srcset="[[||../]]img/[[way-phone.en.svg||way-phone.zh.svg]]"><img loading="lazy" width="1200" height="500" src="[[||../]]img/[[way.en.svg||way.zh.svg]]" alt="[[Animation: a job goes to the Mac mini. Codex runs out of quota after step five and Claude Code goes on from step six. The first check fails and sends it back, the second one passes, it is committed, waits for CI and ends with a receipt.||动画：一件活交给 Mac mini。Codex 做完第五步额度用完，Claude Code 从第六步接着做。第一次检查没过退回去，第二次通过后提交，等 CI，最后给出回执。]]"></picture>
+  <div class="four">
+    <div><h3>[[Sorts||分拣]]</h3><p>[[One sentence finds its chat and its machine. Not sure what you mean? It asks with buttons.||一句话，送到对的对话和机器。拿不准你说的是哪件，就摆按钮问你。]]</p><small>[[Sorting by meaning needs a small model: local, or one from Claude or Codex.||按意思分拣要先接一个小模型，本机的、Claude 或 Codex 里的都行。]]</small></div>
+    <div><h3>[[Watches||盯着]]</h3><p>[[One model runs out at step five, the next starts at step six. The handover note is written from the record. Waiting for CI costs no tokens.||一个模型停在第五步，下一个从第六步开始，交接单照执行记录写。等 CI 不花 token。]]</p></div>
+    <div><h3>[[Checks||核对]]</h3><p>[[“Fixed” counts once it passes. Your check command runs on its own in a clean copy, and only what passes is committed.||「改好了」要查过才算。你的检查命令在干净的副本里独立跑，过了才提交。]]</p><small>[[Switched on per project, in auto or ask mode. Your own commands run on macOS only for now. ||按项目开启，对话要用「自动」或「询问」。自己写的检查命令目前只能在 macOS 上跑。]]<a href="https://github.com/open-alex/alex/blob/release/preview/docs/[[how-it-works.md#a-reply-is-not-a-delivery||how-it-works.zh-CN.md#回复了不算查过才算]]">[[How to switch it on||怎么开]]</a></small></div>
+    <div><h3>[[Remembers||记着]]</h3><p>[[Say it once. It becomes versioned Markdown that you can read, edit or delete, and comes along with the next job that needs it.||说过一次，不用再说。存成带版本的 Markdown，你能看、能改、能让它忘掉，下次开工自己跟上。]]</p></div>
+  </div>
+</div></section>
+
+<section class="arch" id="architecture"><div class="in">
+  <h2>[[Four parts, one job each.||四个部分，各管一件事。]]</h2>
+  <picture><source media="(max-width: 760px)" srcset="[[||../]]img/[[plan-phone.en.svg||plan-phone.zh.svg]]"><img loading="lazy" width="1200" height="700" src="[[||../]]img/[[plan.en.svg||plan.zh.svg]]" alt="[[Above the ground, web, phone, terminal and IM bring sentences to the Hub, drawn as the mark of Alex. Below it, a Node on each machine dials out to the Hub and runs Claude Code, Codex or Antigravity. Skills, MCP, plugins and hooks plug into the Hub.||地面以上，网页、手机、命令行和 IM 把话送进 Hub，也就是 Alex 的标志。地面以下，每台机器上的 Node 主动连到 Hub，运行 Claude Code、Codex 或 Antigravity。Skills、MCP、Plugins 和 Hooks 插在 Hub 上。]]"></picture>
+  <div class="four">
+    <div><h3>[[Channel||渠道]]</h3><p>[[Takes messages in, sends replies and choices out.||把话带进来，把回复和选项带出去。]]</p><span class="never">[[Never decides what a message means.||从不判断一句话是什么意思。]]</span></div>
+    <div><h3>Hub</h3><p>[[Decides and records: routing, scheduling, delivery, permission, knowledge.||判断和记录：分流、调度、交付、把关、知识库。]]</p><span class="never">[[Never runs an agent.||从不跑智能体。]]</span></div>
+    <div><h3>Node</h3><p>[[One on each machine. Dials out to the Hub, and keeps a journal while offline.||每台机器上一个。主动连到 Hub，断网先记在本地。]]</p><span class="never">[[Never opens a port.||从不开端口。]]</span></div>
+    <div><h3>[[Executor||执行器]]</h3><p>[[The official Claude Code, Codex or Antigravity, with your own login. Antigravity works without Alex’s own tools.||官方的 Claude Code、Codex 或 Antigravity，用你自己的登录。Antigravity 能干活，但用不了 Alex 自带的工具。]]</p><span class="never">[[Never sees the secrets Alex keeps.||从来看不到 Alex 代管的密钥。]]</span></div>
+  </div>
+  <div class="also">
+    <p><b>[[IM is a channel, not the foundation.||IM 是渠道，不是地基。]]</b>[[Web, phone and terminal work without it, and all share one timeline: settle it in one, and it is settled everywhere. Feishu / Lark is the one IM connected so far. Another one takes Go code today.||没有它，网页、手机和命令行照常用。几个渠道共一条时间线，一处定了，处处都定了。目前接好的 IM 是飞书，再接一个要写 Go。]]</p>
+    <p><b>[[You are never locked in.||不锁住你。]]</b>[[There is no agent loop of our own, and the official system prompt is never overridden. ||不自造智能体循环，不覆写官方的系统提示词。]]<code>alex node resume</code> [[takes a Claude Code or Codex chat back to your terminal at any time.||随时把 Claude Code 或 Codex 的对话拿回终端接着干。]]</p>
+  </div>
+</div></section>
+
+<section class="plug" id="plugins"><div class="in">
+  <h2>[[Teach it something new.||教它新本事。]]</h2>
+  <p class="lead">[[Write what you keep repeating as a skill, and what must never happen as a hook. All four kinds start switched off, and installing never grants anything.||反复交代的写成 Skill，绝不许做的写成 Hook，定一次就不用再惦记。四种扩展装上时都关着，安装不等于授权。]]</p>
   <div class="kinds">
-    <article><h3>Skill</h3><p>[[A way of doing something, written down.||把一种做事的方法写下来。]]</p>
-<pre tabindex="0"><code>---
+    <article><h3>Skill</h3><div><p>[[A way of doing something, written down.||把一种做事的方法写下来。]]</p><small><b>[[You approve||你批准]]</b> [[switching it on||启用]]</small></div><pre tabindex="0"><code>---
 name: daily-review
 description: [[Review what shipped||复盘交付了什么]]
 ---
 [[Start with the acceptance records,
 then list what is still open.||先核对验收记录，
-再列出还没完的。]]</code></pre><small>[[You approve: switching it on||你批准：启用]]</small></article>
-    <article><h3>[[MCP server||MCP 服务]]</h3><p>[[Outside tools, by command or address.||外部工具，一条命令或一个地址。]]</p>
-<pre tabindex="0"><code>{ "mcpServers": { "docs": {
+再列出还没完的。]]</code></pre></article>
+    <article><h3>MCP</h3><div><p>[[Outside tools, by command or address, on the machine you choose.||外部工具，一条命令或一个地址，在你选的机器上跑。]]</p><small><b>[[You approve||你批准]]</b> [[every tool, one by one||每个工具，一个个来]]</small></div><pre tabindex="0"><code>{ "mcpServers": { "docs": {
   "url": "https://example.org/mcp"
-} } }</code></pre><small>[[You approve: every tool, one by one||你批准：每个工具，一个个来]]</small></article>
-    <article><h3>Plugin</h3><p>[[Skills and servers in one Git repository. Claude Code and Codex formats are read as they are.||Skill 和服务装在一个 Git 仓库里，直接读 Claude Code 和 Codex 的格式。]]</p>
-<pre tabindex="0"><code>.claude-plugin/plugin.json
+} } }</code></pre></article>
+    <article><h3>Plugin</h3><div><p>[[Skills and servers in one Git repository. Claude Code and Codex formats are read as they are.||Skill 和服务装在一个 Git 仓库里，直接读 Claude Code 和 Codex 的格式。]]</p><small><b>[[You approve||你批准]]</b> [[each service, then each tool||每个服务，再到每个工具]]</small></div><pre tabindex="0"><code>.claude-plugin/plugin.json
 .codex-plugin/plugin.json
 skills/…
-.mcp.json</code></pre><small>[[You approve: each service, then each tool||你批准：每个服务，再到每个工具]]</small></article>
-    <article><h3>Hook</h3><p>[[One rule in front of the tools that go through Alex.||守在经过 Alex 的工具前面的一条规则。]]</p>
-<pre tabindex="0"><code>"deny"
+.mcp.json</code></pre></article>
+    <article><h3>Hook</h3><div><p>[[One rule in front of the tools that go through Alex.||守在经过 Alex 的工具前面的一条规则。]]</p><small><b>[[You approve||你批准]]</b> [[a dry run, then switching it on||试运行，再启用]]</small></div><pre tabindex="0"><code>"deny"
   if text == "alex_im_user_dm"
-  else "pass"</code></pre><small>[[You approve: a dry run, then switching it on||你批准：试运行，再启用]]</small></article>
+  else "pass"</code></pre></article>
   </div>
   <p class="more"><a href="https://github.com/open-alex/alex/blob/release/preview/docs/[[extend.md||extend.zh-CN.md]]">[[Extend Alex, step by step||扩展 Alex 的完整步骤]]</a></p>
-</section>
+</div></section>
 
-<section class="core" id="core">
-  <h2>[[One core, shaped by you||通用的是机制，自定义的是内容]]</h2>
-  <div class="table" role="region" aria-label="[[Core and custom||通用与自定义]]" tabindex="0"><table>
+<section class="core" id="core"><div class="in">
+  <h2>[[One core, shaped by you.||机制通用，内容归你。]]</h2>
+  <table>
     <thead><tr><td></td><th scope="col">[[The same for everyone||通用：人人一样]]</th><th scope="col">[[Yours||自定义：你说了算]]</th></tr></thead>
     <tbody>
-      <tr><th scope="row">[[Where a message goes||话送到哪]]</th><td data-is="[[Core||通用]]">[[Facts, then a small model, then a question||先看事实，再问小模型，最后问你]]</td><td data-is="[[Yours||自定义]]">[[Projects, device names, the small model||项目、设备名、用哪个小模型]]</td></tr>
-      <tr><th scope="row">[[Who does it||谁来做]]</th><td data-is="[[Core||通用]]">[[One fails, the next in line takes over||前一个不行，顺位接手]]</td><td data-is="[[Yours||自定义]]">[[Which models, in what order, for four kinds of work||四类活各用哪些模型、谁先谁后]]</td></tr>
+      <tr><th scope="row">[[Where a message goes||话送到哪]]</th><td data-is="[[Core||通用]]">[[What you point at, then a small model, then a question||先看你指明的，再问小模型，最后问你]]</td><td data-is="[[Yours||自定义]]">[[Projects, device names, the small model||项目、设备名、用哪个小模型]]</td></tr>
+      <tr><th scope="row">[[Who does it||谁来做]]</th><td data-is="[[Core||通用]]">[[One fails, the next in line takes over||前一个不行，顺位接手]]</td><td data-is="[[Yours||自定义]]">[[Which models for which kind of work, in what order||哪类活用哪些模型、谁先谁后]]</td></tr>
       <tr><th scope="row">[[Where it runs||在哪做]]</th><td data-is="[[Core||通用]]">[[Conditions, then the least busy||先按条件筛，再挑最闲的]]</td><td data-is="[[Yours||自定义]]">[[Labels, and how many at once||设备标签，一台同时做几件]]</td></tr>
       <tr><th scope="row">[[When it is done||怎样算完]]</th><td data-is="[[Core||通用]]">[[Check, commit, a receipt from the record||检查、提交，再照记录给一份回执]]</td><td data-is="[[Yours||自定义]]">[[Your check; commit, pull request or release||你的检查命令；提交、开 PR 或上线]]</td></tr>
       <tr><th scope="row">[[What is allowed||能动什么]]</th><td data-is="[[Core||通用]]">[[New chats start with full access. Once tightened, only your click widens it||新对话默认完全放开；收紧以后，只有你点了才放宽]]</td><td data-is="[[Yours||自定义]]">[[Full, auto or ask; a grant per tool||放开、自动或询问；逐个工具授权]]</td></tr>
       <tr><th scope="row">[[What it knows||知道什么]]</th><td data-is="[[Core||通用]]">[[Versioned Markdown with sources||带版本、有出处的 Markdown]]</td><td data-is="[[Yours||自定义]]">[[Memories, profile, instructions||记忆、个人档案、全局指令]]</td></tr>
     </tbody>
-  </table></div>
-</section>
+  </table>
+</div></section>
 
-<section class="start" id="start">
-  <h2>[[Run it on your machine||在自己的机器上<wbr>跑起来]]</h2>
-  <p class="lead">[[macOS or Linux, with Go 1.27.4+, Node.js 24+ and Claude Code or Codex signed in.||macOS 或 Linux，装好 Go 1.27.4 和 Node.js 24（或更新），登录过 Claude Code 或 Codex。]]</p>
-  <div class="term"><button type="button" id="copy" data-done="[[Copied||已复制]]">[[Copy||复制]]</button>
+<section class="start" id="start"><div class="in">
+  <div>
+    <h2>[[Start with<br>one machine.||先从一台<br>机器开始。]]</h2>
+    <p class="lead">[[macOS or Linux, with Go 1.27.4+, Node.js 24+ and Claude Code or Codex signed in. To add the next machine, open Devices, choose Pair device and run the command it shows there.||macOS 或 Linux，装好 Go 1.27.4 和 Node.js 24（或更新），登录过 Claude Code 或 Codex。再加一台，就在「设备」页点「配对设备」，把给出的命令拿到那台上运行。]]</p>
+    <p class="heed"><b>[[New chats start with full access.||新对话默认「完全放开」。]]</b> [[An executor can then do whatever your account can. To tighten that first, choose auto or ask under the permission settings.||执行器能做你账号能做的一切。想先收紧，在设置的「权限」里改成「自动」或「询问」。]]</p>
+    <p class="honest">[[Alex is young. It is for one person, is built from source, and changes fast. Before you connect a company computer, check what your company allows.||Alex 还年轻：只给一个人用，要从源码构建，改得很快。接公司电脑之前，先看公司允不允许。]]</p>
+  </div>
+  <div>
+    <div class="term"><button type="button" id="copy" data-done="[[Copied||已复制]]">[[Copy||复制]]</button>
 <pre tabindex="0"><code id="cmd">git clone https://github.com/open-alex/alex.git
 cd alex
 npm --prefix web ci && make build
 ./bin/alex hub init
 ./bin/alex hub serve</code></pre></div>
-  <p class="then">[[Open||打开]] <code>http://127.0.0.1:9740</code> [[and say something. The app starts in Chinese. For English, go to 设置 → 语言 / Language.||，说一句话。]]</p>
-  <p class="heed"><b>[[New chats start with full access.||新对话默认「完全放开」。]]</b> [[An executor can then do whatever your account can. To tighten that first, choose auto or ask under the permission settings.||执行器能做你账号能做的一切。想先收紧，在设置的「权限」里改成「自动」或「询问」。]]</p>
-  <p class="honest">[[Alex is young. It serves one owner, is built from source, and changes fast.||Alex 还年轻：只服务一个主人，要从源码构建，改得很快。]]</p>
-  <div class="actions"><a class="go" href="https://github.com/open-alex/alex">[[Get it on GitHub||去 GitHub 看看]]</a></div>
-</section>
+    <p class="then">[[Open||打开]] <code>http://127.0.0.1:9740</code> [[and say something. The app starts in Chinese. For English, go to 设置 → 语言 / Language.||，说一句话。]]</p>
+  </div>
+</div></section>
 </main>
 
 <footer><span>Apache-2.0</span><a href="https://github.com/open-alex/alex">alex</a><a href="https://github.com/open-alex/alex-sdk">alex-sdk</a><a href="https://github.com/open-alex/alex-ext">alex-ext</a><a href="https://doi.org/10.1016/j.tics.2016.07.002">[[On cognitive offloading||关于认知卸载]]</a></footer>
-<script src="[[||../]]assets/hole.js" defer></script>
+<script type="application/json" id="say">[[{"taken": "taken", "machines": [ ["Work MacBook", "12 cores · 36 GB", 6, ["corp", "display"] ], ["Mac mini", "10 cores · 16 GB", 4, ["display"] ], ["Mini PC", "4 cores · 16 GB", 2, ["always"] ], ["Old laptop", "4 cores · 8 GB", 2, [] ], ["Cloud VM", "2 cores · 4 GB", 1, ["always"] ] ], "work": [ ["Login", "", "fixed"], ["Work app", "corp", "committed"], ["Tests", "", "all pass"], ["Backup", "always", "ran"], ["Screenshot", "display", "taken"], ["Upgrade", "", "committed"], ["Logs", "", "no errors"], ["Docs", "", "updated"], ["Invoice", "corp", "committed"], ["Review", "", "approved"], ["Certificate", "always", "renewed"], ["Merge", "", "merged"] ], "asks": [ ["billing-api", "Which format for the export?", "CSV suggested: finance uses it today", "CSV", "Excel"], ["shop-web", "Release tonight or tomorrow?", "Tomorrow suggested: someone is around if it breaks", "Tomorrow", "Tonight"], ["infra", "Delete the old endpoint?", "Keep suggested: two callers left", "Keep", "Delete"] ]}||{"taken": "收下了", "machines": [ ["公司 MacBook", "12 核 · 36 GB", 6, ["corp", "display"] ], ["Mac mini", "10 核 · 16 GB", 4, ["display"] ], ["迷你主机", "4 核 · 16 GB", 2, ["always"] ], ["旧笔记本", "4 核 · 8 GB", 2, [] ], ["云主机", "2 核 · 4 GB", 1, ["always"] ] ], "work": [ ["修白屏", "", "已提交"], ["改公司站", "corp", "已提交"], ["跑测试", "", "全过"], ["跑备份", "always", "跑完了"], ["截个图", "display", "截好了"], ["升依赖", "", "已提交"], ["看日志", "", "没报错"], ["改文案", "", "改好了"], ["补用例", "corp", "已提交"], ["复核", "", "没问题"], ["续证书", "always", "续好了"], ["合分支", "", "合了"] ], "asks": [ ["billing-api", "账单导出用哪种格式？", "推荐 CSV：财务现在就在用", "CSV", "Excel"], ["shop-web", "今晚发，还是明早发？", "推荐明早：出了问题有人在", "明早", "今晚"], ["infra", "旧接口现在删吗？", "推荐留着：还有 2 处在调", "先留着", "删掉"] ]}]]</script>
+<script type="application/json" id="pool-words">[[{"online": "online", "away": "offline", "full": "no free slot", "lacks": "%: no", "needs": " It needs %.", "any": " Any machine will do.", "asks": "“%”.", "used": "% of % slots in use", "goes": "takes “%”", "ready": "“%” is done", "only": "Goes to %. Right now it is the only one that can take it.", "chose": "Goes to %. Of those that fit it has the most room: % slots, % in use.", "none": "No machine has %. Alex says so before it starts, and names what is missing.", "wait": "Every machine that fits is busy. It waits in line and starts by itself.", "machines": [ ["Work MacBook", "company network, screen", 6, 4, ["corp", "display"] ], ["Mac mini", "at home, screen", 4, 1, ["display"] ], ["Mini PC", "in the closet, always on", 2, 1, ["always"] ], ["Old laptop", "gathering dust", 2, 1, [] ], ["Cloud VM", "rented, always on", 1, 1, ["always"] ] ], "extra": ["Old gaming PC", "6 cores · 16 GB, GPU", 3, 0, ["gpu"] ], "jobs": [ ["Fix the blank login page", "", ""], ["Change the company back office", "corp", "the company network"], ["Take a screenshot", "display", "a screen"], ["Back up every night", "always", "always on"], ["Run a model test", "gpu", "a GPU"] ]}||{"online": "在线", "away": "不在线", "full": "位置满了", "lacks": "不符合：%", "needs": "要求：%。", "any": "哪台都行。", "asks": "「%」。", "used": "% / % 个位置在用", "goes": "接下「%」", "ready": "「%」做完了", "only": "交给%。眼下只有它能接。", "chose": "交给%。条件都合，% 个位置只占了 % 个，最闲。", "none": "没有一台符合「%」。开工前就告诉你缺什么，不会干到一半才说。", "wait": "合适的机器都满了。先排着，空出位置自己开始。", "machines": [ ["公司 MacBook", "公司网络，带屏幕", 6, 4, ["corp", "display"] ], ["Mac mini", "在家，带屏幕", 4, 1, ["display"] ], ["迷你主机", "在柜子里，一直开着", 2, 1, ["always"] ], ["旧笔记本", "吃灰好几年", 2, 1, [] ], ["云主机", "租的，一直开着", 1, 1, ["always"] ] ], "extra": ["旧游戏本", "6 核 · 16 GB，有显卡", 3, 0, ["gpu"] ], "jobs": [ ["修登录白屏", "", ""], ["改公司后台", "corp", "公司网络"], ["截一张网页图", "display", "有屏幕"], ["每晚跑备份", "always", "一直开着"], ["跑模型评测", "gpu", "有显卡"] ]}]]</script>
+<script type="application/json" id="app-words">[[{"now": "now", "steps": "% steps", "picked": " · the machine with most room", "ui": {"find": "Search", "home": "Home", "item": "Missions", "proj": "Projects", "know": "Knowledge base", "dev": "Devices", "chats": "Chats", "yours": "Needs you", "all": "All missions", "online": "5 machines online", "ask": "Say what you want done, or ask how things stand", "auto": "Auto", "nodir": "No directory", "tier": "Everyday", "send": "Send", "best": "recommended", "web": "Web", "phone": "Phone", "in": "in", "waits": "Waiting for you", "none": "Nothing waits for you", "doing": "Doing", "done": "Done", "next": "Next up"}, "demo": {"side": [{"name": "shop-web", "c": "#339cff", "list": [{"name": "Login page", "at": "1d"}]}, {"name": "billing-api", "c": "#2bb673", "list": [{"name": "Stream the export", "s": "run", "at": "now"}]}, {"name": "infra", "c": "#b06bf0", "list": [{"name": "Nightly backup", "at": "03:00"}]}], "first": {"text": "Stream the invoice export instead of loading it all into memory", "name": "Stream the export", "doing": "Work MacBook · Claude Code · editing export.go", "where": "Work MacBook"}, "next": {"text": "The login page is blank sometimes, fix it", "name": "Blank login page", "where": "Mac mini · Codex", "steps": [ ["Reading the error log"], ["Reproduced: a race when the token refreshes"], ["Editing auth.ts"], ["Independent check: 1 failed, going back with the output", "no"], ["Adding a test for the race"] ], "done": "Check passed, committed 3f9c1e2"}, "ask": {"k": "1", "q": "Which format should the export use?", "o": [ ["CSV", "Finance uses it today, opens fastest"], ["Excel", "Formatted with totals, three times the size"] ]}, "where": ["Mini PC · Claude Code", "Work MacBook · Codex", "Mac mini · Claude Code"], "steps": [ ["Reading the code"], ["Making the change"], ["Independent check: failed, going back with the output", "no"], ["One more change"] ], "passed": "Check passed, committed %", "taken": "Fine, % by default. Going on.", "ended": "Check passed, committed 81c0d2a, % by default"}}||{"now": "刚刚", "steps": "% 步", "picked": " · 合适的里面它最闲", "ui": {"find": "搜索", "home": "总台", "item": "事项", "proj": "项目", "know": "知识库", "dev": "设备", "chats": "对话", "yours": "要你处理", "all": "全部事项", "online": "5 台设备在线", "ask": "说一件事，或者问问进度", "auto": "自动", "nodir": "不绑定目录", "tier": "日常主力", "send": "发送", "best": "推荐", "web": "网页", "phone": "手机", "in": "说在", "waits": "等你", "none": "没有事等你", "doing": "在做", "done": "做完", "next": "下一条待处理"}, "demo": {"side": [{"name": "shop-web", "c": "#339cff", "list": [{"name": "登录页改版", "at": "昨天"}]}, {"name": "billing-api", "c": "#2bb673", "list": [{"name": "账单导出改成流式", "s": "run", "at": "刚刚"}]}, {"name": "infra", "c": "#b06bf0", "list": [{"name": "每晚备份", "at": "03:00"}]}], "first": {"text": "账单导出改成流式，别再一次读进内存", "name": "账单导出改成流式", "doing": "公司 MacBook · Claude Code · 正在改 export.go", "where": "公司 MacBook"}, "next": {"text": "登录后偶尔白屏，修一下", "name": "登录后偶尔白屏", "where": "Mac mini · Codex", "steps": [ ["读报错日志"], ["复现了：token 刷新时抢跑"], ["改 auth.ts"], ["独立检查：1 条没过，带着输出回去改", "no"], ["补上竞态的用例"] ], "done": "检查通过，已提交 3f9c1e2"}, "ask": {"k": "1", "q": "账单导出默认用哪种格式？", "o": [ ["CSV", "财务现在就在用，打开最快"], ["Excel", "带格式和合计，文件大三倍"] ]}, "where": ["迷你主机 · Claude Code", "公司 MacBook · Codex", "Mac mini · Claude Code"], "steps": [ ["读代码，找到要改的地方"], ["动手改"], ["独立检查：没过，带着输出回去改", "no"], ["再改一处"] ], "passed": "检查通过，已提交 %", "taken": "好，默认用 %，接着做。", "ended": "检查通过，已提交 81c0d2a，默认 %"}}]]</script>
+<script src="[[||../]]assets/world.js" defer></script>
+<script src="[[||../]]assets/win.js" defer></script>
 <script src="[[||../]]assets/site.js" defer></script>
 </body>
 </html>

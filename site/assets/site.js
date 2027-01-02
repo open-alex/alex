@@ -1,99 +1,105 @@
-"use strict";
+// Everything on the page below the first screen that moves.
 (() => {
-  const $ = (id) => document.getElementById(id);
-  const still = matchMedia("(prefers-reduced-motion: reduce)").matches;
-  const box = $("thoughts"), ask = $("ask"), count = $("count"), dots = count.querySelector("i"), number = count.querySelector("b");
-  const labels = box.dataset.list.split("|"), question = ask.querySelector("b"), asked = question.textContent;
-  // where each one floats, in radii around the middle
-  const WIDE = [[-2.3, -2.55], [0.1, -2.85], [2.15, -2.3], [-2.55, -1.55], [1.05, -1.75], [2.75, -1.2], [-2.5, 1.75], [2.6, 1.45], [-1.75, 2.65], [2.1, 2.35], [0.2, 3.05]];
-  const SLIM = [[-1.9, -2.2], [1.7, -2.45], [-2.0, -1.35], [1.75, -1.55], [2.0, 0.95], [-2.1, 1.05], [-1.7, 1.9], [1.75, 1.8], [-1.35, 2.75], [1.6, 2.65], [0.1, 3.5]];
-  const TILT = -0.23, FLAT = 0.2;
-  let open = labels.length + 1, flying = [], floating = [], running = false;
+  const still = matchMedia("(prefers-reduced-motion: reduce)").matches, $ = (s, e = document) => e.querySelector(s), read = (id) => JSON.parse($("#" + id).textContent);
+  const wait = (ms) => new Promise((done) => setTimeout(done, still ? 0 : ms));
+  const once = (el, run, share = 0.35) => new IntersectionObserver((seen, o) => { if (seen.some((e) => e.isIntersecting)) { o.disconnect(); run(); } }, { threshold: share }).observe(el);
 
-  for (let i = 0; i < open; i++) dots.append(document.createElement("s"));
-  const tell = (n) => {
-    open = n; number.textContent = n;
-    [...dots.children].forEach((dot, i) => { dot.className = i >= n ? "off" : n === 1 ? "mine" : ""; });
-    count.dataset.left = n;
-  };
-  const chip = (text) => { const el = document.createElement("span"); el.textContent = text; box.append(el); return el; };
-  const put = (el, x, y, k = 1, o = 1) => { el.style.transform = `translate(${x}px,${y}px) translate(-50%,-50%) scale(${k})`; el.style.opacity = o; };
+  // ---- the machines: the rule by which Alex picks one, to play with
+  {
+    const box = $("#machines"), T = read("pool-words"), list = $("ul", box), tell = $("output", box), all = [];
+    // "交给%" with a Latin name takes a space
+    const put = (text, ...all) => all.reduce((t, v) => t.replace("%", (m, at) => (/[\u4e00-\u9fff]/.test(t[at - 1] || "") && /^\w/.test(v) ? " " : "") + v), text);
+    const count = () => { const on = all.filter((m) => m.on); $("#seats").textContent = on.reduce((n, m) => n + m.size, 0); $("#many").textContent = on.length; };
+    const draw = (m, why = "", state = "") => {
+      m.el.className = [m.on ? "" : "off", state].join(" ").trim();
+      $("em", m.el).textContent = m.on ? why || m.spec : T.away;
+      m.el.querySelectorAll("i").forEach((d, i) => { d.className = m.on && i < m.used ? "on" : ""; });
+      $("button", m.el).setAttribute("aria-pressed", m.on);
+    };
+    const add = ([name, spec, size, used, has]) => {
+      const el = document.createElement("li"), m = { name, spec, size, used, has, el, on: true };
+      el.innerHTML = `<b></b><em></em><span aria-hidden="true">${"<i></i>".repeat(size)}</span><button type="button"></button>`;
+      $("b", el).textContent = name; $("button", el).setAttribute("aria-label", `${name}: ${T.online}`);
+      $("button", el).onclick = () => { m.on = !m.on; if (!m.on) m.used = 0; draw(m); count(); };
+      all.push(m); list.append(el); draw(m); count();
+      return m;
+    };
+    T.machines.forEach(add);
+    let turn = 0;
+    const place = async (label, need, needs) => {
+      const mine = ++turn, out = (m) => !m.on ? T.away : need && !m.has.includes(need) ? T.lacks.replace("%", needs) : m.used >= m.size ? T.full : "";
+      all.forEach((m) => draw(m)); tell.textContent = T.asks.replace("%", label) + (need ? T.needs.replace("%", needs) : T.any);
+      for (const m of all) { await wait(130); if (mine !== turn) return; const why = out(m); draw(m, why, why ? "no" : "fit"); }
+      const fit = all.filter((m) => !out(m)).sort((a, b) => a.used / a.size - b.used / b.size || b.size - a.size);
+      await wait(260); if (mine !== turn) return;
+      fit.forEach((m) => draw(m, T.used.replace("%", m.used).replace("%", m.size), "fit"));
+      await wait(620); if (mine !== turn) return;
+      const to = fit[0];
+      if (!to) { const any = all.some((m) => m.on && (!need || m.has.includes(need))); tell.textContent = any ? T.wait : T.none.replace("%", needs); return; }
+      const before = to.used; to.used++;
+      fit.forEach((m) => draw(m, m === to ? T.goes.replace("%", label) : T.used.replace("%", m.used).replace("%", m.size), m === to ? "got" : "fit"));
+      tell.textContent = fit.length > 1 ? put(T.chose, to.name, to.size, before) : put(T.only, to.name);
+      setTimeout(() => { if (to.on && to.used > 0) { to.used--; if (mine !== turn) draw(to); else draw(to, T.ready.replace("%", label), "got"); } }, 7000);
+    };
+    const jobs = $(".jobs", box);
+    T.jobs.forEach(([label, need, needs]) => { const b = Object.assign(document.createElement("button"), { type: "button", textContent: label }); b.onclick = () => { jobs.querySelectorAll("button").forEach((x) => x.setAttribute("aria-pressed", x === b)); place(label, need, needs); }; jobs.append(b); });
+    $("#more").onclick = (e) => { e.target.hidden = true; const m = add(T.extra); m.el.classList.add("new"); $("button", m.el).focus({ preventScroll: true }); };
+    once(box, () => jobs.firstChild.click());
+  }
 
-  /** Lets one go: round and round in the plane of the disc, faster the closer it gets. */
-  const release = (one, done) => {
-    const hole = window.hole.at(), dx = one.x - hole.x, dy = one.y - hole.y, c = Math.cos(TILT), s = Math.sin(TILT);
-    const u = dx * c + dy * s, v = (-dx * s + dy * c) / FLAT;
-    Object.assign(one, { start: 0, r: Math.hypot(u, v), a: Math.atan2(v, u), done });
-    one.lift = Math.max(1, one.r / Math.min(hole.r * 3.7, (box.clientWidth - hole.x) * 0.72));
-    one.wall = box.clientWidth > 900 && one.el.className !== "own" ? document.querySelector(".words").getBoundingClientRect().right + 14 + one.el.offsetWidth / 2 : -1e4; // not over the words
-    flying.push(one); floating = floating.filter((f) => f !== one); run();
-  };
-  const TIME = 1900;
-  const step = (time) => {
-    const hole = window.hole.at();
-    for (const f of floating) put(f.el, f.x + Math.sin(time / 1700 + f.seed) * 5, f.y + Math.cos(time / 2100 + f.seed * 2) * 6, 1, Math.min(1, (time - f.born) / 500));
-    flying = flying.filter((f) => {
-      f.start ||= time;
-      const t = Math.min(1, (time - f.start) / TIME), r = (f.r * (1 - t ** 1.7)) / (1 + (f.lift - 1) * Math.min(1, t * 2.2)) + hole.r * 1.1 * t, a = f.a + 4.1 * t ** 1.5;
-      const u = r * Math.cos(a), v = r * Math.sin(a) * FLAT, c = Math.cos(TILT), s = Math.sin(TILT);
-      put(f.el, Math.max(f.wall, hole.x + u * c - v * s), hole.y + u * s + v * c, Math.max(0.08, 1 - 0.92 * t ** 1.25), t > 0.6 ? Math.max(0, (0.86 - t) / 0.26) : 1);
-      if (t < 1) return true;
-      f.el.remove(); window.hole.pulse(); f.done(); return false;
+  // ---- the plank: the same load, first on your side, then on the other
+  {
+    const box = $("#plank"), plank = $(".beam", box), load = [...box.querySelectorAll(".beam li")], names = [...box.querySelectorAll(".names li")];
+    const ease = (x) => x * x * (3 - 2 * x), part = (x, a, b) => ease(Math.max(0, Math.min(1, (x - a) / (b - a))));
+    const lay = () => {
+      const r = box.getBoundingClientRect(), run = r.height - innerHeight, p = still ? 1 : Math.max(0, Math.min(1, -r.top / Math.max(1, run)));
+      const w = plank.clientWidth, d = load[0].offsetWidth, n = load.length, mine = n - 1;
+      const t = part(p, 0.18, 0.72); plank.style.transform = `rotate(${-5 + 10 * t}deg)`;
+      box.classList.toggle("over", p > 0.45);
+      load.forEach((el, i) => {
+        // 0 is the code, which is with the agents from the start, the last one stays with you
+        const you = (n - 1 - i) * (d + 2), it = w - d - i * (d + 2), k = i === 0 ? 1 : i === mine ? 0 : part(p, 0.2 + i * 0.045, 0.5 + i * 0.045), x = you + (it - you) * k;
+        el.style.transform = `translateX(${x}px) rotate(${i === 0 || i === mine ? 0 : Math.round((it - you) / (d / 2) / 6.283) * 360 * k}deg)`;
+        names[i].classList.toggle("there", k > 0.5);
+      });
+    };
+    addEventListener("scroll", lay, { passive: true }); addEventListener("resize", lay); document.fonts.ready.then(lay); lay();
+  }
+
+  // ---- the app, to try
+  {
+    const at = $("#app"), T = read("app-words"), phone = innerWidth < 761, D = T.demo;
+    const W = Win(at, { phone, h: phone ? 560 : 640, words: T.ui });
+    const S = { side: D.side, feed: [{ k: "u0", u: D.first.text, to: D.first.name, at: "09:12", via: T.ui.phone }, { k: "j0", t: D.first.name, p: D.first.doing, s: "run", e: T.steps.replace("%", 4), w: D.first.where }], ask: null };
+    const show = () => W.set(S), job = (k) => S.feed.find((x) => x.k === k), now = () => new Date().toTimeString().slice(0, 5), safe = (s) => s.replace(/[<&>]/g, (ch) => `&#${ch.charCodeAt(0)};`);
+    const first = S.side[1].list[0];
+    let n = 1, own = false;
+    const run = async (text, name, group, where, steps, done) => {
+      const k = "j" + n++, t = { name: safe(name), s: "run", at: T.now }, g = S.side[group], e = (i) => T.steps.replace("%", i);
+      S.feed.push({ k: "u" + k, u: safe(text), to: t.name, at: now() }); g.list.unshift(t); if (g.list.length > 3) g.list.pop(); show(); await wait(700);
+      S.feed.push({ k, t: t.name, p: where + T.picked, s: "run", e: "", w: where.split(" · ")[0] }); show();
+      let i = 0;
+      for (const [words, state] of steps) { await wait(1500); Object.assign(job(k), { p: words, s: state || "run", e: e(++i) }); show(); }
+      await wait(1400); Object.assign(job(k), { p: done, s: "ok", e: e(++i) }); t.s = "ok"; show();
+    };
+    const type = async (s) => {
+      for (let i = 1; i <= s.length; i++) { if (own) return false; W.input.value = s.slice(0, i); W.snd.classList.add("on"); await wait(70); }
+      await wait(450); if (own) return false;
+      W.input.value = ""; W.snd.classList.remove("on"); return true;
+    };
+    W.form.addEventListener("focusin", () => { if (!own) { own = true; W.input.value = ""; W.snd.classList.remove("on"); } });
+    W.form.addEventListener("submit", (e) => { e.preventDefault(); const v = W.input.value.trim(); if (!v) return; W.input.value = ""; W.snd.classList.remove("on"); const i = n % 3; run(v, v.length > 16 ? v.slice(0, 16) + "…" : v, i, D.where[i], D.steps, D.passed.replace("%", Math.random().toString(16).slice(2, 9))); });
+    W.onpick = (i) => {
+      const a = S.ask.o[i][0]; S.ask = null; S.feed.push({ k: "a" + n, a: D.taken.replace("%", a) }); show();
+      setTimeout(() => { Object.assign(job("j0"), { s: "ok", p: D.ended.replace("%", a), e: T.steps.replace("%", 11) }); first.s = "ok"; show(); }, still ? 0 : 2200);
+    };
+    show();
+    once(at, async () => {
+      await wait(600); if (!(await type(D.next.text))) return;
+      const going = run(D.next.text, D.next.name, 0, D.next.where, D.next.steps, D.next.done);
+      await wait(3600); S.ask = D.ask; first.s = "ask"; show(); await going;
     });
-    if (flying.length || floating.length) requestAnimationFrame(step); else running = false;
-  };
-  const run = () => { if (!running) { running = true; requestAnimationFrame(step); } };
+  }
 
-  const begin = () => {
-    const hole = window.hole.at(), w = box.clientWidth, slim = w <= 900, spots = slim ? SLIM : WIDE, now = performance.now();
-    floating = labels.map((text, i) => {
-      const el = chip(text), half = el.offsetWidth / 2 + 10;
-      return { el, x: Math.min(w - half, Math.max(half, hole.x + spots[i][0] * hole.r * (slim ? 1.15 : 1.05))), y: Math.max(88, hole.y + spots[i][1] * hole.r * (slim ? 0.95 : 0.98)), seed: i * 1.7, born: now + 250 + i * 60 };
-    });
-    tell(labels.length + 1); run();
-    [...floating].forEach((one, i) => setTimeout(() => release(one, () => { tell(open - 1); if (open === 1) ask.classList.add("on"); }), 1700 + i * 520));
-  };
-  if (still) { tell(1); ask.classList.add("on"); } else (document.fonts?.ready ?? Promise.resolve()).then(begin);
-
-  ask.addEventListener("click", (e) => {
-    const button = e.target.closest("button");
-    if (!button || ask.classList.contains("done")) return;
-    button.classList.add("picked"); ask.classList.add("done"); question.textContent = question.dataset.done; tell(0);
-    setTimeout(() => ask.classList.remove("on"), 2600);
-  });
-  $("say").addEventListener("submit", (e) => {
-    e.preventDefault();
-    const field = $("thought"), text = field.value.trim();
-    if (!text) return field.focus();
-    field.value = "";
-    if (still) return;
-    const from = field.getBoundingClientRect(), to = box.getBoundingClientRect(), el = chip(text);
-    el.className = "own"; tell(Math.min(dots.children.length, open + 1));
-    const one = { el, x: from.left - to.left + el.offsetWidth / 2, y: from.top - to.top + from.height / 2 };
-    put(el, one.x, one.y);
-    setTimeout(() => release(one, () => tell(Math.max(0, open - 1))), 260);
-  });
-
-  // the load moves over as the page is scrolled
-  const why = $("why"), shelves = $("shelves"), items = [...shelves.querySelectorAll("li")], loads = items.filter((li) => !li.classList.contains("code") && !li.classList.contains("mine"));
-  const settle = () => {
-    const slim = innerWidth <= 720, pin = shelves.parentElement, room = why.offsetHeight - pin.offsetHeight, gone = (parseFloat(getComputedStyle(pin).top) || 0) - why.getBoundingClientRect().top;
-    const p = still ? 1 : Math.min(1, Math.max(0, gone / Math.max(1, room))), moved = Math.round(Math.min(1, Math.max(0, (p - 0.14) / 0.62)) * loads.length);
-    why.classList.toggle("light", moved > 0); // the words change with the first one that leaves
-    const row = slim ? 42 : 50, mine = items[items.length - 1], left = [mine], right = [items[0]];
-    loads.forEach((li, i) => (i < moved ? right : left).push(li));
-    mine.classList.toggle("on", moved === loads.length);
-    left.forEach((li, i) => { li.classList.remove("over"); li.style.setProperty("--y", `${-i * row}px`); });
-    right.forEach((li, i) => { li.classList.add("over"); li.style.setProperty("--y", `${-i * row}px`); });
-  };
-  addEventListener("scroll", settle, { passive: true }); addEventListener("resize", settle); settle();
-
-  const rise = new IntersectionObserver((all) => all.forEach((e) => { if (e.isIntersecting) { e.target.classList.add("in"); rise.unobserve(e.target); } }), { rootMargin: "0px 0px -12% 0px" });
-  if (!still) document.querySelectorAll(".does article, .app, .arch > picture, .arch dl > div, .channels, .kinds article, .table, .term").forEach((el) => { el.classList.add("rise"); rise.observe(el); });
-
-  const copy = $("copy"), label = copy.textContent;
-  copy.addEventListener("click", async () => {
-    try { await navigator.clipboard.writeText($("cmd").textContent); copy.textContent = copy.dataset.done; } catch { getSelection().selectAllChildren($("cmd")); }
-    setTimeout(() => { copy.textContent = label; }, 1800);
-  });
+  $("#copy").onclick = async (e) => { const b = e.currentTarget, was = b.textContent; try { await navigator.clipboard.writeText($("#cmd").textContent); b.textContent = b.dataset.done; } catch { getSelection().selectAllChildren($("#cmd")); } setTimeout(() => { b.textContent = was; }, 1600); };
 })();

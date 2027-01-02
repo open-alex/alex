@@ -1,136 +1,148 @@
-"""Channels bring sentences in, the Hub decides, Nodes do. What plugs in sits on a rail below."""
+"""The four parts in one world: channels throw sentences at the Hub, which is the mark. Under the ground a Node on each machine calls the Hub and runs the executors."""
 
-from kit import HOLD, LIN, OUT, PHONE, SOFT, Scene, Wire
+from kit import HOLD, LIN, PHONE, Scene, Wire
+from world import BLUE, DIM, INK, PAPER, SKY, machines, stand
 
-BEAT = 2.8  # a sentence every so often, each to another device
-TO = (0, 1, 2, 0)
+END = 12.0
+BEAT = 3.0
+SENDS = ((0, 1), (1, 0), (2, 3), (3, 2))  # which channel speaks, and which machine works
 NAMES = {"claude": "Claude Code", "codex": "Codex", "antigravity": "Antigravity"}
-
-
-def script(S: Scene) -> tuple[list, list, list, list]:
-    say = S.say
-    doors = [("web", say("网页", "Web"), ""), ("phone", say("手机", "Phone"), ""), ("terminal", say("命令行", "Terminal"), ""), ("chat", "IM", say("已接飞书", "Feishu / Lark"))]
-    does = [("pointer", say("分流", "Routing"), say("这句话归哪条对话", "which chat it is for")), ("server", say("调度", "Scheduling"), say("标签、忙闲、执行器", "labels, load, executors")),
-            ("shield", say("交付", "Delivery"), say("检查、提交、交付回执", "checks, commits, receipts")), ("lock", say("把关", "Permission"), say("审批、密钥、权限", "approvals, secrets, limits")),
-            ("data", say("记录", "Record"), say("对话、进度、知识库", "chats, progress, knowledge"))]
-    nodes = [("monitor", "mac-studio", "display=yes", ["claude", "codex", "antigravity"]), ("server", "linux-dev", "net=corp", ["codex", "claude"]), ("chip", "gpu-box", "gpu=a100", ["claude"])]
-    plugs = [("note", "Skills", say("做事的方法", "know-how")), ("bolt", "MCP", say("外部工具", "outside tools")), ("plus", "Plugins", say("前两样打包装", "both in one package")), ("quote", "Hooks", say("关口上的规则", "rules at the gate"))]
-    return doors, does, nodes, plugs
+RUNS = (("claude", "codex", "antigravity"), ("claude", "codex"), ("codex",), ("claude",), ("claude", "codex"))
+CARD, LIT, TEAL, VIOLET = "#1a2331", "#16324f", "#2ed3b7", "#6f55f2"
 
 
 def plan(theme: dict, lang: str, phone: bool = False) -> Scene:
     says = {
-        "zh": "架构：网页、手机、命令行和 IM 都是渠道，IM 目前接了飞书。话进到 Hub，由它分流、调度、把关、核对和记录。每台设备上的 Node 主动连到 Hub，在本机跑 Claude Code、Codex 和 Antigravity。Skills、MCP、Plugins 和 Hooks 从下方接入。",
-        "en": "Architecture. Web, phone, terminal and IM are channels, and Feishu / Lark is the IM connected today. The Hub routes, schedules, guards, checks and records. The Node on each device dials out to the Hub and runs Claude Code, Codex and Antigravity locally. Skills, MCP, plugins and hooks plug in below.",
+        "zh": "架构。地面以上，网页、手机、命令行和 IM 是渠道，把话送进 Hub，也就是 Alex 的标志。IM 目前接了飞书。Hub 管分流、调度、交付、把关和记录，Skills、MCP、Plugins 和 Hooks 插在它上面。地面以下，每台机器上有一个 Node，主动连到 Hub，运行 Claude Code、Codex 或 Antigravity。",
+        "en": "Architecture. Above the ground, web, phone, terminal and IM are channels that bring sentences to the Hub, drawn as the mark of Alex. Feishu / Lark is the IM connected today. The Hub routes, schedules, delivers, guards and records, and skills, MCP, plugins and hooks plug into it. Below the ground, a Node on each machine dials out to the Hub and runs Claude Code, Codex or Antigravity.",
     }[lang]
-    S = Scene(PHONE, 788, 12, theme, lang, 6.0, says) if phone else Scene(960, 560, 12, theme, lang, 6.0, says)
-    doors, does, nodes, plugs = script(S)
-    c, blue, teal, green, violet, end, say = S.c, S.c["blue"], S.c["teal"], S.c["green"], S.c["violet"], S.dur, S.say
-    top = 30
+    S = Scene(PHONE, 744, END, SKY, lang, 1.25, says) if phone else Scene(960, 560, END, SKY, lang, 1.25, says)
+    c, say, w, h = S.c, S.say, S.w, S.h
+    fleet = machines(S)
+    chans = [("web", say("网页", "Web")), ("phone", say("手机", "Phone")), ("terminal", say("命令行", "Terminal")), ("chat", "IM")]
+    duties = [("pointer", say("分流", "Routing"), say("这句话归哪条对话", "which chat it is for")), ("server", say("调度", "Scheduling"), say("哪台机器，哪个模型", "machine and model")), ("shield", say("交付", "Delivery"), say("检查、提交、回执", "check, commit, receipt")),
+              ("lock", say("把关", "Permission"), say("审批、密钥、权限", "approvals, secrets")), ("data", say("记录", "Record"), say("对话、进度、知识库", "chats, knowledge"))]
+    plugs = ["Skills", "MCP", "Plugins", "Hooks"]
+    S.add(f'<g {S.clip("frame", 0, 0, w, h, 16)}>', S.rect(0, 0, w, h, 0, c["page"]))
+
     if phone:
-        dw, dh, hx, hy, hw, hh, nw, nh = 86, 84, 0, 160, S.w, 250, 118, 118
-        door = [(i * 98, top) for i in range(4)]
-        node = [(i * 131, 482) for i in range(3)]
-        into, out = (S.w / 2, hy), (S.w / 2, hy + hh)
-        inward = [Wire.down(x + dw / 2, y + dh, *into) for x, y in door]
-        outward = [Wire.down(*out, x + nw / 2, y) for x, y in node]
-        ends = [(x + nw / 2, y) for x, y in node]
-        S.add(S.glow("mid", S.w / 2, 285, 220, 230, blue, c["glow"] * 0.9))
-        heads = [(0, 16, say("渠道", "Channels"), "start"), (0, 470, "Node", "start")]
+        floor, k, foot = 330, 4.0, 36
+        chan = [(16 + i * 89, 38, 81, 50) for i in range(4)]
+        plug = [(268, 124 + i * 37, 96, 29) for i in range(4)]
+        node = [(66, floor + 50 + i * 65, 298, 57) for i in range(5)]
     else:
-        dw, dh, hx, hy, hw, hh, nw, nh = 196, 84, 300, top, 300, 400, 256, 120
-        door = [(0, top + i * 105.33) for i in range(4)]
-        node = [(704, top + i * 140) for i in range(3)]
-        into, out = (hx, hy + hh / 2), (hx + hw, hy + hh / 2)
-        inward = [Wire.across(x + dw, y + dh / 2, *into) for x, y in door]
-        outward = [Wire.across(*out, x, y + nh / 2) for x, y in node]
-        ends = [(x, y + nh / 2) for x, y in node]
-        S.add(S.dots(12, 10, 948, 450, 24, reach=(500, 250)), S.glow("mid", 450, 230, 300, 215, blue, c["glow"] * 0.9))
-        heads = [(dw / 2, 16, say("渠道：话从哪来", "Channels: where you speak"), "middle"), (hx + hw / 2, 16, say("Hub：怎么办", "Hub: what to do"), "middle"), (704 + nw / 2, 16, say("Node：在哪台设备上做", "Node: one on each device"), "middle")]
-    for x, y, head, anchor in heads:
-        S.add(S.text(x, y, head, 13, 600, c["ink3"], anchor))
-    back = [Wire(*reversed(wire.points)) for wire in outward]
+        floor, k, foot = 330, 5.1, 318
+        chan = [(40, 62 + i * 58, 172, 46) for i in range(4)]
+        plug = [(640 + i * 72, 58, 64, 32) for i in range(4)]
+        node = [(40 + i * 178.4, floor + 74, 166.4, 92) for i in range(5)]
+    X, Y = foot - 5.2 * k, floor - 56.3 * k
+    at = lambda x, y: (X + x * k, Y + y * k)
+    slope = lambda y: X + (37.3 + ((y - Y) / k - 9) * 11.8 / 26.2) * k  # the right edge of the mark at a height
+    S.add(S.rect(0, floor, w, h - floor, 0, INK))
 
-    for i, wire in enumerate(inward):
-        S.add(S.path(wire.d, c["wire"], 1.5), S.comet(wire, 0.3 + i * BEAT, 1.0 + i * BEAT, blue, 60, stay=(1.3 + i * BEAT, 1.9 + i * BEAT), rest=0.6))
-    for wire in back:  # dots run from the device to the Hub: it is the device that calls
-        S.add(S.path(wire.d, c["wire"], 1.5), f'<g opacity=".6">{S.path(wire.d, teal, 1.6, cap="round", dash="1.5 7.5", live=S.live(dash=[(0, 0), (end, -216, LIN)]))}</g>')
-    for k, to in enumerate(TO):
-        a = 1.35 + k * BEAT
-        S.add(S.comet(outward[to], a, a + 0.7, teal, 60), S.comet(back[to], a + 1.35, min(a + 2.0, end - 0.5), green, 60))
-
-    for i, ((icon, name, sub), (x, y)) in enumerate(zip(doors, door)):
-        S.add(S.card(x, y, dw, dh, 16), S.lit(x, y, dw, dh, 16, blue, max(0.02, 0.1 + i * BEAT), 0.7 + i * BEAT))
+    # channels, and the sentences they send
+    S.add(S.text(chan[0][0], chan[0][1] - 14, say("渠道：话从哪来", "Channels: where you speak"), 14, 700, c["ink2"]))
+    sent = []
+    for i, ((icon, name), (x, y, cw, ch)) in enumerate(zip(chans, chan)):
+        t0 = next((n for n, (q, _) in enumerate(SENDS) if q == i)) * BEAT + 0.3
+        S.add(S.rect(x + 0.5, y + 0.5, cw - 1, ch - 1, 12, "#ffffff", "#ccd4dd"), S.g(S.rect(x + 1, y + 1, cw - 2, ch - 2, 11, line=BLUE, lw=2), opacity=S.seen(t0 - 0.2, t0 + 0.5, 0.1, 0.3)))
         if phone:
-            S.add(S.icon(icon, x + dw / 2, y + 26, 21, c["ink"], 1.6), S.text(x + dw / 2, y + 56, name, 14, 600, anchor="middle"))
-            if sub:
-                S.add(S.text(x + dw / 2, y + 73, say("飞书", "Feishu"), 12, 500, c["ink2"], "middle"))
+            S.add(S.icon(icon, x + cw / 2, y + 17, 17, INK, 1.8), S.text(x + cw / 2, y + 40, name, 13, 600, anchor="middle"))
+            a, b = (x + cw / 2, y + ch), at(31.6, 11)
+            wire = Wire.down(*a, *b)
         else:
-            S.add(S.icon(icon, x + 36, y + dh / 2, 21, c["ink"], 1.6), S.text(x + 64, y + dh / 2 + (-2.5 if sub else 5.4), name, 15.5, 600))
-            if sub:
-                S.add(S.text(x + 64, y + dh / 2 + 17, sub, 13, 500, c["ink2"]))
+            S.add(S.icon(icon, x + 26, y + ch / 2, 19, INK, 1.8), S.text(x + 48, y + ch / 2 + 5.5, name, 16, 600))
+            if name == "IM":
+                S.add(S.text(x + cw - 16, y + ch / 2 + 5, say("已接飞书", "Feishu / Lark"), 13, 500, c["ink2"], "end"))
+            a = (x + cw, y + ch / 2)
+            b = at(25.9 - (a[1] - Y - 9 * k) / k * 20.7 / 46.5 + 3, (a[1] - Y) / k) if a[1] > Y + 9 * k else at(29, 12)
+            wire = Wire.across(*a, *b)
+        S.add(S.path(wire.d, "#c3ccd6", 1.5))
+        sent.append((wire, t0))
 
-    S.add(S.card(hx, hy, hw, hh, 22, c["raised"]))
-    for i in range(4):
-        a = 1.0 + i * BEAT
-        S.add(S.g(S.rect(hx + 0.75, hy + 0.75, hw - 1.5, hh - 1.5, 22, line=blue, lw=1.5), opacity=[(a - 0.03, 0, LIN), (a + 0.1, 0.9, SOFT), (a + 0.9, 0, SOFT)]), S.ring(*into, a, blue, 15))
-    S.add(S.tile(hx + 46, hy + 48, 40), S.text(hx + 78, hy + 44, "Alex Hub", 19, 700, track=-0.01), S.text(hx + 78, hy + 64, say("只管判断和记录，不跑智能体", "Decides and records only"), 13, 500, c["ink2"]))
-    for i, (icon, name, sub) in enumerate(does):
-        if phone:  # two columns, the last one runs across
-            x, y, w, h = hx + 14 + (i % 2) * 180, hy + 86 + (i // 2) * 51, 172 if i < 4 else 352, 44
+    # what plugs in
+    if phone:
+        for x, y, pw, ph in plug:
+            m = y + ph / 2
+            S.add(S.path(f"M{slope(m) - 3:.1f} {m}H{x}", VIOLET, 2.5))
+    else:
+        m = plug[0][1] + 16
+        S.add(S.path(f"M{max(slope(m), at(37, 0)[0]) - 3:.1f} {m + 24}H606a8 8 0 0 0 8 -8V{m + 8}a8 8 0 0 1 8 -8H{plug[-1][0] + 20}", VIOLET, 2.5))
+        S.add(S.text(plug[0][0], plug[0][1] - 10, say("插在 Hub 上，装上时都关着", "Plugs into the Hub, switched off at first"), 14, 700, c["ink2"]))
+    for name, (x, y, pw, ph) in zip(plugs, plug):
+        S.add(S.rect(x, y, pw, ph, 9, "#ece8ff", VIOLET, 1.5), S.text(x + pw / 2, y + ph / 2 + 5, name, 13.5 if not phone else 14, 600, "#3d2ba8", "middle"))
+
+    # every Node calls the Hub, so the dots on its wire run up
+    trunk = (at(11, 0)[0], floor)
+    calls = []
+    for i, (x, y, nw, nh) in enumerate(node):
+        if phone:
+            wire = Wire.bend((x, y + nh / 2), (33, y + nh / 2), (33, floor + 20), (trunk[0], floor + 20), trunk, r=8)
         else:
-            x, y, w, h = hx + 16, hy + 105 + i * 57, hw - 32, 49
-        S.add(S.rect(x, y, w, h, 11, c["chip"], alpha=0.6), S.icon(icon, x + 24, y + h / 2, 18, c["ink2"], 1.7))
-        S.add(S.text(x + 46, y + h / 2 + 5, name, 14.5, 600) if phone else S.text(x + 46, y + 20.5, name, 14.5, 600) + S.text(x + 46, y + 39, sub, 13, 500, c["ink2"]))
-        if phone and i == 4:
-            S.add(S.text(x + w - 18, y + h / 2 + 4.6, sub, 13, 500, c["ink2"], "end"))
+            wire = Wire.bend((x + nw / 2, y), (x + nw / 2, floor + 44), (trunk[0], floor + 44), trunk, r=9) if abs(x + nw / 2 - trunk[0]) > 20 else Wire((x + nw / 2, y), (x + nw / 2, y - 20), (trunk[0], floor + 30), trunk)
+        calls.append(wire)
+        S.add(S.path(wire.d, "#2c3a4b", 2))
+    for wire in calls:
+        S.add(S.path(wire.d, TEAL, 2.4, cap="round", dash="0.1 11.9", live=S.live(dash=[(0, 0), (END, -240, LIN)])))
 
-    for i, ((icon, name, label, runs), (x, y)) in enumerate(zip(nodes, node)):
-        S.add(S.card(x, y, nw, nh, 16))
-        for k, to in enumerate(TO):
+    for i, ((name, _, _, _), (x, y, nw, nh), runs) in enumerate(zip(fleet, node, RUNS)):
+        S.add(S.rect(x, y, nw, nh, 13, CARD))
+        for n, (_, to) in enumerate(SENDS):
             if to == i:
-                a = 2.05 + k * BEAT
-                S.add(S.lit(x, y, nw, nh, 16, teal, a, min(a + 0.7, end - 0.5)), S.ring(*ends[i], a, teal, 15))
+                t = n * BEAT + 1.75
+                S.add(S.g(S.rect(x + 1, y + 1, nw - 2, nh - 2, 12, LIT, BLUE, 2), opacity=S.seen(t, min(t + 2.0, END - 0.4), 0.12, 0.3)))
+        S.add(S.text(x + 14, y + (34 if phone else 30), name, 16, 700, "#ffffff"))
         if phone:
-            S.add(S.icon(icon, x + nw / 2, y + 27, 21, c["ink"], 1.6), S.text(x + nw / 2, y + 58, name, 14, 600, anchor="middle"))
-            left, size = x + nw / 2 - (len(runs) * 34 - 6) / 2, 28
+            for q, run in enumerate(runs):
+                px = x + nw - 12 - (len(runs) - q) * 36
+                S.add(S.rect(px, y + 13, 31, 31, 9, PAPER), S.brand(run, px + 15.5, y + 28.5, 20))
         else:
-            S.add(S.icon(icon, x + 32, y + 36, 21, c["ink"], 1.6), S.text(x + 56, y + 41.5, name, 16, 600))
-            chip, wide = S.chip(0, 0, label, 11.5, pad=6.5, h=21)
-            S.add(f'<g transform="translate({x + nw - 14 - wide:g} {y + 36:g})">{chip}</g>')
-            # each executor with its name, as many to a line as fit
-            rx, ry = x + 22, y + 74
-            for run in runs:
-                wide = 23 + S.wide(NAMES[run], 13)
-                if rx + wide > x + nw - 12:
-                    rx, ry = x + 22, ry + 25
-                S.add(S.brand(run, rx + 8, ry, 16), S.text(rx + 23, ry + 4.7, NAMES[run], 13, 500, c["ink2"]))
-                rx += wide + 16
-            continue
-        for q, run in enumerate(runs):
-            rx, ry = left + q * (size + 6), y + 74
-            S.add(S.rect(rx, ry, size, size, 9, c["chip"]), S.brand(run, rx + size / 2, ry + size / 2, 18))
-    if phone:  # no room for the names in the cards
-        rx = (S.w - sum(23 + S.wide(name, 13) for name in NAMES.values()) - 32) / 2
-        for run, name in NAMES.items():
-            S.add(S.brand(run, rx + 8, 624, 16), S.text(rx + 23, 628.7, name, 13, 500, c["ink2"]))
-            rx += 39 + S.wide(name, 13)
+            S.add(S.text(x + nw - 14, y + 29.5, "Node", 12.5, 500, DIM, "end") if S.wide(name, 16, 700) < 100 else "")
+            for q, run in enumerate(runs):
+                S.add(S.rect(x + 14 + q * 38, y + 46, 32, 32, 9, PAPER), S.brand(run, x + 30 + q * 38, y + 62, 21))
 
-    # the rail with what plugs in
-    ry = 674 if phone else 462
-    cols, rw, rh, gap = (2, 184, 46, 12) if phone else (4, 228, 72, 16)
+    # the sentence flies in, and comes out below as a job
+    for n, (q, to) in enumerate(SENDS):
+        wire, t0 = sent[q]
+        S.add(along(S, wire, t0, t0 + 0.75, 8 if phone else 9, BLUE))
+        S.add(along(S, Wire(*reversed(calls[to].points)), t0 + 0.95, t0 + 1.55, 6, "#ffffff"))
+        S.add(S.g(S.path(calls[to].d, BLUE, 2.5), opacity=S.seen(t0 + 1.5, min(t0 + 3.2, END - 0.4), 0.15, 0.3)))
+    S.add(stand(S, foot, floor, k), S.disc(*at(52, 48.7), 7.6 * k, BLUE), S.text(at(52, 0)[0], at(0, 48.7)[1] + 7, say("你", "You"), 21 if S.zh else 19, 700, "#07182b", "middle"))
+    S.add(S.g(f'<g transform="translate({trunk[0]:.1f} {floor - 20})">{S.text(0, 0, "Hub", 15 if phone else 17, 700, "#ffffff", "middle")}</g>'))
+
     if phone:
-        S.add(S.text(0, 662, say("能力：能装什么", "What plugs in"), 13, 600, c["ink3"]))
-    else:
-        S.add(S.path(f"M{hx + hw / 2:g} {hy + hh:g}V{ry:g}", c["wire"], 1.5, dash="3 5"))
-    for i, (icon, name, sub) in enumerate(plugs):
-        x, y, a = (i % cols) * (rw + gap), ry + (i // cols) * (rh + 10) + (0 if phone else 0), 0.6 + i * BEAT
-        S.add(S.card(x, y, rw, rh, 14), S.lit(x, y, rw, rh, 14, violet, a, a + 1.6))
-        if not phone:
-            S.add(S.rect(x + rw / 2 - 15, y - 3, 30, 6, 3, c["page"]), S.rect(x + rw / 2 - 12, y - 2, 24, 4, 2, violet, alpha=0.8))
-        S.add(S.icon(icon, x + 30, y + rh / 2, 19, violet, 1.8), S.text(x + 54, y + (rh / 2 + 5 if phone else 32), name, 15, 600))
-        if not phone:
-            S.add(S.text(x + 54, y + 52, sub, 13, 500, c["ink2"]))
-    if not phone:
-        S.add(S.path(f"M{rw / 2:g} {ry - 14:g}H{960 - rw / 2:g}", c["wire"], 1.5), *(S.path(f"M{i * (rw + gap) + rw / 2:g} {ry - 14:g}v12", c["wire"], 1.5) for i in range(4)))
+        S.add(S.text(w - 16, floor + 27, say("每台一个 Node，自己连出来", "A Node on each dials out"), 13.5, 600, "#ffffff", "end"))
+        gap = (w - 32 - sum(21 + S.wide(text, 13) for text in NAMES.values())) / 2
+        x = 16
+        for name, text in NAMES.items():
+            S.add(S.rect(x, h - 33, 18, 18, 5, PAPER), S.brand(name, x + 9, h - 24, 12), S.text(x + 23, h - 19.5, text, 13, 500, DIM))
+            x += 21 + S.wide(text, 13) + gap
+        S.add("</g>")
+        return S
+    S.add(S.text(640, 132, say("Hub 只管判断和记录", "The Hub decides and records"), 19, 900, track=0 if S.zh else -0.01))
+    for i, (icon, name, sub) in enumerate(duties):
+        y = 160 + i * 31
+        S.add(S.icon(icon, 650, y, 17, c["ink2"], 1.8), S.text(668, y + 5.5, name, 15.5, 700), S.text(668 + (44 if S.zh else 92), y + 5.2, sub, 14, 500, c["ink2"]))
+    S.add(S.text(40, h - 26, say("每台机器一个 Node，自己连到 Hub，从不开端口", "One Node per machine. It dials out, never opens a port"), 14.5, 600, "#ffffff"))
+    x = w - 40
+    for name, text in reversed(NAMES.items()):
+        x -= S.wide(text, 13.5)
+        S.add(S.text(x, h - 26, text, 13.5, 500, DIM), S.rect(x - 27, h - 42, 21, 21, 6, PAPER), S.brand(name, x - 16.5, h - 31.5, 14))
+        x -= 44
+    S.add("</g>")
     return S
+
+
+def along(S: Scene, wire: Wire, a: float, b: float, r: float, fill: str) -> str:
+    """A ball along a wire."""
+    p, line = wire.points, []
+    for i in range(1, len(p), 3):
+        p0, p1, p2, p3 = p[i - 1], p[i], p[i + 1], p[i + 2]
+        for q in range(0 if i == 1 else 1, 7):
+            t = q / 6
+            line.append(tuple((1 - t) ** 3 * u + 3 * (1 - t) ** 2 * t * v + 3 * (1 - t) * t * t * m + t**3 * n for u, v, m, n in zip(p0, p1, p2, p3)))
+    far = [0.0]
+    for u, v in zip(line, line[1:]):
+        far.append(far[-1] + ((u[0] - v[0]) ** 2 + (u[1] - v[1]) ** 2) ** 0.5)
+    keys = [(0, line[0], LIN), *[(a + (b - a) * f / far[-1], v, LIN) for f, v in zip(far, line)], (END, line[0], HOLD)]
+    return S.g(S.disc(0, 0, r, fill), move=keys, opacity=[(0, 0, LIN), (a, 1, HOLD), (b, 0, HOLD)])

@@ -19,19 +19,13 @@ func handoffPersonal(ctx context.Context, h *Hub, s store.PersonalSource, q arch
 	if q.Action != "cancel" && (!s.Agent || s.Gap || !s.Enabled || s.Problem != "" || s.Partial != "" || s.Resuming) {
 		return store.ErrPersonalChanged
 	}
-	rows, e := h.vault.PersonalSearch(ctx, s, q.Query, false, h.now())
+	rows, e := h.vault.PersonalSearch(ctx, s, q.Query, h.now())
 	if e != nil {
 		return e
 	}
 	for _, r := range rows {
 		if r.Key != q.Key {
 			continue
-		}
-		if q.Action != "cancel" && r.RuleID != "" {
-			rule, ok := s.RuleByID(r.RuleID)
-			if !ok || !rule.Active(h.now().UnixMilli()) {
-				return store.ErrPersonalChanged
-			}
 		}
 		if q.Action == "stage" {
 			if r.Task != "draft" || r.Draft == "" || strings.TrimSpace(q.Summary) == "" || len(q.Summary) > 2000 {

@@ -2,7 +2,6 @@ package hub
 
 import (
 	"context"
-	"errors"
 	"reflect"
 	"slices"
 	"time"
@@ -26,7 +25,7 @@ func commitPersonalPage(ctx context.Context, h *Hub, s *store.PersonalSource, p 
 	} else {
 		// No history source is trusted to classify its own records as live.
 		for i := range p.Records {
-			p.Records[i].Live, p.Records[i].Fresh = false, false
+			p.Records[i].Live = false
 		}
 	}
 	for _, chat := range p.WithdrawnChats {
@@ -37,21 +36,8 @@ func commitPersonalPage(ctx context.Context, h *Hub, s *store.PersonalSource, p 
 			s.DeniedChats = map[string]bool{}
 		}
 		s.DeniedChats[chat] = true
-		s.Rules = slices.DeleteFunc(s.Rules, func(rule store.PersonalRule) bool { return rule.Chat == chat })
+		s.Watch.Rooms = slices.DeleteFunc(s.Watch.Rooms, func(r store.WatchedRoom) bool { return r.Chat == chat })
 		s.Epoch = domain.NewID("grant")
-	}
-	// A withdrawn anchor cannot continue to authorize a reply chain.
-	for _, r := range p.Records {
-		if r.Kind != "message" || !r.Deleted || r.ID == "" {
-			continue
-		}
-		before := len(s.Rules)
-		s.Rules = slices.DeleteFunc(s.Rules, func(rule store.PersonalRule) bool {
-			return rule.Chat == r.Chat && (rule.Anchor == r.ID || rule.Thread == r.ID)
-		})
-		if before != len(s.Rules) {
-			s.RuleEpoch = domain.NewID("rules")
-		}
 	}
 	if s.Binding.LiveOnly {
 		// Feishu counts in whole seconds.
@@ -77,7 +63,7 @@ func commitPersonalPage(ctx context.Context, h *Hub, s *store.PersonalSource, p 
 }
 
 // mendLine goes on after a live source may have missed something. Nothing brings
-// that back, so the owner is told when it was and the delegations stay.
+// that back, so the owner is told when it was and everything goes on.
 func mendLine(s *store.PersonalSource, p *larkarchive.Page, before, now int64) {
 	s.Resuming = false // its line never says anything twice
 	if s.Gap {         // from when that stopped everything until he turned it on again
@@ -112,7 +98,7 @@ func personalPage(ctx context.Context, h *Hub, s store.PersonalSource, part stri
 	}
 	if q.Recover {
 		for i := range p.Records {
-			p.Records[i].Live, p.Records[i].Fresh = false, false
+			p.Records[i].Live = false
 		}
 	}
 	return p, nil
@@ -200,41 +186,6 @@ func syncSupplements(ctx context.Context, h *Hub, s *store.PersonalSource) bool 
 	return true
 }
 
-func processPersonalDraft(ctx context.Context, h *Hub, s store.PersonalSource) {
-	if !s.Enabled || !s.Agent || s.Gap || s.Resuming || s.Partial != "" || s.Problem != "" || len(s.Rules) == 0 {
-		return
-	}
-	if s.Binding.LiveOnly && s.Coverage.Head > s.Coverage.Sequence { // it may have been taken back in what is still to come
-		return
-	}
-	rows, err := h.vault.PersonalSearch(ctx, s, "", true, h.now())
-	if err != nil || len(rows) == 0 {
-		return
-	}
-	for _, r := range rows {
-		rule, ok := s.RuleByID(r.RuleID)
-		if !ok || !rule.Matches(r.Record) || !rule.Active(h.now().UnixMilli()) || !rule.Active(r.At) || r.Due < h.now().Add(-5*time.Minute).UnixMilli() {
-			_ = h.vault.PersonalTask(ctx, s, r, "pending", "review")
-			continue
-		}
-		if _, p, err := ruleProfile(ctx, h, &rule, false); err == nil {
-			if _, _, ok := pickWriter(ctx, h, rule, p); !ok {
-				continue
-			}
-		}
-		err := draftPersonal(ctx, h, s, r, rule)
-		if errors.Is(err, store.ErrPersonalLimit) {
-			_ = h.vault.PersonalTask(ctx, s, r, "pending", "capped")
-			continue
-		}
-		if err != nil {
-			// A policy failure never runs under a different agent or identity.
-			_ = h.vault.PersonalTask(ctx, s, r, "pending", "review")
-		}
-		return // bound calls per sync, without an offline rule blocking another
-	}
-}
-
 // Only one consumer per archive. A failed device cannot stall a second
 // account. Re-read grants between leases, including when resuming after a
 // process restart. The first head of a recovered feed is archive-only.
@@ -248,7 +199,7 @@ func watchPersonal(ctx context.Context, h *Hub) {
 	}
 	finished := make(chan result)
 	running := map[string]bool{}
-	drafted, drafting := make(chan string), map[string]bool{}
+	read, reading := make(chan string), map[string]bool{}
 	due := map[string]time.Time{}
 	tick := time.NewTicker(time.Second)
 	defer tick.Stop()
@@ -259,8 +210,8 @@ func watchPersonal(ctx context.Context, h *Hub) {
 		case r := <-finished:
 			delete(running, r.id)
 			due[r.id] = time.Now().Add(r.after)
-		case id := <-drafted:
-			delete(drafting, id)
+		case id := <-read:
+			delete(reading, id)
 		case now := <-tick.C:
 			list, err := h.vault.PersonalSources(ctx)
 			if err != nil {
@@ -268,13 +219,14 @@ func watchPersonal(ctx context.Context, h *Hub) {
 			}
 			for _, s := range list {
 				when, seen := due[s.ID]
-				// A draft takes longer than the plugin keeps its line without a reader.
-				if seen && !drafting[s.ID] && len(s.Rules) > 0 {
-					drafting[s.ID] = true
+				// A model takes longer than the plugin keeps its line without a reader.
+				if seen && !reading[s.ID] && s.Watch.On() {
+					reading[s.ID] = true
 					go func() {
-						processPersonalDraft(ctx, h, s)
+						for readWatched(ctx, h, s) {
+						}
 						select {
-						case drafted <- s.ID:
+						case read <- s.ID:
 						case <-ctx.Done():
 						}
 					}()
