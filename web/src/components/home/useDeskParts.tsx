@@ -2,7 +2,7 @@ import { useQueries } from "@tanstack/react-query";
 import { useLocation } from "wouter";
 import type { ReactNode } from "react";
 import { api, type DraftCuts, type TimelineRow, type TimelineWhole, type ToolRunSummary } from "@/api/client";
-import { useDraftPlace } from "@/lib/liveTail";
+import { JUST_SAID, useDraftPlace } from "@/lib/liveTail";
 import { compareTime } from "@/lib/compareTime";
 import { cutWords, separateRuns, turnParts } from "@/components/chat/LiveExecutionTimeline";
 import { RunPart } from "@/components/chat/RunPart";
@@ -12,7 +12,7 @@ import { useLiveTurn } from "./useLiveTurn";
 
 /** The original question stays the anchor even when a later question is
  * heard mid-turn, and the live controls only appear once at the end. */
-export function useDeskParts(rows: TimelineRow[], settled: Set<string>) {
+export function useDeskParts(rows: TimelineRow[], settled: Set<string>, /** He has just said something more to this conversation. */ more?: string) {
   const [, navigate] = useLocation();
   const active = (r: TimelineRow) => !r.desk_work && r.turn && !settled.has(r.turn) && (r.state === "running" || r.state === "owner");
   // Without the desk the home page has compact task cards. Keep those
@@ -26,7 +26,8 @@ export function useDeskParts(rows: TimelineRow[], settled: Set<string>) {
   rows.forEach((r, i) => {
     if (r.turn && !first.has(r.turn)) first.set(r.turn, i);
   });
-  const draft = useDraftPlace(live.stream, live.detail?.cuts, running?.turn ? rows.slice(first.get(running.turn)! + 1) : []);
+  const cutsIn = !!running?.turn && running.kind !== "news" && running.thread.id === more;
+  const draft = useDraftPlace(live.stream, live.detail?.cuts, running?.turn ? [...rows.slice(first.get(running.turn)! + 1), ...(cutsIn ? [JUST_SAID] : [])] : []);
   const show = useDeskTrace(rows.find((r) => r.thread.desk)?.thread.id ?? "");
   const before = new Map<string, ReactNode[]>();
   const split = new Map<string, string>();
@@ -44,9 +45,10 @@ export function useDeskParts(rows: TimelineRow[], settled: Set<string>) {
 
   function put(turn: string, end: number, steps: ToolRunSummary[], wrote: TimelineWhole["before"], session: string, cuts: DraftCuts | undefined, draftId: string, text: string, above?: string) {
     const start = first.get(turn)!;
-    const markers = rows.slice(start + 1, end);
+    const markers: { id: string; at: string }[] = rows.slice(start + 1, end);
+    if (above !== undefined && cutsIn) markers.push(JUST_SAID);
     const cut = cutWords(cuts, markers.map((m) => m.id));
-    const draft = cut.remaining(draftId, text);
+    const rest = cut.remaining(draftId, text);
     const words = wrote?.map((w) => ({ ...w, text: cut.remaining(w.id, w.text) }));
     const { before: parts, tail } = separateRuns(steps.map(cut.step), markers);
     for (let i = 0; i < markers.length; i++) {
@@ -56,11 +58,11 @@ export function useDeskParts(rows: TimelineRow[], settled: Set<string>) {
       const text = [...answers.map((a) => a.text), cut.before.get(marker.id)].filter(Boolean).join("\n\n");
       if (!chunk.length && !text && above !== marker.id) continue;
       const nodes = before.get(marker.id) ?? [];
-      nodes.push(<RunPart key={turn + marker.id} turn={turn} boundary={marker.id} steps={chunk} text={text} live={above === marker.id ? live.stream : undefined} session={session}
+      nodes.push(<RunPart key={turn + marker.id} turn={turn} boundary={marker.id} steps={chunk} text={text} live={above === marker.id ? live.stream : undefined} from={draft.noted} session={session}
         source={i ? rows[start]?.text : undefined} onOpenDiff={() => show && rows[start]?.thread.desk ? show("") : navigate(`/c/${rows[start]!.thread.id}`)} />);
       before.set(marker.id, nodes);
     }
-    return { tail, draft, last: markers.at(-1), left: new Map(words?.map((w) => [w.id, w.text])) };
+    return { tail, draft: rest, last: markers.at(-1), left: new Map(words?.map((w) => [w.id, w.text])) };
   }
 
   crossed.forEach((row, index) => {
@@ -74,8 +76,8 @@ export function useDeskParts(rows: TimelineRow[], settled: Set<string>) {
   const turn = running.turn;
   const all = [...live.wrote.flatMap((w) => w.steps), ...live.tail];
   const wrote = live.wrote.map(({ message }) => ({ id: message.ID, text: message.Content, at: message.CreatedAt }));
-  const { tail, last, left: after } = put(turn, rows.length, all, wrote, live.detail?.session?.ID ?? "", live.detail?.cuts, draft.id, draft.before, draft.above);
+  const { tail, last, left: after } = put(turn, rows.length, all, wrote, live.detail?.session?.ID ?? "", live.detail?.cuts, draft.id, draft.before, draft.above ?? "");
   const remaining = live.wrote.filter(({ message }) => !last || compareTime(message.CreatedAt, last.at) >= 0)
     .map(({ message, steps }) => ({ message: { ...message, Content: after.get(message.ID) ?? message.Content }, steps: tail.filter((s) => steps.some((w) => w.id === s.id)) }));
-  return { before, split, running, live, rest: { wrote: remaining, tail: tail.filter((s) => live.tail.some((w) => w.id === s.id)), from: draft.from } };
+  return { before, split, running, live, cutsIn, rest: { wrote: remaining, tail: tail.filter((s) => live.tail.some((w) => w.id === s.id)), from: draft.from } };
 }

@@ -50,7 +50,7 @@ export function DoingTurn({ row, onOwner, live, rest = live }: {
   const held = useTurnDelay(thread, atWork) || live.held;
   /** 总台页就是主会话，这里是看它正在做什么的地方。 */
   const trace = useDeskTrace(thread);
-  const main = !row.desk_work && trace;
+  const main = !row.desk_work && (!!trace || left.spread.has(turn));
   const whole = useMemo(() => {
     const parts = wrote.map(({ message }) => ({ id: message.ID, text: message.Content, at: message.CreatedAt }));
     if (tail.length || liveDraft) parts.push({ id: draftId, text: liveDraft, at: draftAt ?? "" });
@@ -61,6 +61,7 @@ export function DoingTurn({ row, onOwner, live, rest = live }: {
   const direct = !row.desk_work && !steps && answering([...whole.before.map((part) => part.text), whole.text].join("\n\n"));
   // 看着它写完的回答不收起来，换过去之前先用这里写着的。
   useLayoutEffect(() => {
+    if (main) left.spread.add(turn);
     if (!direct && !main) return void left.opened.delete(turn);
     left.opened.set(turn, true);
     left.shown.set(turn, whole);
@@ -69,7 +70,7 @@ export function DoingTurn({ row, onOwner, live, rest = live }: {
     mutationFn: () => api.interruptThread(thread),
     onSettled: () => ["thread", "timeline", "progress"].forEach((key) => void qc.invalidateQueries({ queryKey: [key] })),
   });
-  const nodes = useQuery({ queryKey: ["nodes"], queryFn: api.nodes, enabled: !!main || pending.length > 0 }).data;
+  const nodes = useQuery({ queryKey: ["nodes"], queryFn: api.nodes, enabled: main || pending.length > 0 }).data;
   const stopNote = stop.isPending ? t`正在停止。` : detail?.stop_note;
   const { doing: step, took, still } = useAtWork({ since: since ?? row.at, steps: tail, answer: liveDraft, activity });
   const doing = longWork(whole, { since: since ?? row.at, heard: activity.heard, still, doing: (!still && !direct && lastSaid(whole)) || step });
@@ -78,7 +79,7 @@ export function DoingTurn({ row, onOwner, live, rest = live }: {
   const session = detail?.session;
   // 每多写几个字这里都要画一次。交给过程的这两样不换新的，做完的那几步才不跟着重画。
   const source = useMemo(() => session?.Harness ? <div className="ax-trace-source"><Who harness={session.Harness} label={harnessDisplayName(session.Harness)} /><RunsWith session={session} nodes={nodes ?? []} /></div> : undefined, [session, nodes]);
-  const openDiff = useCallback(() => main ? main("") : navigate(`/c/${thread}`), [main, navigate, thread]);
+  const openDiff = useCallback(() => trace ? trace("") : navigate(`/c/${thread}`), [trace, navigate, thread]);
   return (
     <>
       {main ? <>

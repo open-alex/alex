@@ -387,7 +387,7 @@ export function ChatPage() {
     setErrMsg(null);
     if (activeId) keep(activeId);
     // 他刚说的那句排在最后，不管正翻到哪儿都看得见。别的都不会把页面拉下去。
-    requestAnimationFrame(() => talk.current?.toEnd());
+    talk.current?.toEnd();
     void handOver(draftId, it, {
       typedInChat: directChat && !what && !choice.quote && !it.files.length && !!it.text.trim() && currentPerm !== "plan",
       arrived,
@@ -464,12 +464,14 @@ export function ChatPage() {
   /** 对话里已经有了的那句，外面就不再留一份：对话常常比发送的回音先读到。 */
   const heard = new Set(msgs.map((m) => m.ExternalMsgID));
   const waiting = landed.filter(({ it, thread, at }) => thread === activeId && detailQ.dataUpdatedAt <= at && !heard.has(it.number));
-  const saying = (
+  const going = lost.others.filter((it) => isGoing(it) && !heard.has(it.number));
+  const saying = (waiting.length > 0 || going.length > 0) && (
     <>
       {waiting.map(({ it }) => <Landed key={it.number} it={it} />)}
-      <Sending lost={lost.others.filter((it) => !isGoing(it) || !heard.has(it.number))} doing={t`正在交出去`} again={composerBlockedByDetach ? undefined : send} />
+      <Sending lost={going} doing={t`正在交出去`} />
     </>
   );
+  const unsent = <Sending lost={lost.others.filter((it) => !isGoing(it))} doing="" again={composerBlockedByDetach ? undefined : send} />;
   const openFlow = detailQ.data?.flows?.length ? () => { setPanel(false); setFlowOpen(true); void detailQ.refetch(); } : undefined;
   const sheetFrom = useRef<HTMLElement>(null);
   const closeDiff = () => {
@@ -578,6 +580,7 @@ export function ChatPage() {
                     onOpenDiff={handleOpenDiff}
                     onGraph={(flow) => { setFlowPick(flow); setFlowOpen(true); void detailQ.refetch(); }}
                     onError={setErrMsg}
+                    saying={saying}
                   >
                     {isDetached && (
                       <div className="companion-vrow">
@@ -596,7 +599,7 @@ export function ChatPage() {
                         </Failed>
                       </div>
                     )}
-                    {saying}
+                    {unsent}
                   </Talk>
                 ) : (
                   <Bare key={draftId} handle={talk} none={!forkAt && !lost.others.length && !waiting.length}>
@@ -608,6 +611,7 @@ export function ChatPage() {
                       <div role="alert" className="hm-blank"><p className="hm-note hm-bad">{t`对话加载失败，请检查链接或重试。`} <Button size="xs" onClick={() => void detailQ.refetch()}>{t`重试`}</Button></p></div>
                     ) : !waiting.length && <div className="hm-blank"><p className="hm-note"><Spin /> {t`加载对话…`}</p></div>}
                     {saying}
+                    {unsent}
                   </Bare>
                 )}
 
@@ -701,6 +705,6 @@ function answeredLast(msgs: MessageInfo[], going: boolean) {
 /** 还没有内容的一条：新开的、没读到的、正在读的。刚说的那句也排在这里。 */
 function Bare({ none, handle, children }: { none: boolean; handle: Ref<TalkHandle>; children: ReactNode }) {
   const place = usePlace(() => {}, useRef({ follow: true, places: [] }).current);
-  useImperativeHandle(handle, () => ({ toEnd: () => place.toEnd(true), to: () => {} }));
+  useImperativeHandle(handle, () => ({ toEnd: place.toEnd, to: () => {} }));
   return <Stream place={place} none={none}>{children}</Stream>;
 }

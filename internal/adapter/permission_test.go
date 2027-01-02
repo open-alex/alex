@@ -16,7 +16,10 @@ import (
 func turn(t *testing.T, a protocol.HarnessAdapter, req protocol.AdapterStartRequest) (events []protocol.AdapterEvent) {
 	t.Helper()
 	closeAfter(t, a)
-	req.SessionID, req.UserPrompt, req.CleanEnv = "ses", "干活", os.Environ()
+	req.SessionID, req.UserPrompt = "ses", "干活"
+	if req.CleanEnv == nil {
+		req.CleanEnv = os.Environ()
+	}
 	if req.CWD == "" {
 		req.CWD = t.TempDir()
 	}
@@ -450,5 +453,54 @@ func TestAgyReportsNoMoreThanItKnows(t *testing.T) {
 		if (start.PermissionWhy == protocol.TierUnreported) != (tc.native == "") {
 			t.Errorf("%s: missing permission report not distinguished from a workspace grant", name)
 		}
+	}
+}
+
+// Claude 2.1.358 says auto_mode_off_by when its settings forbid auto, but not which file, and nothing where they
+// forbid full access. The device looks for the file, so that the owner reads where to change it.
+func TestClaudeTellsWhichSettingsForbidTheTier(t *testing.T) {
+	t.Parallel()
+	const reported = `,"auto_mode_off_by":"auto_mode_settings"`
+	for name, tc := range map[string]struct {
+		asked         domain.PermissionMode
+		mode, field   string
+		user, project string // what stands in the settings of the owner, and of the repository
+		want          []string
+	}{
+		"auto, by the owner":      {domain.PermAuto, "default", reported, `{"disableAutoMode":"disable"}`, "", []string{"off", "~/.claude/settings.json"}},
+		"auto, under permissions": {domain.PermAuto, "default", reported, `{"permissions":{"disableAutoMode":"disable"}}`, "", []string{"off", "~/.claude/settings.json"}},
+		"auto, by both":           {domain.PermAuto, "default", reported, `{"disableAutoMode":"disable"}`, `{"disableAutoMode":"disable"}`, []string{"off", "~/.claude/settings.json", "~/repo/.claude/settings.json"}},
+		"auto, by who knows whom": {domain.PermAuto, "default", reported, `{}`, "", []string{"off"}},
+		"auto, before it said so": {domain.PermAuto, "default", "", `{"disableAutoMode":"disable"}`, "", []string{"off", "~/.claude/settings.json"}},
+		"auto, no such model":     {domain.PermAuto, "default", "", `{"disableAutoMode":"no"}`, "", []string{""}},
+		"auto it has":             {domain.PermAuto, "auto", "", `{"disableAutoMode":"disable"}`, "", []string{""}},
+		"full access":             {domain.PermBypass, "default", "", `{"permissions":{"disableBypassPermissionsMode":"disable"}}`, "", []string{"off", "~/.claude/settings.json"}},
+		"full, auto alone is off": {domain.PermBypass, "default", "", `{"disableAutoMode":"disable"}`, "", []string{""}},
+		"asked to ask":            {domain.PermDefault, "default", "", `{"disableAutoMode":"disable"}`, "", []string{""}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			home := t.TempDir()
+			write := func(file, text string) {
+				if text == "" {
+					return
+				}
+				if err := os.MkdirAll(filepath.Dir(file), 0700); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.WriteFile(file, []byte(text), 0600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			repo := filepath.Join(home, "repo")
+			write(filepath.Join(home, ".claude", "settings.json"), tc.user)
+			write(filepath.Join(repo, ".claude", "settings.json"), tc.project)
+			write(filepath.Join(repo, ".git", "HEAD"), "ref: refs/heads/main")
+			write(filepath.Join(repo, "web", "a.ts"), "1")
+			out := `echo '{"type":"system","subtype":"init","session_id":"native","permissionMode":"` + tc.mode + `"` + tc.field + `}'; echo '{"type":"result","result":"完成"}'`
+			events := turn(t, NewClaudeAdapter(script(t, out), ""), protocol.AdapterStartRequest{PermissionMode: tc.asked, CWD: filepath.Join(repo, "web"), CleanEnv: []string{"HOME=" + home, "PATH=" + os.Getenv("PATH")}})
+			if got, want := find(events, "started", "").PermissionWhy, strings.Join(tc.want, "\n"); got != want {
+				t.Errorf("%q, want %q", got, want)
+			}
+		})
 	}
 }

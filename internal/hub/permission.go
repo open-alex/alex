@@ -508,6 +508,8 @@ func tierInEffect(ctx context.Context, h *Hub, sess domain.Session) *actualTier 
 		return &actualTier{Unconfirmed: true, Note: say.T("%s 没有回报实际权限。这条对话选择了「完全放开」，本轮是否生效尚未确认。", name)}
 	case why == protocol.TierUnreviewed:
 		return &actualTier{Mode: now, Note: say.T("Claude 的自动审查没有响应，这一轮改成逐条问你。你在 Claude 里放行过的步骤照样不问")}
+	case why == protocol.TierOff || strings.HasPrefix(why, protocol.TierOff+"\n"):
+		return &actualTier{Mode: now, Note: offNote(ctx, h, sess, strings.Split(why, "\n")[1:])}
 	case was == tierGranted && sess.PermissionMode == domain.PermDefault && sess.Harness != domain.HarnessPi:
 		// Its own limits are all there is. The owner may count on being asked.
 		if changesFreely(ctx, h, sess) {
@@ -531,4 +533,28 @@ func tierInEffect(ctx context.Context, h *Hub, sess domain.Session) *actualTier 
 		return &actualTier{Mode: now, Note: say.T("Claude 这次没能进入「自动」，现在按「%s」执行。常见原因是所选模型不支持，换一个模型再试", tierName(now))}
 	}
 	return &actualTier{Mode: now, Note: say.T("%s 没有按这一档启动，现在按「%s」执行", name, tierName(now))}
+}
+
+// offNote says that the settings of Claude on the device forbid the tier, and where to change that. files are those
+// that do, as the device found them. The ones a company puts there are not for the owner to change.
+func offNote(ctx context.Context, h *Hub, sess domain.Session, files []string) string {
+	device := say.T("这台设备")
+	if n, err := h.store.GetNode(ctx, sess.NodeID); err == nil && n.Name != "" {
+		device = say.T("「%s」", n.Name)
+	}
+	key := "disableAutoMode"
+	if sess.PermissionMode == domain.PermBypass {
+		key = "disableBypassPermissionsMode"
+	}
+	why := say.T("%s上的 Claude 设置关掉了「%s」，所以每一步都来问你，换模型没有用。", device, tierName(sess.PermissionMode))
+	company := slices.IndexFunc(files, func(file string) bool {
+		return strings.Contains(file, "managed-settings") || strings.HasSuffix(file, "remote-settings.json")
+	})
+	switch {
+	case len(files) == 0:
+		return why + say.T("没找到是哪个文件关的，多半是公司统一下发的设置，要改得找管理员，问 %s 这一项", key)
+	case company >= 0:
+		return why + say.T("这是公司统一下发的设置（%s 里的 %s），要改得找管理员", files[company], key)
+	}
+	return why + say.T("要恢复，在那台设备上打开 %s，删掉 %s 这一项，下一句就生效", strings.Join(files, say.T("、")), key)
 }

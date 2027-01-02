@@ -3085,5 +3085,10 @@
   "看起来做完了，但没能让另一个模型核对（%s）。请你看过再确认。": "It looks done, but no other model could check it (%s). Please look before you confirm.",
   "%d 条完成标准都有证据了，但没能让另一个模型核对（%s）。请你看过再确认。": "There is evidence for all %d criteria, but no other model could check it (%s). Please look before you confirm.",
   "它一条都看不到：%s": "it could not see any of them: %s",
-  "%s 打开成果核对过了，有 %d 条它看不到，要你自己看。": "%s has opened what was made and checked it. %d of the points it could not see, those are for you to look at."
+  "%s 打开成果核对过了，有 %d 条它看不到，要你自己看。": "%s has opened what was made and checked it. %d of the points it could not see, those are for you to look at.",
+  "这台设备": "this device",
+  "%s上的 Claude 设置关掉了「%s」，所以每一步都来问你，换模型没有用。": "The Claude settings on %s turn %s off, so you are asked about every step. Another model does not change that. ",
+  "没找到是哪个文件关的，多半是公司统一下发的设置，要改得找管理员，问 %s 这一项": "The file that does it was not found. Most likely your company set it: ask the administrator about %s",
+  "这是公司统一下发的设置（%s 里的 %s），要改得找管理员": "Your company set this (%[2]s in %[1]s), so only its administrator can change it",
+  "要恢复，在那台设备上打开 %s，删掉 %s 这一项，下一句就生效": "To get it back, open %s on that device and remove %s. It applies from your next message"
 }

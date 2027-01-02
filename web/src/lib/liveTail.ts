@@ -28,15 +28,26 @@ export const everything = (now: LiveNow) => now;
 export const wordsFrom = (from: number | undefined, text: string) => (from ? Array.from(text).slice(from).join("") : text);
 
 /**
+ * What he said just now, before it can be read among the messages. All that is written so far stands above it, as it
+ * will once it can be read, so that nothing on the page changes places then.
+ */
+export const JUST_SAID = { id: "just-said", at: "9999-12-31T00:00:00Z" };
+
+/**
  * Where the paragraph being written stands among the messages that came meanwhile.
  * None of this changes with each piece, except while the page catches up with a cut.
  */
 export function useDraftPlace(tail: LiveTail, cuts: DraftCuts | undefined, markers: { id: string; at: string }[]) {
   const id = useLive(tail, (now) => now.draftId);
-  const from = useMemo(() => markers.reduce((at, m) => (cuts?.[m.id]?.part === id ? cuts[m.id]!.letters : at), 0), [cuts, markers, id]);
+  const noted = useMemo(() => markers.reduce((at, m) => (cuts?.[m.id]?.part === id ? cuts[m.id]!.letters : at), 0), [cuts, markers, id]);
   /** Written before the last message that cut it. It stays above that message, and is done with. */
-  const before = useLive(tail, (now) => (from ? Array.from(now.liveDraft).slice(0, from).join("") : ""));
-  /** The message that all of it stands above: it began earlier, and nobody noted a cut. */
-  const above = useLive(tail, (now) => (!from && now.liveDraft && now.draftAt ? markers.find((m) => compareTime(now.draftAt, m.at) < 0)?.id : undefined));
-  return { id, before, above, /** What the last row shows of it. */ from: above ? Infinity : from };
+  const before = useLive(tail, (now) => (noted ? Array.from(now.liveDraft).slice(0, noted).join("") : ""));
+  const said = markers.at(-1) === JUST_SAID;
+  /** The message that what is written since the last cut stands above: it began earlier, and nobody noted a cut. */
+  const above = useLive(tail, (now) => {
+    if (!now.liveDraft) return undefined;
+    const next = !noted && now.draftAt ? markers.find((m) => compareTime(now.draftAt, m.at) < 0)?.id : undefined;
+    return next ?? (said ? JUST_SAID.id : undefined);
+  });
+  return { id, before, above, /** From which letter on it stands there. */ noted, /** What the last row shows of it. */ from: above ? Infinity : noted };
 }
