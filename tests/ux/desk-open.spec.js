@@ -1,6 +1,6 @@
 import { connect, pair } from "./device.js";
 import { test, expect, capture, settledPanel } from "./fixture.js";
-import { count, fits, here, inPanel, nothing, openBar, panel, tally, unfoldHere } from "./home.js";
+import { count, fits, here, inPanel, nothing, openBar, panel, tally, unfoldHere, openMade } from "./home.js";
 import { batch, group, inGroup, itemRow, more, openItem } from "./items.js";
 import { act, showAll } from "./sidebar.js";
 
@@ -65,8 +65,9 @@ for (const width of [1440, 390]) {
     const other = await goal("检查结算币种", b);
     const draft = await goal("整理交付安排");
     await page.goto("/");
-    await expect(count(page, "needs")).toHaveText(tally("要你处理", 3));
+    await expect(count(page, "needs")).toHaveCount(0);
     await openBar(page);
+    await openMade(page);
     await expect(inPanel(page, "review").locator("[data-item]")).toHaveText([/检查结算币种/, /检查付款日期/, /核对地址/]);
     await expect(panel(page).getByRole("link", { name: "还有 1 件在等条件或没开始" })).toHaveAttribute("href", "/missions?view=going");
     await settledPanel(panel(page), { parentDialog: width === 390 });
@@ -93,7 +94,7 @@ for (const width of [1440, 390]) {
     await page.goto("/");
     await nothing(page);
     for (const thread of [a, b, c]) await send("再核对一次", thread);
-    await expect(count(page, "needs")).toHaveText(tally("要你处理", 3));
+    await expect(count(page, "needs")).toHaveCount(0);
     expect(await status(request, id)).toBe("active");
     expect(await status(request, other)).toBe("active");
   });
@@ -151,9 +152,10 @@ test.describe("按记录列出五类事", () => {
       device.report(run, "assistant.delta", { text: "正在核对尾款比例" });
       await page.setViewportSize({ width, height: 900 });
       await page.goto("/");
-      await expect(count(page, "needs")).toHaveText(tally("要你处理", 2));
+      await expect(count(page, "needs")).toHaveText(tally("要你处理", 1));
       await expect(count(page, "doing")).toHaveText(tally("在做", 1));
       await openBar(page);
+      await openMade(page);
       for (const [state, title] of [["you", "导出合同清单"], ["review", "报价包含运费吗"], ["doing", "比对两版合同的付款条款"]]) {
         await expect(inPanel(page, state).locator("[data-item]")).toHaveCount(1);
         await expect(inPanel(page, state)).toContainText(title);

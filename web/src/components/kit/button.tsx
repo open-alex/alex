@@ -48,6 +48,9 @@ export const Jump = ({ to, children, className, ...rest }: { to: string; childre
 /** A button that only goes to another page: a link, so it can be opened in a new tab. */
 export const Go = ({ to, children, variant = "ghost", size = "sm", icon, className, onClick }: { to: string; onClick?: () => void; children: ReactNode; variant?: ButtonProps["variant"]; size?: ButtonProps["size"]; icon?: ReactNode; className?: string }) =>
   <Base asChild variant={VARIANT[variant]} size={SIZE[size]} className={cn("no-underline", className)}><Link href={to} onClick={onClick}>{icon}{children}</Link></Base>;
+/** Only an arrow, at the end of a row that itself unfolds: the row stays, and this goes there. */
+export const GoThere = ({ to, label }: { to: string; label: string }) =>
+  <Base asChild variant="ghost" size="icon-sm" className="-my-1 text-muted-foreground no-underline max-md:-my-2 max-md:size-10"><Link href={to} aria-label={label} title={label}><ArrowUpRight /></Link></Base>;
 /** The same for an address outside Alex. It opens beside it. */
 export const Away = ({ href, children, variant = "secondary", size = "sm" }: { href: string; children: ReactNode; variant?: ButtonProps["variant"]; size?: ButtonProps["size"] }) =>
   <Base asChild variant={VARIANT[variant]} size={SIZE[size]} className="no-underline"><a href={href} target="_blank" rel="noopener noreferrer">{children}<ArrowUpRight /></a></Base>;

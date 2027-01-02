@@ -28,7 +28,7 @@ for (const width of [1440, 390])
       await post(request, `missions/${over}/workspace`, { revision: mission.CurrentRevisionNo, action: "delete" });
       const tab = page.getByRole("tablist", { name: "事项的视图" }).getByRole("tab", { selected: true }), search = page.getByRole("searchbox", { name: "搜标题、编号、成果或原话" });
       for (const [old, to, view, state, title] of [
-        ["/progress", "/missions", "要你处理"],
+        ["/progress", "/missions", "待收尾"],
         ["/progress?show=idle", "/missions?at=idle", "进行中", "todo", "整理值班手册"],
         ["/progress?show=done", "/missions?at=done", "完成", "done", "对好一月账单"],
         ["/results", "/missions?view=all", "全部", "done", "对好一月账单"],

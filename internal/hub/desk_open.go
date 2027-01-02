@@ -147,6 +147,16 @@ func (d deskRecords) putDown(n store.DeskRemainder) bool {
 	return working
 }
 
+// handedOn tells of a note the desk kept for itself about work it handed out in the same turn.
+// As long as any of that is under way, it is listed there. What is left is told after it.
+func (d deskRecords) handedOn(ctx context.Context, h *Hub, n store.DeskRemainder) (bool, error) {
+	if n.Kind != "pending" || !d.shared[n.Thread] {
+		return false, nil
+	}
+	list, err := h.store.DeskHanded(ctx, n.Input, n.Last)
+	return slices.ContainsFunc(list, func(tid domain.ThreadID) bool { _, on := d.working[tid]; return on }), err
+}
+
 func (d deskRecords) outcome(it ProgressItem, state string) (ProgressItem, string) {
 	t := d.threads[it.Thread]
 	if it.Mission != "" {

@@ -53,7 +53,7 @@ for (const [entry, width] of [["local", 1440], ["domain", 390]]) {
       await page.goto("/missions?view=all");
       const row = itemRow(page, "整理值班手册");
       await expect(row).toHaveAttribute("data-state", "review");
-      await expect(group(page, "review")).toContainText("待验收");
+      await expect(group(page, "review")).toContainText("有结果");
       await expect(row).not.toContainText(/上线/);
       await row.getByRole("button").click();
       await expect(openedItem(page).locator("header, [data-next]").first()).not.toContainText(/上线/);

@@ -78,8 +78,8 @@ for (const { from, width, entry } of [
         await expect(page.getByText("没有在做的", { exact: true })).toBeVisible();
         await expect(lane.locator("[data-item]")).toHaveCount(0);
         await page.goto("/missions");
-        await expect(page.getByText("没有要你处理的")).toBeVisible();
-        await expect(page.getByRole("tab", { name: /^要你处理/ }), "也不算进数里").toHaveText("要你处理");
+        await expect(page.getByText("没有待收尾的")).toBeVisible();
+        await expect(page.getByRole("tab", { name: /^待收尾/ }), "也不算进数里").toHaveText("待收尾");
         await page.goto("/missions?view=all");
         await expect(itemRow(page), "全部里还找得到").toHaveCount(1);
         await expect(inGroup(page, "off")).toContainText("整理值班手册");

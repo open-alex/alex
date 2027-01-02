@@ -70,8 +70,8 @@ for (const width of [390, 1440]) {
       await card.getByRole("button", { name: "不回" }).click();
       await expect(card).toHaveCount(0);
       await page.goto("/missions");
-      await expect(page.getByRole("tab", { name: /^要你处理/ })).toBeVisible();
-      await expect(page.getByText(/没有要你处理的|还没有事项/)).toBeVisible();
+      await expect(page.getByRole("tab", { name: /^待收尾/ })).toBeVisible();
+      await expect(page.getByText(/没有待收尾的|还没有事项/)).toBeVisible();
       await expect(listed).toHaveCount(0);
       expect(g.said).toHaveLength(before);
     } finally {

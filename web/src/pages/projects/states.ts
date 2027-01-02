@@ -8,7 +8,7 @@ const LATER: State = { name: t`待开始`, tone: "calm", dashed: true, group: "w
 const STATES: Record<string, State> = {
   owner: OWNER, waiting_approval: OWNER,
   interrupted: STUCK, failed: STUCK, blocked: STUCK, outcome_unknown: STUCK,
-  replied: { name: t`待验收`, tone: "live", value: 1, group: "owner" }, needs_review: { name: t`待验收`, tone: "live", value: 1, group: "owner" },
+  replied: { name: t`有结果`, tone: "live", value: 1, group: "owner" }, needs_review: { name: t`有结果`, tone: "live", value: 1, group: "owner" },
   doing: { name: t`在做`, tone: "live", group: "doing" },
   waiting: { name: t`等条件`, tone: "calm", dashed: true, group: "waiting" },
   idle: LATER, active: LATER, open: LATER, paused: OFF, archived: OFF,

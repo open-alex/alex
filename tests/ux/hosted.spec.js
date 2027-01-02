@@ -303,7 +303,7 @@ async function exercise(page, info, { needOwner = false, missingTool = false, st
       await expect(opened()).toContainText("交付计算库");
       await expect(nextStep(page)).toContainText(reached);
       await info.attach("first-step.png", { body: await page.screenshot(), contentType: "image/png" });
-      await expect(opened()).toHaveAttribute("data-state", "review");
+      await expect(opened()).toHaveAttribute("data-state", "you");
       const { mission, revisions } = await detail();
       expect(mission.Status).toBe("active");
       expect(revisions[0].Milestones ?? []).toEqual(given ?? []);

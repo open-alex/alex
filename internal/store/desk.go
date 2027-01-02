@@ -387,6 +387,27 @@ func (s *Store) DeskTasksAtWork(ctx context.Context) ([]DeskTask, error) {
 	return s.deskTasks(ctx, `t.thread_id<>'' AND i.id<>t.seen AND EXISTS(SELECT 1 FROM threads WHERE id=t.thread_id) ORDER BY t.rowid`)
 }
 
+// DeskHanded lists the conversations the desk handed work to between that sentence and then.
+func (s *Store) DeskHanded(ctx context.Context, input domain.MessageID, until time.Time) ([]domain.ThreadID, error) {
+	rows, err := s.reader.QueryContext(ctx, `SELECT t.thread_id,t.created_at,m.created_at FROM messages m JOIN desk_tasks t ON t.thread_id<>'' WHERE m.id=?`, input)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = rows.Close() }()
+	var out []domain.ThreadID
+	for rows.Next() {
+		var tid domain.ThreadID
+		var at, said string
+		if err = rows.Scan(&tid, &at, &said); err != nil {
+			return nil, err
+		}
+		if t := parseTime(at); !t.Before(parseTime(said)) && !t.After(until) {
+			out = append(out, tid)
+		}
+	}
+	return out, rows.Err()
+}
+
 func (s *Store) DeskTaskIn(ctx context.Context, tid domain.ThreadID) (DeskTask, error) {
 	list, err := s.deskTasks(ctx, `t.thread_id=?`, tid)
 	if err == nil && len(list) == 0 {

@@ -487,6 +487,11 @@ func showDesk(ctx context.Context, h *Hub, d frontDesk, p *Progress) error {
 		if records.putDown(item) {
 			continue
 		}
+		if on, err := records.handedOn(ctx, h, item); err != nil {
+			return err
+		} else if on {
+			continue
+		}
 		row := deskMatter{ID: item.ID, Thread: item.Thread, Title: item.Title, Since: item.At, State: resultFailed, Remainder: item.Kind, Source: item.Source, Reply: item.Reply, Version: item.Version, History: item.History}
 		switch item.Kind {
 		case "need_owner":

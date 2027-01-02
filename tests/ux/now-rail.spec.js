@@ -1,5 +1,5 @@
 import { test, expect, capture, settledPanel } from "./fixture.js";
-import { count, here, inPanel, matter, openBar, panel, tally, tooSmall, unfoldHere } from "./home.js";
+import { count, here, inPanel, matter, openBar, panel, tally, tooSmall, unfoldHere, openMade } from "./home.js";
 import { openItem, part } from "./items.js";
 import { publish } from "./publishing.js";
 
@@ -45,8 +45,9 @@ for (const width of [1440, 390]) test.describe("要你处理 " + width, () => {
   test("几组按先后列，长的先露几件，点开一件就地办掉，同一版本重报只列最新一次", async ({ page, hubHome }) => {
     const settled = await busy(page, hubHome);
     await page.goto("/");
-    await expect(count(page, "needs")).toHaveText(tally("要你处理", 47));
+    await expect(count(page, "needs")).toHaveCount(0);
     await openBar(page);
+    if (!phone) await expect(page.getByRole("heading", { name: "没有要你处理的", exact: true }), "没做完的、有结果的都不说成要他处理").toBeVisible();
     const list = panel(page), review = inPanel(page, "review"), rows = review.locator("[data-item]");
     await expect(list.locator("[data-release=queued]")).toBeVisible();
     for (const colorScheme of ["dark", "light"]) {
@@ -56,11 +57,13 @@ for (const width of [1440, 390]) test.describe("要你处理 " + width, () => {
       await capture(page, "now-" + width + "-" + colorScheme);
     }
     expect(await list.locator("[data-item-group]").evaluateAll(all => all.map(el => [el.dataset.itemGroup, el.querySelector("[data-count]").textContent].join(" "))))
-      .toEqual(["stuck 1", "review 46", "doing 1"]);
+      .toEqual(["stuck 1", "doing 1", "review 46"]);
+    await expect(rows, "有结果的先收着").toHaveCount(0);
     await expect(list.locator("[data-nothing]")).toHaveCount(0);
     await expect(here(page, "补齐退款凭证").locator("[data-next]"), "最前面那件开着").toContainText("还缺两笔跨月订单的银行回单");
     await expect(list.locator("[data-next]")).toHaveCount(1);
     await expect(inPanel(page, "doing").locator("[data-release=queued]")).toContainText("排第 1");
+    await openMade(page);
     await expect(rows).toHaveCount(5);
     await expect(rows.first()).toContainText("查一下");
     await expect(rows.first()).toContainText("华东仓少了两箱");
@@ -84,15 +87,20 @@ for (const width of [1440, 390]) test.describe("要你处理 " + width, () => {
     await expect(live).toContainText("库存同步支持多仓核对");
     await fold.click();
 
+    // 不用先点开，行尾就有一个去原对话的。点开以后也写着「打开对话」，去的是同一处。
+    const way = here(page, "华东仓少了两箱").first().getByRole("link", { name: /^打开「.*」的对话$/ });
+    await expect(way).toHaveAttribute("href", /^\/c\/thr_/);
+    await expect((await unfoldHere(page, "华东仓少了两箱")).getByRole("link", { name: "打开对话", exact: true })).toHaveAttribute("href", await way.getAttribute("href"));
     // 办掉看着的这一件，送去的就是屏幕上那一版。它走了，后面的不自己打开。
     const first = await unfoldHere(page, "查一下");
     await expect(list.locator("[data-next]"), "点开一件，另一件收起").toHaveCount(1);
     await button(first, "完成").click();
-    await expect(count(page, "needs")).toHaveText(tally("要你处理", 46));
+    await expect(review.locator("[data-count]")).toHaveText("45");
     expect(settled).toEqual([{ settle: "complete", input: "input-0", of: "replied0" }]);
     await expect(list.locator("[data-next]")).toHaveCount(0);
     await page.reload();
-    await expect(count(page, "needs")).toHaveText(tally("要你处理", 46));
+    await openBar(page);
+    await expect(review.locator("[data-count]")).toHaveText("45");
   });
   test("验收说明有很多段时，先写缺什么，都齐了才说能收，核对过的提交在成果下面", async ({ page }) => {
     const verified = Array.from({ length: 7 }, (_, i) => ({ commit: String(i + 1).repeat(40), branch: "release", live: i > 1, version: "3.0.2852" }));

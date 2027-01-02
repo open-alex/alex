@@ -159,7 +159,7 @@ for (const [width, entry] of [[1440, "domain"], [390, "local"]])
       await expect(row(page, "交周报")).not.toContainText("没跑成");
       await capture(page, "given-another-time");
       await page.goto("/missions");
-      await expect(page.getByText("没有要你处理的").or(page.getByText("还没有事项"))).toBeVisible();
+      await expect(page.getByText("没有待收尾的").or(page.getByText("还没有事项"))).toBeVisible();
       await expect(listed).toHaveCount(0);
 
       due(0);

@@ -68,7 +68,7 @@ async function agree(page, width, names) {
   await capture(page, "home");
   await page.goto("/progress?show=owner");
   await same(page.locator("[data-items=mine] [data-item]"));
-  await expect(page.getByRole("tab", { name: /^要你处理/ })).toHaveText("要你处理" + n);
+  await expect(page.getByRole("tab", { name: /^待收尾/ })).toHaveText("待收尾" + n);
   await fits(page);
   await capture(page, "progress");
   await page.goto("/c");
@@ -201,7 +201,7 @@ for (const width of [1440, 390])
         await page.emulateMedia({ colorScheme });
         await page.goto("/missions?view=all");
         const rows = (state) => inGroup(page, state);
-        await expect(page.getByRole("tab", { name: /^要你处理/ }), "没有等你的事，回复过的等你看一眼").toHaveText("要你处理2");
+        await expect(page.getByRole("tab", { name: /^待收尾/ }), "没有等你的事，回复过的等你看一眼").toHaveText("待收尾2");
         await expect(rows("you")).toHaveCount(0);
         await expect(noteOf(rows("doing").first())).toHaveText("正在做");
         await expect(rows("wait"), "只按编号合并，同名的各是一件").toHaveCount(3);
@@ -219,7 +219,7 @@ for (const width of [1440, 390])
         await page.goto("/");
         await openBar(page);
         // 总台只列等他的和在做的，别的写成一句，点过去就是。
-        expect(await panel(page).locator("[data-item-group]").evaluateAll((all) => all.map((el) => el.dataset.itemGroup))).toEqual(["review", "doing"]);
+        expect(await panel(page).locator("[data-item-group]").evaluateAll((all) => all.map((el) => el.dataset.itemGroup))).toEqual(["doing", "review"]);
         await expect(inPanel(page, "doing").locator("[data-item]")).toHaveCount(2);
         await expect(panel(page).getByRole("link", { name: "还有 4 件在等条件或没开始" })).toHaveAttribute("href", "/missions?view=going");
         await expect(panel(page)).not.toContainText("补一份巡检手册");
@@ -273,7 +273,7 @@ for (const width of [1440, 390])
         if (sent.at(-1)[0] === "workspace") owner = [];
         await route.fulfill({ json: { mission_id: "mis_ready", receipt: "已把这句话交给原事项。" } });
       });
-      await openItem(page, "整理接口文档", { view: "mine", state: "review" });
+      await openItem(page, "整理接口文档", { view: "mine", state: "you" });
       const card = asked(page);
       for (const text of ["等你确认", "没有推送", "接口文档改完", "示例能跑通", "等了 2 小时 10 分钟", "后面的「部署新版本」「通知使用方」在等它"])
         await expect(card).toContainText(text);
@@ -357,7 +357,7 @@ test.describe("域名入口", () => {
 
   test("本人确认做完的那件进刚完成", async ({ page, request }) => {
     const id = await ready(request, "整理接口文档");
-    await openItem(page, "整理接口文档", { view: "mine", state: "review" });
+    await openItem(page, "整理接口文档", { view: "mine", state: "you" });
     for (const text of ["等你确认", "接口文档改完", "后面的「部署新版本」在等它"]) await expect(asked(page)).toContainText(text);
     await button(asked(page), "确认做完").click();
     await expect(asked(page)).toHaveCount(0);

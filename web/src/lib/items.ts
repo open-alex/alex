@@ -13,12 +13,17 @@ export const VIEWS = { mine: ["you", "stuck", "review"], going: ["doing", "wait"
 export type ItemView = keyof typeof VIEWS;
 
 export const stateName = (state: ItemState) => ({
-  you: t`等你`, stuck: t`没做完`, review: t`待验收`, doing: t`在做`, wait: t`等条件`, todo: t`待开始`, done: t`完成`, off: t`已收起`,
+  you: t`等你`, stuck: t`没做完`, review: t`有结果`, doing: t`在做`, wait: t`等条件`, todo: t`待开始`, done: t`完成`, off: t`已收起`,
 })[state];
 export const stateMeans = (state: ItemState) => ({
-  you: t`要你批准、选择或拿主意`, stuck: t`失败、断了，或者结果没核对`, review: t`做出来了，等你看过`, doing: t`正在做、检查或排队上线`,
+  you: t`要你批准、选择或拿主意`, stuck: t`失败、断了，或者结果没核对`, review: t`做完或者答复了，有空再看，不看也行`, doing: t`正在做、检查或排队上线`,
   wait: t`等时间、等别的事，或者先停着`, todo: t`还没派出去`, done: t`你确认过的，和没再提起的`, off: t`不要了的和归档的，可以恢复`,
 })[state];
+/** Whether he has to do something about it. The same rule as decisions() in workStatus, so that every place says one number:
+    what broke off can be taken up again, and what is made can be looked at, but neither asks for anything. */
+export const needsHim = (it: Item) => it.state === "you" || it.state === "stuck" && !it.desk && it.ops.some((op) => op.lane === "owner" || op.lane === "interrupted");
+/** The conversation it comes from, at the reply it was said in. The front desk's own is the home page. */
+export const talkOf = (it: Item, desk?: string) => it.thread && (it.thread === desk ? "/" : "/c/" + it.thread) + (it.desk?.reply ? "?reply=" + encodeURIComponent(it.desk.reply) : "");
 /** How it is drawn, see Mark in components/kit/parts. */
 export const MARKS: Record<ItemState, { tone: "warn" | "bad" | "info" | "live" | "calm" | "good" | "faint"; dashed?: boolean; value?: number }> = {
   you: { tone: "warn" }, stuck: { tone: "bad" }, review: { tone: "info" }, doing: { tone: "live" },
@@ -64,7 +69,7 @@ export interface Sources {
 const broke = ["failed", "outcome_unknown", "paused", "paused_quota"];
 export function laneState({ lane, item }: Op): ItemState {
   switch (lane) {
-    case "owner": return broke.includes(item.phase) ? "stuck" : item.phase === "confirm" ? "review" : "you";
+    case "owner": return broke.includes(item.phase) ? "stuck" : "you";
     case "interrupted": return "stuck";
     case "doing": return "doing";
     case "waiting": return "wait";
@@ -212,7 +217,7 @@ export function viewOf(state?: ItemState): ItemView {
 /** The words of ?show= and ?status= from before, which cards in Feishu and old messages still carry. */
 const OLD: Record<string, ItemState> = {
   owner: "you", failed: "stuck", undelivered: "stuck", interrupted: "stuck", outcome_unknown: "stuck", needs_review: "stuck",
-  replied: "review", delivered: "review", unverified: "review", confirm: "review", running: "doing", active: "doing", queued: "doing",
+  replied: "review", delivered: "review", unverified: "review", confirm: "you", running: "doing", active: "doing", queued: "doing",
   waiting: "wait", paused: "wait", idle: "todo", completed: "done", answer_only: "done", archived: "off", dropped: "off",
 };
 export const OLD_WORDS = Object.keys(OLD);

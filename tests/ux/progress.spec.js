@@ -889,7 +889,7 @@ for (const width of [1440, 390])
       await capture(page, "broken-home");
       await page.goto("/progress?show=outcome_unknown");
       await expect(listed(page, "stuck")).toHaveCount(2);
-      await expect(page.getByText("没有要你处理的")).toHaveCount(0);
+      await expect(page.getByText("没有待收尾的")).toHaveCount(0);
       await expect(group(page, "stuck")).toBeInViewport({ ratio: 1 });
       await fits(page);
       await capture(page, "broken-progress");
