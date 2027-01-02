@@ -596,7 +596,7 @@ func TestClassifierHearsWhatWasJustSaid(t *testing.T) {
 			chat(t, h, "值班电话换了", map[string]string{"thread_id": string(first.ThreadID)})
 			mac.rest(3)
 			heard("值班电话换了 in 整理值班手册")
-			h.nowFn = func() time.Time { return time.Now().Add(61 * time.Minute) }
+			h.SetClock(func() time.Time { return time.Now().Add(61 * time.Minute) })
 			heard("nothing in the last hour")
 		})
 	}

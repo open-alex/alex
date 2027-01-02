@@ -171,8 +171,11 @@ test("写到一半又说了一句，写完时不退回说那句话时的半截�
   await written(page, "第8句");
   await say(page, "再讲一段短的 [SHORT]");
   await expect(page.locator("[data-waiting]")).toHaveCount(1);
-  await expect(page.locator("[data-turn-answer]")).toHaveCount(2, { timeout: 15000 });
-  await expect(copies(page)).toHaveCount(2, { timeout: 15000 });
+  await expect(page.locator("[data-waiting]")).toHaveCount(0, { timeout: 15000 });
+  // What was being written is in two parts when the sentence came in the middle of it, and in one when it came late.
+  const answers = page.locator("[data-turn-answer]");
+  await expect(answers.last()).toHaveText(/^第1句.*第8句说到这里。$/s, { timeout: 15000 });
+  await expect.poll(async () => await copies(page).count() - await answers.count(), { timeout: 15000 }).toBe(0);
   await page.waitForTimeout(600);
   expect(shrunk(await frames(page))).toEqual([]);
 });

@@ -8,6 +8,7 @@ import { resolve, join } from "node:path";
 import { tmpdir } from "node:os";
 import { DatabaseSync } from "node:sqlite";
 import { openedItem, part } from "./items.js";
+import { openFixtureDatabase } from "./fixture-db.js";
 
 const peer = `#!${process.execPath}
 const fs = require('node:fs');
@@ -360,6 +361,11 @@ test(`G08 设备与 Hub 同时退出，无回执的指令不重发，${how}后�
     try {
       await expect.poll(count).toBe(1);
       await stop("SIGKILL");
+      // 机器慢时，执行器在这之前已经报到，Alex 就会自己接着做。这里要的是一句回音都没来得及有。
+      for (const [file, gone] of [["alex.db", "UPDATE sessions SET cli_session_ref=''"], ["nodes/local/journal.db", "DELETE FROM outbound_events"]]) {
+        const db = openFixtureDatabase(join(home, file));
+        try { db.exec(gone); } finally { db.close(); }
+      }
       await start();
       await then(page, { base, route, item: result.item, thread: result.send_result.thread_id, count });
       const recovered = await (await fetch(base + route)).json();

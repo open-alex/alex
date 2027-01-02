@@ -194,7 +194,7 @@ func (v *Vault) nameBook(ctx context.Context, s PersonalSource) (nameBook, error
 }
 
 // CalledPersonal names the account, the conversations it was limited to and
-// whom the delegations follow.
+// the groups that are watched.
 func (v *Vault) CalledPersonal(ctx context.Context, s PersonalSource) (map[string]string, error) {
 	book, e := v.nameBook(ctx, s)
 	if e != nil {
@@ -211,9 +211,8 @@ func (v *Vault) CalledPersonal(ctx context.Context, s PersonalSource) (map[strin
 	add(larkarchive.NamePerson, s.Binding.Account)
 	add(larkarchive.NameChat, s.Binding.Chats...)
 	add(larkarchive.NameChat, s.Binding.Exclude...)
-	for _, r := range s.Rules {
+	for _, r := range s.Watch.Rooms {
 		add(larkarchive.NameChat, r.Chat)
-		add(larkarchive.NamePerson, r.Sender)
 	}
 	return called, nil
 }

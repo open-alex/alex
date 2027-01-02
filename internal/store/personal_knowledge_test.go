@@ -30,7 +30,7 @@ func TestPersonalKnowledgeFollowsEvidence(t *testing.T) {
 			}
 			save(m)
 			read := func() PersonalRecord {
-				rows, e := v.PersonalSearch(ctx, s, "", false, now)
+				rows, e := v.PersonalSearch(ctx, s, "", now)
 				if e != nil || len(rows) != 1 {
 					t.Fatal(rows, e)
 				}

@@ -89,9 +89,11 @@ AREAS = {
     r"useevents|usechatstream": {"rereads", "stream", "reading", "conversation"},
     r"/home/(?:answerrow|doingrow|left)[.]": {"chat-smooth", "timeline-summary"},
     r"/shell/(?:tabstrip|navigation)[.]": {"tabs", "appearance"},
+    # One more page moves the others along on every menu, the bar of a phone included.
+    r"/shell/pages[.]ts": {"phone", "navigation-project", "tabs", "progress", "skin"},
     r"chat|timeline|useevents|thread|followup": {"task-sync", "chat-smooth"},
     r"useevents|/groups\.tsx|group_owner|group_run|feishu_access": {"feishu-access"},
-    r"/settings/(?:feishu\w*|notice|personal)[.]": {"channels", "feishu-access", "owner-notice", "feishu-ok"},
+    r"/settings/(?:feishu\w*|notice|personal)[.]|/feishupage[.]|/feishu/message[.]": {"channels", "feishu-access", "owner-notice", "feishu-ok"},
     r"/settings/bot\w*[.]": {"profiles"},
     r"clipboard|markdown|table|home/reading\.css": {"table-reader", "markdown"},
     # Images that cannot be rendered use the same file control as Markdown links.

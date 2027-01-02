@@ -26,7 +26,7 @@ import (
 	"github.com/open-alex/alex/internal/version"
 )
 
-func newPairingTestHub(t *testing.T, cfg Config) (*Hub, *httptest.Server, *time.Time) {
+func newPairingTestHub(t *testing.T, cfg Config) (*Hub, *httptest.Server, *testClock) {
 	t.Helper()
 	ctx := context.Background()
 	st, err := store.Open(ctx, filepath.Join(t.TempDir(), "hub.db"))
@@ -34,15 +34,15 @@ func newPairingTestHub(t *testing.T, cfg Config) (*Hub, *httptest.Server, *time.
 		t.Fatalf("open store: %v", err)
 	}
 	t.Cleanup(func() { _ = st.Close() })
-	now := time.Date(2026, 12, 19, 10, 0, 0, 0, time.UTC)
+	now := clockAt(time.Date(2026, 12, 19, 10, 0, 0, 0, time.UTC))
 	h := New(st, nil, cfg)
-	h.SetClock(func() time.Time { return now })
+	h.SetClock(now.Now)
 	if _, _, err := h.EnsureDefaults(ctx); err != nil {
 		t.Fatalf("ensure defaults: %v", err)
 	}
 	ts := httptest.NewServer(h.Handler())
 	t.Cleanup(ts.Close)
-	return h, ts, &now
+	return h, ts, now
 }
 
 func TestPairingTokenLifecycleAndAtomicInvalidation(t *testing.T) {
@@ -249,7 +249,7 @@ func TestPairingTokenLifecycleAndAtomicInvalidation(t *testing.T) {
 	}
 	_ = json.NewDecoder(respExp.Body).Decode(&tokExp)
 	_ = respExp.Body.Close()
-	*now = now.Add(61 * time.Second)
+	now.move(61 * time.Second)
 	expExch, _ := http.Post(ts.URL+"/api/v1/nodes/pair/exchange", "application/json",
 		strings.NewReader(`{"pairing_token":"`+tokExp.PairingToken+`","node_id":"late"}`))
 	_ = expExch.Body.Close()

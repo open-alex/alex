@@ -179,7 +179,7 @@ jobs:
           retention-days: 1
 
   # Compile the race-instrumented Hub test program once for this specific
-  # revision. The four runners still discover, execute and audit their tests.
+  # revision. The six runners still discover, execute and audit their tests.
   hub-build:
     runs-on: ubuntu-latest
     timeout-minutes: 20
@@ -213,7 +213,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        part: [hub 1/4, hub 2/4, hub 3/4, hub 4/4]
+        part: [hub 1/6, hub 2/6, hub 3/6, hub 4/6, hub 5/6, hub 6/6]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-go@v5
@@ -226,8 +226,12 @@ jobs:
         with:
           name: hub-race-${{ github.sha }}
           path: ${{ runner.temp }}/hub
+      # A runner has four processors. With five of these processes on it a wait of three
+      # seconds ran out in another test every time, and none of them was broken.
       - name: Tests with race detector
         shell: bash
+        env:
+          ALEX_HUB_PROCESSES: 3
         run: bash tests/ux/go-tests.sh ${{ matrix.part }} "$RUNNER_TEMP/hub" | tee "$RUNNER_TEMP/events.jsonl" | python3 tests/ux/gates.py "$RUNNER_TEMP" --part --without TestPiNativeLoopback
       - uses: actions/upload-artifact@v4
         if: always()
@@ -261,7 +265,7 @@ jobs:
           path: parts
       - name: Every test and every gate
         shell: bash
-        run: python3 tests/ux/go-names.py merge parts 4 | python3 tests/ux/gates.py "$RUNNER_TEMP" --without TestPiNativeLoopback
+        run: python3 tests/ux/go-names.py merge parts 6 | python3 tests/ux/gates.py "$RUNNER_TEMP" --without TestPiNativeLoopback
       - uses: actions/download-artifact@v4
         if: always() && needs.program.result == 'success'
         with:

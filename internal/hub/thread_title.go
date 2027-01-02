@@ -166,6 +166,19 @@ func nameThread(ctx context.Context, h *Hub, id domain.ThreadID) {
 	giveTitle(ctx, h, id, considerProject(ctx, h, id), false)
 }
 
+// considerBegun has a look at what a new conversation is about. Small talk and a look back
+// are no work with a name or a project. How the sentence was sorted is saved only after
+// this, so nobody who looks it up now could tell it from something to do.
+func considerBegun(ctx context.Context, h *Hub, req SendRequest, id domain.ThreadID, said string, external bool) {
+	switch {
+	case req.ThreadID != "" || req.small:
+	case said != "" && ownWords(ctx, h, req) && req.firing == nil:
+		go nameBegun(context.WithoutCancel(ctx), h, id)
+	case !external && req.FiledIn == "":
+		go considerProject(context.WithoutCancel(ctx), h, id)
+	}
+}
+
 // nameBegun does that as soon as he has said something, so that a long task is not
 // called by his whole sentence until it is done. What cannot be told yet is left to
 // the first answer.

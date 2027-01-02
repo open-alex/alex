@@ -358,7 +358,8 @@ async function paintedNavigation(nav, label, marked) {
   }, png.toString("base64"));
   // 桌面的菜单里没有「对话」，对话在它下面那棵树里，所以桌面看「事项」那一页。
   const here = await nav.evaluate(el => el.matches(".mob-bnav")) ? "对话" : "事项";
-  expect(rows, label).toHaveLength(5);
+  // 菜单会再加页，这里只防一项都没量到。
+  expect(rows.length, label).toBeGreaterThanOrEqual(5);
   expect(rows.filter(r => r.current), label).toHaveLength(1);
   expect(rows.find(r => r.current).text, label).toContain(here);
   for (const r of rows) {

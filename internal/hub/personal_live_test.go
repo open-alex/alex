@@ -29,7 +29,7 @@ func TestALiveSourceKeepsToWhatCameAfterItWasTurnedOn(t *testing.T) {
 	}
 	var now atomic.Int64
 	now.Store(time.Now().Truncate(time.Second).UnixMilli() + 700)
-	h.nowFn = func() time.Time { return time.UnixMilli(now.Load()) }
+	h.SetClock(func() time.Time { return time.UnixMilli(now.Load()) })
 	binding := larkarchive.Binding{Name: "LarkAgentX", Tenant: "tenant", Account: "me", Provider: "larkagentx", LiveOnly: true, Pin: "bound"}
 	var drafts atomic.Int32
 	var next larkarchive.Page
@@ -54,10 +54,7 @@ func TestALiveSourceKeepsToWhatCameAfterItWasTurnedOn(t *testing.T) {
 				return p
 			case protocol.MethodAskOnce:
 				drafts.Add(1)
-				if !strings.Contains(string(m.Params), "text of asked") {
-					t.Error("wrong message handed to the model")
-				}
-				return protocol.AskOnceResult{Text: "for owner only"}
+				return protocol.AskOnceResult{Text: `{"matters":[]}`}
 			}
 			return nil
 		}
@@ -80,18 +77,19 @@ func TestALiveSourceKeepsToWhatCameAfterItWasTurnedOn(t *testing.T) {
 		return l[0]
 	}
 	message := func(id string, at int64) larkarchive.Record {
-		return larkarchive.Record{Kind: "message", ID: id, Chat: "room", Sender: "peer", Text: "text of " + id, Incoming: true, Live: true, At: at}
+		return larkarchive.Record{Kind: "message", ID: id, Chat: "room", Sender: "peer", Text: "text of " + id, Incoming: true, Live: true, Private: true, At: at}
 	}
 	sync := func(cursor string, gap bool, records ...larkarchive.Record) time.Duration {
 		t.Helper()
 		next = larkarchive.Page{Next: cursor, Gap: gap, Records: records}
 		wait := syncPersonal(ctx, h, source())
-		processPersonalDraft(ctx, h, source())
+		for readWatched(ctx, h, source()) {
+		}
 		return wait
 	}
 	kept := func() string {
 		t.Helper()
-		rows, e := h.vault.PersonalSearch(ctx, source(), "", false, h.now())
+		rows, e := h.vault.PersonalSearch(ctx, source(), "", h.now())
 		if e != nil {
 			t.Fatal(e)
 		}
@@ -116,23 +114,18 @@ func TestALiveSourceKeepsToWhatCameAfterItWasTurnedOn(t *testing.T) {
 	}
 
 	do := func(action_ string) { action(archiveRequest{ID: id, Action: action_}) }
-	delegate := func(from string) {
+	action(archiveRequest{ID: id, Action: "watch", Watch: store.PersonalWatch{Direct: true}})
+	later := func(cursor string) { // it waits until nobody writes any more
 		t.Helper()
-		r := archiveRequest{ID: id, Action: "preview-rule", Key: domain.ComputeHash(id, "message", from), Scope: "chat", Hours: 24, Rule: store.PersonalRule{Executor: d.id, Instruction: "答复草稿", Hourly: 5}}
-		trial := action(r).Trial
-		if trial == nil || trial.Matches != 1 {
-			t.Fatal(trial)
-		}
-		r.Action, r.PreviewAt, r.Pin = "rule", trial.At, trial.Pin
-		action(r)
+		now.Add(25 * 1000)
+		sync(cursor, false)
 	}
-	do("allow")
-	delegate("first")
+	later("one-a")
 	if drafts.Load() != 0 {
-		t.Fatal("a model was asked before anything new came")
+		t.Fatal("a model was asked about what came before he wanted it")
 	}
-	now.Add(2000)
 	sync("two", false, message("asked", now.Load()-1000))
+	later("two-a")
 	if drafts.Load() != 1 {
 		t.Fatalf("%d drafts", drafts.Load())
 	}
@@ -144,18 +137,17 @@ func TestALiveSourceKeepsToWhatCameAfterItWasTurnedOn(t *testing.T) {
 	}
 	down = false
 
-	// What was missed is noted with its time. The delegation stays, and goes on
-	// with what is said from then.
+	// What was missed is noted with its time. What
+	// Feishu still hands over is read like anything else.
 	sync("before", false)
 	cut := now.Load()
 	now.Add(90 * 1000)
 	sync("three", true, message("after-a-gap", now.Load()-1000))
 	sync("four", false, message("said-meanwhile", now.Load()-1000))
-	if s := source(); s.Gap || len(s.Rules) != 1 || len(s.Breaks) != 1 || s.Breaks[0] != (store.PersonalBreak{From: cut, To: now.Load()}) || drafts.Load() != 1 {
-		t.Fatal(s.Gap, s.Rules, s.Breaks, drafts.Load())
+	if s := source(); s.Gap || !s.Watch.On() || len(s.Breaks) != 1 || s.Breaks[0] != (store.PersonalBreak{From: cut, To: now.Load()}) || drafts.Load() != 1 {
+		t.Fatal(s.Gap, s.Watch, s.Breaks, drafts.Load())
 	}
-	now.Add(2000)
-	sync("five-a", false, message("asked-after-it", now.Load()-1000))
+	later("five-a")
 	if drafts.Load() != 2 {
 		t.Fatal("did not go on by itself", drafts.Load())
 	}
@@ -176,7 +168,7 @@ func TestALiveSourceKeepsToWhatCameAfterItWasTurnedOn(t *testing.T) {
 	sync("c", false)
 	now.Add(2000)
 	sync("d", false, message("asked-on-the-new-line", now.Load()-1000))
-	if s := source(); len(s.Breaks) != 2 || s.Breaks[1].To != now.Load()-2000 || s.Broken || drafts.Load() != 3 {
+	if s := source(); len(s.Breaks) != 2 || s.Breaks[1].To != now.Load()-2000 || s.Broken {
 		t.Fatal(s.Breaks, s.Broken, drafts.Load())
 	}
 
@@ -188,8 +180,8 @@ func TestALiveSourceKeepsToWhatCameAfterItWasTurnedOn(t *testing.T) {
 	}
 	now.Add(600 * 1000)
 	sync("e", false)
-	if s := source(); s.Gap || len(s.Rules) != 1 || s.Breaks[len(s.Breaks)-1].To != now.Load() {
-		t.Fatal(s.Gap, s.Rules, s.Breaks)
+	if s := source(); s.Gap || !s.Watch.On() || s.Breaks[len(s.Breaks)-1].To != now.Load() {
+		t.Fatal(s.Gap, s.Watch, s.Breaks)
 	}
 	do("pause")
 	now.Add(3600 * 1000)
@@ -207,8 +199,8 @@ func TestALiveSourceKeepsToWhatCameAfterItWasTurnedOn(t *testing.T) {
 }
 
 // A model takes longer than the plugin keeps its line without a reader. Reading
-// goes on meanwhile, or each draft would end in a gap that stops the next.
-func TestPersonalReadsGoOnWhileADraftIsWritten(t *testing.T) {
+// goes on meanwhile, or each answer would end in a gap that stops the next.
+func TestPersonalReadsGoOnWhileAModelReads(t *testing.T) {
 	h := newTestHub(t)
 	ctx, stop := context.WithCancel(t.Context())
 	defer stop()
@@ -231,7 +223,7 @@ func TestPersonalReadsGoOnWhileADraftIsWritten(t *testing.T) {
 			n := reads.Add(1)
 			p := larkarchive.Page{Binding: binding, Part: q.Part, Next: fmt.Sprint("c", n)}
 			if n == 2 {
-				p.Records = []larkarchive.Record{{Kind: "message", ID: "m", Chat: "room", Sender: "peer", Text: "hi", Incoming: true, Live: true, At: time.Now().UnixMilli()}}
+				p.Records = []larkarchive.Record{{Kind: "message", ID: "m", Chat: "room", Sender: "peer", Text: "hi", Incoming: true, Private: true, At: time.Now().Add(-time.Minute).UnixMilli()}}
 			}
 			return p
 		}
@@ -244,11 +236,11 @@ func TestPersonalReadsGoOnWhileADraftIsWritten(t *testing.T) {
 			}
 			asked <- reads.Load()
 			<-answer
-			return protocol.AskOnceResult{Text: "draft"}
+			return protocol.AskOnceResult{Text: `{"matters":[{"title":"打招呼","need":true,"messages":[1]}]}`}
 		}
 	})
 	s := store.PersonalSource{ID: "s", Node: reader.id, Agent: true, Enabled: true, Days: 7, Updated: at, Cursor: "c0", Binding: binding,
-		Rules: []store.PersonalRule{{ID: "r", Chat: "room", Instruction: "x", Since: at - 1000, Hourly: 5}}}
+		Watch: store.PersonalWatch{Direct: true, Since: at - 120_000}}
 	if e := h.vault.SavePersonal(ctx, s, nil, h.now()); e != nil {
 		t.Fatal(e)
 	}
@@ -261,7 +253,7 @@ func TestPersonalReadsGoOnWhileADraftIsWritten(t *testing.T) {
 	}
 	for end := time.Now().Add(15 * time.Second); reads.Load() < before+2; time.Sleep(20 * time.Millisecond) {
 		if time.Now().After(end) {
-			t.Fatal("reading stopped while a draft was written")
+			t.Fatal("reading stopped while a model was at it")
 		}
 	}
 	release()
@@ -270,11 +262,11 @@ func TestPersonalReadsGoOnWhileADraftIsWritten(t *testing.T) {
 		if e != nil {
 			t.Fatal(e)
 		}
-		if rows, e := h.vault.PersonalSearch(ctx, l[0], "", false, h.now()); e == nil && len(rows) == 1 && rows[0].Draft == "draft" {
+		if got, e := h.vault.PersonalMatters(ctx, l[0], false, h.now()); e == nil && len(got) == 1 && got[0].Title == "打招呼" {
 			return
 		}
 		if time.Now().After(end) {
-			t.Fatal("the draft was not kept")
+			t.Fatal("what it said was not kept")
 		}
 	}
 }

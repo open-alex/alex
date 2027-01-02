@@ -65,7 +65,7 @@ func (v *Vault) ForgetPersonal(ctx context.Context, s PersonalSource) error {
 }
 
 func (v *Vault) RecoverPersonal(ctx context.Context) error {
-	_, err := v.store.writer.ExecContext(ctx, "UPDATE personal_records SET task='review' WHERE task IN ('running','extracting')")
+	_, err := v.store.writer.ExecContext(ctx, "UPDATE personal_records SET task=CASE task WHEN 'extracting' THEN 'review' ELSE '' END WHERE task IN ('extracting','pending','running','passed','capped')")
 	return err
 }
 func (v *Vault) ExpirePersonal(ctx context.Context, s PersonalSource, now time.Time) error {

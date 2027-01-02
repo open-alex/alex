@@ -20,7 +20,7 @@ for (const theme of ["light", "dark"])
       await page.clock.install({ time: new Date(NOW) });
       const { layout } = await sample(page);
       await page.goto("/");
-      await expect.poll(() => tabs(page)).toBe("总台 对话 事项 项目 更多");
+      await expect.poll(() => tabs(page)).toBe("总台 对话 事项 飞书 更多");
       await expect(tab(page, "总台")).toHaveAttribute("aria-current", "page");
       await expect(count(page), "1 件等批准，1 件没做完").toHaveText("2");
       await expect(page).toHaveTitle("(2) Alex");
@@ -134,6 +134,8 @@ test("在手机上调整菜单，底栏当场跟着变，电脑上也是这个�
   await still(page);
   await capture(page, "panel");
   await panel(page).getByRole("button", { name: "项目 上移" }).click();
+  await expect.poll(() => tabs(page)).toBe("总台 对话 事项 项目 更多");
+  await panel(page).getByRole("button", { name: "项目 上移" }).click();
   await expect.poll(() => tabs(page)).toBe("总台 对话 项目 事项 更多");
   // 按住左边那几个点拖，手指划别处是滚动。
   const spot = async (name) => { const b = await panel(page).locator(".hm-ns-row").filter({ hasText: name }).locator(".hm-ns-grip").boundingBox(); return [b.x + b.width / 2, b.y + b.height / 2]; };
@@ -149,9 +151,9 @@ test("在手机上调整菜单，底栏当场跟着变，电脑上也是这个�
   await capture(page, "dragging");
   await page.mouse.up();
   await expect.poll(() => tabs(page)).toBe("总台 对话 项目 设备 更多");
-  await expect.poll(async () => (await (await request.get("/api/v1/settings/layout")).json()).menu?.order?.join(" ")).toBe("/ /c /projects /nodes /missions /knowledge");
+  await expect.poll(async () => (await (await request.get("/api/v1/settings/layout")).json()).menu?.order?.join(" ")).toBe("/ /c /projects /nodes /missions /feishu /knowledge");
   await panel(page).getByRole("button", { name: "恢复默认" }).click();
-  await expect.poll(() => tabs(page)).toBe("总台 对话 事项 项目 更多");
+  await expect.poll(() => tabs(page)).toBe("总台 对话 事项 飞书 更多");
   await page.getByRole("button", { name: "撤销" }).click();
   await expect.poll(() => tabs(page), "点得到撤销，没被抽屉盖住").toBe("总台 对话 项目 设备 更多");
   await page.reload();

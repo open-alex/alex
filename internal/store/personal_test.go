@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 	"time"
 
@@ -31,20 +32,19 @@ func TestPersonalArchiveReplayRevocationRestore(t *testing.T) {
 		}
 		s.Version++
 	}
-	read := func(pending bool) []PersonalRecord {
+	read := func() []PersonalRecord {
 		t.Helper()
-		rows, e := v.PersonalSearch(ctx, s, "", pending, now)
+		rows, e := v.PersonalSearch(ctx, s, "", now)
 		if e != nil {
 			t.Fatal(e)
 		}
 		return rows
 	}
 	save(m, m)
-	if len(read(false)) != 1 || len(read(true)) != 0 {
+	if r := read(); len(r) != 1 || r[0].Task != "" {
 		t.Fatal("default is not silent")
 	}
 	s.Agent = true
-	s.Rule = PersonalRule{Chat: "chat", Sender: "other", Since: m.At - 1}
 	live := m
 	live.ID = "new"
 	backfill := m
@@ -54,14 +54,12 @@ func TestPersonalArchiveReplayRevocationRestore(t *testing.T) {
 	echo.ID = "echo"
 	echo.Incoming = false
 	save(m, live, backfill, echo)
-	if r := read(true); len(r) != 1 || r[0].ID != "new" {
-		t.Fatal(r)
-	}
-	running := read(true)[0]
-	if err = v.PersonalTask(ctx, s, running, "pending", "running"); err != nil {
+	all := read()
+	running := all[slices.IndexFunc(all, func(r PersonalRecord) bool { return r.ID == "new" })]
+	if err = v.PersonalTask(ctx, s, running, "", "extracting"); err != nil {
 		t.Fatal(err)
 	}
-	if len(read(true)) != 0 {
+	if err = v.PersonalTask(ctx, s, running, "", "extracting"); !errors.Is(err, ErrPersonalChanged) {
 		t.Fatal("competing claims")
 	}
 	backup := filepath.Join(dir, "snap")
@@ -84,13 +82,13 @@ func TestPersonalArchiveReplayRevocationRestore(t *testing.T) {
 	s.Agent = false
 	before := s
 	save()
-	if e = v.PersonalTask(ctx, before, running, "running", "draft"); !errors.Is(e, ErrPersonalChanged) {
+	if e = v.PersonalTask(ctx, before, running, "extracting", "draft"); !errors.Is(e, ErrPersonalChanged) {
 		t.Fatal(e)
 	}
 	removed := live
 	removed.Deleted = true
 	save(removed, live)
-	if len(read(false)) != 3 {
+	if len(read()) != 3 {
 		t.Fatal("replay resurrected recalled item")
 	}
 	blocked := m
@@ -98,11 +96,11 @@ func TestPersonalArchiveReplayRevocationRestore(t *testing.T) {
 	if e = v.SavePersonal(ctx, s, []larkarchive.Record{blocked}, now); !errors.Is(e, ErrPersonalChanged) {
 		t.Fatal(e)
 	}
-	if len(read(false)) != 3 {
+	if len(read()) != 3 {
 		t.Fatal("partial commit")
 	}
 	now = now.AddDate(0, 0, 32)
-	if len(read(false)) > 0 {
+	if len(read()) > 0 {
 		t.Fatal("retention not enforced on read")
 	}
 }
@@ -128,7 +126,7 @@ func TestPersonalArchiveIndexAndUnknownDelivery(t *testing.T) {
 	write()
 	search := func(q string, n int) []PersonalRecord {
 		t.Helper()
-		list, err := v.PersonalSearch(ctx, s, q, false, now)
+		list, err := v.PersonalSearch(ctx, s, q, now)
 		if err != nil || len(list) != n {
 			t.Fatal(q, err, len(list))
 		}

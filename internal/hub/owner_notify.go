@@ -202,6 +202,10 @@ func (n *ownerNotices) tick(ctx context.Context) {
 	if err != nil {
 		return
 	}
+	people, err := waitingMessages(ctx, h, since)
+	if err != nil {
+		return
+	}
 	done, err := finishedTurns(ctx, h, since)
 	if err != nil {
 		return
@@ -214,7 +218,7 @@ func (n *ownerNotices) tick(ctx context.Context) {
 	for i := range voided {
 		voided[i].kind = noticeApproval
 	}
-	all := slices.Concat(waiting, choices, stopped, voided, missed, answers, receipts, news, extra, done)
+	all := slices.Concat(waiting, choices, stopped, voided, missed, answers, receipts, news, extra, people, done)
 	n.deliver(ctx, cfg, all, true)
 }
 
@@ -451,6 +455,9 @@ func noticeCard(card noticeGroup, link func(c notice, label string) string) map[
 	}
 	summary := say.T("%s：%s", cases[0].label, feishu.TruncatePlain(cases[0].title, 64))
 	open := func(c notice) string {
+		if c.kind == noticeMessage {
+			return link(c, say.T("看原话和建议回复"))
+		}
 		if c.destination != "" {
 			return link(c, say.T("查看进度"))
 		}

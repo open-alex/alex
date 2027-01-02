@@ -396,6 +396,17 @@ func TestALongAnswerGoesOnWhereItBroke(t *testing.T) {
 				if process {
 					want = append(want, "om_srv_2")
 					waitForCondition(t, 3*time.Second, func() bool { return len(r.got()) == 1 }, "the card")
+					// Feishu has it a moment before Alex knows. Cut off in between, he would take
+					// the card for one that never opened.
+					waitForCondition(t, 3*time.Second, func() bool {
+						live := r.h.feishuLive.running(res.SessionID)
+						if live == nil {
+							return false
+						}
+						live.mu.Lock()
+						defer live.mu.Unlock()
+						return live.cardSess != nil
+					}, "Alex to know of the card")
 					r.forward(time.Minute)
 				}
 				r.line.after.Store(true)
