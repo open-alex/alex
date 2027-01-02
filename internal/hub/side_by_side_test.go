@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/open-alex/alex/internal/domain"
 	"github.com/open-alex/alex/internal/protocol"
@@ -221,4 +222,32 @@ func TestATurnHearsOfOtherWorktreesWhenItBegins(t *testing.T) {
 	_, heard, _ := strings.Cut(mac.dispatched(3).LedgerBlock, besideMark)
 	k.wantIn(heard, "《修首页的链接》", "在 /work/site-fix", "index.html")
 	k.wantOut(heard, "登录页", "a.css")
+}
+
+// What others have in worktrees of their own is heard of however they changed it, also when
+// their turn is over and nothing is in yet. Nobody hears of his own.
+func TestATurnHearsWhatIsNotInYet(t *testing.T) {
+	h, mac := busyDesk(t, "", "/work/site")
+	k := talk{T: t}
+	mac.open = []protocol.OpenChange{
+		{Dir: "/work/wt/login-page", Branch: "fix/login", Commits: 2, Subject: "按钮对齐", Files: []string{"a.css", "b.css"}, Total: 2, At: h.now()},
+		{Dir: "/work/wt/by-hand", Files: []string{"c.css"}, Total: 9, At: h.now().Add(-time.Hour)},
+	}
+	login := chat(t, h, "改登录页的按钮", map[string]string{"harness": "cc", "cwd": "/work/site"})
+	cmd := mac.dispatched(1)
+	mac.isAt(cmd, "git worktree add -b fix/login ~/wt/login-page && cd ~/wt/login-page && python3 fix.py && ls ~/wt/by-hand")
+	mac.answers(cmd, "提交了，还没上线。")
+	waitForCondition(t, 5*time.Second, func() bool { return h.AtRest(t.Context(), login.ThreadID) }, "the turn to end")
+
+	chat(t, h, "看看首页", map[string]string{"harness": "cc", "cwd": "/work/site"})
+	other := mac.dispatched(2)
+	_, heard, _ := strings.Cut(other.LedgerBlock, besideMark)
+	k.wantIn(heard, "《改登录页的按钮》"+string(login.ThreadID), "在 /work/wt/login-page", "分支 fix/login", "已提交 2 个：按钮对齐", "a.css、b.css", "在 /work/wt/by-hand：c.css 等 9 个文件")
+
+	mac.answers(other, "看过了。")
+	waitForCondition(t, 5*time.Second, func() bool { return h.AtRest(t.Context(), other.ThreadID) }, "the other turn to end")
+	chat(t, h, "接着改", map[string]string{"harness": "cc", "thread_id": string(login.ThreadID)})
+	_, heard, _ = strings.Cut(mac.dispatched(3).LedgerBlock, besideMark)
+	k.wantIn(heard, "by-hand")
+	k.wantOut(heard, "login-page")
 }

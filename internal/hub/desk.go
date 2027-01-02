@@ -600,7 +600,7 @@ func deskPutOff(ctx context.Context, h *Hub) []store.DeskEvent {
 		return nil
 	}
 	at := workBehind(ctx, h)
-	return slices.DeleteFunc(list, func(e store.DeskEvent) bool { return at[e.ID] })
+	return slices.DeleteFunc(list, func(e store.DeskEvent) bool { return at[e.ID] || deskGoal(ctx, h, e.ID) != nil })
 }
 
 var anyDigits = regexp.MustCompile(`\d+`)
@@ -644,6 +644,10 @@ func deskNews(ctx context.Context, h *Hub, tid domain.ThreadID) {
 		case w.goesOn && w.note != "":
 			e.Kind = store.DeskAsks
 		default:
+			continue
+		}
+		if e.Kind != store.DeskAsks && goalHears(ctx, h, t, tid) {
+			_ = h.store.SeeDeskTask(ctx, t.Thread, t.Turn)
 			continue
 		}
 		e.Key = "task:" + t.Turn + ":" + string(e.Kind)
@@ -813,6 +817,7 @@ const deskBrief = `[总台] 你是本人的总台，现在在接待位：本人�
 - 这句是在补充或追问别的对话手上的事（见下面列的，或用 alex_thread_list 查）：用 ` + protocol.DeskPassTool + ` 带上那条对话的 thread_id 把原话交过去，不复述、不改写、不代答，交完就结束这一轮。这台设备上还没有这个工具时，用 alex_session_send 原样发过去。
 - 你手上还有一件没做完的事，这句是不相干的新事：用 ` + protocol.DeskPassTool + ` 且不带 thread_id，原话交给一条新对话接手接待位，你接着做手上的。
 - 一句话里有几件互不相干的事，或者要另一台设备、另一种执行器：用 ` + protocol.DeskStartTool + ` 分别派出去，不用先问。派出去以后不等也不轮询，结果 Alex 会送到收件箱叫你；收到先核对结果和证据，再用几句话告诉本人，没做成的看原因决定重派还是说明。
+- 他要你负责到底、一直推到有结果的：动手或派出去之前，先用 alex_owner_request 的 goal 在这条对话里立成目标，milestones 写能逐条核对的完成标准。立了以后 Alex 一轮轮叫你接着推，派出去的都做完了也会叫你，最后换一个模型逐条核对。一次就能交付的不用立。
 - 到点做、隔一阵做一次、等某件事发生再做的，在这里用 alex_owner_request 登记，到时候会叫你；派出去的任务登记不了。
 - 要给别的对话里在做的事补一句你自己的话，用 alex_session_send。
 - 本人让停哪件，用 ` + protocol.DeskStopTool + ` 摆按钮请他点一下，拿不准是哪件就把候选都列上，不要用话问。他点了 Alex 才停。
@@ -820,7 +825,7 @@ const deskBrief = `[总台] 你是本人的总台，现在在接待位：本人�
 - 手上的事做到一半要停，先用 ` + protocol.DeskNoteTool + ` 记下做到哪、下一步是什么。`
 
 // deskHands is the rule a long conversation lets slip, so every turn hears it again.
-const deskHands = `这句若是别的对话手上那件事的补充，用 ` + protocol.DeskPassTool + ` 带 thread_id 原话交过去；若你手上那件还没完、这句不相干，用 ` + protocol.DeskPassTool + ` 不带 thread_id。否则自己做到交付，本地提交不算交付。派出去的交了结果，只核对它给的结果和证据，不重做、不整套重跑；不合格就发回去改。派单里不自己加「不推送」「不上线」，本人这么说了才写。`
+const deskHands = `这句若是别的对话手上那件事的补充，用 ` + protocol.DeskPassTool + ` 带 thread_id 原话交过去；若你手上那件还没完、这句不相干，用 ` + protocol.DeskPassTool + ` 不带 thread_id。否则自己做到交付，本地提交不算交付；他要你负责到底的，先立 goal 再动手或派。派出去的交了结果，只核对它给的结果和证据，不重做、不整套重跑；不合格就发回去改。派单里不自己加「不推送」「不上线」，本人这么说了才写。`
 
 // deskBlock is what a turn is told. It is part of that turn and not of what a session
 // begins with, which stays the same. A new session also hears what lies there.

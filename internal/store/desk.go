@@ -394,6 +394,11 @@ func (s *Store) DeskTasksAtWork(ctx context.Context) ([]DeskTask, error) {
 	return s.deskTasks(ctx, `t.thread_id<>'' AND i.id<>t.seen AND EXISTS(SELECT 1 FROM threads WHERE id=t.thread_id) ORDER BY t.rowid`)
 }
 
+// DeskTasks lists all that was ever handed out to a conversation that is still there.
+func (s *Store) DeskTasks(ctx context.Context) ([]DeskTask, error) {
+	return s.deskTasks(ctx, `t.thread_id<>'' AND EXISTS(SELECT 1 FROM threads WHERE id=t.thread_id) ORDER BY t.rowid`)
+}
+
 func (s *Store) DeskTaskIn(ctx context.Context, tid domain.ThreadID) (DeskTask, error) {
 	list, err := s.deskTasks(ctx, `t.thread_id=?`, tid)
 	if err == nil && len(list) == 0 {

@@ -445,6 +445,9 @@ func comesFirst(ctx context.Context, h *Hub, r *pursuit, it store.MissionMailbox
 	if _, err := activeParallel(ctx, h, r.Thread); err == nil {
 		return say.T("等分出去的核查回来"), true
 	}
+	if why, first := r.handedOutFirst(ctx, h); first {
+		return why, true
+	}
 	if w, waits, err := limitWaitIn(ctx, h, r.Thread); err != nil {
 		return "", true
 	} else if waits && !w.Over {
@@ -668,6 +671,13 @@ func (r *pursuit) evidence(ctx context.Context, h *Hub, it store.MissionMailboxI
 		proof = append(proof, domain.ComputeHash("criterion", fmt.Sprint(item.Number), item.Evidence))
 	}
 	proof = append(proof, made...)
+	handed, _, err := r.handedOut(ctx, h)
+	if err != nil {
+		return ev, err
+	}
+	for _, t := range handed { // what goes on there is progress here
+		proof = append(proof, domain.ComputeHash("handed out", string(t.Thread), t.Turn))
+	}
 	slices.Sort(proof)
 	// Something counts once. Repeating a command, or saying the same again, is no progress.
 	seen := map[string]bool{}
@@ -695,6 +705,9 @@ func (r *pursuit) rest(ctx context.Context, h *Hub, it store.MissionMailboxItem,
 	r.Told, r.His = told, false
 	if !r.save(ctx, h) || again {
 		return
+	}
+	if state == goalMet {
+		r.reachedAtDesk(ctx, h)
 	}
 	th, err := h.store.GetThread(ctx, r.Thread)
 	if err != nil {
@@ -757,7 +770,7 @@ func (r *pursuit) nextRound(ctx context.Context, h *Hub, rev domain.MissionRevis
 		short = append(short, fmt.Sprintf("%d. %s", n, strings.TrimRight(inOneLine(items[n-1].Text), "。；;")))
 	}
 	_, err := h.InstructMission(ctx, r.Mission, MissionInstructRequest{goalRound: r.Round, tier: r.Tier, RequestID: r.Step, ThreadID: r.Thread, AuthorID: goalAuthor, proved: r.Proved,
-		Reason: shorten(strings.Join(short, "；"), 300), Instruction: roundWords(r, rev, items, prior, c)})
+		Reason: shorten(strings.Join(short, "；"), 300), Instruction: roundWords(r, rev, items, prior, c) + r.handedOutWords(ctx, h)})
 	if err != nil {
 		if now := pursuitOf(ctx, h, r.Mission); now.active() && now.Step == r.Step {
 			now.rest(ctx, h, prior, goalAsks, say.T("没能开始下一轮：%s", inWords(err)))
