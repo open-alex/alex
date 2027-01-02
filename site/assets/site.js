@@ -45,6 +45,7 @@
     };
     const add = ([name, spec, size, used, has, view]) => {
       const el = document.createElement("li"), m = { name, spec, size, used, has, el, on: true }, figure = document.createElement("figure"), ours = view === "mac";
+      figure.className = ["mac", "old"].includes(view) ? "" : "small";
       figure.append(shot(view, "off", { ours, name: "off" }), shot(view, "none", { ours, name: "none" }), shot(view, view, { ours, name: "work" }));
       el.innerHTML = `<b></b><em></em><span aria-hidden="true">${"<i></i>".repeat(size)}</span><button type="button" class="switch" role="switch"></button>`;
       el.prepend(figure); $("b", el).textContent = name; $("button", el).setAttribute("aria-label", `${name}: ${T.online}`);
@@ -55,7 +56,7 @@
     T.machines.forEach(add);
     { // the one that is not in the pool yet
       const el = document.createElement("li"), figure = document.createElement("figure"), join = Object.assign(document.createElement("button"), { type: "button", className: "join", textContent: T.join });
-      figure.append(shot("tower", "off", { name: "off" })); el.className = "away"; el.append(figure, join); list.append(el);
+      figure.append(shot("tower", "off", { name: "off" })); figure.className = "small"; el.className = "away"; el.append(figure, join); list.append(el);
       join.onclick = () => { el.remove(); $(".switch", add(T.extra).el).focus({ preventScroll: true }); };
     }
     let turn = 0;
@@ -96,7 +97,7 @@
   // ---- the app, to try
   {
     const at = $("#app"), T = read("app-words"), phone = innerWidth < 761, D = T.demo;
-    const W = Win(at, { phone, dark: night.matches, h: phone ? 560 : 640, words: T.ui });
+    const W = Win(at, { phone, dark: night.matches, h: phone ? 480 : 540, words: T.ui });
     night.addEventListener("change", (e) => W.w.classList.toggle("dark", e.matches));
     const S = { side: D.side, feed: [{ k: "u0", u: D.first.text, to: D.first.name, at: "09:12", via: T.ui.phone }, { k: "j0", t: D.first.name, p: D.first.doing, s: "run", e: T.steps.replace("%", 4), w: D.first.where }], ask: null };
     const show = () => W.set(S), job = (k) => S.feed.find((x) => x.k === k), now = () => new Date().toTimeString().slice(0, 5), safe = (s) => s.replace(/[<&>]/g, (ch) => `&#${ch.charCodeAt(0)};`);

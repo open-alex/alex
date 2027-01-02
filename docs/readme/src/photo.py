@@ -135,7 +135,8 @@ def cloud(theme: dict, lang: str, phone: bool = False) -> Scene:
             py, ty, side = 134, 316, "middle"
         ph = pw * 0.75
         ours = lang if view == "mac" else ""
-        mask = S.fade(f"m{i}", px, py, pw, ph, (0, 0), (0.16, 1), (0.84, 1), (1, 0), across=True)
+        edge = 0.16 if view in ("mac", "old") else 0.32  # the small ones leave room for a longer way out of the light
+        mask = S.fade(f"m{i}", px, py, pw, ph, (0, 0), (edge, 1), (1 - edge, 1), (1, 0), across=True)
         low = S.fade("low" + str(i), px, py, pw, ph, (0, 0), (0.2, 1), (0.74, 1), (0.99, 0))
         looks = S.shot(px, py, pw, view, "none", ours, fine=2.2, mask=mask)
         if i == 1:
@@ -169,7 +170,7 @@ def cloud(theme: dict, lang: str, phone: bool = False) -> Scene:
 
 def way(theme: dict, lang: str, phone: bool = False) -> Scene:
     says = {
-        "zh": "动画：一件活的执行记录。21:04 你说登录后偶尔白屏，修一下，Mac mini 接下。Codex 做完第五步额度用完，Claude Code 从第六步接着做。第一次检查没过，退回去改，第二次通过，提交，不花 token 地等 CI，最后给出照记录写的回执。",
+        "zh": "动画：一件活的执行记录。21:04 你说登录页偶尔白屏，修一下，Mac mini 接下。Codex 做完第五步额度用完，Claude Code 从第六步接着做。第一次检查没过，退回去改，第二次通过，提交，不花 token 地等 CI，最后给出照记录写的回执。",
         "en": "Animation: the record of one job. At 21:04 you ask for a fix of the blank login page and the Mac mini takes it. Codex runs out of quota after step five and Claude Code goes on from step six. The first check fails and sends the job back. The second one passes, the job is committed, waits for CI without tokens and ends with a receipt written from the record.",
     }[lang]
 
@@ -177,7 +178,7 @@ def way(theme: dict, lang: str, phone: bool = False) -> Scene:
         return zh if lang == "zh" else en
 
     rows = [
-        ("21:04", say("你", "You"), say("「登录后偶尔白屏，修一下」", "“The login page is blank sometimes, fix it”"), "ink"),
+        ("21:04", say("你", "You"), say("「登录页偶尔白屏，修一下」", "“The login page is blank sometimes, fix it”"), "ink"),
         ("21:04", "Mac mini", say("接下，眼下它最闲", "takes it: the least busy right now"), "soft"),
         ("21:05", "Codex", say("找到竞态，动手改。第 5 步做完，额度用完", "finds the race. Out of quota after step 5"), "soft"),
         ("21:11", "Claude Code", say("从第 6 步接着做", "goes on from step 6"), "ink"),
@@ -231,6 +232,6 @@ def plan(theme: dict, lang: str, phone: bool = False) -> Scene:
         S.add(S.shot(0, 0, w, "hub", "none", lang, fine=2, mask=S.fade("out", 0, 0, w, 500, (0, 0), (0.1, 1), (0.9, 1), (1, 0))))
         label(110, 412, channel, say("网页、手机、命令行、IM", "web, phone, terminal, IM"))
         label(362, 88, "Hub", hub)
-        S.add(S.text(362, 402, "Skill  ·  MCP  ·  Plugin  ·  Hook", 14.5, 500, c["ink"], "middle"), S.text(362, 422, say("嵌在 Hub 上，装上时都关着", "docked on the Hub, off until you approve"), 13.5, 400, c["soft"], "middle"))
+        S.add(S.text(362, 402, "Skill  ·  MCP  ·  Plugin  ·  Hook", 14.5, 500, c["ink"], "middle"), S.text(362, 422, say("由 Hub 管着，装上时都关着", "managed by the Hub, off until you approve"), 13.5, 400, c["soft"], "middle"))
         label(734, 438, node, runs)
     return S.done()
