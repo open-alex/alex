@@ -6,7 +6,6 @@ import remarkGfm from "remark-gfm";
 import remarkBreaks from "remark-breaks";
 import remarkCjk from "remark-cjk-friendly/parseOnly";
 import hljs from "highlight.js/lib/common";
-import "highlight.js/styles/github.css";
 import { useDiagram } from "@/components/chat/useDiagram";
 import type { Note, PlanElement } from "./api";
 

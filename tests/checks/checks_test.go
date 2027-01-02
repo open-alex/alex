@@ -737,7 +737,7 @@ examples = {
     "components/home/reading.css": {"reading", "table-reader", "conversation", "chat-smooth"},
     "styles/look/ours.css": {"composer", "mobile-composer", "split", "split-routes", "choices", "handover", "task-pane", "wait-origin"},
     "lib/composer.tsx": {"followup"},
-    "lib/skin.ts": {"skin"},
+    "lib/skin.ts": {"skin", "plans"},
     "pages/health/Use.tsx": {"workspace", "usage-work", "health"},
     "components/models/AvailabilityPanel.tsx": {"availability", "feishu-day"},
     "pages/settings/assistant.tsx": {"permission", "feishu-day", "availability"},
@@ -754,7 +754,7 @@ for path, required in examples.items():
     picked, _ = plan(["web/src/" + path])
     if required - picked:
         errors.append((path, sorted(required - picked)))
-    if path == "lib/skin.ts" and picked != {"skin"}:
+    if path == "lib/skin.ts" and picked != {"skin", "plans"}:
         errors.append((path, "unrelated checks", sorted(picked)))
 # Check single-file changes, then pair them with a known, unrelated
 # selection: a fallback to the default CI set must not mask a missing rule.

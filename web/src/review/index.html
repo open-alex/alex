@@ -9,7 +9,9 @@
   </head>
   <body>
     <div id="root"></div>
+    <span id="system-theme" aria-hidden="true"></span>
     <script type="module">
+      import "../lib/appearance";
       import { words } from "../i18n";
       words.then(() => import("./main.tsx"));
     </script>
