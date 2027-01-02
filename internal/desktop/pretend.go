@@ -6,6 +6,7 @@ import (
 	"io"
 	"os"
 	"sync"
+	"sync/atomic"
 	"time"
 )
 
@@ -109,6 +110,7 @@ type pretendCamera struct {
 	out     func(picture)
 	over    func(error)
 	come    chan struct{}
+	sole    atomic.Bool // asked for one that stands alone
 	stop    chan struct{}
 	once    sync.Once
 }
@@ -119,20 +121,22 @@ func (c *pretendCamera) look() {
 	default:
 	}
 }
-func (c *pretendCamera) whole()        { c.look() }
+func (c *pretendCamera) whole()        { c.sole.Store(true); c.look() }
 func (c *pretendCamera) pace(int)      {}
 func (c *pretendCamera) size(int, int) {}
 func (c *pretendCamera) end()          { c.once.Do(func() { close(c.stop) }) }
 
 func (c *pretendCamera) run() {
-	began, tick := time.Now(), time.NewTicker(100*time.Millisecond)
+	began, tick, sent := time.Now(), time.NewTicker(100*time.Millisecond), ""
 	defer tick.Stop()
 	for {
+		due := false
 		select {
 		case <-c.stop:
 			return
 		case <-c.come:
 		case <-tick.C:
+			due = true
 		}
 		if PretendState(c.p.path) == NotAllowed {
 			c.over(errNotAllowed)
@@ -147,6 +151,11 @@ func (c *pretendCamera) run() {
 		if c.display == 2 {
 			name = "second"
 		}
+		// As on a Mac: what the page has already is not sent once more because there is room.
+		if !c.sole.Swap(false) && !due && name == sent {
+			continue
+		}
+		sent = name
 		raw, err := pretended.ReadFile("pretend/" + name + ".h264")
 		if err != nil {
 			return
