@@ -44,7 +44,7 @@ export function MessagesPage() {
   const sources = data.data.Sources.filter((s) => s.Binding.LiveOnly), on = sources.filter((s) => watches(s.Watch));
   if (!sources.length) return <Page name={name}><Column><Empty icon={<MessageCircle />} title={t`还没接上消息来源`} note={t`接上以后，@你的、私聊你的和重点群里的要紧事，会整理好放在这里。目前能接飞书。`} action={<Go to="/settings?section=mine" variant="primary">{t`去接上`}</Go>} /></Column></Page>;
   const settings = <WatchSettings sources={sources} view={data.data} open={set} onOpenChange={setSet} />, gear = <IconButton label={t`关注什么`} icon={<Settings2 />} onClick={() => setSet(true)} />;
-  if (!on.length) return <Page name={name} act={gear}><Column><Start s={sources[0]!} writer={data.data.Writer} />{settings}</Column></Page>;
+  if (!on.length) return <Page name={name} act={gear}><Column><Start s={sources[0]!} writer={data.data.Writer} onRooms={() => setSet(true)} />{settings}</Column></Page>;
 
   const all = [...(data.data.Matters ?? [])].sort((a, b) => b.At - a.At), shown = all.filter((m) => from === "all" || m.Source === from);
   const need = shown.filter((m) => m.Need), know = shown.filter((m) => !m.Need), rooms = byRoom(know);

@@ -5,8 +5,8 @@ export type Binding = {
   Name: string; Provider: string; LiveOnly?: boolean; Tenant: string; Account: string; Pin: string;
   HistoryDays: number; DocIDs?: string[]; Chats?: string[]; Exclude?: string[]; Calendar: boolean; Documents: boolean;
 };
-/** The app that a source reads. */
-export type App = { ID: string; Name: string };
+/** The app that a source reads. Marks are what it can tell of a message: that it calls the owner, or was written to him alone. */
+export type App = { ID: string; Name: string; Marks?: ("to_me" | "private")[] };
 export type Device = { ID: string; Name: string };
 export type Source = {
   App: App; ID: string; Binding: Binding; Node: string; Days: number; Updated: number; Enabled: boolean;

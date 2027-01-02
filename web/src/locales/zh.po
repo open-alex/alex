@@ -1898,16 +1898,6 @@ msgstr "Hub 未返回交付记录。"
 msgid "Lark 国际版"
 msgstr "Lark 国际版"
 
-#: src/pages/settings/personal.tsx
-msgid "LarkAgentX 只接收开启后的消息和话题，不补历史，不读取日程或文档。暂停后恢复从当时开始，撤回与编辑可能无法同步。"
-msgstr "LarkAgentX 只接收开启后的消息和话题，不补历史，不读取日程或文档。暂停后恢复从当时开始，撤回与编辑可能无法同步。"
-
-#. placeholder {0}: c.Sequence
-#. placeholder {1}: c.Head
-#: src/pages/settings/personal.tsx
-msgid "LarkAgentX 实时消息 · 已存至序号 {0}，插件报告至 {1}。断线期间可能缺失消息。"
-msgstr "LarkAgentX 实时消息 · 已存至序号 {0}，插件报告至 {1}。断线期间可能缺失消息。"
-
 #: src/pages/settings/assistant.tsx
 #: src/pages/SettingsPage.tsx
 msgid "Markdown 指令"
@@ -8668,6 +8658,12 @@ msgstr "定时任务和事项的自动推进都在等，你自己发的照常处
 msgid "定时任务没能开始"
 msgstr "定时任务没能开始"
 
+#. placeholder {0}: c.Sequence
+#. placeholder {1}: c.Head
+#: src/pages/settings/personal.tsx
+msgid "实时消息 · 已存至序号 {0}，来源报告至 {1}。断线期间可能缺失消息。"
+msgstr "实时消息 · 已存至序号 {0}，来源报告至 {1}。断线期间可能缺失消息。"
+
 #: src/components/approvals/ApprovalRequest.tsx
 msgid "审批"
 msgstr "审批"
@@ -12358,8 +12354,8 @@ msgid "搜索飞书私有知识"
 msgstr "搜索飞书私有知识"
 
 #: src/pages/messages/watch.tsx
-msgid "搜群名或 oc_ 编号"
-msgstr "搜群名或 oc_ 编号"
+msgid "搜群名或编号"
+msgstr "搜群名或编号"
 
 #: src/pages/SettingsPage.tsx
 msgid "搜设置"
@@ -21173,6 +21169,10 @@ msgstr "这个服务暂停着"
 msgid "这个机器人建得早，比现在新建的少 {0} 项权限。群里后来才补上的 @、有人撤回消息、它被拉进群，这些它可能收不到。"
 msgstr "这个机器人建得早，比现在新建的少 {0} 项权限。群里后来才补上的 @、有人撤回消息、它被拉进群，这些它可能收不到。"
 
+#: src/pages/settings/personal.tsx
+msgid "这个来源只接收开启后的消息和话题，不补历史，不读取日程或文档。暂停后恢复从当时开始，撤回与编辑可能无法同步。"
+msgstr "这个来源只接收开启后的消息和话题，不补历史，不读取日程或文档。暂停后恢复从当时开始，撤回与编辑可能无法同步。"
+
 #: src/components/chat/Composer.tsx
 msgid "这个模型已移除，请换一个或到设置里恢复。"
 msgstr "这个模型已移除，请换一个或到设置里恢复。"
@@ -22150,6 +22150,10 @@ msgstr "选显示器"
 #: src/pages/settings/skills.tsx
 msgid "选用"
 msgstr "选用"
+
+#: src/pages/messages/watch.tsx
+msgid "选重点群"
+msgstr "选重点群"
 
 #: src/pages/settings/feishuSetup.tsx
 msgid "选错了也没关系，扫码后会自动换过来。"

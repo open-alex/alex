@@ -127,9 +127,11 @@ Hook 是一条关于 `text` 的 [Starlark](https://github.com/bazelbuild/starlar
 
 第一步应该是从现有代码里抽出接口，让飞书成为第一个实现。想做的话，先开一个 issue。
 
-### 接新的信息来源
+### 接新的消息来源
 
-[alex-sdk](https://github.com/open-alex/alex-sdk) 约定了插件怎样把事件交给宿主，[alex-ext](https://github.com/open-alex/alex-ext) 里有能在本机跑的例子。Alex 自己目前只在个人飞书档案上这样读事件，还没有接通用 SDK 执行动作。
+想让别人在另一个聊天应用里发给你的消息也进「消息」页，写一个在你设备上运行的来源就行，不用改 Alex。格式、边界和能直接跑的例子见[接一个消息来源](message-sources.md)。飞书就是第一个这样接进来的。
+
+更通用的事件和动作由 [alex-sdk](https://github.com/open-alex/alex-sdk) 约定，[alex-ext](https://github.com/open-alex/alex-ext) 里有例子。Alex 自己还没有接通用它执行动作。
 
 ### 从自己的脚本里用
 

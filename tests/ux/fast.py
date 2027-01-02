@@ -19,7 +19,7 @@ ROOT = HERE.parent.parent
 # These files run with the fake device and a real browser over the owner entry.
 CI = {"owner-https", "task-sync", "task-pane", "queue-status", "mission-review", "table-reader", "availability", "feishu-day"}
 MANAGED = "docs/design/prototypes/managed.html"
-LARK_FIXTURE = ("plugins/larkagentx/source.py", "plugins/larkagentx/test_source.py")
+LARK_FIXTURE = ("plugins/larkagentx/source.py", "plugins/larkagentx/test_source.py", "plugins/messages-example/source.py")
 # Shared inputs still need the core flows when an unrelated, more specific
 # edit is saved in the same batch. Feature-specific helpers stay focused.
 SHARED = {"tests/ux/" + name for name in (
@@ -667,12 +667,12 @@ def copy_browser_sources(ux):
                    ROOT / "internal/decide/cases.json"]:
         shutil.copyfile(source, ux / source.name)
     # The isolated browser checkout has no parent repository. Ship only the
-    # two offline Python inputs, including on retries sent to another device.
+    # offline Python inputs, including on retries sent to another device.
     if (ux / "feishu-access.spec.js").is_file():
-        fixture = ux / "larkagentx"
-        fixture.mkdir()
         for path in LARK_FIXTURE:
-            shutil.copyfile(ROOT / path, fixture / Path(path).name)
+            to = ux / Path(path).relative_to("plugins")
+            to.parent.mkdir(exist_ok=True)
+            shutil.copyfile(ROOT / path, to)
 
 
 def platforms(root, out):

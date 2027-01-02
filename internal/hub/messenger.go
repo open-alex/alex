@@ -2,32 +2,30 @@ package hub
 
 import (
 	"context"
-	"net/url"
 
+	"github.com/open-alex/alex/internal/larkarchive"
 	"github.com/open-alex/alex/internal/say"
 	"github.com/open-alex/alex/internal/store"
 )
 
-// messenger is the app that what came for the owner was said in. The page and the
+// feishuApp is what is known of it where a source does not say so itself: the gateway,
+// and one that has not been read since it can.
+var feishuApp = larkarchive.App{ID: "feishu", Open: "https://applink.feishu.cn/client/chat/open?openChatId={chat}", Marks: []string{larkarchive.MarkToMe, larkarchive.MarkPrivate}}
+
+// messengerOf is the app that what came for the owner was said in. The page and the
 // notices call it by its name, and know nothing else of where a message is from.
-type messenger struct {
-	ID, Name string
-}
-
-func messengerOf(s store.PersonalSource) messenger {
-	switch s.Binding.Provider {
-	case "openlark", "larkagentx":
-		return messenger{"feishu", say.T("飞书")}
+func messengerOf(s store.PersonalSource) larkarchive.App {
+	app := s.App
+	if app.ID == "" {
+		if s.Binding.Provider == "messages" {
+			return larkarchive.App{ID: s.Binding.Provider, Name: s.Binding.Name}
+		}
+		app = feishuApp
 	}
-	return messenger{s.Binding.Provider, s.Binding.Name}
-}
-
-// chatLink opens a conversation in its app, and is empty when it has no address.
-func chatLink(s store.PersonalSource, r store.PersonalRecord) string {
-	if r.ChatOpen != "" && messengerOf(s).ID == "feishu" {
-		return "https://applink.feishu.cn/client/chat/open?openChatId=" + url.QueryEscape(r.ChatOpen)
+	if app.ID == feishuApp.ID {
+		app.Name = say.T("飞书")
 	}
-	return ""
+	return app
 }
 
 // hasMessages tells whether anything is attached that messages for the owner come
@@ -51,19 +49,19 @@ func hasMessages(ctx context.Context, h *Hub) bool {
 // matterView is a matter with the way to where it was said.
 type matterView struct {
 	store.PersonalMatter
-	App  messenger
+	App  larkarchive.App
 	Link string `json:",omitempty"`
 }
 
 type sourceView struct {
 	store.PersonalSource
-	App messenger
+	App larkarchive.App
 }
 
 func viewMatters(s store.PersonalSource, list []store.PersonalMatter) []matterView {
-	out := make([]matterView, 0, len(list))
+	app, out := messengerOf(s), make([]matterView, 0, len(list))
 	for _, m := range list {
-		out = append(out, matterView{m, messengerOf(s), chatLink(s, m.Messages[len(m.Messages)-1])})
+		out = append(out, matterView{m, app, app.Link(m.Messages[len(m.Messages)-1].ChatOpen)})
 	}
 	return out
 }

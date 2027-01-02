@@ -127,9 +127,11 @@ Feishu / Lark is the only IM today, and it is built into the Hub. **There is no 
 
 The first step would be to lift an interface out of what is there, with Feishu as its first implementation. If you want to do this, open an issue first.
 
-### Another source of information
+### Another source of messages
 
-[alex-sdk](https://github.com/open-alex/alex-sdk) describes how a plugin hands events to a host, and [alex-ext](https://github.com/open-alex/alex-ext) has an example that runs on your computer. Alex itself reads events this way only for the personal Feishu archive. Carrying out actions through the SDK is not connected.
+To have what others write to you in another chat app on the Messages page, write a source: a program on your device that hands over what comes in. Alex itself is not changed. [Connect a source of messages](message-sources.md) (in Chinese) has the format, the limits and an example that runs. Feishu is the first one connected this way.
+
+[alex-sdk](https://github.com/open-alex/alex-sdk) describes events and actions more generally, and [alex-ext](https://github.com/open-alex/alex-ext) has an example. Carrying out actions through the SDK is not connected.
 
 ### From your own scripts
 

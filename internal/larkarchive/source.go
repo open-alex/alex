@@ -87,6 +87,7 @@ const (
 )
 
 type Page struct {
+	App            App      `json:",omitzero"`
 	Names          []Name   `json:",omitempty"`
 	WithdrawnChats []string `json:",omitempty"`
 	Part           string   `json:",omitempty"`
@@ -136,7 +137,7 @@ func SourceNames(dir string) ([]string, error) {
 	}
 	names := make([]string, 0, len(sources))
 	for _, s := range sources {
-		if s.Provider == "openlark" || s.Provider == "larkagentx" {
+		if slices.Contains([]string{"openlark", "larkagentx", "messages"}, s.Provider) {
 			names = append(names, s.Name)
 		}
 	}
@@ -178,7 +179,7 @@ func localSource(dir, name string) (Config, error) {
 			break
 		}
 	}
-	if src.LiveOnly || (src.Socket != "" && src.Provider != "larkagentx") || len(src.DocIDs) > 30 || src.HistoryDays < 0 || src.HistoryDays > 3650 || src.Name == "" || (src.Tenant == "") != (src.Account == "") {
+	if src.LiveOnly || (src.Socket != "") && src.Provider != "larkagentx" && src.Provider != "messages" || len(src.DocIDs) > 30 || src.HistoryDays < 0 || src.HistoryDays > 3650 || src.Name == "" || (src.Tenant == "") != (src.Account == "") {
 		return Config{}, ErrSource
 	}
 	return src, nil
@@ -195,9 +196,11 @@ func Read(ctx context.Context, dir string, q Request, sdk SDKReader) (Page, erro
 	switch src.Provider {
 	case "openlark":
 		p, e = readGateway(ctx, dir, &src, q)
+	case "messages":
+		p, e = readMessages(ctx, dir, &src, q)
 	case "larkagentx":
 		if src.Socket != "" {
-			p, e = readLarkAgentX(ctx, dir, &src, q)
+			p, e = readMessages(ctx, dir, &src, q)
 			break
 		}
 		if src.Tenant == "" || src.verifyPin(q) != nil || sdk == nil || src.Service == "" || src.Definition == "" || src.ToolDigest == "" {

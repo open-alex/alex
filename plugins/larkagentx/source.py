@@ -12,7 +12,12 @@ import signal
 import socket
 import sys
 
-PROTOCOL = "alex.larkagentx.messages.v1"
+PROTOCOL = "alex.messages.v1"
+# A device of before asks in these words and takes no App. Until all of them are newer
+# than 3.0.3545 it gets the answer it knows, so either side can be updated first.
+BEFORE = "alex.larkagentx.messages.v1"
+APP = dict(ID="feishu", Name="飞书", Open="https://applink.feishu.cn/client/chat/open?openChatId={chat}",
+           Marks=["to_me", "private"])
 LEASE = 15
 NAMES_MOST = 40
 TEXT_MOST = 32000
@@ -194,8 +199,8 @@ class Feed:
         for items in (self.chats, self.exclude):
             if not isinstance(items, list) or any(not isinstance(v, str) or not v for v in items):
                 raise ValueError("invalid chat filter")
-        self.manifest = dict(Protocol=PROTOCOL, Name=config["Name"], Account=owner,
-                             Tenant=tenant, Chats=self.chats, Exclude=self.exclude)
+        self.manifest = dict(Name=config["Name"], Account=owner, Tenant=tenant,
+                             Chats=self.chats, Exclude=self.exclude)
         self.serial = asyncio.Lock()
         self.naming = asyncio.Lock()
         self.task = None
@@ -373,9 +378,13 @@ class Feed:
 
         try:
             async with asyncio.timeout(14):
-                if json.loads(await reader.readline()) != {"Op": "manifest", "Protocol": PROTOCOL}:
+                hello = json.loads(await reader.readline())
+                if hello == {"Op": "manifest", "Protocol": PROTOCOL}:
+                    await send(dict(self.manifest, Protocol=PROTOCOL, App=APP))
+                elif hello == {"Op": "manifest", "Protocol": BEFORE}:
+                    await send(dict(self.manifest, Protocol=BEFORE))
+                else:
                     return
-                await send(self.manifest)
                 line = await reader.readline()
                 if not line:  # Preview never subscribes.
                     return

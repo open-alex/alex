@@ -227,6 +227,9 @@ func setWatch(ctx context.Context, h *Hub, s *store.PersonalSource, to store.Per
 	if !s.Binding.LiveOnly {
 		return say.Errorf("这个来源不能实时收消息，不支持整理")
 	}
+	if app := messengerOf(*s); to.At && !app.Tells(larkarchive.MarkToMe) || to.Direct && !app.Tells(larkarchive.MarkPrivate) {
+		return say.Errorf("这个来源分不出谁 @ 了你或私聊你，只能选重点群")
+	}
 	known, err := h.vault.PersonalKnown(ctx, *s)
 	if err != nil {
 		return err
