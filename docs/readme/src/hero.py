@@ -1,206 +1,196 @@
-"""One sentence decides three things: which conversation, which device, which model."""
+"""The things on your mind are drawn in, one after the other, until only the one you have to decide is left."""
 
-from kit import HOLD, IO, LIN, OUT, PHONE, POP, SOFT, Scene, Wire
+import math
+import random
 
+from kit import DARK, HOLD, IO, LIN, OUT, PHONE, POP, SOFT, Scene
 
-def script(S: Scene, phone: bool) -> tuple[list[dict], list[dict], list[dict]]:
-    say, c = S.say, S.c
-    said = [
-        dict(text=say("接着改登录页，用带屏幕的那台，让 Codex 做", "Fix login on the Mac with a screen, use Codex") if phone else say("接着改登录页，用带屏幕的那台跑，让 Codex 来做", "Fix the login page on the Mac with a screen, use Codex"),
-             marks=say(["接着改登录页", "带屏幕的那台", "Codex"], ["login" if phone else "the login page", "the Mac with a screen", "Codex"]), pace=say(0.056, 0.027)),
-        dict(text=say("昨晚的备份为什么没跑？", "Why did last night's backup not run?"), marks=[say("昨晚的备份为什么没跑", "Why did last night's backup not run")], pace=say(0.07, 0.026)),
-    ]
-    columns = [
-        dict(head=say("哪条对话", "Chat"), short=say("对话", "Chat"), icon="chat", color=c["blue"], picks=(1, 2), why=(say("说的就是它", "the one you mean"), say("和现有的都无关", "none of the others")),
-             rows=[("chat", say("账单导出", "Invoice export"), ""), ("chat", say("登录页改版", "Login page"), ""), ("plus", say("新开一条", "Start a new one"), "")]),
-        dict(head=say("哪台设备", "Device"), short=say("设备", "Device"), icon="server", color=c["teal"], picks=(0, 1), why=(say("标签对得上", "its label fits"), say("现在最闲", "least busy")),
-             rows=[("monitor", "mac-studio", "display=yes"), ("server", "linux-dev", "net=corp"), ("chip", "gpu-box", "gpu=a100")]),
-        dict(head=say("哪个模型", "Model"), short=say("模型", "Model"), icon="spark", color=c["violet"], picks=(1, 0), why=(say("你点了名", "you named it"), say("日常主力", "everyday tier")),
-             rows=[("claude", "Claude Code", ""), ("codex", "Codex", ""), ("antigravity", "Antigravity", "")]),
-    ]
-    runs = [
-        dict(mark="codex", title=say("登录页改版", "Login page"), sub="Codex · mac-studio",
-             steps=[(0.0, "wrench", say("在改代码", "Editing")), (0.9, "list", say("独立检查", "Checking")), (1.75, "check", say("检查通过，已提交", "Checked, committed"))]),
-        dict(mark="claude", title=say("昨晚的备份", "Last night's backup"), sub="Claude Code · linux-dev",
-             steps=[(0.0, "eye", say("在翻日志", "Reading logs")), (1.0, "list", say("核对时间线", "Checking times")), (1.95, "check", say("原因找到，附上证据", "Cause found" if phone else "Cause found, with proof"))]),
-    ]
-    return said, columns, runs
+# The picture brings its own night, so it is the same on a light page.
+NIGHT = {**DARK, "page": "#05070b", "raised": "#12161d", "card": "#0c1016", "line": "#2a313c", "ink": "#f6f8fb", "ink2": "#aab4c0", "ink3": "#7b8695"}
+WARM, HOT, PALE = "#ff9d4d", "#ff6a3d", "#ffe3bd"
+TILT, FLAT = -13, 0.30
 
 
-def name(S: Scene, mid: float, y: float, tile: float, size: float, tag_y: float, tag: float) -> None:
-    wide = S.wide("Alex", size, 700, track=-0.035)
-    left = mid - (tile * 1.31 + wide) / 2
-    S.add(S.tile(left + tile / 2, y, tile), S.text(left + tile * 1.31, y + size * 0.355, "Alex", size, 700, track=-0.035))
-    S.add(S.text(mid, tag_y, S.say("一句话交代，不用守着。", "Say it once. Stop babysitting."), tag, 500, S.c["ink2"], "middle"))
+def script(S: Scene) -> tuple[list[str], list[str], list[str]]:
+    say = S.say
+    head = say("关掉脑子里|那堆标签页。", "Close the tabs|in your head.").split("|")
+    sub = say("你的智能体，在你自己的机器上干活。|记着、盯着、核对、跟进，都归 Alex。|你只管拿主意。",
+              "Your coding agents, on your own machines.|Alex sorts, watches, checks and remembers.|You decide.").split("|")
+    mind = [say(*two) for two in (
+        ("是不是又卡住了？", "Is it stuck again?"), ("CI 过了没？", "Is CI green yet?"), ("昨晚备份跑了吗？", "Did the backup run?"),
+        ("真的修好了？", "Is it really fixed?"), ("额度又用完了", "Out of quota again"), ("在哪台机器上来着？", "Which machine was it?"),
+        ("又要从头讲一遍", "Explain it all again"), ("那个分支合了没？", "Was that merged?"), ("这话我在哪说过？", "Where did I say that?"),
+        ("证书该续了", "Renew the certificate"), ("我刚才做到哪了？", "What was I doing?"))]
+    return head, sub, mind
 
 
-def bar(S: Scene, said: list[dict], colors: list[str], x: float, y: float, w: float, h: float, size: float, pad: float) -> None:
-    """The sentence bar: typed, sent, and the words that decide something light up."""
-    c, dark = S.c, S.c["name"] == "dark"
-    S.add(S.card(x, y, w, h, h / 2, c["raised"]))
-    tx, base, send = x + pad, y + h / 2 + size * 0.358, (x + w - h / 2 - 1, y + h / 2)
-    carets, press, under, letters = [(0, (tx, 0), LIN)], [(0, 1, LIN)], "", ""
-    for one in said:
-        part, last, moves = S.typed(tx, base, one["text"], size, 500, one["at"], one["pace"], one["gone"])
-        letters += part
-        carets += [m for m in moves if m[0] > 0]
-        one["ports"] = []
-        for i, mark in enumerate(one["marks"]):
-            x0, mw, t = tx + S.wide(one["text"][:one["text"].index(mark)], size), S.wide(mark, size), one["mark"][i]
-            under += S.g(S.rect(-mw / 2 - 4, -size * 0.79, mw + 8, size * 1.58, size * 0.37, colors[i], alpha=0.2 if dark else 0.13), S.rect(-mw / 2, size * 0.87, mw, 2, 1, colors[i]),
-                         x=x0 + mw / 2, y=base - size * 0.342, opacity=S.seen(t, one["gone"], 0.3), scale=[(t, 0.94), (t + 0.45, 1, OUT), (S.dur, 0.94, HOLD)])
-            one["ports"].append(x0 + mw / 2)
-        press += [(one["sent"] - 0.09, 1, LIN), (one["sent"], 0.86, SOFT), (one["sent"] + 0.4, 1, POP)]
-    S.add(under, letters)
-    blink, t = [(0, 1, LIN)], 0.53
-    while t < S.dur - 0.05:
-        blink.append((t, 1 if any(o["at"] - 0.1 < t < o["sent"] for o in said) else 1 - blink[-1][1], HOLD))
-        t += 0.53
-    S.add(S.g(S.rect(2, base - size * 0.84, 2, size * 1.1, 1, c["blue"], live=S.live(opacity=[*blink, (S.dur, 1, HOLD)])), move=carets))
-    S.add(S.g(S.disc(0, 0, h * 0.306, c["blue"]), S.icon("up", 0, 0, h * 0.306, c["on"], 2.1), x=send[0], y=send[1], scale=[*press, (S.dur, 1, LIN)]))
-    for one in said:
-        S.add(S.ring(*send, one["sent"], c["blue"], h * 0.39))
+def streaks(seed: int, inner: float, outer: float, count: int, long: tuple[float, float]) -> list[tuple[str, str, float, float]]:
+    """Short arcs on circles, as (path, colour, width, opacity). Hot and bright close in, pale and thin far out."""
+    rnd, out = random.Random(seed), []
+    for _ in range(count):
+        u = rnd.random() ** 1.5
+        r, a, span = inner + (outer - inner) * u, rnd.random() * math.tau, rnd.uniform(*long) * (1.25 - 0.7 * u)
+        x0, y0, x1, y1 = r * math.cos(a), r * math.sin(a), r * math.cos(a + span), r * math.sin(a + span)
+        color = PALE if u < 0.13 else WARM if u < 0.42 else HOT if u < 0.66 else "#8f7bff" if u < 0.84 else "#339cff"
+        out.append((f"M{x0:.1f} {y0:.1f}A{r:.1f} {r:.1f} 0 0 1 {x1:.1f} {y1:.1f}", color, rnd.uniform(1.0, 2.9) * (1.15 - 0.5 * u), rnd.uniform(0.3, 0.95) * (1 - 0.55 * u)))
+    return out
 
 
-def run_bar(S: Scene, said: list[dict], runs: list[dict], begins: list[float], colors: list[str], x: float, y: float, w: float, h: float) -> None:
-    """Where the three choices meet: one run, checked before it counts as done."""
-    c, dark, mid, my = S.c, S.c["name"] == "dark", x + w / 2, y + h / 2
-    S.defs["run"] = f'<linearGradient id="run"><stop stop-color="{colors[0]}"/><stop offset=".5" stop-color="{colors[1]}"/><stop offset="1" stop-color="{colors[2]}"/></linearGradient>'
-    inside = S.clip("bar", x + 1, y + 1, w - 2, h - 2, h / 2 - 1)
-    S.add(S.card(x, y, w, h, h / 2, c["raised"]))
-    idle = [(0, 0.8, LIN)]
-    for one, b in zip(said, begins):
-        idle += [(b - 0.1, 0.8, LIN), (b + 0.15, 0, SOFT), (one["gone"] + 0.2, 0, LIN), (one["gone"] + 0.5, 0.8, SOFT)]
-    S.add(S.g(S.text(mid, my + 5, S.say("等下一句", "Ready for the next one"), 15, 500, c["ink3"], "middle"), opacity=idle))
-    for one, run, b in zip(said, runs, begins):
-        gone, steps = one["gone"], run["steps"]
-        on = S.seen(b - 0.05, gone, 0.35, 0.3)
-        S.add(S.ring(mid, y, b, c["blue"], 18), S.g(S.rect(x + 1, y + 1, w - 2, h - 2, h / 2 - 1, "url(#run)", alpha=0.10 if dark else 0.07), opacity=on))
-        S.add(f"<g {inside}>" + S.g(S.rect(0, 0, w, 3, 0, "url(#run)", live=S.live(wide=[(b, 0.0), (b + steps[1][0], 0.5, SOFT), (b + steps[2][0], 1, SOFT), (S.dur, 0.0, HOLD)])), x=x, y=y + h - 4, opacity=on) + "</g>")
-        S.add(S.enter(S.brand(run["mark"], x + 37, my, 26) + S.text(x + 62, my - 3.2, run["title"], 15.5, 600) + S.text(x + 62, my + 15.5, run["sub"], 13, 500, c["ink3"]), b - 0.05, gone, by=(0, 7), into=0.35, out=0.3))
-        for j, (dt, icon, label) in enumerate(steps):
-            last = j == len(steps) - 1
-            a, z, color, weight = b + dt + 0.1, gone if last else b + steps[j + 1][0] + 0.05, c["green"] if last else c["ink2"], 600 if last else 500
-            S.add(S.g(S.icon(icon, -S.wide(label, 15, weight) - 17, -0.5, 17, color, 2.2 if last else 1.8), S.text(0, 5.3, label, 15, weight, color, "end"), x=x + w - 30, y=my,
-                      move=[(a, (0, 9)), (a + 0.4, (0, 0), OUT), (z, (0, 0), LIN), (z + 0.25, (0, 0 if last else -9), SOFT), (S.dur, (0, 9), HOLD)], opacity=S.seen(a, z, 0.3, 0.22)))
+def disc(S: Scene, x: float, y: float, k: float) -> None:
+    """The disc of light around Alex. Its near half passes in front."""
+    c, end = S.c, S.dur
+    layers = [(1, 78, 150, 60, (0.25, 1.1), 4), (2, 84, 200, 62, (0.15, 0.8), 3), (3, 120, 268, 70, (0.06, 0.4), 2)]
+    near = back = ""
+    for seed, a, b, count, long, turns in layers:
+        arcs = "".join(f'<path d="{d}" stroke="{color}" stroke-width="{w:.1f}" opacity="{o:.2f}"/>' for d, color, w, o in streaks(seed, a, b, count, long))
+        S.defs[f"ring{seed}"] = f'<g id="ring{seed}" fill="none" stroke-linecap="round">{arcs}</g>'
+        part = S.g(f'<use href="#ring{seed}"/>', turn=[(0, 0, LIN), (end, 360 * turns, LIN)])
+        near, back = near + part, back + part
+    S.seams[:] = [s for s in S.seams if not s.startswith("turn")]  # whole turns do close
+    S.defs["near"] = '<clipPath id="near"><rect x="-300" y="0" width="600" height="300"/></clipPath>'
+    S.defs["haze"] = (f'<radialGradient id="haze"><stop offset=".2" stop-color="{PALE}" stop-opacity=".6"/><stop offset=".38" stop-color="{WARM}" stop-opacity=".36"/>'
+                      f'<stop offset=".62" stop-color="{HOT}" stop-opacity=".12"/><stop offset="1" stop-color="#6f55f2" stop-opacity="0"/></radialGradient>')
+    S.defs["veil"] = '<linearGradient id="veil" gradientUnits="userSpaceOnUse" x1="0" y1="0" x2="0" y2="262"><stop offset=".22" stop-color="#000"/><stop offset=".5" stop-color="#fff"/></linearGradient><mask id="front" maskUnits="userSpaceOnUse" x="-262" y="0" width="524" height="262"><rect x="-262" width="524" height="262" fill="url(#veil)"/></mask>'
+    S.defs["halo"] = f'<linearGradient id="halo" x1="0" y1="0" x2="1" y2="1"><stop stop-color="{PALE}"/><stop offset=".5" stop-color="{WARM}"/><stop offset="1" stop-color="{HOT}"/></linearGradient>'
+    plane = f'transform="rotate({TILT}) scale(1 {FLAT})"'
+    haze = '<circle r="262" fill="url(#haze)"/>'
+    beat = [(0, 1, LIN), (end * 0.25, 1.05, IO), (end * 0.5, 1, IO), (end * 0.75, 1.05, IO), (end, 1, IO)]
+    halo = "".join(f'<circle r="{r}" fill="none" stroke="url(#halo)" stroke-width="{w}" opacity="{o}"/>' for r, w, o in ((66, 26, 0.07), (64, 13, 0.16), (62.5, 5, 0.5), (61.5, 1.6, 1)))
+    S.add(f'<g transform="translate({x:g} {y:g}) scale({k:g})">', S.glow("far", 0, 0, 330, 250, HOT, 0.16), S.glow("cold", 0, 0, 400, 300, "#339cff", 0.10),
+          f"<g {plane}>{haze}{back}</g>", S.g(halo, scale=beat), S.rect(-60, -60, 120, 120, 60, "#020305"),
+          f'<g {plane}><g mask="url(#front)" opacity=".55">{haze}</g><g clip-path="url(#near)">{near}</g></g>')
+    m = 54 / 24
+    S.add(f'<path d="M12 3.6 19.4 20h-3.5l-1.55-3.6H9.65L8.1 20H4.6L12 3.6Zm0 6.05L10.75 13.6h2.5L12 9.65Z" fill="#fff" transform="translate({-12 * m:g} {-12 * m - 10:g}) scale({m:g})"/>', "</g>")
+
+
+def stars(S: Scene, w: float, h: float, count: int) -> None:
+    rnd, groups = random.Random(7), ["", "", ""]
+    for i in range(count):
+        groups[i % 3] += f"M{rnd.uniform(8, w - 8):.0f} {rnd.uniform(8, h - 8):.0f}h0"
+    for i, d in enumerate(groups):
+        S.add(S.path(d, "#dfe8f5", (1.1, 1.5, 2.0)[i], cap="round", live=S.live(opacity=[(0, 0.35, LIN), (S.dur * (0.3 + 0.2 * i), 0.75 - 0.15 * i, IO), (S.dur, 0.35, IO)])))
+
+
+def thought(S: Scene, label: str, size: float) -> tuple[str, float]:
+    w, h = S.wide(label, size) + size * 1.9, size * 2.15
+    return S.rect(-w / 2, -h / 2, w, h, h / 2, "#14181f", "#4a3a31", alpha=0.94) + S.disc(-w / 2 + size * 0.85, 0, 2.6, WARM) + S.text(-w / 2 + size * 1.35, size * 0.35, label, size, 500, S.c["ink"]), w
+
+
+def fall(S: Scene, x: float, y: float, cx: float, cy: float, k: float, leave: float, land: float, wall: float) -> tuple[list, list, list]:
+    """From where it floats into the middle, faster the closer it gets, round and round in the plane of the disc."""
+    t0 = math.radians(TILT)
+    dx, dy = x - cx, y - cy
+    u, v = dx * math.cos(t0) + dy * math.sin(t0), (-dx * math.sin(t0) + dy * math.cos(t0)) / FLAT
+    r, a = math.hypot(u, v), math.atan2(v, u)
+    lift = max(1.0, r / (205 * k))  # what floats far above the plane sinks into it first
+    move, size, show, steps = [(0, (x, y), LIN)], [(0, 1, LIN)], [], 15
+    sway = [(leave * 0.5, (x + 5 * math.cos(a), y - 7), IO), (leave, (x, y), IO)]
+    move += sway
+    for i in range(1, steps + 1):
+        s = i / steps
+        q = 1 - s ** 1.7
+        rr, aa = r * q / (1 + (lift - 1) * min(1, s * 2.2)) + 64 * k * s, a + 3.9 * s ** 1.5
+        uu, vv = rr * math.cos(aa), rr * math.sin(aa) * FLAT
+        t = leave + (land - leave) * s
+        # it does not swing out over the words
+        move.append((t, (max(wall, cx + uu * math.cos(t0) - vv * math.sin(t0)), cy + uu * math.sin(t0) + vv * math.cos(t0)), LIN))
+        size.append((t, max(0.1, 1 - 0.9 * s ** 1.25), LIN))
+    show = [(0, 1, LIN), (land - 0.45, 1, LIN), (land - 0.05, 0, LIN)]
+    return move, size, show
 
 
 def hero(theme: dict, lang: str, phone: bool = False) -> Scene:
     says = {
-        "zh": "Alex：一句话交代，不用守着。一句话点亮三处选择，对话、设备和模型，三条线汇到同一次执行，检查通过后提交。",
-        "en": "Alex. Say it once and stop babysitting. One sentence lights up three choices, the chat, the device and the model. They meet in one run, which is checked and then committed.",
+        "zh": "Alex：关掉脑子里那堆标签页。动画：十一件惦记的事，比如 CI 过了没、是不是又卡住了，一件接一件被吸进 Alex，最后只剩一件要你拿主意的事：用 CSV 还是 Excel。",
+        "en": "Alex. Close the tabs in your head. Animation: eleven things on your mind, such as whether CI is green or whether an agent is stuck, are drawn into Alex one after the other. Only the one you have to decide is left: CSV or Excel.",
     }[lang]
-    S = Scene(PHONE, 566, 18.4, theme, lang, 7.9, says) if phone else Scene(960, 642, 16, theme, lang, 7.3, says)
-    said, columns, runs = script(S, phone)
-    colors = [col["color"] for col in columns]
-    return (tall if phone else broad)(S, said, columns, runs, colors)
+    S = Scene(PHONE, 640, 16, NIGHT, lang, 3.6, says) if phone else Scene(960, 520, 16, NIGHT, lang, 3.6, says)
+    c, end, w, h = S.c, S.dur, S.w, S.h
+    head, sub, mind = script(S)
+    frame = S.clip("frame", 0, 0, w, h, 20)
+    S.add(f"<g {frame}>", S.rect(0, 0, w, h, 0, c["page"]))
+    stars(S, w, h, 60 if phone else 130)
+    if phone:
+        cx, cy, k, size = w / 2, 392, 0.66, 13
+        places = [(92, 250), (292, 262), (84, 296), (268, 306), (300, 350), (80, 352), (78, 452), (304, 440), (112, 496), (276, 486), (190, 530)]
+        tx, ty, big, small, step = w / 2, 92, 44, 14.5, 21
+        anchor = "middle"
+    else:
+        cx, cy, k, size = 690, 262, 0.98, 14.5
+        places = [(556, 62), (742, 40), (862, 92), (540, 126), (704, 104), (850, 160), (528, 378), (862, 362), (566, 436), (836, 424), (708, 474)]
+        tx, ty, big, small, step = 52, 208, 54, 17, 26
+        anchor = "start"
+    disc(S, cx, cy, k)
 
+    # what you carry, and how it empties
+    first, gap, long = 1.5, 0.52, 1.75
+    lands = [first + i * gap + long for i in range(len(mind))]
+    left_at, back_at = lands[-1], 13.9
+    for i, (label, (x, y), land) in enumerate(zip(mind, places, lands)):
+        part, wide = thought(S, label, size)
+        move, scale, show = fall(S, x, y, cx, cy, k, land - long, land, wide / 2 if phone else 424 + wide / 2)
+        home = back_at + 0.1 + i * 0.07
+        move += [(home, (x, y + 10), HOLD), (home + 0.6, (x, y), OUT)]
+        scale += [(home, 1, HOLD)]
+        show += [(home, 0, LIN), (home + 0.45, 1, SOFT)]
+        S.add(S.g(part, move=move, scale=scale, opacity=show))
+        S.add(S.g(S.disc(0, 0, 62 * k, line=PALE, lw=2), x=cx, y=cy, scale=[(land - 0.05, 0.98), (land + 0.55, 1.32, OUT), (end, 0.98, HOLD)], opacity=[(land - 0.05, 0, LIN), (land, 0.75, LIN), (land + 0.55, 0, SOFT)]))
 
-def broad(S: Scene, said: list[dict], columns: list[dict], runs: list[dict], colors: list[str]) -> Scene:
-    c, dark = S.c, S.c["name"] == "dark"
-    mid, end = 480, S.dur
-    for one, at, gone in zip(said, (0.35, 8.55), (8.0, 15.4)):
-        sent = at + one["pace"] * (len(one["text"]) - 1) + 0.32
-        one.update(at=at, gone=gone, sent=sent, mark=[sent + 0.16 + i * 0.1 for i in range(3)])
-    S.add(S.dots(24, 140, 936, 620, 24, cx=mid, cy=390, reach=(500, 300)))
-    S.add(S.glow("top", mid, 218, 430, 150, c["blue"], c["glow"], S.live(opacity=[(0, 0.75), (8, 1, IO), (16, 0.75, IO)])))
-    name(S, mid, 46, 58, 62, 124, 21)
-    bx, by, bw, bh = 170, 166, 620, 62
-    bar(S, said, colors, bx, by, bw, bh, 19, 30)
+    # the one that is yours
+    card_at, tap = left_at + 0.35, 11.0
+    cw, ch = (316, 134) if phone else (336, 138)
+    x, y = cx - cw / 2, cy + (58 if phone else 74)
+    ask = S.say("账单导出默认用哪种格式？", "Which format should the export use?")
+    bw = (cw - 44) / 2
+    options = [("CSV", S.say("推荐", "recommended")), ("Excel", "")]
+    body = S.rect(0, 0, cw, ch, 18, "#10151d", "#3b4758") + S.disc(24, 25, 3.5, c["blue"]) + S.text(36, 29.6, S.say("只有这件要你定", "Only this one is yours"), 13, 600, c["blue"])
+    body += S.text(20, 57, ask, 15.5, 600)
+    for i, (name, tag) in enumerate(options):
+        bx = 18 + i * (bw + 8)
+        body += S.rect(bx, 76, bw, 42, 11, "#1b222c", "#333e4c")
+        if i == 0:
+            body += S.g(S.rect(bx, 76, bw, 42, 11, c["blue"]), opacity=[(0, 0, LIN), (tap, 0, LIN), (tap + 0.18, 1, SOFT), (back_at, 1, LIN), (back_at + 0.3, 0, SOFT)])
+        wide = S.wide(name, 15, 600) + (S.wide(tag, 12.5) + 8 if tag else 0)
+        body += S.text(bx + (bw - wide) / 2, 102.4, name, 15, 600) + (S.text(bx + (bw + wide) / 2, 102, tag, 12.5, 500, "#c8d6e8", "end") if tag else "")
+    S.add(S.g(S.g(body, x=-cw / 2, y=-ch / 2), x=x + cw / 2, y=y + ch / 2, move=[(card_at, (0, -46)), (card_at + 0.7, (0, 0), OUT), (end, (0, -46), HOLD)],
+              scale=[(card_at, 0.55), (card_at + 0.7, 1, OUT), (end, 0.55, HOLD)], opacity=S.seen(card_at, back_at - 0.2, 0.3, 0.3)))
+    S.add(S.ring(x + 18 + bw / 2, y + 97, tap, "#ffffff", 20))
 
-    cy, ch, cw, gap = 306, 194, 304, 24
-    row0, rh, ry = cy + 71, 41, 568
-    settle = []
-    for i, col in enumerate(columns):
-        x, color = i * (cw + gap), colors[i]
-        landings = []
-        for one in said:
-            port = one["ports"][i] if len(one["ports"]) == 3 else one["ports"][0] + (i - 1) * 26
-            wire, start = Wire.down(port, by + bh, x + cw / 2, cy), one["sent"] + 0.34 + i * 0.1
-            S.add(S.path(wire.d, c["wire"], 1.5, live=S.live(opacity=S.seen(start - 0.3, one["gone"], 0.3, 0.4))))
-            S.add(S.comet(wire, start, start + 0.62, color, 60, stay=(one["gone"], one["gone"] + 0.4), rest=0.7))
-            landings.append(start + 0.62)
-        S.add(S.card(x, cy, cw, ch, 16), S.icon(col["icon"], x + 27, cy + 29, 17, color), S.text(x + 44, cy + 34.4, col["head"], 15, 600))
-        # a light looks through the rows and stays on one
-        slide, show, done = [(0, (0, 0), LIN)], [(0, 0, LIN)], []
-        for a, one, pick in zip(landings, said, col["picks"]):
-            order = [r for r in (0, 1, 2) if r != pick] + [pick]
-            slide.append((a, (0, order[0] * rh), HOLD))
-            show += [(a, 0, LIN), (a + 0.12, 0.55, LIN)]
-            t = a
-            for r in order[1:]:
-                slide += [(t + 0.13, slide[-1][1], LIN), (t + 0.31, (0, r * rh), IO)]
-                t += 0.31
-            show += [(t, 0.55, LIN), (t + 0.16, 1, SOFT), (one["gone"], 1, LIN), (one["gone"] + 0.3, 0, SOFT)]
-            done.append(t + 0.02)
-        slide.append((end, (0, 0), HOLD))
-        S.add(S.g(S.rect(x + 9, row0 - 18, cw - 18, 36, 10, color, alpha=0.16 if dark else 0.09), S.rect(x + 9.5, row0 - 17.5, cw - 19, 35, 10, line=color, alpha=0.75), move=slide, opacity=show))
-        settle.append(done)
-        for r, row in enumerate(col["rows"]):
-            pale = [(0, 0.86, LIN)]
-            for t, one, pick in zip(done, said, col["picks"]):
-                to = 1 if r == pick else 0.36
-                pale += [(t, 0.86, LIN), (t + 0.3, to, SOFT), (one["gone"], to, LIN), (one["gone"] + 0.4, 0.86, SOFT)]
-            S.add(S.g(choice(S, row, x, row0 + r * rh, x + cw - 48), opacity=pale))
-        for t, one, pick, why in zip(done, said, col["picks"], col["why"]):
-            S.add(S.tick(x + cw - 29, row0 + pick * rh, t, one["gone"], color))
-            S.add(S.enter(S.text(0, 0, why, 13, 500, c["ink3"], "end"), t, one["gone"], x + cw - 20, cy + 34, by=(0, 5)))
-    begins = []
-    for k, one in enumerate(said):
-        go = max(done[k] for done in settle) + 0.2
-        for i in range(3):
-            wire = Wire.down(i * (cw + gap) + cw / 2, cy + ch, mid + (i - 1) * 150, ry)
-            S.add(S.path(wire.d, c["wire"], 1.5, live=S.live(opacity=S.seen(go - 0.3, one["gone"], 0.3, 0.4))))
-            S.add(S.comet(wire, go + i * 0.05, go + 0.6 + i * 0.05, colors[i], 60, stay=(one["gone"], one["gone"] + 0.4), rest=0.7))
-        begins.append(go + 0.62)
-    run_bar(S, said, runs, begins, colors, bx, ry, bw, bh)
-    return S
+    # the words
+    if phone:
+        S.add(S.tile(w / 2 - 34, 30, 26), S.text(w / 2 - 14, 37.5, "Alex", 21, 700, track=-0.02))
+    else:
+        S.add(S.tile(tx + 16, 118, 32), S.text(tx + 42, 127, "Alex", 25, 700, track=-0.02))
+    for i, line in enumerate(head):
+        S.add(S.text(tx, ty + i * big * 1.1, line, big, 700, anchor=anchor, track=-0.035 if lang == "en" else 0))
+    y0 = ty + big * 1.1 + (34 if phone else 44)
+    for i, line in enumerate(sub):
+        last = i == len(sub) - 1
+        S.add(S.text(tx, y0 + i * step, line, small, 600 if last else 500, c["ink"] if last else c["ink2"], anchor))
 
-
-def choice(S: Scene, row: tuple, x: float, y: float, right: float) -> str:
-    """One thing to choose, with its label at the right."""
-    mark, label, tag = row
-    out = S.brand(mark, x + 32, y, 21) if mark in ("claude", "codex", "antigravity") else S.icon(mark, x + 32, y, 18)
-    out += S.text(x + 54, y + 5.3, label, 15, 500)
-    if tag:
-        chip, w = S.chip(0, 0, tag, 12.5 if S.w == PHONE else 13)
-        out += f'<g transform="translate({right - w:g} {y:g})">{chip}</g>'
-    return out
-
-
-def tall(S: Scene, said: list[dict], columns: list[dict], runs: list[dict], colors: list[str]) -> Scene:
-    c, end, w, mid = S.c, S.dur, S.w, S.w / 2
-    for one, at, gone in zip(said, (0.35, 9.3), (8.8, 17.8)):
-        sent = at + one["pace"] * (len(one["text"]) - 1) + 0.3
-        one.update(at=at, gone=gone, sent=sent, mark=[sent + 0.14 + i * 1.12 for i in range(3)])
-    S.add(S.glow("top", mid, 150, 216, 120, c["blue"], c["glow"], S.live(opacity=[(0, 0.75), (8, 1, IO), (end, 0.75, IO)])))
-    name(S, mid, 34, 48, 52, 94, 17.5)
-    by, bh, y0, ch, gap = 120, 56, 206, 64, 30
-    bar(S, said, colors, 0, by, w, bh, 14.5, 18)
-    # one choice after the other, like a reel that comes to rest
-    tops = [by + bh] + [y0 + i * (ch + gap) + ch for i in range(3)]
-    ry = y0 + 3 * (ch + gap)
-    for i, col in enumerate(columns):
-        y, color = y0 + i * (ch + gap), colors[i]
-        wire = Wire.down(mid, tops[i], mid, y)
-        S.add(S.path(wire.d, c["wire"], 1.5), S.card(0, y, w, ch, 16), S.icon(col["icon"], 26, y + ch / 2, 18, color), S.text(43, y + ch / 2 + 5.3, col["short"], 15, 600))
-        window = S.clip(f"reel{i}", 98, y + 4, w - 102, ch - 8)
-        reel, seen = [(0, (0, 0), LIN)], [(0, 1, LIN)]
-        for one, pick in zip(said, col["picks"]):
-            a = one["mark"][i] + 0.3
-            t = a + 0.72
-            S.add(S.comet(wire, a - 0.26, a, color, 22, stay=(one["gone"], one["gone"] + 0.4), rest=0.8))
-            S.add(S.lit(0, y, w, ch, 16, color, a, one["gone"]), S.ring(mid, y, a - 0.02, color, 12))
-            reel += [(a, (0, 0), LIN), (t, (0, -ch * (4 + pick)), OUT), (one["gone"] + 0.32, (0, 0), HOLD)]
-            seen += [(one["gone"], 1, LIN), (one["gone"] + 0.28, 0, SOFT), (one["gone"] + 0.34, 0, LIN), (one["gone"] + 0.6, 1, SOFT)]
-            S.add(S.tick(w - 25, y + ch / 2, t - 0.12, one["gone"], color))
-        items = S.rect(114, y + ch / 2 - 3.5, 112, 7, 3.5, c["chip"]) + "".join(choice(S, row, 84, y + ch / 2 + ch * (k + 1), w - 42) for k, row in enumerate(col["rows"] * 2))
-        S.add(f"<g {window}>" + S.g(items, move=[*reel, (end, (0, 0), LIN)], opacity=seen) + "</g>")
-    begins, wire = [], Wire.down(mid, tops[3], mid, ry)
-    S.add(S.path(wire.d, c["wire"], 1.5))
-    for one in said:
-        go = one["mark"][2] + 1.12
-        S.add(S.comet(wire, go, go + 0.28, colors[2], 22, stay=(one["gone"], one["gone"] + 0.4), rest=0.8))
-        begins.append(go + 0.3)
-    run_bar(S, said, runs, begins, colors, 0, ry, w, 62)
+    # how many are still on your mind
+    row = h - 28 if phone else y0 + step * len(sub) + 34
+    label = S.say("还惦记着", "On your mind")
+    gap_x, dots = 13, len(mind) + 1
+    full = S.wide(label, 14) + 16 + dots * gap_x + 30
+    sx = w / 2 - full / 2 if phone else tx
+    S.add(S.text(sx, row + 5, label, 14, 500, c["ink3"]))
+    px = sx + S.wide(label, 14) + 20
+    for i in range(dots):
+        S.add(S.disc(px + i * gap_x, row, 3.6, "#2b323d"))
+        if i == 0:
+            S.add(S.disc(px, row, 3.6, WARM, live=S.live(fill=[(0, WARM, LIN), (left_at, WARM, LIN), (left_at + 0.3, c["blue"], LIN), (tap, c["blue"], LIN), (tap + 0.3, "#2b323d", LIN), (back_at + 0.3, "#2b323d", LIN), (back_at + 0.6, WARM, LIN)])))
+        else:
+            go = lands[dots - 1 - i]
+            S.add(S.disc(px + i * gap_x, row, 3.6, WARM, live=S.live(opacity=[(0, 1, LIN), (go - 0.1, 1, LIN), (go + 0.15, 0, LIN), (back_at + 0.2 + i * 0.05, 0, LIN), (back_at + 0.5 + i * 0.05, 1, LIN)])))
+    nx, counts = px + dots * gap_x + 4, [(0.0, dots)] + [(land, dots - 1 - i) for i, land in enumerate(lands)] + [(tap + 0.1, 0), (back_at + 0.5, dots)]
+    shown: dict[int, list] = {}
+    for (t, v), until in zip(counts, [t for t, _ in counts[1:]] + [end]):
+        shown.setdefault(v, []).append((t, until))
+    for v, spans in shown.items():
+        keys = [(0, 1 if spans[0][0] == 0 else 0, LIN)]
+        for a, b in spans:
+            keys += ([(a, 1, HOLD)] if a else []) + ([(b, 0, HOLD)] if b < end else [])
+        S.add(S.text(nx, row + 5.6, str(v), 16, 700, c["blue"] if v == 1 else c["green"] if v == 0 else c["ink"], live=S.live(opacity=keys)))
+    S.add("</g>", S.rect(0.5, 0.5, w - 1, h - 1, 20, line="#1d232c"))
     return S
