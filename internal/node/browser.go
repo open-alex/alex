@@ -26,11 +26,11 @@ func (d *Daemon) browserFor(p protocol.DispatchCommandParams, grant *protocol.Wo
 func (d *Daemon) browserAccess() string {
 	switch {
 	case !d.mayOpen():
-		return protocol.BrowserClosed
+		return protocol.WayClosed
 	case !browser.Ready():
-		return protocol.BrowserNone
+		return protocol.WayNone
 	}
-	return protocol.BrowserOpen
+	return protocol.WayOpen
 }
 
 // browserView is a page of the owner that shows a browser here.
@@ -77,7 +77,7 @@ func (d *Daemon) toBrowser(ctx context.Context, raw json.RawMessage) {
 }
 
 func (d *Daemon) showBrowser(ctx context.Context, viewer, talk string, v *browserView) string {
-	if d.browserAccess() != protocol.BrowserOpen {
+	if d.browserAccess() != protocol.WayOpen {
 		return say.T("这台设备没有开放浏览器")
 	}
 	k, err := browser.Reach(ctx, d.cfg.NodeDir)

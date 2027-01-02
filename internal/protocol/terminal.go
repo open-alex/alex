@@ -20,12 +20,6 @@ const (
 // also if it was away when the program in the terminal ended.
 const EventTerminalEnded = "terminal.ended"
 
-// What a device says of terminals when it registers. Older ones say nothing.
-const (
-	TerminalsOpen   = "open"
-	TerminalsClosed = "closed" // its grant holds the owner's work to some directories
-)
-
 const (
 	// TerminalChunk is the most that one frame carries, so that other messages on the
 	// same connection never wait for long.
