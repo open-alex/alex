@@ -119,6 +119,13 @@ type timelineRow struct {
 	DeskWork bool   `json:"desk_work,omitempty"`
 	Report   string `json:"report,omitempty"` // see report
 
+	// With a front desk only, see stand.
+	AtDesk bool       `json:"at_desk,omitempty"` // he said it to the desk, and the desk itself answered
+	Stands string     `json:"stands,omitempty"`  // how the matter is after this turn
+	Brief  string     `json:"brief,omitempty"`   // its conclusion, where the text is more than that
+	Needs  []needNote `json:"needs,omitempty"`   // what he has to do for it to go on
+	Asked  *saidShort `json:"asked,omitempty"`   // what he had said, where the row answers no sentence of its own
+
 	Half  bool             `json:"half,omitempty"`
 	Stop  *stopping        `json:"stop,omitempty"`
 	Wrote domain.MessageID `json:"wrote,omitempty"` // what it had written before it broke off
@@ -129,6 +136,7 @@ type timelineRow struct {
 	line   store.TalkLine
 	step   *talkStep
 	said   []store.TalkLine   // what it is for
+	asked  *store.TalkLine    // what he had said there last by then
 	before []domain.MessageID // what the same turn had answered until then
 }
 
@@ -150,6 +158,7 @@ type talkPart struct {
 
 // talkStep is one sentence that made an executor, or Alex itself, answer.
 type talkStep struct {
+	asked  *store.TalkLine // what he had said there last by then, on whichever page
 	notice *store.TalkLine // the desk can begin a turn by itself, even before the owner speaks
 	input  domain.MessageID
 	from   time.Time         // when it could begin
@@ -377,6 +386,16 @@ func (b *timeline) learn(ctx context.Context, spots []store.Spot) error {
 		b.talks[id] = talk
 		main := b.desk.On && id == b.desk.Thread
 		parts, aside := partsOf(talk, main)
+		var asked *store.TalkLine
+		for _, p := range parts { // before what he said elsewhere is left out
+			if n := len(p.said); n > 0 {
+				last := p.said[n-1]
+				asked = &last
+			}
+			for _, s := range p.steps {
+				s.asked = asked
+			}
+		}
 		if b.desk.On && !main {
 			// Filter before pagination, and before pairing answers. One turn
 			// may have heard sentences from several different entry points.
@@ -484,7 +503,7 @@ func (b *timeline) ends(talk *store.Talk, steps []*talkStep, said []store.TalkLi
 	for i := len(steps) - 1; i >= 0; i-- {
 		step := steps[i]
 		state, _ := howItStands(b, step)
-		row := &timelineRow{Kind: "answer", DeskWork: steps[0].deskWork(), Turn: steps[0].input, step: step, said: said}
+		row := &timelineRow{Kind: "answer", DeskWork: steps[0].deskWork(), Turn: steps[0].input, step: step, said: said, asked: step.asked}
 		if len(said) > 0 { // unless there is a message for it
 			row.line = said[len(said)-1]
 			row.ID = string(row.line.ID) + endOf
@@ -720,6 +739,9 @@ func (b *timeline) fill(ctx context.Context, rows []*timelineRow) error {
 		}
 	}
 	if err = b.reports(ctx, rows); err != nil {
+		return err
+	}
+	if err = b.stand(ctx, rows); err != nil {
 		return err
 	}
 	return b.quotes(ctx, rows)
@@ -1115,6 +1137,7 @@ type timelineWholeView struct {
 	Session    domain.SessionID                    `json:"session_id,omitempty"`
 	Before     []saidShort                         `json:"before,omitempty"` // what the same turn had answered until then
 	Text       string                              `json:"text"`
+	Final      string                              `json:"final,omitempty"` // the last of several answers, where the text has all of them
 	Truncated  bool                                `json:"truncated"`
 	ToolRuns   []ToolRunSummary                    `json:"tool_runs"`
 	Ran        *turnRan                            `json:"ran,omitempty"`
@@ -1200,6 +1223,9 @@ func timelineWhole(ctx context.Context, h *Hub, id string) (timelineWholeView, e
 		}
 		view.Session, view.Text, view.Truncated = m.SessionID, whole[0].Content, whole[0].Truncated
 		view.Incomplete = whole[0].Truncated || whole[0].Unfinished
+		if last := lastAnswer(row, whole[0].Content, whole[0].Truncated); last != view.Text {
+			view.Final = last
+		}
 		for _, m := range whole[1:] {
 			view.Before, view.Truncated = append(view.Before, saidShort{ID: m.ID, At: m.CreatedAt, Text: m.Content, Incomplete: m.Truncated || m.Unfinished}), view.Truncated || m.Truncated
 		}

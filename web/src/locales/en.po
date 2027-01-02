@@ -2525,6 +2525,11 @@ msgstr "Theme and text size"
 msgid "主题无效。请检查模式、颜色和字体。原主题没有改动。"
 msgstr "Invalid theme. Check the mode, colors and fonts. Your existing theme is unchanged."
 
+#. placeholder {0}: earlier.length
+#: src/components/home/Matters.tsx
+msgid "之前 {0} 次进展"
+msgstr "{0, plural, one {{0} earlier update} other {{0} earlier updates}}"
+
 #: src/components/chat/CopyNotice.tsx
 msgid "之前用的副本没有文件差异"
 msgstr "No file differences in the previous copy"
@@ -2577,6 +2582,10 @@ msgstr "Missions"
 #: src/components/items/One.tsx
 msgid "事项内容"
 msgstr "Mission details"
+
+#: src/components/home/Matters.tsx
+msgid "事项动态"
+msgstr "What else is going on"
 
 #: src/components/items/Dialogs.tsx
 #: src/pages/settings/personal.tsx
@@ -3484,6 +3493,7 @@ msgid "你说的"
 msgstr "you said"
 
 #. placeholder {0}: asked.text
+#: src/components/home/Matters.tsx
 #: src/components/home/ReportRow.tsx
 msgid "你说的：{0}"
 msgstr "You said: {0}"
@@ -3878,6 +3888,7 @@ msgid "做完 {0} 件"
 msgstr "{0} done"
 
 #: src/components/home/DoingRow.tsx
+#: src/components/home/Matters.tsx
 #: src/components/home/ReportRow.tsx
 msgid "做完了"
 msgstr "Done"
@@ -5827,6 +5838,7 @@ msgstr "Go to backup"
 msgid "去安排"
 msgstr "Set it going"
 
+#: src/components/home/Matters.tsx
 #: src/components/items/Next.tsx
 msgid "去对话里答复"
 msgstr "Answer in the conversation"
@@ -6947,6 +6959,7 @@ msgid "后面说的，要一起挪走就勾上"
 msgstr "Said after it. Tick what should go along"
 
 #: src/components/home/AnswerRow.tsx
+#: src/components/home/Matters.tsx
 #: src/components/home/ReportRow.tsx
 msgid "后面还有，打开对话看完"
 msgstr "There is more, open the conversation to read on"
@@ -7252,6 +7265,7 @@ msgid "回到过程"
 msgstr "Back to the steps"
 
 #: src/components/home/Bubble.tsx
+#: src/components/home/Matters.tsx
 #: src/components/home/Reply.tsx
 #: src/components/home/ReportRow.tsx
 msgid "回到这句话"
@@ -8017,6 +8031,7 @@ msgid "完全放开时，执行器可直接运行命令、读写账号能访问�
 msgstr "With full access an executor can run commands and read and write every file the account can reach. Remove executors or models you do not trust under \"Executors and catalog\"."
 
 #: src/components/home/DeskActions.tsx
+#: src/components/home/Matters.tsx
 #: src/components/home/Steps.tsx
 #: src/components/items/Batch.tsx
 #: src/components/items/Next.tsx
@@ -8085,6 +8100,7 @@ msgstr "Go to reply"
 msgid "定位越线时刻"
 msgstr "Show when the line was crossed"
 
+#: src/components/home/Matters.tsx
 #: src/components/home/Reply.tsx
 msgid "定时"
 msgstr "Scheduled"
@@ -10492,6 +10508,7 @@ msgid "打开完整搜索目录"
 msgstr "Open full catalog search"
 
 #: src/components/home/DeskSources.tsx
+#: src/components/home/Matters.tsx
 #: src/components/home/ReportRow.tsx
 #: src/components/items/Asks.tsx
 #: src/components/items/Next.tsx
@@ -12099,6 +12116,7 @@ msgid "改这句话"
 msgstr "Edit this message"
 
 #: src/components/home/DeskActions.tsx
+#: src/components/home/Matters.tsx
 #: src/components/items/Batch.tsx
 #: src/components/items/Next.tsx
 #: src/components/items/One.tsx
@@ -13056,6 +13074,10 @@ msgstr "Records that read the cache"
 #: src/components/items/Tabs.tsx
 msgid "有证据"
 msgstr "Evidence"
+
+#: src/components/home/Matters.tsx
+msgid "有进展"
+msgstr "Under way"
 
 #: src/lib/workStatus.ts
 msgid "有阻塞"
@@ -14492,6 +14514,7 @@ msgstr "Could not save: {0}"
 
 #: src/components/chat/chatUtils.ts
 #: src/components/chat/threadActivity.ts
+#: src/components/home/Matters.tsx
 #: src/components/home/ReportRow.tsx
 #: src/components/OwnerList.tsx
 #: src/components/shell/twigs.ts
@@ -14570,6 +14593,7 @@ msgstr "Your Feishu account is not set, so the bot ignores everyone"
 msgid "没填模型"
 msgstr "No model set"
 
+#: src/components/home/Matters.tsx
 #: src/components/home/Reply.tsx
 #: src/pages/settings/assistant.tsx
 msgid "没处理"
@@ -15195,6 +15219,7 @@ msgid "没说是哪件"
 msgstr "Did not say which one"
 
 #: src/components/home/AnswerRow.tsx
+#: src/components/home/Matters.tsx
 #: src/components/home/ReportRow.tsx
 #: src/components/home/Steps.tsx
 #: src/components/shell/Tree.tsx
@@ -15265,6 +15290,10 @@ msgstr "Not sent: "
 #: src/lib/useGoOn.ts
 msgid "没送到：{why}"
 msgstr "Not delivered: {why}"
+
+#: src/components/home/Matters.tsx
+msgid "没通过"
+msgstr "Did not pass"
 
 #: src/components/items/Tabs.tsx
 msgid "没验证"
@@ -16972,6 +17001,10 @@ msgstr "Second task"
 msgid "第二步，配对并连上："
 msgstr "Step 2, pair and connect:"
 
+#: src/components/home/Matters.tsx
+msgid "等上线"
+msgstr "Waiting for release"
+
 #: src/pages/settings/bots.tsx
 msgid "等主机器人连上"
 msgstr "Waiting for the main bot"
@@ -16987,6 +17020,7 @@ msgstr "Waiting {0}"
 msgid "等什么"
 msgstr "What to wait for"
 
+#: src/components/home/Matters.tsx
 #: src/components/home/ReportRow.tsx
 #: src/components/items/usePursuit.ts
 #: src/components/shell/pages.ts
@@ -17042,6 +17076,7 @@ msgid "等你批准"
 msgstr "Approval"
 
 #: src/components/home/DoingRow.tsx
+#: src/components/home/Matters.tsx
 msgid "等你批准，点开看"
 msgstr "Waiting for your approval, take a look"
 
@@ -19162,6 +19197,7 @@ msgstr "Steps, {0}"
 #. placeholder {0}: row.steps
 #: src/components/chat/Process.tsx
 #: src/components/home/AnswerRow.tsx
+#: src/components/home/Matters.tsx
 #: src/components/home/ReportRow.tsx
 msgid "过程 {0} 步"
 msgstr "{0, plural, one {{0} step} other {{0} steps}}"
@@ -20980,6 +21016,7 @@ msgstr "Reset"
 
 #: src/components/chat/WebTerminal.tsx
 #: src/components/home/AnswerRow.tsx
+#: src/components/home/Matters.tsx
 #: src/components/home/ReportRow.tsx
 #: src/components/items/ItemList.tsx
 #: src/components/items/Tabs.tsx

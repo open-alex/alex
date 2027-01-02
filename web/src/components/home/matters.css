@@ -1,0 +1,42 @@
+/* What goes on elsewhere, between two things he said to the desk: one quiet box a
+   size smaller than the talk, one line a matter. Only what he has to settle stands
+   on its own below it. */
+.look .hm-matters, .look .hm-matter.is-alone { width: 100%; min-width: 0; box-sizing: border-box; border: 1px solid var(--hairline); border-radius: 10px; font-size: var(--text-caption); }
+.look .hm-matters { padding: 2px 0 4px; }
+.look .hm-matters-head { display: flex; align-items: center; gap: 6px; padding: 7px 12px 3px; font-size: var(--text-micro); color: var(--secondary); }
+.look .hm-matters-head > span { opacity: .7; font-variant-numeric: tabular-nums; }
+.look .hm-matter { min-width: 0; padding: 0 12px; }
+.look .hm-matters > .hm-matter + .hm-matter { border-top: 1px solid var(--hairline); }
+.look .hm-matter.is-alone { padding-block: 2px 4px; border-color: var(--border-strong); }
+.look .hm-matter-hit { display: grid; gap: 2px; width: 100%; min-width: 0; padding: 8px 0; border: 0; background: none; color: inherit; font: inherit; text-align: start; cursor: pointer; }
+.look .hm-matter-line { display: flex; align-items: center; gap: 8px; width: 100%; min-width: 0; }
+.look .hm-matter-state { display: inline-flex; flex: none; align-items: center; gap: 4px; min-width: 5em; color: var(--secondary); }
+.look .hm-matter-state > .k-mark { margin-left: -3px; }
+.look .hm-matter-title { min-width: 0; flex: 0 1 auto; font-weight: 500; color: var(--text); }
+.look .hm-matter-topic { min-width: 0; flex: 0 2 auto; color: var(--secondary); }
+.look .hm-matter-line > time { flex: none; margin-inline-start: auto; font-size: var(--text-micro); color: var(--secondary); font-variant-numeric: tabular-nums; }
+.look .hm-matter-line > .i { flex: none; color: var(--secondary); transition: transform var(--motion-sheet) var(--ease-standard); }
+.look :is(.hm-matter-hit, .hm-earlier-hit)[aria-expanded=true] .i { transform: rotate(90deg); }
+.look .hm-matter-brief { display: -webkit-box; overflow: hidden; min-width: 0; -webkit-box-orient: vertical; -webkit-line-clamp: 2; color: var(--secondary); line-height: 1.55; overflow-wrap: anywhere; }
+.look .hm-matter-line > .hm-matter-brief { flex: 1; -webkit-line-clamp: 1; }
+.look .hm-matter.is-alone > .hm-matter-hit .hm-matter-brief { -webkit-line-clamp: 4; color: var(--text); }
+.look .hm-matter-body { padding-bottom: 6px; }
+.look .companion-talk-stage.graphite-page .hm-matter-body [data-turn-answer] .alex-codex-prose { font-size: calc(13.5px * var(--ax-scale, 1)); line-height: 1.6; }
+.look .hm-matter-stuck { display: grid; gap: 8px; padding: 0 0 8px; }
+.look .hm-matter-out { padding: 6px 0 0; border-top: 1px dashed var(--hairline); }
+.look .hm-matter-out > .hm-matter-line { padding-bottom: 6px; }
+.look .hm-earlier { padding-bottom: 6px; }
+.look .hm-earlier-hit { display: inline-flex; align-items: center; gap: 4px; padding: 4px 0; border: 0; background: none; color: var(--secondary); font: inherit; cursor: pointer; }
+.look .hm-earlier-row { padding-inline-start: 12px; border-inline-start: 1px solid var(--hairline); }
+.look .hm-earlier-row > .hm-matter-hit { padding-block: 5px; }
+.look .hm-matter .hm-foot a { text-decoration: none; }
+.look :is(.hm-matter-hit, .hm-earlier-hit):focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; border-radius: 6px; }
+.look .hm-matter.is-highlighted { outline: 2px solid color-mix(in srgb, var(--brand-accent) 60%, transparent); outline-offset: -2px; border-radius: 10px; }
+@media (hover: hover) and (pointer: fine) {
+  .look .hm-matter-hit:hover .hm-matter-title { text-decoration: underline; }
+}
+@media (max-width: 767px) {
+  .look .hm-matter-hit { min-height: 42px; }
+  .look .hm-earlier-hit { min-height: 42px; }
+}
+@media (prefers-reduced-motion: reduce) { .look .hm-matter-line > .i { transition: none; } }

@@ -9,11 +9,6 @@ export interface Ask {
   answer: () => string;
 }
 
-/** 预览里只要字，不要 Markdown 的记号。 */
-export const plain = (md: string) => md
-  .replace(/^\s*```.*$/gm, "").replace(/!?\[([^\]]*)\]\([^)]*\)/g, "$1").replace(/^\s*(?:#{1,6}|>|[-*+]|\d+\.)\s+/gm, "")
-  .replace(/^\s*\|?[\s:|-]+\|\s*$/gm, "").replace(/\s*\|\s*/g, " ").replace(/\*\*|__|`/g, "").replace(/\s+/g, " ").trim();
-
 const rowOf = (pane: HTMLElement, id: string) => pane.querySelector<HTMLElement>(`[data-line="${CSS.escape(id)}"]`);
 
 /** 现在看到哪一问了：最后一个已经翻到上半截的。停在最下面就是最后一问。 */

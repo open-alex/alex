@@ -25,6 +25,16 @@ export function Words({ whole, live = false }: { whole: Pick<TimelineWhole, "tex
   );
 }
 
+/** 只要最后给他的结论。等结果时说的话、跑过的命令都在过程里。 */
+export function Conclusion({ whole }: { whole: TimelineWhole }) {
+  const text = whole.final ?? turnParts(whole.tool_runs ?? [], whole.text, false).final;
+  return (
+    <TurnOf value={whole.session_id ?? ""}>
+      <div className="md" data-turn-answer><MarkdownMessage content={text} tableSource={(whole.incomplete ?? whole.truncated) ? "incomplete" : undefined} answer /></div>
+    </TurnOf>
+  );
+}
+
 /** 有没有写过一个字。 */
 export const hasWords = ({ text, before = [], tool_runs }: Pick<TimelineWhole, "text" | "before" | "tool_runs">) =>
   !!text.trim() || before.some((b) => b.text.trim()) || !!tool_runs?.some((r) => r.progress_before?.trim());

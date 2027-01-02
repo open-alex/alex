@@ -12,6 +12,8 @@ import { InReplyTo } from "@/components/chat/RunPart";
 import { useDeskParts } from "./useDeskParts";
 import { DoingRow, DoingTurn } from "./DoingRow";
 import { left, type Kept } from "./left";
+import { Cell, Matters, unfold } from "./Matters";
+import { needsOf, sectionsOf, type Matter } from "./sections";
 import { ReportRow } from "./ReportRow";
 import { ResultRow } from "./ResultRow";
 import { SaidRow, Stopped } from "./SaidRow";
@@ -44,10 +46,12 @@ export interface TimelineHandle {
 }
 
 /** 一条线：他在网页、域名、飞书说的话，和它们的回答，从早到晚。 */
-export function Timeline({ line, keep, onPutBack, onGoOn, onOwner, onQuote, notices, children, blank, handle }: {
+export function Timeline({ line, keep, apart = false, onPutBack, onGoOn, onOwner, onQuote, notices, children, blank, handle }: {
   line: ReturnType<typeof useTimeline>;
   /** 从哪儿看起，走的时候也记在里面。 */
   keep: Kept;
+  /** 开着总台主会话：别处的动静不和对话混着排，见 Matters。 */
+  apart?: boolean;
   onPutBack: (row: TimelineRow) => void;
   onGoOn: (thread: string) => void;
   onOwner: () => void;
@@ -82,7 +86,11 @@ export function Timeline({ line, keep, onPutBack, onGoOn, onOwner, onQuote, noti
   }));
 
   const { first, last, settled, latest } = useMemo(() => pairUp(rows), [rows]);
-  const desk = useDeskParts(rows, settled);
+  const needs = useMemo(() => needsOf(rows), [rows]);
+  const sections = useMemo(() => apart ? sectionsOf(rows, needs) : [{ talk: rows, matters: [], tail: [] }], [rows, needs, apart]);
+  /** 对话里的几行。别处的动静不在中间隔开一轮的步骤。 */
+  const talk = useMemo(() => sections.flatMap((s) => [...s.talk, ...s.tail]), [sections]);
+  const desk = useDeskParts(talk, settled);
   const lastSaid = rows.filter((r) => r.kind === "said").at(-1)?.id;
   const newestId = rows.at(-1)?.id;
   // 只看着一件事，不算把新来的都看到了。
@@ -120,10 +128,18 @@ export function Timeline({ line, keep, onPutBack, onGoOn, onOwner, onQuote, noti
 
   const all = useRef(rows);
   all.current = rows;
-  /** 回到那一句，亮一下。引用没做完的那一轮时，记的是断之前写的那一条。 */
+  const cells = useRef(sections);
+  cells.current = sections;
+  const [, redraw] = useState(0);
+  /** 回到那一句，亮一下。引用没做完的那一轮时，记的是断之前写的那一条。收在一格里的，先把那一格打开。 */
   const toAsked = useCallback((id: string) => {
     const at = all.current.find((r) => r.id === id || r.wrote === id);
-    const found = at && toLine(at.id, "middle", true);
+    const cell = at && cells.current.flatMap((s) => s.matters).find((m) => m.rows.includes(at));
+    if (cell) {
+      unfold(cell, at.id);
+      redraw((n) => n + 1);
+    }
+    const found = at && toLine(cell ? cell.head.id : at.id, "middle", true);
     if (!found) return false;
     found.classList.add("is-highlighted");
     window.setTimeout(() => found.classList.remove("is-highlighted"), 1700);
@@ -149,6 +165,49 @@ export function Timeline({ line, keep, onPutBack, onGoOn, onOwner, onQuote, noti
     stood.set(r.thread.id, { why, n });
     times.set(r.id, n);
   }
+  /** 办完了也留在原处，不从他手底下挪进组里。 */
+  const alone = useRef(new Set<string>());
+  const apartOf = (m: Matter) => m.asks || alone.current.has(m.key);
+  useLayoutEffect(() => {
+    for (const m of sections.flatMap((s) => s.matters)) if (m.asks) alone.current.add(m.key);
+  }, [sections]);
+  const cell = { needs, times, onAsked: toAsked, onGoOn, onQuote, onOwner, fresh: (id: string) => !!known.current?.get(id)?.fresh };
+  const awayLine = <div key="away" data-line="away" data-away className="companion-vrow hm-away"><AwayLine away={away!} /></div>;
+  const lastBefore = (row: TimelineRow) => rows[rows.indexOf(row) - 1]?.at;
+  const doing = desk.running && desk.live && (
+    <div key={"doing " + desk.running.turn} data-line={"doing " + desk.running.turn} data-part={desk.running.turn} data-writing="" data-run-part="tail" data-turn={desk.running.turn} data-doing={desk.running.turn} data-doing-thread={desk.running.thread.id} data-follows="" className="companion-vrow hm-run">
+      {desk.running.id !== talk.at(-1)?.id && <InReplyTo text={desk.running.text} />}
+      <DoingTurn row={desk.running} live={desk.live} rest={desk.rest} onOwner={onOwner} />
+    </div>
+  );
+  const lay = (row: TimelineRow, k: number, list: TimelineRow[]) => {
+    const { id, kind, turn = id, thread } = row;
+    const i = talk.indexOf(row), before = talk[i - 1], after = talk[i + 1], said = kind === "said", told = kind === "news" || kind === "receipt" || kind === "result" || kind === "compacted";
+    const { came, fresh } = known.current!.get(id)!;
+    // 当场答他的，一来就是全的，不用再点一下。动手做的只写结论。
+    const watched = left.opened.get(turn) ?? (id === answered || came && !!row.more && !row.steps && !!row.to?.some((s) => s.id === lastSaid));
+    /** 接着上面那句话的：它的回答，或者他补的一句。别的都是另一件，隔开一截。 */
+    const follows = id !== awayAt && before?.kind === "said" && before.turn === row.turn;
+    const goes = !thread.desk && turn !== desk.running?.turn && (said || kind === "news" && row.turn === id) && (row.state === "running" || row.state === "owner") && !settled.has(turn) && (last.get(turn) ?? id) === id;
+    return [
+      desk.before.get(id),
+      <Day key={"day " + id} at={row.at} before={k ? list[k - 1]!.at : lastBefore(row)} />,
+      id === awayAt && awayLine,
+      <div key={id} data-line={id} data-part={said ? undefined : turn} className="companion-vrow" data-fresh={fresh || undefined} data-follows={follows && turn !== id ? "" : undefined}
+        data-mine={said ? id : undefined} data-state={said ? row.state : undefined}
+        data-answer={said || told ? undefined : id} data-kind={said ? undefined : kind} data-alex-news={kind === "news" ? "" : undefined} data-owner-receipt={kind === "receipt" ? "" : undefined}>
+        {said
+          ? <SaidRow row={row} latest={latest.get(thread.id) === id} answered={!!after && after.kind !== "said" && after.turn === row.turn} onPutBack={onPutBack} onQuote={onQuote} onAsked={toAsked} />
+          : kind === "compacted" ? <Compacted id={id} title={thread.title} thread={thread.id} at={row.at} text={row.text} details={row.has_compaction} />
+          : kind === "result" ? <ResultRow row={row} />
+          : row.report ? <ReportRow row={row} latest={id === answered} onAsked={toAsked} onGoOn={onGoOn} onQuote={onQuote} onOwner={onOwner} needs={needs(row)} />
+          : <AnswerRow row={row} times={times.get(id)} separated={desk.split.get(row.id)} watched={watched} onAsked={toAsked} onGoOn={onGoOn} onQuote={onQuote} onOwner={onOwner} needs={needs(row)}
+              follows={follows && (row.to?.length ?? 0) <= 1} />}
+      </div>,
+      said && row.state === "stopped" && (!!row.note || !settled.has(turn)) && <div key={"stopped " + id} className="companion-vrow" data-follows=""><Stopped row={row} onGoOn={onGoOn} /></div>,
+      goes && <div key={"doing " + turn} data-line={"doing " + turn} data-part={turn} data-writing="" data-doing={turn} data-doing-thread={thread.id} data-follows="" className="companion-vrow hm-run"><DoingRow row={row} first={first.get(turn) ?? id} onOwner={onOwner} /></div>,
+    ];
+  };
   return (
     <Stream
       place={place}
@@ -169,38 +228,19 @@ export function Timeline({ line, keep, onPutBack, onGoOn, onOwner, onQuote, noti
         </div>
       )}
       {/* 平着排，各有各的 key：他补了一句，正在写的那一行换到下面，还是原来那一行。 */}
-      {rows.flatMap((row, i) => {
-        const { id, kind, turn = id, thread } = row;
-        const before = rows[i - 1], after = rows[i + 1], said = kind === "said", told = kind === "news" || kind === "receipt" || kind === "result" || kind === "compacted";
-        const { came, fresh } = known.current!.get(id)!;
-        // 当场答他的，一来就是全的，不用再点一下。动手做的只写结论。
-        const watched = left.opened.get(turn) ?? (id === answered || came && !!row.more && !row.steps && !!row.to?.some((s) => s.id === lastSaid));
-        /** 接着上面那句话的：它的回答，或者他补的一句。别的都是另一件，隔开一截。 */
-        const follows = id !== awayAt && before?.kind === "said" && before.turn === row.turn;
-        const goes = !thread.desk && turn !== desk.running?.turn && (said || kind === "news" && row.turn === id) && (row.state === "running" || row.state === "owner") && !settled.has(turn) && (last.get(turn) ?? id) === id;
+      {sections.flatMap(({ talk: here, matters, tail }, n): ReactNode[] => {
+        const end = n === sections.length - 1, groups = matters.filter((m) => !apartOf(m)), day = matters.at(-1)?.head.at;
+        // 总台自己去跟进的那一轮写在最后，答他的那一轮接着他的话写。
+        const late = desk.running?.kind === "news" || !here.length;
         return [
-          desk.before.get(id),
-          <Day key={"day " + id} at={row.at} before={before?.at} />,
-          id === awayAt && <div key="away" data-line="away" data-away className="companion-vrow hm-away"><AwayLine away={away!} /></div>,
-          <div key={id} data-line={id} data-part={said ? undefined : turn} className="companion-vrow" data-fresh={fresh || undefined} data-follows={follows && turn !== id ? "" : undefined}
-            data-mine={said ? id : undefined} data-state={said ? row.state : undefined}
-            data-answer={said || told ? undefined : id} data-kind={said ? undefined : kind} data-alex-news={kind === "news" ? "" : undefined} data-owner-receipt={kind === "receipt" ? "" : undefined}>
-            {said
-              ? <SaidRow row={row} latest={latest.get(thread.id) === id} answered={!!after && after.kind !== "said" && after.turn === row.turn} onPutBack={onPutBack} onQuote={onQuote} onAsked={toAsked} />
-              : kind === "compacted" ? <Compacted id={id} title={thread.title} thread={thread.id} at={row.at} text={row.text} details={row.has_compaction} />
-              : kind === "result" ? <ResultRow row={row} />
-              : row.report ? <ReportRow row={row} latest={id === answered} onAsked={toAsked} onGoOn={onGoOn} onQuote={onQuote} />
-              : <AnswerRow row={row} times={times.get(id)} separated={desk.split.get(row.id)} watched={watched} onAsked={toAsked} onGoOn={onGoOn} onQuote={onQuote}
-                  follows={follows && (row.to?.length ?? 0) <= 1} />}
-          </div>,
-          said && row.state === "stopped" && (!!row.note || !settled.has(turn)) && <div key={"stopped " + id} className="companion-vrow" data-follows=""><Stopped row={row} onGoOn={onGoOn} /></div>,
-          desk.running && id === newestId && desk.live && (
-            <div key={"doing " + desk.running.turn} data-line={"doing " + desk.running.turn} data-part={desk.running.turn} data-writing="" data-run-part="tail" data-turn={desk.running.turn} data-doing={desk.running.turn} data-doing-thread={desk.running.thread.id} data-follows="" className="companion-vrow hm-run">
-              {desk.running.id !== newestId && <InReplyTo text={desk.running.text} />}
-              <DoingTurn row={desk.running} live={desk.live} rest={desk.rest} onOwner={onOwner} />
-            </div>
-          ),
-          goes && <div key={"doing " + turn} data-line={"doing " + turn} data-part={turn} data-writing="" data-doing={turn} data-doing-thread={thread.id} data-follows="" className="companion-vrow hm-run"><DoingRow row={row} first={first.get(turn) ?? id} onOwner={onOwner} /></div>,
+          ...here.flatMap(lay),
+          end && !late && doing,
+          day && <Day key={"day " + matters[0]!.key} at={day} before={here.at(-1)?.at} />,
+          matters.some((m) => m.rows.some((r) => r.id === awayAt)) && awayLine,
+          groups.length > 0 && <Matters key={"matters " + (here[0]?.id ?? n)} matters={groups} day={day!} {...cell} />,
+          ...matters.filter(apartOf).map((m) => <Cell key={m.key} matter={m} day={day!} alone {...cell} />),
+          ...tail.flatMap(lay),
+          end && late && doing,
         ];
       })}
       {children}

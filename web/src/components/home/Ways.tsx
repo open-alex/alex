@@ -2,7 +2,7 @@ import { t } from "@lingui/core/macro";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useLayoutEffect, useRef } from "react";
 import { api, type OwnerChoice } from "@/api/client";
-import { plain } from "@/components/chat/Asks";
+import { plain } from "@/lib/plain";
 import { MarkdownMessage } from "@/components/chat/MarkdownMessage";
 import { Button, Spinner } from "@/components/kit/button";
 import { Flex, Stack, Text } from "@/components/kit/layout";

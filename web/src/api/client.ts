@@ -1630,6 +1630,8 @@ export interface SendChatResult {
 /** 一行的全文和过程，点开才取。 */
 export type DraftCuts = Record<string, { part: string; letters: number }>;
 export interface TimelineWhole {
+  /** text 里有先后几段回答时，最后那一段。 */
+  final?: string;
   compaction?: { pre_tokens?: number; post_tokens?: number; summary?: string };
   cuts?: DraftCuts;
   id: string;
@@ -1719,6 +1721,16 @@ export interface TimelineRow {
   open?: string;
   /** 那一轮问了他什么，答了以后也在。 */
   choice?: OwnerChoice;
+  /** 以下只有开着总台主会话才有。他对总台说的，总台自己答的。 */
+  at_desk?: boolean;
+  /** 这一轮以后事情怎么样了，照登记写：等他定、这一轮没做完、检查没通过、等上线、还没完、做完了。 */
+  stands?: "owner" | "broke" | "failed" | "shipping" | "progress" | "done";
+  /** 一句结论，text 就是结论时不另给。 */
+  brief?: string;
+  /** 要他办的。没有编号的是等他批准。 */
+  needs?: { id?: string; version?: string; title?: string }[];
+  /** 不是直接答哪句话时，这件事他当时是怎么说的。 */
+  asked?: { id: string; text: string };
 }
 
 export interface TimelineAway {

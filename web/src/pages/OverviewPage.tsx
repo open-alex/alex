@@ -233,6 +233,7 @@ export function OverviewPage() {
               keep={keptOf(line.of)}
               handle={flow}
               line={line}
+              apart={!line.of && (desk ? desk.on : line.rows.some((r) => !!r.stands))}
               notices={<>{matter && <TopicBar of={matter} wrong={line.query.isError && !line.query.data ? line.query.error.message : undefined} />}{notices}</>}
               onPutBack={putBack}
               onGoOn={goOn}
