@@ -243,6 +243,8 @@ export const test = base.extend({
     });
     await use(page);
     expect(errors, "页面未捕获异常").toEqual([]);
+    // A page that asks again and again may have asked just now. Nobody waits for that answer.
+    await page.unrouteAll({ behavior: "ignoreErrors" });
   },
 });
 
