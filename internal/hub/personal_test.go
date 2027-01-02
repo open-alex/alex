@@ -107,6 +107,10 @@ func TestPersonalSourceThroughNode(t *testing.T) {
 			t.Fatal(e)
 		}
 		syncPersonal(ctx, h, sources[0])
+		if sources, e = h.vault.PersonalSources(ctx); e != nil {
+			t.Fatal(e)
+		}
+		processPersonalDraft(ctx, h, sources[0])
 	}
 	if drafts.Load() != 1 {
 		t.Fatalf("got %d drafts", drafts.Load())

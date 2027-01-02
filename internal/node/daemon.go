@@ -96,7 +96,8 @@ type Daemon struct {
 	checks     map[string]context.CancelFunc // of projects, by job
 	pendingMCP map[string]chan protocol.MCPProxyResponse
 	terminals  map[string]*keptTerminal
-	views      map[string]*browserView           // by viewer
+	views      map[string]*browserView // by viewer
+	desk       desk
 	outsiders  map[domain.ThreadID]*outsiderTurn // the last one of each conversation
 	onUndo     func(step string, i int) error    // a test stops an undo half way
 	boxes      browser.Boxes                     // open boxes for an import coming in
@@ -415,6 +416,7 @@ func (d *Daemon) connectOnce(ctx context.Context) error {
 	defer d.stage.detach()
 	defer d.leaveTerminals() // whoever looked at one did so over this connection
 	defer d.leaveBrowser()
+	defer d.desk.leave()
 	d.mu.Lock()
 	d.conn = c
 	d.mu.Unlock()
@@ -457,6 +459,7 @@ func (d *Daemon) connectOnce(ctx context.Context) error {
 		Shells:           true,
 		Terminals:        d.liveTerminals(),
 		Browser:          d.browserAccess(),
+		Desktop:          d.desktopWay(ctx),
 		Desk:             true,
 		Wraps:            true,
 		SteerFiles:       true,
@@ -746,6 +749,10 @@ func (d *Daemon) handleWire(ctx context.Context, c *websocket.Conn, msg protocol
 		d.toTerminal(context.WithoutCancel(ctx), msg.Params)
 	case protocol.MethodBrowserFrame:
 		d.toBrowser(context.WithoutCancel(ctx), msg.Params)
+	case protocol.MethodDesktopFrame:
+		d.toDesktop(context.WithoutCancel(ctx), msg.Params)
+	case protocol.MethodDesktopSet:
+		go answer(ctx, d, c, msg, d.setDesktop(context.WithoutCancel(ctx)))
 	case protocol.MethodBrowserSources:
 		go answer(ctx, d, c, msg, d.browserSources)
 	case protocol.MethodBrowserSites:

@@ -1,0 +1,373 @@
+package node
+
+import (
+	"bufio"
+	"context"
+	"encoding/json"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"runtime"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/open-alex/alex/internal/desktop"
+	"github.com/open-alex/alex/internal/protocol"
+	"github.com/open-alex/alex/internal/say"
+)
+
+// desktopName is how the program that has the screen is called where the owner lets it.
+const desktopName = "Alex 远程桌面"
+
+// PretendDesktop is set for tests: a screen that is only made up, and where to write what
+// is done with it.
+const PretendDesktop = "ALEX_DESKTOP_PRETEND"
+
+// The screen of this device is held by a program of its own, and only while the owner looks
+// at it. What he lets that one see and do goes for none of the executors.
+type desk struct {
+	mu      sync.Mutex
+	end     context.CancelFunc
+	viewers map[string]bool
+	why     string // he was told to stop it
+	idle    *time.Timer
+	tell    chan protocol.DesktopFrame
+}
+
+type desktopChoice struct {
+	Open bool `json:"open"`
+}
+
+func (d *Daemon) desktopFile() string { return filepath.Join(d.cfg.NodeDir, "desktop.json") }
+
+// desktopOn is the owner's choice for this device. Without one it is off.
+func (d *Daemon) desktopOn() bool {
+	var c desktopChoice
+	raw, err := os.ReadFile(d.desktopFile())
+	return err == nil && json.Unmarshal(raw, &c) == nil && c.Open
+}
+
+func (d *Daemon) desktopWay(ctx context.Context) string { return d.desktopStanding(ctx).Way }
+
+func (d *Daemon) desktopStanding(ctx context.Context) (s protocol.DesktopStanding) {
+	pretend := os.Getenv(PretendDesktop) != ""
+	if runtime.GOOS != "darwin" && !pretend {
+		s.Way = protocol.WayNone
+		if desktop.Here().State == desktop.Unsupported {
+			s.Way = protocol.WayUnfit
+		}
+		return s
+	}
+	switch {
+	case !d.mayOpen():
+		s.Way = protocol.WayClosed
+		return s
+	case !d.desktopOn():
+		s.Way = protocol.WayOff
+		return s
+	}
+	s.Way = protocol.WayAsks
+	program, err := d.desktopProgram(ctx)
+	if err != nil {
+		Log.Printf("%q has no program for its screen: %v", d.cfg.NodeName, err)
+		return s
+	}
+	s.Program = program
+	ctx, cancel := context.WithTimeout(ctx, 8*time.Second)
+	defer cancel()
+	raw, err := exec.CommandContext(ctx, program, "desktop", "state").Output() // #nosec G204 -- this program itself
+	var h desktop.Standing
+	if err != nil || json.Unmarshal(raw, &h) != nil {
+		Log.Printf("%q cannot tell how its screen stands: %v", d.cfg.NodeName, err)
+		return s
+	}
+	s.Types = h.Types
+	switch h.State {
+	case desktop.Ready:
+		s.Way = protocol.WayOpen
+	case desktop.NoScreen:
+		s.Way = protocol.WayNone
+	case desktop.Unsupported:
+		s.Way = protocol.WayUnfit
+	}
+	if v, err := exec.CommandContext(ctx, "sw_vers", "-productVersion").Output(); err == nil {
+		s.System = strings.TrimSpace(string(v))
+	}
+	return s
+}
+
+// desktopProgram is this program under a name and a place of its own, where it stays
+// through every update: a Mac remembers by both what the owner has allowed.
+func (d *Daemon) desktopProgram(ctx context.Context) (string, error) {
+	exe, err := os.Executable()
+	if err != nil {
+		return "", err
+	}
+	if exe, err = filepath.EvalSymlinks(exe); err != nil || os.Getenv(PretendDesktop) != "" {
+		return exe, err
+	}
+	now, err := os.Stat(exe)
+	if err != nil {
+		return "", err
+	}
+	path := filepath.Join(d.cfg.NodeDir, "desktop", desktopName)
+	if was, err := os.Stat(path); err == nil && was.Size() == now.Size() && was.ModTime().Equal(now.ModTime()) {
+		return path, nil
+	}
+	if err = os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		return "", err
+	}
+	draft := path + ".new"
+	// A clone takes no room on the disk.
+	if exec.CommandContext(ctx, "cp", "-c", exe, draft).Run() != nil { // #nosec G204 -- this program itself
+		if err = exec.CommandContext(ctx, "cp", exe, draft).Run(); err != nil { // #nosec G204 -- likewise
+			return "", err
+		}
+	}
+	if err = os.Chmod(draft, 0o700); err == nil { // #nosec G302 -- it is a program
+		err = os.Chtimes(draft, now.ModTime(), now.ModTime())
+	}
+	if err == nil {
+		err = os.Rename(draft, path)
+	}
+	return path, err
+}
+
+func (d *Daemon) setDesktop(ctx context.Context) func(protocol.DesktopSetParams) (any, error) {
+	return func(p protocol.DesktopSetParams) (any, error) {
+		if p.Open != nil {
+			if *p.Open && !d.mayOpen() {
+				return nil, say.Errorf("这台设备限定了工作目录，不能打开远程桌面")
+			}
+			raw, _ := json.Marshal(desktopChoice{Open: *p.Open})
+			if err := os.WriteFile(d.desktopFile(), raw, 0o600); err != nil {
+				return nil, err
+			}
+			if !*p.Open {
+				d.desk.stop(say.T("这台设备的远程桌面已经关闭"))
+			}
+		}
+		s := d.desktopStanding(ctx)
+		if p.Ask && s.Program != "" {
+			ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
+			defer cancel()
+			if out, err := exec.CommandContext(ctx, s.Program, "desktop", "ask").CombinedOutput(); err != nil { // #nosec G204 -- this program itself
+				Log.Printf("%q could not have its system ask for the screen: %v %s", d.cfg.NodeName, err, out)
+			}
+			s = d.desktopStanding(ctx)
+		}
+		return s, nil
+	}
+}
+
+// toDesktop passes on what comes from a page. It runs in the loop that reads the Hub.
+func (d *Daemon) toDesktop(ctx context.Context, raw json.RawMessage) {
+	var f protocol.DesktopFrame
+	if json.Unmarshal(raw, &f) != nil || f.Viewer == "" {
+		return
+	}
+	k := &d.desk
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	if f.Start && k.tell == nil {
+		k.start(ctx, d)
+	}
+	if k.tell == nil {
+		return
+	}
+	if f.Start {
+		k.viewers[f.Viewer] = true
+		k.idle.Stop()
+	}
+	if f.Leave {
+		delete(k.viewers, f.Viewer)
+		if len(k.viewers) == 0 {
+			k.idle.Reset(20 * time.Second) // he may only have loaded the page again
+		}
+	}
+	select {
+	case k.tell <- f:
+	default: // it hangs. A gap in what he typed would be worse than the end
+		k.end()
+	}
+}
+
+// start has the program run. With k.mu held.
+func (k *desk) start(ctx context.Context, d *Daemon) {
+	ctx, end := context.WithCancel(ctx)
+	tell := make(chan protocol.DesktopFrame, 1024)
+	k.tell, k.end, k.viewers, k.idle = tell, end, map[string]bool{}, time.AfterFunc(time.Hour, end)
+	go func() {
+		why := k.run(ctx, d, tell)
+		end()
+		k.mu.Lock()
+		viewers := k.viewers
+		if k.why != "" {
+			why, k.why = k.why, ""
+		}
+		if k.tell == tell {
+			k.tell, k.viewers = nil, nil
+			k.idle.Stop()
+		}
+		k.mu.Unlock()
+		for v := range viewers {
+			d.desktopToHub(ctx, protocol.DesktopFrame{Viewer: v, Over: why})
+		}
+	}()
+}
+
+func (k *desk) run(ctx context.Context, d *Daemon, tell <-chan protocol.DesktopFrame) string {
+	s := d.desktopStanding(ctx)
+	if s.Way != protocol.WayOpen {
+		return desktopWhy(s.Way)
+	}
+	cmd := exec.CommandContext(ctx, s.Program, "desktop", "serve") // #nosec G204 -- this program itself
+	in, err := cmd.StdinPipe()
+	if err != nil {
+		return "ended"
+	}
+	out, err := cmd.StdoutPipe()
+	if err != nil {
+		return "ended"
+	}
+	wrong := &lastLines{}
+	cmd.Stderr = wrong
+	if err = cmd.Start(); err != nil {
+		Log.Printf("%q cannot show its screen: %v", d.cfg.NodeName, err)
+		return "ended"
+	}
+	go func() {
+		w := json.NewEncoder(in)
+		for {
+			select {
+			case <-ctx.Done():
+				_ = in.Close()
+				return
+			case f := <-tell:
+				if w.Encode(f) != nil {
+					return
+				}
+			}
+		}
+	}()
+	lines := bufio.NewReaderSize(out, 256<<10)
+	for {
+		raw, err := lines.ReadBytes('\n')
+		if err != nil {
+			break
+		}
+		var f protocol.DesktopFrame
+		if json.Unmarshal(raw, &f) != nil {
+			continue
+		}
+		if f.Over != "" {
+			k.mu.Lock()
+			delete(k.viewers, f.Viewer)
+			if len(k.viewers) == 0 && k.idle != nil {
+				k.idle.Reset(20 * time.Second)
+			}
+			k.mu.Unlock()
+			f.Over = desktopWhy(f.Over)
+		}
+		d.desktopToHub(ctx, f)
+	}
+	err = cmd.Wait()
+	if said := wrong.String(); said != "" && ctx.Err() == nil {
+		Log.Printf("%q no longer shows its screen: %v %s", d.cfg.NodeName, err, said)
+	}
+	return "ended"
+}
+
+// desktopWhy is for the owner, except for what his page knows by itself.
+func desktopWhy(over string) string {
+	switch over {
+	case "cut":
+		return say.T("有人在这台设备上点了「断开」")
+	case desktop.NotAllowed, protocol.WayAsks:
+		return say.T("这台设备的系统还没有允许 Alex 看屏幕")
+	case desktop.NoScreen, protocol.WayNone:
+		return say.T("这台设备没有图形桌面")
+	case protocol.WayUnfit:
+		return say.T("这台设备的系统还不支持远程桌面")
+	case protocol.WayOff, protocol.WayClosed:
+		return say.T("这台设备的远程桌面没有打开")
+	case "taken":
+		return over
+	}
+	return "ended"
+}
+
+// stop ends it for whoever looks.
+func (k *desk) stop(why string) {
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	if k.tell == nil {
+		return
+	}
+	k.why = why
+	k.end()
+}
+
+// leave is when the Hub is gone, and with it the way back to the pages. Those that have a
+// way of their own keep it for a moment: they come back over the Hub as well.
+func (k *desk) leave() {
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	if k.tell != nil {
+		k.viewers = map[string]bool{}
+		k.idle.Reset(20 * time.Second)
+	}
+}
+
+func (d *Daemon) desktopToHub(ctx context.Context, f protocol.DesktopFrame) {
+	d.mu.Lock()
+	c, registered := d.conn, d.nodeID != ""
+	d.mu.Unlock()
+	if c == nil || !registered {
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
+	defer cancel()
+	raw, _ := json.Marshal(f)
+	if d.writeWire(ctx, c, protocol.WireMessage{Method: protocol.MethodDesktopFrame, Params: raw}) != nil {
+		_ = c.CloseNow()
+	}
+}
+
+// lastLines keeps the end of what a program said of what went wrong.
+type lastLines struct {
+	mu  sync.Mutex
+	raw []byte
+}
+
+func (l *lastLines) Write(p []byte) (int, error) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.raw = append(l.raw, p...)
+	l.raw = l.raw[max(0, len(l.raw)-2000):]
+	return len(p), nil
+}
+
+func (l *lastLines) String() string {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return strings.TrimSpace(string(l.raw))
+}
+
+// StartedByDevice refuses whoever runs the program of the screen without being the one of
+// this device. An executor has no business with it.
+func StartedByDevice() error {
+	raw, err := exec.CommandContext(context.Background(), "ps", "-o", "args=", "-p", strconv.Itoa(os.Getppid())).Output() // #nosec G204 -- a number
+	said := strings.Fields(string(raw))
+	for i, word := range said {
+		if i > 0 && i+1 < len(said) && (word == "node" && said[i+1] == "up" || word == "hub" && said[i+1] == "serve") {
+			return nil
+		}
+	}
+	if err != nil {
+		return err
+	}
+	return say.Errorf("远程桌面只由这台设备上的 Alex 自己启动")
+}

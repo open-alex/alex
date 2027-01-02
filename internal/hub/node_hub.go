@@ -609,6 +609,9 @@ func (nh *NodeHub) handleMessage(ctx context.Context, nc *nodeConn, nodeID domai
 	case protocol.MethodBrowserFrame:
 		browserWrote(nh.relay, nodeID, msg.Params)
 
+	case protocol.MethodDesktopFrame:
+		desktopWrote(nh.relay, nodeID, msg.Params)
+
 	case protocol.MethodNodeMCPProxy:
 		var req protocol.MCPProxyRequest
 		if err := json.Unmarshal(msg.Params, &req); err != nil {

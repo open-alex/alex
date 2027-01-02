@@ -1,7 +1,7 @@
 /* What the new pages need and the prototype does not have. Say why for each. */
 @layer look {
   /* The prototype is one page that fills the window. Here the frame does (the side columns and the tabs), and the page lies on it: pages that still have the old look stay out of these rules. */
-  .look.look { position: relative; flex: 1; min-width: 0; min-height: 0; height: auto; --vp-h: 100%; --text-scale: var(--type-scale-text, 1); }
+  .look.look { position: relative; flex: 1; min-width: 0; min-height: 0; height: auto; --vp-h: 100%; --text-scale: var(--type-scale-text, 1); --bg: var(--surface); }
   .look.look.sh-frame { position: absolute; inset: 0; }
   .look > .app { position: absolute; inset: 0; }
   main > .look > .app:not([data-tier=mobile]) { --chrome-header-h: 0px !important; }
@@ -19,6 +19,8 @@
   /* At the head of the side column his Alex stands as the prototype's mark does: dark on light, light on dark. */
   .look .app-name > span[data-alex-face] { border: 0 !important; background: var(--button) !important; color: var(--button-text) !important; }
   .look :is(.app-name) > span[data-alex-face=letter] > svg { width: 75%; height: 75%; transform: translateY(-3%); }
+  /* The button clips what is in it: with the corners of the mark, or it cuts into the mark. */
+  .look .app-name { border-radius: 6px !important; }
   .look .hm-hid { color: var(--secondary); }
   .look #hm-threads .hm-when[data-thread-state] {
     max-inline-size: 8em;

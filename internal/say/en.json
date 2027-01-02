@@ -2738,7 +2738,7 @@
   "还有 %d 个文件没有提交，只在 %s 上": "%d files are not committed and are only on %s",
   "「%s」的提交没能送回 %s，先不换设备：%s": "The commits of “%s” could not be brought back to %s, so the device stays the same for now: %s",
   "%s 里还有 %d 个文件没有提交，换设备带不过去。先提交，或者丢掉不要的，再换": "%s still has %d files that are not committed, and they cannot move to another device. Commit them, or discard what is not needed, then switch",
-  "这个项目还没有能用的 Git 仓库": "This project has no Git repository to use yet",
+  "这个项目里没有这个仓库了，请刷新页面": "This repository is no longer in the project. Refresh the page",
   "没有这台设备，请刷新页面": "There is no such device. Refresh the page",
   "这个仓库没有远端": "This repository has no remote",
   "远端没有默认分支，请写明从哪个分支开始": "The remote has no default branch. Say which branch to start from",

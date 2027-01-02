@@ -31,7 +31,7 @@ const (
 	pagePing    = 20 * time.Second
 )
 
-var allWays = map[string]way{protocol.WayTerminal: terminalWay, protocol.WayBrowser: browserWay, protocol.WayTakeover: {shut: errNoTerminals}}
+var allWays = map[string]way{protocol.WayTerminal: terminalWay, protocol.WayBrowser: browserWay, protocol.WayTakeover: {shut: errNoTerminals}, protocol.WayDesktop: desktopWay}
 
 type way struct {
 	most  int   // bytes that wait for a page that does not take them
@@ -190,7 +190,7 @@ func (r *switchboard) leave(p *page) (last bool) {
 // reported is how a device can be reached, by its own word when it registered. Older ones say
 // nothing of what came after them.
 func reported(p protocol.NodeRegisterParams) map[string]string {
-	all := map[string]string{protocol.WayTerminal: p.Terminal, protocol.WayTakeover: p.Terminal, protocol.WayBrowser: p.Browser}
+	all := map[string]string{protocol.WayTerminal: p.Terminal, protocol.WayTakeover: p.Terminal, protocol.WayBrowser: p.Browser, protocol.WayDesktop: p.Desktop}
 	if p.Terminal == protocol.WayOpen && !p.Shells {
 		all[protocol.WayTerminal] = protocol.WayOld
 	}

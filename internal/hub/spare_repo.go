@@ -19,12 +19,13 @@ import (
 	"github.com/open-alex/alex/internal/store"
 )
 
-// A project is on one device, its home. The owner names others that may work on it
-// too. Alex keeps the main repository ready there, gives each conversation a
-// directory and a branch of its own, and records verified remote handoffs.
+// A repository of a project is on one device, its home. For each the owner names
+// others that may work on it too, and the branch they begin from. Alex keeps it ready
+// there, gives each conversation a directory and a branch of its own, and records
+// verified remote handoffs.
 const (
-	spareKey      = "spare-repositories" // by project
-	spareStateKey = "spare-state:"       // by project and device
+	spareKey      = "spare-repositories" // by project and repository
+	spareStateKey = "spare-state:"       // by project, repository and device
 	spareWorkKey  = "spare-work:"        // by the key of the directory
 	spareKept     = 7 * 24 * time.Hour   // after the last turn
 )
@@ -44,6 +45,7 @@ type spareState struct {
 type spareRepo struct {
 	spareChoice
 	Project, ID, Name, Remote string
+	Main                      bool // where the work of the project goes that names none
 	Home                      domain.NodeID
 	Dir                       string
 	called                    []string
@@ -87,48 +89,55 @@ func spareChoices(ctx context.Context, h *Hub) (map[string]spareChoice, error) {
 	return all, err
 }
 
-// spareAble is the repository of a project that can be had elsewhere: the main one,
-// or the first directory if that is one.
-func spareAble(p store.Project) (s spareRepo, ok bool) {
-	id := ""
+// spareRepos are the repositories of a project that can be had elsewhere, the one its
+// work goes to first: the main one, or the first directory if that is one.
+func spareRepos(p store.Project) (list []spareRepo) {
+	main := ""
 	for _, r := range p.Repositories {
 		if r.Primary {
-			id = r.ID
+			main = r.ID
 		}
 	}
 	for _, f := range p.Folders {
-		if f.VCS != "git" || f.RepositoryID == "" || id != "" && f.RepositoryID != id {
+		if f.VCS != "git" || f.RepositoryID == "" || slices.ContainsFunc(list, func(s spareRepo) bool { return s.ID == f.RepositoryID }) {
 			continue
 		}
-		s = spareRepo{Project: p.ID, ID: f.RepositoryID, Name: path.Base(cmp.Or(f.Remote, f.Path)), Remote: f.Remote, Home: f.NodeID, Dir: f.Path, called: []string{p.Name, f.Remote, f.RepositoryID}}
+		main = cmp.Or(main, f.RepositoryID)
+		s := spareRepo{Project: p.ID, ID: f.RepositoryID, Name: path.Base(cmp.Or(f.Remote, f.Path)), Remote: f.Remote, Home: f.NodeID, Dir: f.Path, Main: f.RepositoryID == main}
+		s.called = []string{s.Name}
 		for _, r := range p.Repositories {
 			if r.ID == s.ID {
 				s.called = append(s.called, r.Name, r.Alias)
 			}
 		}
-		s.called = append(s.called, s.Name)
-		return s, true
+		if s.Main {
+			s.called = append(s.called, p.Name)
+			list = slices.Insert(list, 0, s)
+			continue
+		}
+		list = append(list, s)
 	}
-	return s, false
+	return list
 }
 
-func spareOf(ctx context.Context, h *Hub, p store.Project) (s spareRepo, ok bool) {
+// sparesOf are those of them that the owner lets other devices have.
+func sparesOf(ctx context.Context, h *Hub, p store.Project) (list []spareRepo) {
 	all, err := spareChoices(ctx, h)
-	choice, chosen := all[p.ID]
-	if err != nil || !chosen || len(choice.Nodes) == 0 {
-		return s, false
+	if err != nil {
+		return nil
 	}
-	s, ok = spareAble(p)
-	s.spareChoice = choice
-	return s, ok
+	for _, s := range spareRepos(p) {
+		if s.spareChoice = all[s.key()]; len(s.Nodes) > 0 {
+			list = append(list, s)
+		}
+	}
+	return list
 }
 
 func allSpares(ctx context.Context, h *Hub) (list []spareRepo) {
 	projects, _ := h.store.ListProjects(ctx)
 	for _, p := range projects {
-		if s, ok := spareOf(ctx, h, p); ok {
-			list = append(list, s)
-		}
+		list = append(list, sparesOf(ctx, h, p)...)
 	}
 	return list
 }
@@ -141,8 +150,86 @@ func spareCalled(ctx context.Context, h *Hub, is func(spareRepo) bool) (spareRep
 	return spareRepo{}, false
 }
 
+// spareNamed looks one up by what an executor calls it. Its id, its address and the name
+// of a project say which one is meant. Another name may be that of several repositories,
+// and then it has to choose.
+func spareNamed(ctx context.Context, h *Hub, name string, fits func(spareRepo) bool) (s spareRepo, ok bool, err error) {
+	is := func(other string) bool { return strings.EqualFold(other, name) }
+	if s, ok = spareCalled(ctx, h, func(s spareRepo) bool { return fits(s) && (is(s.ID) || is(s.Remote)) }); ok {
+		return s, true, nil
+	}
+	projects, err := h.store.ListProjects(ctx)
+	if err != nil {
+		return s, false, err
+	}
+	var ids, choices []string
+	for _, p := range projects {
+		for _, r := range spareRepos(p) {
+			if r.Main && is(p.Name) {
+				if s, ok = spareCalled(ctx, h, func(s spareRepo) bool { return fits(s) && s.key() == r.key() }); ok {
+					return s, true, nil
+				}
+			}
+			if slices.ContainsFunc(r.called, is) && !slices.Contains(ids, r.ID) {
+				ids = append(ids, r.ID)
+				choices = append(choices, "id "+r.ID+"（"+cmp.Or(r.Remote, "没有远端")+"，在 "+nameOfDevice(ctx, h, r.Home)+"）")
+			}
+		}
+	}
+	s, ok = spareCalled(ctx, h, func(s spareRepo) bool { return fits(s) && slices.ContainsFunc(s.called, is) })
+	if ok && len(ids) > 1 {
+		return s, false, say.Errorf("有 %d 个不同的仓库都叫「%s」：%s。按本人的话挑一个，用它的 id 作 name 再调一次。分不清就问本人", len(ids), name, strings.Join(choices, "；"))
+	}
+	return s, ok, nil
+}
+
+func (s spareRepo) key() string { return s.Project + "/" + s.ID }
+
 func (s spareRepo) stateKey(n domain.NodeID) string {
-	return spareStateKey + s.Project + ":" + string(n)
+	return spareStateKey + s.key() + ":" + string(n)
+}
+
+// splitSpares gives what was chosen for a project as a whole to the repository it was
+// about, the main one. Nobody chose anything for the others.
+func splitSpares(ctx context.Context, h *Hub) error {
+	_, release := once(ctx, h, spareKey)
+	defer release()
+	all, err := spareChoices(ctx, h)
+	if err != nil {
+		return err
+	}
+	projects, err := h.store.ListProjects(ctx)
+	if err != nil {
+		return err
+	}
+	moved := false
+	for _, p := range projects {
+		choice, whole := all[p.ID]
+		if !whole {
+			continue
+		}
+		list := spareRepos(p)
+		if len(list) == 0 || !list[0].Main {
+			continue
+		}
+		moved = true
+		delete(all, p.ID)
+		s := list[0]
+		if _, has := all[s.key()]; has {
+			continue
+		}
+		all[s.key()] = choice
+		for _, n := range choice.Nodes {
+			if was, e := h.store.GetSystemState(ctx, spareStateKey+p.ID+":"+string(n)); e == nil && was != "" {
+				err = errors.Join(err, h.store.SetSystemState(ctx, s.stateKey(n), was))
+			}
+		}
+	}
+	if !moved || err != nil {
+		return err
+	}
+	raw, _ := json.Marshal(all)
+	return h.store.SetSystemState(ctx, spareKey, string(raw))
 }
 
 func (s spareRepo) state(ctx context.Context, h *Hub, n domain.NodeID) (st spareState) {
@@ -170,6 +257,11 @@ func (s spareRepo) ready(ctx context.Context, h *Hub) (list []domain.NodeID) {
 		}
 	}
 	return list
+}
+
+// readyOn are those that can be had on this device at once.
+func readyOn(ctx context.Context, h *Hub, n domain.NodeID) []spareRepo {
+	return slices.DeleteFunc(allSpares(ctx, h), func(s spareRepo) bool { return !slices.Contains(s.ready(ctx, h), n) })
 }
 
 func spareCall(ctx context.Context, h *Hub, n domain.NodeID, q protocol.SpareRepoRequest, timeout time.Duration) (res protocol.SpareRepoResult, err error) {
@@ -464,11 +556,9 @@ func spareHere(ctx context.Context, h *Hub, sess domain.Session, th domain.Threa
 	if name == "" || device != "" && deviceCalled(ctx, h, device) != sess.NodeID || th.MissionID != "" {
 		return nil, nil
 	}
-	s, ok := spareCalled(ctx, h, func(s spareRepo) bool {
-		return slices.ContainsFunc(s.called, func(own string) bool { return strings.EqualFold(own, name) })
-	})
-	if !ok || !slices.Contains(s.Nodes, sess.NodeID) {
-		return nil, nil
+	s, ok, err := spareNamed(ctx, h, name, func(s spareRepo) bool { return slices.Contains(s.Nodes, sess.NodeID) })
+	if !ok || err != nil {
+		return nil, err
 	}
 	if !slices.Contains(s.ready(ctx, h), sess.NodeID) && len(spareWorks(ctx, h, func(w spareWork) bool {
 		return w.Thread == sess.ThreadID && w.Repository == s.ID && (w.Node == sess.NodeID || w.Handoff != "")
@@ -551,9 +641,41 @@ type spareDevice struct {
 	ID      domain.NodeID `json:"id"`
 	Name    string        `json:"name"`
 	Online  bool          `json:"online"`
+	Has     bool          `json:"has,omitempty"` // a directory of its own, so there is nothing to keep ready
 	On      bool          `json:"on"`
 	Ready   bool          `json:"ready"`
 	Problem string        `json:"problem,omitempty"`
+}
+
+type spareView struct {
+	ID      string        `json:"id"`
+	Name    string        `json:"name"`
+	Main    bool          `json:"main,omitempty"`
+	Home    string        `json:"home"`
+	Branch  string        `json:"branch"`
+	Devices []spareDevice `json:"devices"`
+}
+
+func (s spareRepo) view(ctx context.Context, h *Hub, p store.Project, nodes []domain.Node) spareView {
+	v := spareView{ID: s.ID, Name: s.Name, Main: s.Main, Home: nameOfDevice(ctx, h, s.Home), Branch: s.Branch, Devices: []spareDevice{}}
+	for _, r := range p.Repositories {
+		if r.ID == s.ID {
+			v.Name = cmp.Or(r.Alias, r.Name, s.Name)
+		}
+	}
+	for _, n := range nodes {
+		if n.ID == s.Home {
+			continue
+		}
+		d := spareDevice{ID: n.ID, Name: n.Name, Online: h.nodes.IsOnline(n.ID), On: slices.Contains(s.Nodes, n.ID)}
+		d.Has = slices.ContainsFunc(p.Folders, func(f store.ProjectFolder) bool { return f.NodeID == n.ID && f.RepositoryID == s.ID })
+		if d.On {
+			st := s.state(ctx, h, n.ID)
+			d.Ready, d.Problem = st.Head != "", st.Problem
+		}
+		v.Devices = append(v.Devices, d)
+	}
+	return v
 }
 
 func projectSpares(h *Hub) http.HandlerFunc {
@@ -564,7 +686,8 @@ func projectSpares(h *Hub) http.HandlerFunc {
 			return
 		}
 		var in struct {
-			Project string `json:"project_id"`
+			Project    string `json:"project_id"`
+			Repository string `json:"repository_id"`
 			spareChoice
 		}
 		in.Project = r.URL.Query().Get("project")
@@ -583,14 +706,16 @@ func projectSpares(h *Hub) http.HandlerFunc {
 			http.Error(w, say.T("这个项目已经不在了，请刷新页面"), http.StatusNotFound)
 			return
 		}
-		s, able := spareAble(projects[k])
+		list := spareRepos(projects[k])
 		switch r.Method {
 		case http.MethodGet:
 		case http.MethodPut:
-			if !able {
-				http.Error(w, say.T("这个项目还没有能用的 Git 仓库"), http.StatusBadRequest)
+			at := slices.IndexFunc(list, func(s spareRepo) bool { return s.ID == in.Repository })
+			if at < 0 {
+				http.Error(w, say.T("这个项目里没有这个仓库了，请刷新页面"), http.StatusBadRequest)
 				return
 			}
+			s := list[at]
 			in.Branch = strings.TrimSpace(in.Branch)
 			for _, id := range in.Nodes {
 				if id == s.Home || !slices.ContainsFunc(nodes, func(n domain.Node) bool { return n.ID == id }) {
@@ -598,7 +723,7 @@ func projectSpares(h *Hub) http.HandlerFunc {
 					return
 				}
 			}
-			if err = saveSpares(ctx, h, in.Project, in.spareChoice); err != nil {
+			if err = saveSpares(ctx, h, s, in.spareChoice); err != nil {
 				http.Error(w, err.Error(), http.StatusInternalServerError)
 				return
 			}
@@ -613,33 +738,25 @@ func projectSpares(h *Hub) http.HandlerFunc {
 			http.Error(w, say.T("项目读取失败"), http.StatusInternalServerError)
 			return
 		}
-		s.spareChoice = all[in.Project]
-		devices := []spareDevice{}
-		for _, n := range nodes {
-			if n.ID == s.Home {
-				continue
-			}
-			st := s.state(ctx, h, n.ID)
-			d := spareDevice{ID: n.ID, Name: n.Name, Online: h.nodes.IsOnline(n.ID), On: slices.Contains(s.Nodes, n.ID)}
-			if d.On {
-				d.Ready, d.Problem = st.Head != "", st.Problem
-			}
-			devices = append(devices, d)
+		views := []spareView{}
+		for _, s := range list {
+			s.spareChoice = all[s.key()]
+			views = append(views, s.view(ctx, h, projects[k], nodes))
 		}
-		writeJSON(w, http.StatusOK, map[string]any{"able": able, "name": s.Name, "home": nameOfDevice(ctx, h, s.Home), "branch": s.Branch, "devices": devices})
+		writeJSON(w, http.StatusOK, map[string]any{"repositories": views})
 	}
 }
 
-func saveSpares(ctx context.Context, h *Hub, project string, choice spareChoice) error {
+func saveSpares(ctx context.Context, h *Hub, s spareRepo, choice spareChoice) error {
 	_, release := once(ctx, h, spareKey)
 	defer release()
 	all, err := spareChoices(ctx, h)
 	if err != nil {
 		return err
 	}
-	was := all[project]
-	if all[project] = choice; len(choice.Nodes) == 0 {
-		delete(all, project)
+	was := all[s.key()]
+	if all[s.key()] = choice; len(choice.Nodes) == 0 {
+		delete(all, s.key())
 	}
 	raw, _ := json.Marshal(all)
 	if err = h.store.SetSystemState(ctx, spareKey, string(raw)); err != nil {
@@ -647,7 +764,7 @@ func saveSpares(ctx context.Context, h *Hub, project string, choice spareChoice)
 	}
 	if was.Branch != choice.Branch { // what is there now is of another branch
 		for _, n := range was.Nodes {
-			err = errors.Join(err, h.store.SetSystemState(ctx, (spareRepo{Project: project}).stateKey(n), ""))
+			err = errors.Join(err, h.store.SetSystemState(ctx, s.stateKey(n), ""))
 		}
 	}
 	return err

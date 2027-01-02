@@ -493,6 +493,74 @@ test("OpenLark 多委托先预演，再启用，接手一条不影响另一条",
   }
 });
 
+test.describe("从域名进来", () => {
+  test.use({ entry: "domain" });
+  test("委托不用从消息起步：选会话和人，写明什么情况才处理，机器人的也能算", async ({ page }) => {
+    const source = { ID: "work", Binding: { Name: "LarkAgentX", Provider: "larkagentx", LiveOnly: true, Account: "me", Tenant: "org", HistoryDays: 0 }, Days: 7, Enabled: true, Agent: true, Updated: Date.now(), Rules: [], Called: { c1: "资源池巡检", p1: "小周" },
+      Breaks: [{ From: 0, To: Date.parse("2027-01-02T09:00:00") }, { From: Date.parse("2027-01-02T16:16:50"), To: Date.parse("2027-01-02T16:17:05") }] };
+    const tried = [];
+    await page.route("**/api/v1/channels/feishu/personal", async route => {
+      const q = route.request().postDataJSON();
+      let result = {};
+      if (q.Action === "list") result = { Sources: [source], Devices: [{ ID: "local", Name: "测试设备" }], Writer: { Node: "local", Harness: "cc", Model: "haiku" } };
+      if (q.Action === "known") result = { Known: [{ Kind: "chat", ID: "c1", Name: "资源池巡检", Open: "oc_0500ceb60e13" }, { Kind: "chat", ID: "c2", Name: "小周", Direct: true }, { Kind: "person", ID: "p1", Name: "小周", Is: "user", Mail: "zhouyi.x" }, { Kind: "person", ID: "b1", Name: "巡检", Is: "agent" }] };
+      if (q.Action === "preview-rule") { tried.push(q); result = { Trial: { Pin: "bound", At: 1, Matches: 4, Sample: 9, Rule: { ...q.Rule, Until: 0 } } }; }
+      if (q.Action === "rule") { expect(q.Pin).toBe("bound"); source.Rules = [{ ...q.Rule, ID: "r1", Until: 0 }]; source.Progress = { r1: { Waiting: 0, Running: 0, Drafts: 1, Review: 0, Calls: 5, Passed: 4, Capped: 0, Next: 0, Last: 1 } }; }
+      await route.fulfill({ json: result });
+    });
+    for (const width of [1440, 390]) {
+      source.Rules = [];
+      await page.setViewportSize({ width, height: 900 });
+      await page.goto("/settings?section=mine");
+      await page.getByRole("button", { name: "打开 LarkAgentX" }).click();
+      // A cut line is told with its time and stops nothing.
+      await page.getByRole("button", { name: /^断过的时间/ }).click();
+      await expect(page.getByText(/16:16:50 至 .*16:17:05/)).toHaveCount(2);
+      await expect(page.getByText(/9:00:00 之前$/)).toBeVisible();
+      await expect(page.getByText("恢复后已经自动接着跑", { exact: false })).toBeVisible();
+      await capture(page, "scene-breaks-" + width);
+      await page.getByRole("button", { name: "新建委托", exact: true }).click();
+      const form = page.getByRole("dialog", { name: "新建场景委托" }), preview = form.getByRole("button", { name: "预演匹配" });
+      await form.getByLabel("拟稿要求").fill("写清影响面");
+      await expect(preview).toBeDisabled();
+
+      // Everybody everywhere is never one of the choices.
+      await pickFrom(page, "盯哪个会话", /^所有会话/, form);
+      await expect(form.getByText("盯所有会话时，要选定一个人。")).toBeVisible();
+      await expect(preview).toBeDisabled();
+      await form.getByRole("combobox", { name: "谁发的" }).click();
+      await page.getByPlaceholder("搜人名或邮箱前缀").fill("zhouyi");
+      await expect(page.getByRole("option")).toHaveCount(1);
+      await page.getByRole("option", { name: /小周/ }).click();
+      await expect(preview).toBeEnabled();
+      await expect(form.getByText("机器人和数字员工发的也算")).toHaveCount(0);
+
+      await form.getByRole("combobox", { name: "盯哪个会话" }).click();
+      await page.getByPlaceholder("搜群名、人名或 oc_ 编号").fill("oc_0500");
+      await page.getByRole("option", { name: /资源池巡检/ }).click();
+      await pickFrom(page, "谁发的", "任何人", form);
+      await form.getByRole("checkbox", { name: "机器人和数字员工发的也算" }).click();
+      await form.getByLabel("什么情况才处理").fill("资源池突增告警");
+      await pickFrom(page, "有效期", "一直有效", form);
+      await capture(page, "scene-new-" + width);
+      await preview.click();
+      await expect(form.getByText(/最近 9 条里有 4 条符合范围/)).toBeVisible();
+      await expect(form).toContainText("资源池巡检 · 任何人");
+      const q = tried.at(-1);
+      expect(q.Key).toBeUndefined();
+      expect(q.Hours).toBe(-1);
+      expect(q.Rule).toMatchObject({ Chat: "c1", Sender: "", Bots: true, When: "资源池突增告警", Once: false });
+      await form.getByRole("button", { name: "确认委托拟稿" }).click();
+      await expect(form).toHaveCount(0);
+      const list = page.getByRole("region", { name: "场景委托" });
+      await expect(list.getByRole("listitem")).toContainText("4 条不是这类事");
+      await expect(list.getByRole("listitem")).toContainText("资源池巡检");
+      expect(await page.getByRole("dialog").evaluate(el => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
+      await capture(page, "scene-list-" + width);
+    }
+  });
+});
+
 test("LarkAgentX 核对后才归档，重复消息只保留一条，未授权不开启 Agent", async ({ page, hubHome }) => {
   const { spawn } = await import("node:child_process");
   const { stat, chmod } = await import("node:fs/promises");

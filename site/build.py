@@ -28,7 +28,13 @@ def main(out: Path) -> None:
         used |= set(re.findall(r'img/([\w.-]+)"', text))
     (out / "img").mkdir()
     for name in sorted(used):
-        shutil.copy(PICTURES / name, out / "img" / name)
+        if name.endswith(".svg") and "-phone." in name:  # these follow the system, but the page is always dark
+            text = (PICTURES / name).read_text()
+            if (dark := "@media(prefers-color-scheme:dark){") not in text:
+                raise SystemExit(f"{name}: no dark half")
+            (out / "img" / name).write_text(text.replace(dark, "@media all{"))
+        else:
+            shutil.copy(PICTURES / name, out / "img" / name)
     (out / ".nojekyll").touch()
     print(f"{out}: 2 pages, {len(used)} pictures, {sum(f.stat().st_size for f in out.rglob('*') if f.is_file()) / 1024:.0f} KB")
 

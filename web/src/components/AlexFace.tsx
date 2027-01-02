@@ -35,8 +35,13 @@ export const DRAWN: Record<string, ReactNode> = {
   ),
 };
 
-/** 新界面里的那个 A，照原型画。 */
-const A = "M12 3.6 19.4 20h-3.5l-1.55-3.6H9.65L8.1 20H4.6L12 3.6Zm0 6.05L10.75 13.6h2.5L12 9.65Z";
+/** Alex 的标志：右腿收成一个蓝点，只剩这件要本人定。图标和 README 用的是同一份图形。 */
+const MARK = (
+  <svg viewBox="0 0 64 64" width="72%" height="72%">
+    <path d="M25.9 9h11.4l11.8 26.2H37l-5.6-12.4-14.3 32.7H5.2Z" fill="currentColor" stroke="currentColor" strokeWidth={1.6} strokeLinejoin="round" />
+    <circle cx="52" cy="48.7" r="7.6" fill="#339cff" />
+  </svg>
+);
 
 /** Alex 的头像：没换过是名字的头一个字。tile 是新界面里深色底的那种。 */
 export function AlexFace({ name, face, size = 22, round, tile }: { name: string; face: string; size?: number; round?: boolean; tile?: boolean }) {
@@ -57,7 +62,7 @@ export function AlexFace({ name, face, size = 22, round, tile }: { name: string;
           {DRAWN[face]}
         </svg>
       ) : (
-        tile && letter === "A" ? <svg viewBox="0 0 24 24" width="64%" height="64%" fill="currentColor"><path d={A} /></svg> : letter
+        letter === "A" ? MARK : letter
       )}
     </span>
   );

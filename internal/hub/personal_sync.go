@@ -2,6 +2,7 @@ package hub
 
 import (
 	"context"
+	"errors"
 	"reflect"
 	"slices"
 	"time"
@@ -15,6 +16,7 @@ import (
 // Every successful page and the cursor that names it commit together. A
 // concurrent grant change fences out old work through SavePersonal's version.
 func commitPersonalPage(ctx context.Context, h *Hub, s *store.PersonalSource, p larkarchive.Page, live bool) error {
+	before := s.Updated
 	if live {
 		s.Updated = h.now().UnixMilli()
 		// Keep the fence across page boundaries and worker restarts. Older
@@ -24,7 +26,7 @@ func commitPersonalPage(ctx context.Context, h *Hub, s *store.PersonalSource, p 
 	} else {
 		// No history source is trusted to classify its own records as live.
 		for i := range p.Records {
-			p.Records[i].Live = false
+			p.Records[i].Live, p.Records[i].Fresh = false, false
 		}
 	}
 	for _, chat := range p.WithdrawnChats {
@@ -58,8 +60,12 @@ func commitPersonalPage(ctx context.Context, h *Hub, s *store.PersonalSource, p 
 	for i := range p.Records {
 		p.Records[i].Text = larkarchive.Flat(p.Records[i].Text)
 	}
+	if s.Binding.LiveOnly {
+		mendLine(s, &p, before, h.now().UnixMilli())
+	} else {
+		s.Gap = s.Gap || p.Gap
+	}
 	s.Cursor = p.Next
-	s.Gap = s.Gap || p.Gap
 	if p.Part != "" {
 		s.Coverage = p.Coverage
 	}
@@ -70,8 +76,31 @@ func commitPersonalPage(ctx context.Context, h *Hub, s *store.PersonalSource, p 
 	return nil
 }
 
+// mendLine goes on after a live source may have missed something. Nothing brings
+// that back, so the owner is told when it was and the delegations stay.
+func mendLine(s *store.PersonalSource, p *larkarchive.Page, before, now int64) {
+	s.Resuming = false // its line never says anything twice
+	if s.Gap {         // from when that stopped everything until he turned it on again
+		s.Gap = false
+		s.Broke(0, now)
+	}
+	switch {
+	case p.Gap:
+		if s.Broke(before, now); s.Broken {
+			// The plugin goes on saying so for as long as that line lasts. Ask for a new one.
+			p.Next = ""
+		}
+		s.Broken = true
+	case s.Broken:
+		if s.Cursor == "" { // what came until the new line stood is lost as well
+			s.Broke(before, now)
+		}
+		s.Broken = false
+	}
+}
+
 func personalPage(ctx context.Context, h *Hub, s store.PersonalSource, part string, watch bool) (larkarchive.Page, error) {
-	q := larkarchive.Request{Name: s.Binding.Name, Pin: s.Binding.Pin, Cursor: s.Cursor, Part: part, Watch: watch, Recover: s.Resuming || s.Problem != ""}
+	q := larkarchive.Request{Name: s.Binding.Name, Pin: s.Binding.Pin, Cursor: s.Cursor, Part: part, Watch: watch, Recover: !s.Binding.LiveOnly && (s.Resuming || s.Problem != "")}
 	p, err := readPersonal(ctx, h.nodes, s.Node, q)
 	if err != nil || !reflect.DeepEqual(p.Binding, s.Binding) || (len(p.Records) > 0 || p.More) && p.Next == s.Cursor || s.Cursor != "" && p.Next == "" {
 		return larkarchive.Page{}, store.ErrPersonalChanged
@@ -83,7 +112,7 @@ func personalPage(ctx context.Context, h *Hub, s store.PersonalSource, part stri
 	}
 	if q.Recover {
 		for i := range p.Records {
-			p.Records[i].Live = false
+			p.Records[i].Live, p.Records[i].Fresh = false, false
 		}
 	}
 	return p, nil
@@ -129,9 +158,6 @@ func syncPersonal(ctx context.Context, h *Hub, s store.PersonalSource) time.Dura
 			return retry
 		}
 	}
-	if !more && s.Partial == "" && !s.Resuming {
-		processPersonalDraft(ctx, h, s)
-	}
 	if part == larkarchive.Changes {
 		return time.Second
 	}
@@ -175,7 +201,10 @@ func syncSupplements(ctx context.Context, h *Hub, s *store.PersonalSource) bool 
 }
 
 func processPersonalDraft(ctx context.Context, h *Hub, s store.PersonalSource) {
-	if !s.Agent || s.Gap || len(s.Rules) == 0 {
+	if !s.Enabled || !s.Agent || s.Gap || s.Resuming || s.Partial != "" || s.Problem != "" || len(s.Rules) == 0 {
+		return
+	}
+	if s.Binding.LiveOnly && s.Coverage.Head > s.Coverage.Sequence { // it may have been taken back in what is still to come
 		return
 	}
 	rows, err := h.vault.PersonalSearch(ctx, s, "", true, h.now())
@@ -193,7 +222,12 @@ func processPersonalDraft(ctx context.Context, h *Hub, s store.PersonalSource) {
 				continue
 			}
 		}
-		if err := draftPersonal(ctx, h, s, r, rule); err != nil {
+		err := draftPersonal(ctx, h, s, r, rule)
+		if errors.Is(err, store.ErrPersonalLimit) {
+			_ = h.vault.PersonalTask(ctx, s, r, "pending", "capped")
+			continue
+		}
+		if err != nil {
 			// A policy failure never runs under a different agent or identity.
 			_ = h.vault.PersonalTask(ctx, s, r, "pending", "review")
 		}
@@ -214,6 +248,7 @@ func watchPersonal(ctx context.Context, h *Hub) {
 	}
 	finished := make(chan result)
 	running := map[string]bool{}
+	drafted, drafting := make(chan string), map[string]bool{}
 	due := map[string]time.Time{}
 	tick := time.NewTicker(time.Second)
 	defer tick.Stop()
@@ -224,6 +259,8 @@ func watchPersonal(ctx context.Context, h *Hub) {
 		case r := <-finished:
 			delete(running, r.id)
 			due[r.id] = time.Now().Add(r.after)
+		case id := <-drafted:
+			delete(drafting, id)
 		case now := <-tick.C:
 			list, err := h.vault.PersonalSources(ctx)
 			if err != nil {
@@ -231,6 +268,17 @@ func watchPersonal(ctx context.Context, h *Hub) {
 			}
 			for _, s := range list {
 				when, seen := due[s.ID]
+				// A draft takes longer than the plugin keeps its line without a reader.
+				if seen && !drafting[s.ID] && len(s.Rules) > 0 {
+					drafting[s.ID] = true
+					go func() {
+						processPersonalDraft(ctx, h, s)
+						select {
+						case drafted <- s.ID:
+						case <-ctx.Done():
+						}
+					}()
+				}
 				if running[s.ID] || now.Before(when) && (!s.Enabled || !s.Resuming || s.Problem != "") {
 					continue
 				}

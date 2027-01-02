@@ -98,6 +98,8 @@ func main() {
 		err = runConfigCmd(ctx, cfg, filtered[1:])
 	case "browser":
 		err = runBrowserCmd(ctx, filtered[1:])
+	case "desktop":
+		err = runDesktopCmd(filtered[1:])
 	case "mcp-shim":
 		err = runMCPShimCmd(ctx, filtered[1:])
 	case "eval":
