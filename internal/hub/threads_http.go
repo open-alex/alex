@@ -335,6 +335,7 @@ func threadHandlers(h *Hub, mux *http.ServeMux) {
 				payload["session"] = shown
 				if onHisPage(h, r) {
 					payload["terminal"] = map[string]any{"access": h.nodes.terminalAccess(shown.NodeID), "open": h.nodes.terminals.of(shown.NodeID, his)}
+					payload["browser"] = h.nodes.browserAccess(shown.NodeID)
 				}
 				runs := h.windowTools(r.Context(), *latestSess, window)
 				if r.URL.Query().Get("steps") == "brief" {

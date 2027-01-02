@@ -1611,12 +1611,6 @@
   "查看凭据清单": "View credentials list",
   "网页截图": "Web page screenshot",
   "操作浏览器": "Use the browser",
-  "这台设备没有装浏览器": "This device has no browser",
-  "这台设备没有屏幕，打不开登录窗口": "This device has no screen to open a sign-in window on",
-  "登录窗口没有关上，请手动退出它再试": "The sign-in window did not close. Quit it and try again",
-  "还没有打开过登录窗口": "No sign-in window has been opened yet",
-  "登录窗口已经在这台设备上打开": "The sign-in window is open on this device",
-  "登录已经存好，这台设备上的对话都能用": "Your sign-ins are saved. Every conversation on this device can use them",
   "查看图片": "View image",
   "查看图片：%s": "View image: %s",
   "查看对话列表": "View chat list",
@@ -2500,6 +2494,8 @@
   "这段对话的上一轮还没结束。先在网页上点「终端接管」停下它，或等它说完，再运行这条命令。确定它已经停了，就加上 --now": "The last turn of this conversation has not ended. Press \"Terminal takeover\" in the web page to stop it, or wait for its answer, then run this again. Add --now if you are sure that it has stopped",
   "Alex 先不往这段对话里写。退出这个程序，就交还给 Alex。": "Alex does not write to this conversation for now. Leave this program to hand it back to Alex.",
   "终端刚刚结束了，请重新打开": "The terminal has just ended. Open it again",
+  "在 Alex 的浏览器里打开 Alex 只能看。要改什么，请用你自己的浏览器": "In the browser of Alex, Alex itself can only be looked at. To change something, use your own browser",
+  "浏览器只有本人能在自己的网页里看和操作": "Only the owner can see and use the browser, on their own page",
   "终端只有本人能在自己的网页里打开和关闭": "Only the owner can open and close terminals, on their own page",
   "终端没能打开：%w": "The terminal could not be opened: %w",
   "终端里的程序没有停下，请在终端里退出它再试": "The program in the terminal did not stop. Leave it in the terminal and try again",
@@ -3090,5 +3086,8 @@
   "%s上的 Claude 设置关掉了「%s」，所以每一步都来问你，换模型没有用。": "The Claude settings on %s turn %s off, so you are asked about every step. Another model does not change that. ",
   "没找到是哪个文件关的，多半是公司统一下发的设置，要改得找管理员，问 %s 这一项": "The file that does it was not found. Most likely your company set it: ask the administrator about %s",
   "这是公司统一下发的设置（%s 里的 %s），要改得找管理员": "Your company set this (%[2]s in %[1]s), so only its administrator can change it",
-  "要恢复，在那台设备上打开 %s，删掉 %s 这一项，下一句就生效": "To get it back, open %s on that device and remove %s. It applies from your next message"
+  "要恢复，在那台设备上打开 %s，删掉 %s 这一项，下一句就生效": "To get it back, open %s on that device and remove %s. It applies from your next message",
+  "这台设备没有开放浏览器": "This device does not offer its browser",
+  "这台设备的浏览器没能启动": "The browser of this device did not start",
+  "这条对话还没有开始，没有可以看的浏览器": "This conversation has not started, so there is no browser to show"
 }

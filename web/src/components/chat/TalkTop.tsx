@@ -3,7 +3,7 @@ import { useContext, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { useLocation } from "wouter";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { Archive, ArchiveRestore, Ellipsis, PanelRight, X } from "lucide-react";
+import { Archive, ArchiveRestore, Ellipsis, Globe, PanelRight, X } from "lucide-react";
 import type { ThreadInfo, Topic } from "@/api/client";
 import { ExecutorLogo } from "@/components/brand/ProductLogo";
 import type { TerminalView } from "@/lib/openHere";
@@ -50,13 +50,15 @@ interface Props {
   onInfo: () => void;
   /** 现在能转到终端。 */
   canTake?: boolean;
+  /** 旁边的浏览器，这台设备有才给。 */
+  browser?: { on: boolean; onToggle: () => void };
   /** 开一条旁支，还没有回答过的没有。 */
   onSide?: () => void;
 }
 
 /** 顶上只放随手要用的：归档、更多，和旁边的资料。能做的都在「更多」里，和左栏那一行点开的是同一张；是什么、在哪做、改了什么在资料里。 */
 export function TalkTop(props: Props) {
-  const { title, thread, topic, project, canFile, noMatter, archived = false, pinned, harness, node, diff, view, terms, end, onView, waits, onNew, onInfo, canTake, onSide } = props;
+  const { title, thread, topic, project, canFile, noMatter, archived = false, pinned, harness, node, diff, view, terms, end, onView, waits, onNew, onInfo, canTake, browser, onSide } = props;
   const phone = usePhone(), { bar, next } = useContext(Seats), [, navigate] = useLocation();
   const pane = usePaneTools(), pin = usePin(), qc = useQueryClient(), desk = useDeskId();
   const [open, setOpen] = useState(false);
@@ -67,9 +69,10 @@ export function TalkTop(props: Props) {
     setOpen(false);
     act();
   };
-  const also = (!!onSide || !!next || (phone && !!onNew)) && <>
+  const also = (!!onSide || !!next || (phone && (!!onNew || !!browser))) && <>
     {phone && onNew && <Item icon="plus" name={t`新建对话`} onPick={pick(onNew)} />}
     {onSide && <Item icon="branch" name={t`开一条旁支`} sub={t`带着前面的内容另外问，不打断这条`} onPick={pick(onSide)} />}
+    {phone && browser && <Item icon="globe" name={t`浏览器`} sub={t`看 Alex 打开的网页，也可以自己操作`} onPick={pick(browser.onToggle)} />}
     {next && <Item icon="down" name={t`下一条待处理`} onPick={pick(next)} />}
   </>;
   const more = <IconButton ref={button} className="text-muted-foreground max-md:size-9" label={t`更多`} title={t`这条对话的更多操作`} icon={<Ellipsis />} aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen(!open)} />;
@@ -101,7 +104,7 @@ export function TalkTop(props: Props) {
         {views && <div className="hm-bar is-phone">{views}<span className="hm-sp" />{ends}{shuts}</div>}
       </>
     );
-  const tools = <>{canPut && <IconButton className="text-muted-foreground" label={archived ? t`取回` : t`归档`} title={archived ? t`从归档里取回` : t`归档这条对话`} icon={archived ? <ArchiveRestore /> : <Archive />} loading={put.isPending} onClick={() => put.mutate()} />}{more}</>;
+  const tools = <>{canPut && <IconButton className="text-muted-foreground" label={archived ? t`取回` : t`归档`} title={archived ? t`从归档里取回` : t`归档这条对话`} icon={archived ? <ArchiveRestore /> : <Archive />} loading={put.isPending} onClick={() => put.mutate()} />}{browser && <IconButton className="text-muted-foreground" label={browser.on ? t`收起浏览器` : t`浏览器`} title={browser.on ? t`收起浏览器` : t`看 Alex 打开的网页，也可以自己操作`} icon={<Globe />} pressed={browser.on} onClick={browser.onToggle} />}{more}</>;
   const own = pane.many || !bar;
   return (
     <>

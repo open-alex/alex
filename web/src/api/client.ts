@@ -2176,6 +2176,8 @@ export const api = {
       directory_wait?: DirectoryWaitInfo;
       goal?: ThreadGoal;
       session_usage?: SessionUsageSummary | null;
+      /** Only on the owner's page: whether its device has a browser to look at. */
+      browser?: "open" | "closed" | "none" | "old" | "away";
       /** Only on the owner's page: whether its device offers a terminal here, and those that are open. */
       terminal?: { access: "open" | "closed" | "old" | "away"; open: { id: string; shell?: boolean }[] | null };
     }>(`/api/v1/threads/${encodeURIComponent(id)}?${reply ? "reply="+encodeURIComponent(reply)+"&" : ""}steps=brief`, { headers: webHeaders, cache: "no-store", signal }),
@@ -2231,6 +2233,8 @@ export const api = {
   /** 有 id 就只接回那一个，它没了是 410。stopping 是这一轮还没停好，过一会儿再问。 */
   openTerminal: (threadId: string, body: { id?: string; shell: boolean; cols: number; rows: number }) =>
     reqJSON<{ id?: string; ticket?: string; stopping?: boolean }>(`/api/v1/threads/${encodeURIComponent(threadId)}/terminal`, { method: "POST", headers: webHeaders, body: JSON.stringify(body) }),
+  openBrowser: (threadId: string) =>
+    reqJSON<{ ticket: string }>(`/api/v1/threads/${encodeURIComponent(threadId)}/browser`, { method: "POST", headers: webHeaders }),
   endTerminal: (id: string) => reqJSON<unknown>(`/api/v1/terminals/${encodeURIComponent(id)}/end`, { method: "POST", headers: webHeaders }),
   detachSession: (sessionId: string, reason?: string) =>
     reqJSON<SessionInfo>(`/api/v1/sessions/${encodeURIComponent(sessionId)}/detach`, {

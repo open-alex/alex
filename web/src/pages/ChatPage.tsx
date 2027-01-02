@@ -17,6 +17,7 @@ import { Talk, type TalkHandle } from "@/components/chat/Talk";
 import { copyCommand } from "@/components/chat/TakeOver";
 import { openHere, useOpenHere } from "@/lib/openHere";
 import { ProjectGuess } from "@/components/chat/ProjectGuess";
+import { useBeside } from "@/components/browser/useBeside";
 import { TalkTop, type View } from "@/components/chat/TalkTop";
 import { FlowDialog, FlowOrigin, branchOf, flowActive } from "@/components/chat/FlowDialog";
 import { threadActivity } from "@/components/chat/threadActivity";
@@ -385,6 +386,7 @@ export function ChatPage() {
     const it = typeof what === "string" ? sentence(what) : (what ?? take(draftId));
     if (!it) return;
     setErrMsg(null);
+    beside.given();
     if (activeId) keep(activeId);
     // 他刚说的那句排在最后，不管正翻到哪儿都看得见。别的都不会把页面拉下去。
     talk.current?.toEnd();
@@ -473,6 +475,7 @@ export function ChatPage() {
   );
   const unsent = <Sending lost={lost.others.filter((it) => !isGoing(it))} doing="" again={composerBlockedByDetach ? undefined : send} />;
   const openFlow = detailQ.data?.flows?.length ? () => { setPanel(false); setFlowOpen(true); void detailQ.refetch(); } : undefined;
+  const beside = useBeside({ thread: activeId, can: detailQ.data?.browser === "open", busy: canStop, runs: allTraceRuns, messages: msgs, tell: (text) => send(text) });
   const sheetFrom = useRef<HTMLElement>(null);
   const closeDiff = () => {
     setDiffTabOpen(false);
@@ -489,7 +492,7 @@ export function ChatPage() {
   );
   return (
     <div className="relative flex min-h-0 flex-1">
-      <Look className="conversation-view" seat="info" side={info} sideName={t`资料`}>
+      <Look className="conversation-view" seat="info" side={beside.shown ? undefined : info} sideName={t`资料`}>
         <div className="hm-cols" {...handlers}>
           <section className="companion-talk-stage hm-talk graphite-page" data-look="prose" data-phone-talk={phone || undefined} data-view="thread" data-backdrop="none" aria-label={t`对话`} style={tint} data-empty={(!activeId && !forkAt && !lost.others.length) || undefined}
             data-has-banner={!!replyID || !!branch || hasViews || !!detailQ.data?.archived} data-has-views={hasViews}>
@@ -521,6 +524,7 @@ export function ChatPage() {
               onNew={phone ? handleNewChat : undefined}
               onInfo={() => setPanel(true)}
               onSide={canSide && answeredLast(msgs, turnOn) ? () => void startSide(false) : undefined}
+              browser={beside.toggle && { on: beside.shown, onToggle: beside.toggle }}
               canTake={!historicalBranch && !!sess && !isDetached}
             />
 
@@ -662,6 +666,7 @@ export function ChatPage() {
                     above={
                       <>
                         {detailQ.data?.thread && !!detailQ.data.project_guesses?.length && <ProjectGuess key={activeId} thread={{ id: detailQ.data.thread.ID, title: headerTitle }} guesses={detailQ.data.project_guesses} />}
+                        {beside.hint}
                         {turnPerm && currentPerm && <p role="status" data-turn-perm className="hm-note">{t`这一轮是「${tierName(turnPerm)}」，这条对话是「${tierName(currentPerm)}」`}</p>}
                         {permissionActual && <p role="status" data-perm-note className="hm-note hm-warn">{permissionActual.note}</p>}
                         {detailQ.data?.directory_wait && <DirectoryWait key={detailQ.data.directory_wait.command ?? activeId} thread={detailQ.data.thread.ID} wait={detailQ.data.directory_wait} />}
@@ -686,6 +691,7 @@ export function ChatPage() {
               </>
             )}
           </section>
+          {beside.panel}
           {activeId && !!detailQ.data?.flows?.length && (
             <FlowDialog key={activeId + replyID} anchor={replyID} thread={activeId} flows={detailQ.data.flows} pick={flowPick} open={flowOpen} onOpenChange={(next) => { setFlowOpen(next); if (!next) setFlowPick(undefined); }} />
           )}

@@ -8,7 +8,7 @@ import (
 
 func TestWhoGetsABrowser(t *testing.T) {
 	t.Parallel()
-	req := protocol.AdapterStartRequest{BrowserDir: "/n", SessionID: "ses_a"}
+	req := protocol.AdapterStartRequest{BrowserDir: "/n", BrowserOf: "thr_a", SessionID: "ses_a"}
 	if got := browserCommand("/alex", req); len(got) == 0 {
 		t.Error("the owner's turn got none")
 	}
