@@ -171,6 +171,6 @@ func openWraps(ctx context.Context, h *Hub, p protocol.DispatchCommandParams) st
 		title, _ := json.Marshal(d.Title)
 		b.WriteString("\n" + d.Ref() + " " + d.Kind + " " + string(title))
 	}
-	b.WriteString("\n本轮收尾用 wrap。只登记本轮涉及的事。同一件事在 pending 或 need_owner 的字符串开头保留上面原编号、空格，再写最新说法。已做完的放在 pending，编号后紧跟 ! 再空格写结果，留给本人核对。新事项不加编号。")
+	b.WriteString("\n本轮收尾用 wrap。只登记本轮涉及的事。同一件事在 pending 或 need_owner 的字符串开头保留上面原编号、空格，再写最新说法。已做完的放在 pending，编号后紧跟 ! 再空格写结果，留给本人核对。新事项不加编号。need_owner 里已经不用他现在动手的，改放 pending 或标做完。")
 	return b.String()
 }

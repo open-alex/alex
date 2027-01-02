@@ -559,6 +559,11 @@ func EvaluateToolPolicyWithContext(toolName string, argsJSON json.RawMessage, pe
 	return PolicyDecision{Action: pol.DefaultAction, Reason: "policy evaluated"}
 }
 
+// needOwner keeps his list to what he has to do now (he decided so on 2027-01-02). Before,
+// it filled up with what was optional, or was to be done once something else had happened.
+const needOwner = "Only what he must decide or do NOW, or work he asked for stops. Say what and where. " +
+	"What awaits a release, upgrade or check goes in pending. Optional or anytime things and small choices you can make go in neither, only in the answer."
+
 // ownerRequestTool covers what the owner can ask of Alex rather than of the
 // model. Wakes can only renew the specific waits authorized by the owner.
 func ownerRequestTool() declaration {
@@ -595,7 +600,7 @@ func ownerRequestTool() declaration {
 			"properties": map[string]any{
 				"action":      map[string]any{"type": "string", "enum": []string{"wrap", "parallel", "goal", "pause_goal", "later", "confirm_done", "check", "recheck", "work_in_copy", "put_back", "schedule", "list_schedules", "cancel_schedule", "tell_when_done", "wait", "extend_wait", "cancel_wait", "drop", "take_over", "create_project", "update_profile", "refresh_profile"}},
 				"pending":     map[string]any{"type": "array", "items": map[string]any{"type": "string", "maxLength": 300}},
-				"need_owner":  map[string]any{"type": "array", "items": map[string]any{"type": "string", "maxLength": 300}},
+				"need_owner":  map[string]any{"type": "array", "description": needOwner, "items": map[string]any{"type": "string", "maxLength": 300}},
 				"parts":       map[string]any{"type": "array", "minItems": 2, "maxItems": 4, "items": map[string]any{"type": "object", "required": []string{"title", "question"}, "additionalProperties": false, "properties": map[string]any{"title": str("Short branch title, up to 60 characters"), "question": str("A self-contained read-only question, up to 2000 characters")}}},
 				"goal":        str("What has to be true at the end, in the owner's words."),
 				"milestones":  map[string]any{"type": "array", "items": str(""), "description": "For goal and later: results that show it is done, each of which can be checked. Those he named, otherwise for goal your own draft, which he is shown. How to go about it is not one."},
