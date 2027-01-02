@@ -111,7 +111,7 @@ func TestPersonalDraftToOneNamedBot(t *testing.T) {
 	s.Version++
 	read := func() store.PersonalRecord {
 		t.Helper()
-		list, e := h.vault.PersonalSearch(ctx, s, "", false, h.now())
+		list, e := h.vault.PersonalSearch(ctx, s, "", h.now())
 		if e != nil || len(list) != 1 {
 			t.Fatal(e)
 		}

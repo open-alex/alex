@@ -107,7 +107,7 @@ func TestPersonalRecoveryKeepsLiveAndHistorySeparate(t *testing.T) {
 			return p
 		}
 	})
-	s := store.PersonalSource{Node: node.id, ID: "s", Enabled: true, Agent: true, Binding: b, Days: 7, Cursor: "base", Updated: at, Rule: store.PersonalRule{Since: at - 1, Chat: "chat", Sender: "peer", Executor: node.id}}
+	s := store.PersonalSource{Node: node.id, ID: "s", Enabled: true, Agent: true, Binding: b, Days: 7, Cursor: "base", Updated: at}
 	if err := h.vault.SavePersonal(ctx, s, nil, h.now()); err != nil {
 		t.Fatal(err)
 	}
@@ -122,7 +122,6 @@ func TestPersonalRecoveryKeepsLiveAndHistorySeparate(t *testing.T) {
 	step := func() store.PersonalSource {
 		t.Helper()
 		syncPersonal(ctx, h, load())
-		processPersonalDraft(ctx, h, load())
 		return load()
 	}
 	first := step()
@@ -137,7 +136,7 @@ func TestPersonalRecoveryKeepsLiveAndHistorySeparate(t *testing.T) {
 	if after.Partial != "" || after.Problem != "" || after.Cursor != "history-1" {
 		t.Fatal(after)
 	}
-	records, e := h.vault.PersonalSearch(ctx, after, "", false, h.now())
+	records, e := h.vault.PersonalSearch(ctx, after, "", h.now())
 	if e != nil || len(records) != 3 {
 		t.Fatal(records, e)
 	}

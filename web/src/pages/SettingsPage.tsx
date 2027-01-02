@@ -60,7 +60,7 @@ const GROUPS: Group[] = [
     { id: "bots", name: t({ message: "机器人档案", context: "导航" }), body: Bots, holds: [t`扫码建机器人`, t`可以讲代码细节`] },
     { id: "groups", name: t`群聊`, body: Groups, holds: [t`在哪些群里回答`, t`本群发言身份`, t`没有 @ 也答`, t`你的网段`] },
     { id: "notice", name: t`提醒`, body: Notices, holds: [t`需要我时发私聊`, t`到期再提醒一次`, t`免打扰时段`] },
-    { id: "mine", name: t`个人飞书`, body: Personal, holds: [t`个人飞书档案`, t`加一个来源`, t`查档案`, t`场景委托`] },
+    { id: "mine", name: t`个人飞书`, body: Personal, holds: [t`个人飞书档案`, t`加一个来源`, t`查档案`] },
   ] },
   { id: "sys", name: t`系统`, icon: Server, of: [
     { id: "login", name: t`登录与访问`, body: Login, holds: [t`退出登录`, t`用令牌登录`] },

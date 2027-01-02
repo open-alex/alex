@@ -30,7 +30,7 @@ func TestPersonalKnowledgePrivateReadAndWithdrawal(t *testing.T) {
 	}
 	s.Version++
 	read := func() store.PersonalRecord {
-		rows, e := h.vault.PersonalSearch(ctx, s, "", false, h.now())
+		rows, e := h.vault.PersonalSearch(ctx, s, "", h.now())
 		if e != nil || len(rows) != 1 {
 			t.Fatal(e, rows)
 		}
@@ -89,7 +89,7 @@ func TestPersonalKnowledgePrivateReadAndWithdrawal(t *testing.T) {
 		t.Fatal(e)
 	}
 	check(true, false)
-	if rows, e := h.vault.PersonalSearch(ctx, s, "", false, h.now()); e != nil || len(rows) != 0 {
+	if rows, e := h.vault.PersonalSearch(ctx, s, "", h.now()); e != nil || len(rows) != 0 {
 		t.Fatal("former chat", e, rows)
 	}
 }
@@ -133,7 +133,7 @@ func TestPersonalLookupNoFallback(t *testing.T) {
 	if e != nil || len(got.Records) != 1 || count.Load() != 1 {
 		t.Fatal(e, got)
 	}
-	rows, e := h.vault.PersonalSearch(ctx, s, "online", false, h.now())
+	rows, e := h.vault.PersonalSearch(ctx, s, "online", h.now())
 	if e != nil || len(rows) != 0 {
 		t.Fatal("online results archived", e)
 	}

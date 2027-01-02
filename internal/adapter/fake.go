@@ -275,6 +275,9 @@ func (f *FakeAdapter) runTurn(ctx context.Context, st *fakeSessionState, req pro
 	case req.OneShot && strings.Contains(p, `{"notes":[`): // see writeKnowledge
 		outText = fakeKnowledge(p)
 
+	case req.OneShot && strings.Contains(p, `{"matters":[`): // see watchPrompt
+		outText = fakeMatters(p)
+
 	case req.OneShot && title != nil:
 		outText = fmt.Sprintf(`{"title":%q}`, title[1])
 

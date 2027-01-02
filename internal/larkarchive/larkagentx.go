@@ -28,6 +28,7 @@ type lxBatch struct {
 	Items       []struct {
 		ID, Chat, Sender, SenderType, Thread, Parent, Text, App string
 		At                                                      int64
+		ToMe, Private                                           bool
 	}
 }
 
@@ -105,7 +106,7 @@ func (b lxBatch) page(src *Config, q Request) (Page, error) {
 		}
 		human := m.SenderType == "user" && m.Sender != src.Account
 		r := Record{Kind: "message", ID: m.ID, Chat: m.Chat, Sender: m.Sender, Thread: m.Thread, Parent: m.Parent, Text: m.Text, App: m.App, At: m.At,
-			Incoming: human, Live: human && !gap && !q.Recover, Fresh: m.Sender != src.Account && !gap && !q.Recover}
+			Incoming: human, Live: human && !gap && !q.Recover, ToMe: m.ToMe, Private: m.Private}
 		if !src.Allows(r) {
 			return Page{}, ErrSource
 		}

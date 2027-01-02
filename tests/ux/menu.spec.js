@@ -9,7 +9,7 @@ const line = (page, name) => nav(page).getByRole("link", { name, exact: true });
 const panel = (page) => page.getByRole("dialog", { name: "调整菜单" });
 const names = (page, part) => nav(page).locator(`[data-l=${part}] .act[href] .act-t`).allTextContents();
 const top = async (page) => (await names(page, "top")).join(" "), rest = async (page) => (await names(page, "rest")).join(" ");
-const USUAL = "总台 事项 项目 知识库 设备", USUAL_REST = "自动化 运行";
+const USUAL = "总台 事项 飞书 项目 知识库 设备", USUAL_REST = "自动化 运行";
 const middle = async (page, at) => {
   await still(page);
   const { x, y, width, height } = await at.boundingBox();
@@ -213,7 +213,7 @@ test("拖过更多它自己打开，放进去随后收起；Esc 放回去；总�
   await drag(page, line(page, "设备"), await heightOf(page, line(page, "事项")) - 6);
   await expect.poll(() => top(page)).toContain("设备");
   await page.keyboard.press("Escape");
-  await expect.poll(() => top(page), "拖到一半按 Esc 放回去").toBe("总台 事项 项目 知识库");
+  await expect.poll(() => top(page), "拖到一半按 Esc 放回去").toBe("总台 事项 飞书 项目 知识库");
   await page.mouse.up();
   expect(await rest(page)).toBe("设备 " + USUAL_REST);
 

@@ -91,15 +91,6 @@ func TestPersonalSourceThroughNode(t *testing.T) {
 	}
 	q.ID, q.Action = s.ID, "allow"
 	action(q)
-	q.Action = "preview-rule"
-	q.Key, q.Scope, q.Hours = domain.ComputeHash(s.ID, "message", "prior"), "chat", 24
-	q.Rule = store.PersonalRule{Instruction: "答复草稿", Hourly: 5}
-	trial := action(q).Trial
-	if trial == nil || trial.Sample != 1 || trial.Matches != 1 || drafts.Load() != 0 {
-		t.Fatal(trial)
-	}
-	q.Action, q.PreviewAt, q.Pin = "rule", trial.At, trial.Pin
-	action(q)
 	now.Add(5000)
 	for range 2 {
 		sources, e := h.vault.PersonalSources(ctx)
@@ -107,11 +98,12 @@ func TestPersonalSourceThroughNode(t *testing.T) {
 			t.Fatal(e)
 		}
 		syncPersonal(ctx, h, sources[0])
-		if sources, e = h.vault.PersonalSources(ctx); e != nil {
-			t.Fatal(e)
-		}
-		processPersonalDraft(ctx, h, sources[0])
 	}
+	if drafts.Load() != 0 {
+		t.Fatal("a model was asked about what he never picked")
+	}
+	q.Action, q.Key = "extract", domain.ComputeHash(s.ID, "message", "question")
+	action(q)
 	if drafts.Load() != 1 {
 		t.Fatalf("got %d drafts", drafts.Load())
 	}

@@ -116,8 +116,9 @@ def rich(tree):
 
 
 def keep_app(decoders, every):
-    """The SDK leaves out which app sent a message in the name of a person. Its
-    short forms of a push and a card do not even know of it, so they are read once more."""
+    """The SDK leaves out which app sent a message in the name of a person, and whom
+    it calls by name. Its short forms of a push and a card do not even know of that,
+    so they are read once more."""
     plain, pushed = decoders.message_dict, decoders.push_messages
 
     def message_dict(raw, *args, **kwargs):
@@ -128,15 +129,18 @@ def keep_app(decoders, every):
             with suppress(Exception):
                 app = every.entities.CardContent.FromString(raw.get("content") or b"").appId
         msg["app"] = str(app or "")
+        msg["called"] = {str(u) for u in raw.get("atUserIdList") or ()}
         return msg
 
     def push_messages(payload):
         found = pushed(payload)
         if found:
             with suppress(Exception):  # The message counts for more than what is said about it.
-                apps = {m.id: m.authorizedSource.sourceId for m in every.messages.PushMessagesRequest.FromString(payload).messages.values()}
+                full = {m.id: m for m in every.messages.PushMessagesRequest.FromString(payload).messages.values()}
                 for msg in found:
-                    msg["app"] = str(apps.get(str(msg["msg_id"])) or msg["app"])
+                    if m := full.get(str(msg["msg_id"])):
+                        msg["app"] = str(m.authorizedSource.sourceId or msg["app"])
+                        msg["called"] |= {str(u) for u in m.atUserIdList}
         return found
 
     decoders.message_dict, decoders.push_messages = message_dict, push_messages
@@ -148,6 +152,15 @@ def kind_of(who):
     if kind in (3, "AI") or kind in (2, "BOT") and (who.get("botConfig") or {}).get("isAgent"):
         return "agent"
     return "bot" if kind in (2, "BOT") else "user" if kind in (1, "USER") else "other"
+
+
+def calls(msg, owner):
+    """Whether it calls the owner by name. Calling everybody is not that."""
+    called = msg.get("called")
+    if called:
+        return owner in called
+    text = str(msg.get("content") or "")
+    return bool(msg.get("at_me")) and "@所有人" not in text and "@all" not in text.lower()
 
 
 def readable(msg):
@@ -242,7 +255,8 @@ class Feed:
                 self.items.append(dict(ID=mid, Chat=str(msg["chat_id"]), Sender=sender,
                                        SenderType=role, At=at, Text=text,
                                        Thread=str(thread or ""), Parent=str(msg.get("parent_id") or ""),
-                                       App=app if role in ("self", "user") and app.isdecimal() and int(app) else ""))
+                                       App=app if role in ("self", "user") and app.isdecimal() and int(app) else "",
+                                       ToMe=role != "self" and calls(msg, self.owner), Private=msg.get("chat_type") == 1))
                 self.head += 1
             except (TypeError, KeyError, AttributeError, ValueError, OverflowError):
                 self.gap = True

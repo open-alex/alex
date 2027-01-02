@@ -29,7 +29,7 @@ FROM usage_events)`
 // askedAlone are the questions Alex puts to a model outside of any conversation, kept
 // under what they were for. They cost what they cost, but none goes on from another, so
 // they say nothing about how well conversations use the cache.
-const askedAlone = `('classifier','thread-title','knowledge-learning','feishu-archive')`
+const askedAlone = `('classifier','thread-title','knowledge-learning','feishu-archive','feishu-watch')`
 
 type CacheSample struct {
 	Records int64 `json:"records"`
