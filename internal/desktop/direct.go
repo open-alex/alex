@@ -190,7 +190,7 @@ func (d *direct) picture(n uint32, p picture) {
 	for i, one := range packets {
 		one.Timestamp = uint32(p.at.Microseconds() * 9 / 100)
 		if d.delay != 0 {
-			_ = one.Header.SetExtension(d.delay, []byte{0, 0, 10}) // none at least, 100 ms at most
+			_ = one.Header.SetExtension(d.delay, []byte{0, 0, 0}) // none at all
 		}
 		if d.count != 0 {
 			_ = one.Header.SetExtension(d.count, binary.BigEndian.AppendUint16(nil, d.next))

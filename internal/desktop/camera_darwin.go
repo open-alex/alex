@@ -7,14 +7,21 @@ import (
 	"github.com/ebitengine/purego/objc"
 )
 
-// again is when a picture is made once more after the screen has come to rest. What was
-// made in a hurry gets sharp that way, and a page is not left waiting for the next one
-// before it shows the last.
-var again = []time.Duration{30 * time.Millisecond, 90 * time.Millisecond, 250 * time.Millisecond, 700 * time.Millisecond, 1500 * time.Millisecond}
+// again is when a picture is made once more after the screen has come to rest. Browsers keep
+// back the last picture until another one comes, so one follows right behind it: at once if
+// the screen was at rest before, else when the next one is overdue. What was made in a hurry
+// gets sharp with the others.
+var again = []time.Duration{20 * time.Millisecond, 16 * time.Millisecond, 33 * time.Millisecond, 90 * time.Millisecond, 250 * time.Millisecond, 700 * time.Millisecond, 1500 * time.Millisecond}
+
+// source is where the pictures come from.
+type source interface {
+	resize(w, h int) error
+	stop()
+}
 
 // lens brings the screen and the encoder together.
 type lens struct {
-	s    *screen
+	s    source
 	room func() bool
 	out  func(picture)
 	over func(error)
@@ -84,6 +91,7 @@ func (l *lens) end() {
 func (l *lens) run() {
 	var e *encoder
 	var w, h, rest int
+	var moved time.Time // when the screen last did
 	timer := time.NewTimer(time.Hour)
 	defer func() {
 		timer.Stop()
@@ -151,13 +159,17 @@ func (l *lens) run() {
 			time.Sleep(50 * time.Millisecond)
 			continue
 		}
+		alone := false
 		if fresh {
-			rest = 0
+			rest, alone, moved = 0, time.Since(moved) > 50*time.Millisecond, time.Now()
 		} else if due {
 			rest++
 		}
 		timer.Stop()
-		if rest < len(again) {
+		switch {
+		case alone:
+			timer.Reset(6 * time.Millisecond)
+		case rest < len(again):
 			timer.Reset(again[rest])
 		}
 	}

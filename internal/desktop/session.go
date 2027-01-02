@@ -418,7 +418,13 @@ func (v *visit) hasRoom() bool {
 	v.mu.Lock()
 	defer v.mu.Unlock()
 	v.forget(time.Now())
-	most := 3 + int((v.echo+20*time.Millisecond)*fps/time.Second)
+	// The page says of each picture at once that it came through the Hub. Of those that came
+	// by the other way browsers say so only ten times a second or so.
+	told := 20 * time.Millisecond
+	if v.route != nil {
+		told = 130 * time.Millisecond
+	}
+	most := 3 + int((v.echo+told)*fps/time.Second)
 	bytes := 0
 	for _, s := range v.sent {
 		if !s.key {
@@ -426,7 +432,7 @@ func (v *visit) hasRoom() bool {
 		}
 	}
 	// What is on its way should be there within a moment.
-	return len(v.sent) < most && float64(bytes*8) < float64(v.pace.rate)*(v.echo.Seconds()+0.12)+400_000
+	return len(v.sent) < most && float64(bytes*8) < float64(v.pace.rate)*(v.echo+told).Seconds()+600_000
 }
 
 // picture is called for every one that was made, in order.
