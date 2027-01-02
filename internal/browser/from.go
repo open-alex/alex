@@ -45,6 +45,8 @@ type Taken struct {
 	Marks   []Place          `json:"marks,omitempty"`
 	Logins  []Login          `json:"logins,omitempty"`
 	Without string           `json:"without,omitempty"` // why there are no passwords
+	Unread  []string         `json:"unread,omitempty"`  // chosen sites whose cookies did not come out
+	None    []string         `json:"none,omitempty"`    // and those that had none
 }
 
 // Want is what of it he chose.
@@ -275,8 +277,18 @@ func Take(ctx context.Context, want Want) (t Taken, err error) {
 		return t, err
 	}
 	if len(want.Sites) > 0 {
-		if t.Cookies, err = takeCookies(ctx, b, profile, want.Sites); err != nil {
+		var had map[string]bool
+		if t.Cookies, had, err = takeCookies(ctx, b, profile, want.Sites); err != nil {
 			return t, err
+		}
+		for _, site := range want.Sites {
+			switch {
+			case slices.ContainsFunc(t.Cookies, func(c map[string]any) bool { return siteOf(fmt.Sprint(c["domain"])) == site }):
+			case had[site]:
+				t.Unread = append(t.Unread, site)
+			default:
+				t.None = append(t.None, site)
+			}
 		}
 		if want.Passwords {
 			// He may not be at that device to allow it. The rest is worth having then.
@@ -299,60 +311,76 @@ func Take(ctx context.Context, want Want) (t Taken, err error) {
 
 // takeCookies has his own browser read them, for only that can: it runs once more, unseen
 // and without a network, on a copy that has nothing but the cookies of the chosen sites.
-func takeCookies(ctx context.Context, b his, profile string, sites []string) ([]map[string]any, error) {
+func takeCookies(ctx context.Context, b his, profile string, sites []string) (all []map[string]any, had map[string]bool, err error) {
 	tmp, err := os.MkdirTemp("", "alex-import-")
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	defer func() { _ = os.RemoveAll(tmp) }()
 	if err = os.MkdirAll(filepath.Join(tmp, "Default"), 0o700); err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	copied := filepath.Join(tmp, "Default", "Cookies")
 	if err = snapshot(ctx, cookiesOf(profile), copied); err != nil {
-		return nil, hisError(err)
+		return nil, nil, hisError(err)
 	}
-	state, err := os.ReadFile(filepath.Join(b.data, "Local State")) // names the key on some systems
-	if err == nil {
-		err = os.WriteFile(filepath.Join(tmp, "Local State"), state, 0o600)
+	if err = keysOnly(filepath.Join(b.data, "Local State"), filepath.Join(tmp, "Local State")); err != nil {
+		return nil, nil, hisError(err)
 	}
+	brief, had, err := onlyOf(ctx, copied, sites)
 	if err != nil {
-		return nil, hisError(err)
-	}
-	brief, err := onlyOf(ctx, copied, sites)
-	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	c, err := startPlain(b.program, tmp)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	defer c.quit()
 	var got struct {
 		Cookies []map[string]any `json:"cookies"`
 	}
 	if err = c.ask("", "Storage.getCookies", nil, &got); err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	for _, one := range got.Cookies {
 		one["session"] = brief[cookieName(one["domain"], one["path"], one["name"])]
 		settable(one)
 	}
-	return got.Cookies, nil
+	return got.Cookies, had, nil
+}
+
+// keysOnly copies what the browser needs to read its own things on some systems. The rest
+// says which of his profiles to open, and the copy has one only.
+func keysOnly(from, to string) error {
+	raw, err := os.ReadFile(from)
+	if err != nil {
+		return err
+	}
+	var state map[string]json.RawMessage
+	if err = json.Unmarshal(raw, &state); err != nil {
+		return err
+	}
+	maps.DeleteFunc(state, func(name string, _ json.RawMessage) bool { return name != "os_crypt" })
+	if raw, err = json.Marshal(state); err != nil {
+		return err
+	}
+	return os.WriteFile(to, raw, 0o600)
 }
 
 func cookieName(domain, path, name any) string { return fmt.Sprint(domain, "\n", path, "\n", name) }
 
 // onlyOf drops all other sites. A browser forgets cookies without an end as it starts, so
-// they get one here. It says which they were.
-func onlyOf(ctx context.Context, path string, sites []string) (map[string]bool, error) {
+// they get one here. It says which they were,
+// and of which sites there are any.
+func onlyOf(ctx context.Context, path string, sites []string) (brief, had map[string]bool, err error) {
 	db, err := sql.Open("sqlite", path)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	defer func() { _ = db.Close() }()
 	db.SetMaxOpenConns(1)
-	brief, others := map[string]bool{}, []string{}
+	brief, had = map[string]bool{}, map[string]bool{}
+	var others []string
 	err = func() error {
 		rows, err := db.QueryContext(ctx, "SELECT host_key, path, name, is_persistent FROM cookies")
 		if err != nil {
@@ -367,29 +395,32 @@ func onlyOf(ctx context.Context, path string, sites []string) (map[string]bool, 
 			}
 			if !slices.Contains(sites, siteOf(host)) {
 				others = append(others, host)
-			} else if !stays {
+				continue
+			}
+			had[siteOf(host)] = true
+			if !stays {
 				brief[cookieName(host, at, name)] = true
 			}
 		}
 		return rows.Err()
 	}()
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	slices.Sort(others)
 	for _, host := range slices.Compact(others) {
 		if _, err = db.ExecContext(ctx, "DELETE FROM cookies WHERE host_key = ?", host); err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 	}
 	_, err = db.ExecContext(ctx, "UPDATE cookies SET is_persistent = 1, has_expires = 1, expires_utc = ? WHERE is_persistent = 0",
 		time.Now().Add(24*time.Hour).UnixMicro()+11644473600_000000)
-	return brief, err
+	return brief, had, err
 }
 
 // startPlain runs a browser of his on a copy, cut off from everything else.
 func startPlain(program, data string) (*chrome, error) {
-	args := []string{"--no-first-run", "--no-default-browser-check", "--headless=new", "--remote-debugging-pipe", "--no-startup-window", "--user-data-dir=" + data,
+	args := []string{"--no-first-run", "--no-default-browser-check", "--headless=new", "--remote-debugging-pipe", "--no-startup-window", "--user-data-dir=" + data, "--profile-directory=Default",
 		"--host-resolver-rules=MAP * ~NOTFOUND", "--disable-background-networking", "--disable-sync", "--disable-extensions", "--disable-component-update"}
 	// Away from his own home, as in a trial, there is no keychain of his to ask.
 	if !atHome() {

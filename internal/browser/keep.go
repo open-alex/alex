@@ -802,11 +802,12 @@ type Brought struct {
 	Marks   int      `json:"marks"`
 	Logins  int      `json:"logins"`
 	Without string   `json:"without,omitempty"` // why there are no passwords
+	None    []string `json:"none,omitempty"`    // of these there was no sign-in
 }
 
 // bring puts in what he took from another browser.
 func (k *keeper) bring(t Taken) (Brought, error) {
-	out, good := Brought{Sites: []string{}, Failed: []string{}, History: len(t.History), Marks: len(t.Marks), Without: t.Without}, map[string]bool{}
+	out, good := Brought{Sites: []string{}, Failed: append([]string{}, t.Unread...), History: len(t.History), Marks: len(t.Marks), Without: t.Without, None: t.None}, map[string]bool{}
 	for _, c := range t.Cookies {
 		host, _ := c["domain"].(string)
 		site := siteOf(host)
@@ -825,11 +826,14 @@ func (k *keeper) bring(t Taken) (Brought, error) {
 	}
 	k.keepSignIns()
 	if len(t.Logins) > 0 {
-		if err := k.putLogins(t.Logins); err != nil {
+		n, err := k.putLogins(t.Logins)
+		if out.Logins = n; err != nil {
 			fmt.Fprintln(os.Stderr, err)
+		}
+		if left := len(t.Logins) - n; n == 0 {
 			out.Without = say.T("浏览器没能存下密码")
-		} else {
-			out.Logins = len(t.Logins)
+		} else if left > 0 {
+			out.Without = say.T("有 %d 个密码没能存下", left)
 		}
 	}
 	return out, k.places.add(t)

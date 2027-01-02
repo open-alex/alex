@@ -723,7 +723,7 @@ export interface BrowserSource { id: string; browser: string; profile?: string; 
 export interface BrowserSite { name: string; last?: string; signed_in?: boolean; password?: boolean }
 export interface BrowserWant { source: string; sites?: string[]; passwords?: boolean; history?: boolean; marks?: boolean }
 /** 导入之后的结果。 */
-export interface BrowserBrought { sites: string[]; failed: string[]; history: number; marks: number; logins: number; without?: string }
+export interface BrowserBrought { sites: string[]; failed: string[]; history: number; marks: number; logins: number; without?: string; /** 挑了，可是那个浏览器里没有它的登录 */ none?: string[] }
 
 export interface NodeInfo {
   ID: string;
