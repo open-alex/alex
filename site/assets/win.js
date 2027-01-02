@@ -9,7 +9,7 @@ function Win(el,o={}){const L=o.words;
   <div class="m"><div class="hd">${L.home}<i data-hd></i></div><div class="f"></div><form class="in"><input class="tx" placeholder="${L.ask}" aria-label="${L.ask}"><div class="r"><span>${L.auto}</span><span>${L.nodir}</span><b>${L.tier}</b><button class="snd" aria-label="${L.send}">${ic("up")}</button></div></form></div>
   <div class="p"><div class="hd">${L.yours}<i>${L.all}</i></div><div data-right></div></div></div>`;
   const w=el.firstElementChild,$=s=>w.querySelector(s);
-  const fit=()=>{const k=el.clientWidth/(o.phone?390:1280),H=o.h||(o.phone?620:800);w.style.height=H+"px";w.style.transform=`scale(${k})`;el.style.height=H*k+"px"};addEventListener("resize",fit);fit();
+  const fit=()=>{const k=el.clientWidth/(o.phone?390:1280),H=o.h||(o.phone?620:800);w.style.height=H+"px";w.style.transform=`scale(${k})`;el.style.height=H*k+"px"};/* also when the style sheet comes after the script, as it may in Safari */new ResizeObserver(()=>requestAnimationFrame(fit)).observe(el);fit();
   const sync=(box,items,make)=>{const old=new Map([...box.children].map(e=>[e.dataset.k,e]));items.forEach((it,i)=>{const h=make(it);let e=old.get(it.k);if(!e||e._tag!==h.cls){const n=document.createElement("div");n.dataset.k=it.k;n.className=h.cls+" new";n._tag=h.cls;if(e)e.replaceWith(n);e=n}if(e._h!==h.html){e.innerHTML=h.html;e._h=h.html}old.delete(it.k);if(box.children[i]!==e)box.insertBefore(e,box.children[i]||null);if(h.css)e.style.cssText=h.css});old.forEach(e=>e.remove())};
   const d=s=>`<i class="d ${s||"nil"}"></i>`;
   const api={w,el,input:$(".tx"),form:$(".in"),snd:$(".snd"),fit,onpick:null,
