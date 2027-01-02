@@ -165,6 +165,7 @@ func (h *Hub) sendQueued(ctx context.Context, node domain.NodeID, p protocol.Dis
 		_ = h.store.SettleDelivery(context.WithoutCancel(ctx), original, p.SessionID, "needs_review")
 		return err
 	}
+	stopOnItsWay(ctx, h, node, p, original)
 	return nil
 }
 
@@ -538,6 +539,7 @@ func (h *Hub) continueInterrupted(ctx context.Context, d store.Delivery, th doma
 		}
 		return orphanOnReturn
 	}
+	stopOnItsWay(ctx, h, sess.NodeID, p, next)
 	h.slots.goesOn(sess.NodeID, sess.ID, d.ExclusiveKey)
 	_, _ = h.store.MoveTurn(ctx, sess.ID, domain.SessionRunning, domain.SlotActive, "running", domain.SessionRunning, domain.SessionWaitingApproval)
 	told := say.T("设备重启过，已接着做。")
