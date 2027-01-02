@@ -1,7 +1,9 @@
 name: CI Gate
+# main only moves to a commit that passed here. What is live is pushed to
+# main-next first, and the same commit then becomes main: see docs/release.md.
 on:
   push:
-    branches: [main]
+    branches: [main-next]
   pull_request:
     branches: [main]
 # New PR commits supersede earlier ones. Keep every release-eligible push
@@ -76,10 +78,10 @@ jobs:
       - name: Discover tests and balance browser jobs
         id: inventory
         env:
-          # A preview always runs the whole inventory, including failures
-          # from a previous preview push that today's diff may not touch.
-          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
-        run: python3 -B tests/ux/browser_batches.py plan bin/alex --ci-base "$BASE_SHA"
+          # A push is compared with main, not with the push before it: that one
+          # may have failed on a page which this one does not touch.
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: python3 -B tests/ux/browser_batches.py plan bin/alex --ci-base "${BASE_SHA:-$(git merge-base origin/main HEAD)}"
       - uses: actions/upload-artifact@v4
         with:
           name: browser-program-${{ github.sha }}
