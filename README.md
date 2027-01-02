@@ -1,7 +1,9 @@
 <h1 align="center">
 <picture>
-  <source media="(max-width: 640px)" srcset="docs/readme/hero-phone.en.svg">
-  <img alt="Alex. Hand it over. You decide. Animation: work such as a login fix, a backup and an upgrade falls on the mark of Alex and rolls into whichever of five machines fits and has most room. Which format the export should use is yours to decide: it rolls down and becomes the blue point of the mark." src="docs/readme/hero.en.svg" width="100%">
+  <source media="(max-width: 640px) and (prefers-color-scheme: dark)" srcset="docs/readme/hero-phone.en.dark.svg">
+  <source media="(max-width: 640px)" srcset="docs/readme/hero-phone.en.light.svg">
+  <source media="(prefers-color-scheme: dark)" srcset="docs/readme/hero.en.dark.svg">
+  <img alt="Alex. Hand it over. You decide. A MacBook, a Mac mini, a mini PC, an old laptop and a cloud machine stand around the mark of Alex. The blank login page goes to the Mac mini, the least busy right now, the company report to the MacBook on the company network, the nightly backup to the old laptop, and each lights up in turn. Last is the blue ball of the mark: Alex comes back with one question, CSV or Excel?" src="docs/readme/hero.en.light.svg" width="100%">
 </picture>
 </h1>
 
@@ -31,12 +33,14 @@ At work, at home or gathering dust in a drawer: a machine that runs Alex joins t
 
 <p>
 <picture>
-  <source media="(max-width: 640px)" srcset="docs/readme/cloud-phone.en.svg">
-  <img alt="Animation: five machines, three jobs. The blank login page can go anywhere and goes to the Mac mini, which is used least. The company report needs the company network, which only the work Mac has. After the Mac mini is switched off, the upgrade goes to the mini PC, which is free." src="docs/readme/cloud.en.svg" width="100%">
+  <source media="(max-width: 640px) and (prefers-color-scheme: dark)" srcset="docs/readme/cloud-phone.en.dark.svg">
+  <source media="(max-width: 640px)" srcset="docs/readme/cloud-phone.en.light.svg">
+  <source media="(prefers-color-scheme: dark)" srcset="docs/readme/cloud.en.dark.svg">
+  <img alt="Animation: five machines, three jobs. The blank login page can go anywhere and goes to the Mac mini, which is used least. The company report needs the company network, which only the work Mac has. After the Mac mini is switched off, the upgrade goes to the mini PC, which is free." src="docs/readme/cloud.en.light.svg" width="100%">
 </picture>
 </p>
 
-- **Any machine you have.** macOS and Linux, on Intel, AMD or ARM: laptops, mini PCs, cloud machines. Every 2 cores with 4 GiB make one slot.
+- **Any machine you have.** macOS and Linux, on Intel, AMD or ARM: laptops, mini PCs, cloud machines. Every 2 cores with 4 GiB can run one job.
 - **Conditions are labels.** `net=corp`, `display=yes`, `gpu=a100`. Company work stays on the company machine, and a screenshot goes where there is a screen. Work on a project goes to machines that have it.
 - **One is switched off, new work goes elsewhere.** If no machine fits, Alex says what is missing before it starts.
 - **Each machine you add lets more jobs run at once.** One job still runs on one machine: small ones do not combine into a big one. The phone is for talking and deciding, not for computing.
@@ -69,8 +73,10 @@ Alex is built for *[offloading](https://doi.org/10.1016/j.tics.2016.07.002)*: ev
 
 <p>
 <picture>
-  <source media="(max-width: 640px)" srcset="docs/readme/way-phone.en.svg">
-  <img alt="Animation: a job goes to the Mac mini. Codex runs out of quota after step five and Claude Code goes on from step six. The first check fails and sends the job back. The second one passes, the job is committed, waits for CI and ends with a receipt written from the record." src="docs/readme/way.en.svg" width="100%">
+  <source media="(max-width: 640px) and (prefers-color-scheme: dark)" srcset="docs/readme/way-phone.en.dark.svg">
+  <source media="(max-width: 640px)" srcset="docs/readme/way-phone.en.light.svg">
+  <source media="(prefers-color-scheme: dark)" srcset="docs/readme/way.en.dark.svg">
+  <img alt="Animation: the record of one job. At 21:04 it goes to the Mac mini. Codex runs out of quota after step five and Claude Code goes on from step six. The first check fails and sends the job back. The second one passes, the job is committed, waits for CI without tokens and ends with a receipt written from the record." src="docs/readme/way.en.light.svg" width="100%">
 </picture>
 </p>
 
@@ -83,8 +89,10 @@ The handover note and the receipt are written from the record, not from a model'
 
 <p>
 <picture>
-  <source media="(max-width: 640px)" srcset="docs/readme/plan-phone.en.svg">
-  <img alt="Architecture: web, phone, terminal and IM are channels that bring sentences to the Hub. Skills, MCP, plugins and hooks plug into the Hub. A Node on each machine dials out to the Hub and runs Claude Code, Codex or Antigravity." src="docs/readme/plan.en.svg" width="100%">
+  <source media="(max-width: 640px) and (prefers-color-scheme: dark)" srcset="docs/readme/plan-phone.en.dark.svg">
+  <source media="(max-width: 640px)" srcset="docs/readme/plan-phone.en.light.svg">
+  <source media="(prefers-color-scheme: dark)" srcset="docs/readme/plan.en.dark.svg">
+  <img alt="Architecture: a phone and a tablet are channels and are wired to the Hub, a round base that carries the mark of Alex. Skill, MCP, Plugin and Hook are docked on it. Blue cables run from the Hub to five machines, each with a Node that runs Claude Code, Codex or Antigravity." src="docs/readme/plan.en.light.svg" width="100%">
 </picture>
 </p>
 

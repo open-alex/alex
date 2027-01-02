@@ -1,7 +1,9 @@
 <h1 align="center">
 <picture>
-  <source media="(max-width: 640px)" srcset="docs/readme/hero-phone.zh.svg">
-  <img alt="Alex：事情交给它，主意留给你。动画：修白屏、跑备份、升依赖这些活落到 Alex 的标志上，滚进五台机器里合适又最闲的那台。账单导出用哪种格式要你定，它滚下来，成为标志上的蓝点。" src="docs/readme/hero.zh.svg" width="100%">
+  <source media="(max-width: 640px) and (prefers-color-scheme: dark)" srcset="docs/readme/hero-phone.zh.dark.svg">
+  <source media="(max-width: 640px)" srcset="docs/readme/hero-phone.zh.light.svg">
+  <source media="(prefers-color-scheme: dark)" srcset="docs/readme/hero.zh.dark.svg">
+  <img alt="Alex：事情交给它，主意留给你。MacBook、Mac mini、迷你主机、旧笔记本和云主机围着 Alex 的标志。登录白屏交给最闲的 Mac mini，公司报表交给连着公司网络的 MacBook，夜里的备份交给旧笔记本，它们依次亮起。最后亮的是标志上的蓝色圆球：Alex 只回来问你一句，CSV 还是 Excel？" src="docs/readme/hero.zh.light.svg" width="100%">
 </picture>
 </h1>
 
@@ -23,7 +25,7 @@ npm --prefix web ci && make build
 ./bin/alex hub serve     # 打开 http://127.0.0.1:9740，说一句话
 ```
 
-没有 Alex 云端，记录、代码和登录都留在你自己的机器上。新对话默认「完全放开」，执行器能做你账号能做的一切，[想先收紧看这里](#快速开始)。
+没有 Alex 云端，记录、代码和登录都留在你自己的机器上。新对话默认「完全放开」，执行器（Claude Code、Codex 这类工具）能做你账号能做的一切，[想先收紧看这里](#快速开始)。
 
 ## 别管哪台电脑，只管说
 
@@ -31,12 +33,14 @@ npm --prefix web ci && make build
 
 <p>
 <picture>
-  <source media="(max-width: 640px)" srcset="docs/readme/cloud-phone.zh.svg">
-  <img alt="动画：五台机器，三件活。修登录白屏哪台都行，给了最闲的 Mac mini。改公司报表要公司网络，只有公司 MacBook 连得上。Mac mini 关机以后，升级依赖自己去了空着的迷你主机。" src="docs/readme/cloud.zh.svg" width="100%">
+  <source media="(max-width: 640px) and (prefers-color-scheme: dark)" srcset="docs/readme/cloud-phone.zh.dark.svg">
+  <source media="(max-width: 640px)" srcset="docs/readme/cloud-phone.zh.light.svg">
+  <source media="(prefers-color-scheme: dark)" srcset="docs/readme/cloud.zh.dark.svg">
+  <img alt="动画：五台机器，三件活。修登录白屏哪台都行，给了最闲的 Mac mini。改公司报表要公司网络，只有公司 MacBook 连得上。Mac mini 关机以后，升级依赖自己去了空着的迷你主机。" src="docs/readme/cloud.zh.light.svg" width="100%">
 </picture>
 </p>
 
-- **什么机器都行。** macOS 和 Linux，x86 或 ARM，笔记本、迷你主机、云主机。每 2 核加 4 GiB 内存算一个位置。
+- **Mac 和 Linux 都行。** x86 或 ARM，笔记本、迷你主机、云主机。每 2 核加 4 GiB 内存，能同时做一件。
 - **条件贴个标签就行。** `net=corp`、`display=yes`、`gpu=a100`。公司的活只在公司那台上做，截图去有屏幕的那台。项目的活只去有这个项目的机器。
 - **一台关了，新活去别的。** 一台符合的都没有，开工前就告诉你缺什么。
 - **多接一台，就能多做几件。** 一件活只在一台上跑，几台小的拼不成一台大的。手机用来交代和拍板，不当算力。
@@ -45,7 +49,7 @@ npm --prefix web ci && make build
 
 智能体接走了敲代码，换回来的是挑机器、盯进度、换模型、核对。担子换了个样子，还压在你这头，这叫**转移**。
 
-Alex 做的是<b><a href="https://doi.org/10.1016/j.tics.2016.07.002">卸载</a></b>：除了拿主意，都交给一个信得过的地方拿着。
+Alex 做的是<b><a href="https://doi.org/10.1016/j.tics.2016.07.002">卸载</a></b>：除了拿主意，别的都放心交出去。
 
 | 原来压在你脑子里的 | 现在 |
 | --- | --- |
@@ -69,22 +73,26 @@ Alex 做的是<b><a href="https://doi.org/10.1016/j.tics.2016.07.002">卸载</a>
 
 <p>
 <picture>
-  <source media="(max-width: 640px)" srcset="docs/readme/way-phone.zh.svg">
-  <img alt="动画：一件活交给 Mac mini。Codex 做完第五步额度用完，Claude Code 从第六步接着做。第一次检查没过，退回去改，第二次通过，提交，等 CI，最后给出照记录写的回执。" src="docs/readme/way.zh.svg" width="100%">
+  <source media="(max-width: 640px) and (prefers-color-scheme: dark)" srcset="docs/readme/way-phone.zh.dark.svg">
+  <source media="(max-width: 640px)" srcset="docs/readme/way-phone.zh.light.svg">
+  <source media="(prefers-color-scheme: dark)" srcset="docs/readme/way.zh.dark.svg">
+  <img alt="动画：一件活的执行记录。21:04 交给 Mac mini。Codex 做完第五步额度用完，Claude Code 从第六步接着做。第一次检查没过，退回去改，第二次通过，提交，不花 token 地等 CI，最后给出照记录写的回执。" src="docs/readme/way.zh.light.svg" width="100%">
 </picture>
 </p>
 
-交接单和回执都照执行记录写，不靠模型总结：做了什么、哪一步没成、还在等什么。背后的数字、门槛和限制，见[工作原理](docs/how-it-works.zh-CN.md)。
+换模型时的交接单、做完后的回执，都照执行记录写，不靠模型总结：做了什么、哪一步没成、还在等什么。背后的数字、门槛和限制，见[工作原理](docs/how-it-works.zh-CN.md)。
 
 > [!NOTE]
-> 自动检查要按项目开启，对话用「自动」或「询问」。默认的「完全放开」下，要你点「检查并提交」才查。[怎么开](docs/how-it-works.zh-CN.md#回复了不算查过才算)
+> 自动检查要按项目开启，还要把对话的权限从默认的「完全放开」改成「自动」或「询问」。不改的话，要你点「检查并提交」才查。[怎么开](docs/how-it-works.zh-CN.md#回复了不算查过才算)
 
 ## 架构
 
 <p>
 <picture>
-  <source media="(max-width: 640px)" srcset="docs/readme/plan-phone.zh.svg">
-  <img alt="架构：网页、手机、命令行和 IM 是渠道，把话送进 Hub。Skills、MCP、Plugins 和 Hooks 插在 Hub 上。每台机器上有一个 Node，主动连到 Hub，运行 Claude Code、Codex 或 Antigravity。" src="docs/readme/plan.zh.svg" width="100%">
+  <source media="(max-width: 640px) and (prefers-color-scheme: dark)" srcset="docs/readme/plan-phone.zh.dark.svg">
+  <source media="(max-width: 640px)" srcset="docs/readme/plan-phone.zh.light.svg">
+  <source media="(prefers-color-scheme: dark)" srcset="docs/readme/plan.zh.dark.svg">
+  <img alt="架构：手机和平板是渠道，连到 Hub。Hub 是托着 Alex 标志的圆台，上面嵌着 Skill、MCP、Plugin 和 Hook。蓝色的线从 Hub 通到五台机器，每台上有一个 Node，运行 Claude Code、Codex 或 Antigravity。" src="docs/readme/plan.zh.light.svg" width="100%">
 </picture>
 </p>
 
@@ -110,7 +118,7 @@ Alex 做的是<b><a href="https://doi.org/10.1016/j.tics.2016.07.002">卸载</a>
 | **Plugin** | 一个 Git 仓库，直接读 Claude Code 和 Codex 的插件格式 | 你选的设备上 | 先是每个服务，再是每个工具 |
 | **Hook** | 一条只回答 `pass` 或 `deny` 的表达式 | 沙箱里，碰不到文件和网络 | 试跑通过，再启用 |
 
-Plugin 里 Alex 只用 Skill 和 MCP 服务，其余的会列成「已跳过」，不会悄悄运行。一条规则只要一行，这条不让执行器经 Alex 以你的名义发私信：
+Plugin 里 Alex 只用 Skill 和 MCP 服务，其余的会列成「已跳过」，不会悄悄运行。Hook 的规则只要一行，比如这条不让执行器经 Alex 以你的名义发私信：
 
 ```python
 "deny" if text == "alex_im_user_dm" else "pass"

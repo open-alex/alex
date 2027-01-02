@@ -1,8 +1,35 @@
-// Everything on the page below the first screen that moves.
+// Everything on the page that moves.
 (() => {
   const still = matchMedia("(prefers-reduced-motion: reduce)").matches, $ = (s, e = document) => e.querySelector(s), read = (id) => JSON.parse($("#" + id).textContent);
   const wait = (ms) => new Promise((done) => setTimeout(done, still ? 0 : ms));
   const once = (el, run, share = 0.35) => new IntersectionObserver((seen, o) => { if (seen.some((e) => e.isIntersecting)) { o.disconnect(); run(); } }, { threshold: share }).observe(el);
+
+  const shots = $("#stage").dataset.shots, lang = $("#stage").dataset.lang, night = matchMedia("(prefers-color-scheme: dark)");
+  /** One picture in all its editions. The browser takes the one for its theme and width. */
+  const shot = (view, state, { tall, ours, name = "" } = {}) => {
+    const file = (v, mode) => `${shots}${v}-${mode}${ours ? "-" + lang : ""}-${state}.webp`, el = document.createElement("picture");
+    el.className = name;
+    el.innerHTML = (tall ? `<source media="(max-width: 760px) and (prefers-color-scheme: dark), (max-aspect-ratio: 4/5) and (prefers-color-scheme: dark)" srcset="${file(tall, "dark")}"><source media="(max-width: 760px), (max-aspect-ratio: 4/5)" srcset="${file(tall, "light")}">` : "") + `<source media="(prefers-color-scheme: dark)" srcset="${file(view, "dark")}"><img alt="" ${tall ? "" : 'loading="lazy"'} src="${file(view, "light")}">`;
+    return el;
+  };
+
+  // ---- the first screen: who takes the job lights up
+  {
+    const stage = $("#stage"), said = $("#said"), { acts } = read("acts");
+    const start = () => {
+      acts.forEach(([state, job, ...says]) => {
+        stage.append(shot("wide", state, { tall: "tall", ours: true }));
+        said.insertAdjacentHTML("beforeend", `<span><i>${job}</i>${says[0]}<b>${says[1]}</b>${says[2]}</span>`);
+      });
+      const pictures = [...stage.querySelectorAll("picture")].slice(1), lines = [...said.children];
+      let now = -1, seen = true;
+      const next = () => { if (!seen || document.hidden) return; now = (now + 1) % acts.length; [pictures, lines].forEach((all) => all.forEach((el, i) => el.classList.toggle("now", i === now))); };
+      if (still) return next();
+      new IntersectionObserver(([e]) => { seen = e.isIntersecting; }).observe(stage);
+      Promise.all(pictures.map((p) => $("img", p).decode().catch(() => {}))).then(() => { setTimeout(next, 500); setInterval(next, 3800); });
+    };
+    if (document.readyState === "complete") start(); else addEventListener("load", start);
+  }
 
   // ---- the machines: the rule by which Alex picks one, to play with
   {
@@ -11,65 +38,67 @@
     const put = (text, ...all) => all.reduce((t, v) => t.replace("%", (m, at) => (/[\u4e00-\u9fff]/.test(t[at - 1] || "") && /^\w/.test(v) ? " " : "") + v), text);
     const count = () => { const on = all.filter((m) => m.on); $("#seats").textContent = on.reduce((n, m) => n + m.size, 0); $("#many").textContent = on.length; };
     const draw = (m, why = "", state = "") => {
-      m.el.className = [m.on ? "" : "off", state].join(" ").trim();
+      m.el.className = m.on ? "idle " + state : "away";
       $("em", m.el).textContent = m.on ? why || m.spec : T.away;
       m.el.querySelectorAll("i").forEach((d, i) => { d.className = m.on && i < m.used ? "on" : ""; });
-      $("button", m.el).setAttribute("aria-pressed", m.on);
+      $(".switch", m.el).setAttribute("aria-checked", m.on);
     };
-    const add = ([name, spec, size, used, has]) => {
-      const el = document.createElement("li"), m = { name, spec, size, used, has, el, on: true };
-      el.innerHTML = `<b></b><em></em><span aria-hidden="true">${"<i></i>".repeat(size)}</span><button type="button"></button>`;
-      $("b", el).textContent = name; $("button", el).setAttribute("aria-label", `${name}: ${T.online}`);
+    const add = ([name, spec, size, used, has, view]) => {
+      const el = document.createElement("li"), m = { name, spec, size, used, has, el, on: true }, figure = document.createElement("figure"), ours = view === "mac";
+      figure.className = ["mac", "old"].includes(view) ? "" : "small";
+      figure.append(shot(view, "off", { ours, name: "off" }), shot(view, "none", { ours, name: "none" }), shot(view, view, { ours, name: "work" }));
+      el.innerHTML = `<b></b><em></em><span aria-hidden="true">${"<i></i>".repeat(size)}</span><button type="button" class="switch" role="switch"></button>`;
+      el.prepend(figure); $("b", el).textContent = name; $("button", el).setAttribute("aria-label", `${name}: ${T.online}`);
       $("button", el).onclick = () => { m.on = !m.on; if (!m.on) m.used = 0; draw(m); count(); };
       all.push(m); list.append(el); draw(m); count();
       return m;
     };
     T.machines.forEach(add);
+    { // the one that is not in the pool yet
+      const el = document.createElement("li"), figure = document.createElement("figure"), join = Object.assign(document.createElement("button"), { type: "button", className: "join", textContent: T.join });
+      figure.append(shot("tower", "off", { name: "off" })); figure.className = "small"; el.className = "away"; el.append(figure, join); list.append(el);
+      join.onclick = () => { el.remove(); $(".switch", add(T.extra).el).focus({ preventScroll: true }); };
+    }
     let turn = 0;
     const place = async (label, need, needs) => {
       const mine = ++turn, out = (m) => !m.on ? T.away : need && !m.has.includes(need) ? T.lacks.replace("%", needs) : m.used >= m.size ? T.full : "";
       all.forEach((m) => draw(m)); tell.textContent = T.asks.replace("%", label) + (need ? T.needs.replace("%", needs) : T.any);
-      for (const m of all) { await wait(130); if (mine !== turn) return; const why = out(m); draw(m, why, why ? "no" : "fit"); }
+      for (const m of all) { await wait(110); if (mine !== turn) return; const why = out(m); draw(m, why, why ? "no" : ""); }
       const fit = all.filter((m) => !out(m)).sort((a, b) => a.used / a.size - b.used / b.size || b.size - a.size);
       await wait(260); if (mine !== turn) return;
-      fit.forEach((m) => draw(m, T.used.replace("%", m.used).replace("%", m.size), "fit"));
-      await wait(620); if (mine !== turn) return;
+      fit.forEach((m) => draw(m, T.used.replace("%", m.used).replace("%", m.size)));
+      await wait(700); if (mine !== turn) return;
       const to = fit[0];
       if (!to) { const any = all.some((m) => m.on && (!need || m.has.includes(need))); tell.textContent = any ? T.wait : T.none.replace("%", needs); return; }
       const before = to.used; to.used++;
-      fit.forEach((m) => draw(m, m === to ? T.goes.replace("%", label) : T.used.replace("%", m.used).replace("%", m.size), m === to ? "got" : "fit"));
+      draw(to, T.goes.replace("%", label), "got");
       tell.textContent = fit.length > 1 ? put(T.chose, to.name, to.size, before) : put(T.only, to.name);
-      setTimeout(() => { if (to.on && to.used > 0) { to.used--; if (mine !== turn) draw(to); else draw(to, T.ready.replace("%", label), "got"); } }, 7000);
+      setTimeout(() => { if (to.on && to.used > 0) { to.used--; if (mine !== turn) draw(to); else draw(to, T.ready.replace("%", label)); } }, 7000);
     };
     const jobs = $(".jobs", box);
     T.jobs.forEach(([label, need, needs]) => { const b = Object.assign(document.createElement("button"), { type: "button", textContent: label }); b.onclick = () => { jobs.querySelectorAll("button").forEach((x) => x.setAttribute("aria-pressed", x === b)); place(label, need, needs); }; jobs.append(b); });
-    $("#more").onclick = (e) => { e.target.hidden = true; const m = add(T.extra); m.el.classList.add("new"); $("button", m.el).focus({ preventScroll: true }); };
     once(box, () => jobs.firstChild.click());
   }
 
-  // ---- the plank: the same load, first on your side, then on the other
+  // ---- what you carry: handed over one by one, until only the decision is left
   {
-    const box = $("#plank"), plank = $(".beam", box), load = [...box.querySelectorAll(".beam li")], names = [...box.querySelectorAll(".names li")];
-    const ease = (x) => x * x * (3 - 2 * x), part = (x, a, b) => ease(Math.max(0, Math.min(1, (x - a) / (b - a))));
+    const box = $("#why"), load = [...box.querySelectorAll("li")], mine = load.length - 1;
     const lay = () => {
-      const r = box.getBoundingClientRect(), run = r.height - innerHeight, p = still ? 1 : Math.max(0, Math.min(1, -r.top / Math.max(1, run)));
-      const w = plank.clientWidth, d = load[0].offsetWidth, n = load.length, mine = n - 1;
-      const t = part(p, 0.18, 0.72); plank.style.transform = `rotate(${-5 + 10 * t}deg)`;
-      box.classList.toggle("over", p > 0.45);
-      load.forEach((el, i) => {
-        // 0 is the code, which is with the agents from the start, the last one stays with you
-        const you = (n - 1 - i) * (d + 2), it = w - d - i * (d + 2), k = i === 0 ? 1 : i === mine ? 0 : part(p, 0.2 + i * 0.045, 0.5 + i * 0.045), x = you + (it - you) * k;
-        el.style.transform = `translateX(${x}px) rotate(${i === 0 || i === mine ? 0 : Math.round((it - you) / (d / 2) / 6.283) * 360 * k}deg)`;
-        names[i].classList.toggle("there", k > 0.5);
-      });
+      const r = box.getBoundingClientRect(), p = still ? 1 : Math.max(0, Math.min(1, -r.top / Math.max(1, r.height - innerHeight)));
+      load.forEach((el, i) => { if (i < mine) el.classList.toggle("gone", i === 0 || p > 0.16 + i * 0.085); });
+      box.classList.toggle("over", p > 0.2); box.classList.toggle("done", p > 0.76);
     };
-    addEventListener("scroll", lay, { passive: true }); addEventListener("resize", lay); document.fonts.ready.then(lay); lay();
+    addEventListener("scroll", lay, { passive: true }); addEventListener("resize", lay); lay();
   }
+
+  // ---- one job, line by line
+  if (!still) { const log = $(".log"); [...log.children].forEach((el, i) => el.style.setProperty("--i", i)); log.classList.add("wait"); once(log, () => log.classList.remove("wait"), 0.15); }
 
   // ---- the app, to try
   {
     const at = $("#app"), T = read("app-words"), phone = innerWidth < 761, D = T.demo;
-    const W = Win(at, { phone, h: phone ? 560 : 640, words: T.ui });
+    const W = Win(at, { phone, dark: night.matches, h: phone ? 480 : 540, words: T.ui });
+    night.addEventListener("change", (e) => W.w.classList.toggle("dark", e.matches));
     const S = { side: D.side, feed: [{ k: "u0", u: D.first.text, to: D.first.name, at: "09:12", via: T.ui.phone }, { k: "j0", t: D.first.name, p: D.first.doing, s: "run", e: T.steps.replace("%", 4), w: D.first.where }], ask: null };
     const show = () => W.set(S), job = (k) => S.feed.find((x) => x.k === k), now = () => new Date().toTimeString().slice(0, 5), safe = (s) => s.replace(/[<&>]/g, (ch) => `&#${ch.charCodeAt(0)};`);
     const first = S.side[1].list[0];
