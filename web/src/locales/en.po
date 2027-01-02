@@ -22023,8 +22023,8 @@ msgid "额度用完"
 msgstr "Quota exhausted"
 
 #: src/pages/settings/personal.tsx
-msgid "额度用完会换这一档里的下一个。指定了设备，就只在那台上找，它离线就等着。所选档案自带模型时，按档案的来。"
-msgstr "When one has no allowance left, the next of the tier is asked. With a device picked, only that one is used, and it waits while the device is offline. A profile with models of its own goes by those."
+msgid "额度用完会换这一档里的下一个。指定了设备，就只在那台上找，它离线超过 5 分钟就转给你核对。所选档案自带模型时，按档案的来。"
+msgstr "When one has no allowance left, the next of the tier is asked. With a device picked, only that one is used, and what waited over 5 minutes for it is left for you to check. A profile with models of its own goes by those."
 
 #: src/components/home/SaidRow.tsx
 #: src/components/nodes/HubDialog.tsx

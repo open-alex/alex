@@ -449,6 +449,7 @@ test("OpenLark 多委托先预演，再启用，接手一条不影响另一条",
     await expect(page.getByRole("link", { name: "换谁来提炼和拟稿" })).toHaveAttribute("href", "/settings?section=tiers");
     await expect(page.getByText(/现在是 测试设备 上的 Claude Code · haiku/)).toBeVisible();
     await expect(page.getByRole("combobox", { name: "执行设备" })).toHaveCount(0);
+    await capture(page, "personal-by-" + width);
     await page.getByRole("button", { name: "查档案", exact: true }).click();
     await page.getByRole("button", { name: "跟进这个人在本会话的新消息" }).click();
     await page.getByLabel("事项名称").fill("变更窗口");

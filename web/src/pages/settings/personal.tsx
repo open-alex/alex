@@ -91,7 +91,7 @@ function Archive({ s, writer, devices, profiles, refresh, ...shown }: Shown & { 
       <SwitchField name={t`允许网页对话里的 Agent 检索`} note={t`只有你自己在网页上的对话能用。关掉后委托也停。`} checked={s.Agent} disabled={busy} onChange={(on) => send(on ? "allow" : "deny")} />
       <Trouble of={change.error} />
 
-      {s.Agent && <Sec bare name={t`提炼和拟稿`}>
+      {s.Agent && <Sec name={t`提炼和拟稿`}>
         <Row title={t`由谁来写`} opens={t`换谁来提炼和拟稿`} to="/settings?section=tiers" note={`${writerNow(writer, devices)}${t`。只有你点了提炼或建了委托的消息才会交给它，可能产生费用。`}`} value={tierName(LIGHT)} />
       </Sec>}
 
@@ -273,7 +273,7 @@ function Delegate({ s, seed, devices, profiles, refresh, ...shown }: Shown & { s
       <Fold name={t`单独指定谁来写`} note={placeOf({ Tier: tier, Executor: executor } as Delegation, devices, tierName)}>
         <Stack className="gap-3 pt-2">
           <Flex wrap className="items-start *:flex-1 *:basis-52"><PickField name={t`档位`} value={tier} onChange={setTier} of={tiers} /><PickField name={t`设备`} value={executor} onChange={setExecutor} of={[{ value: "", label: t`自动选设备` }, ...devices.map((d) => ({ value: d.ID, label: d.Name }))]} /></Flex>
-          <Text block size="xs" tone="soft" className="leading-5">{t`额度用完会换这一档里的下一个。指定了设备，就只在那台上找，它离线就等着。所选档案自带模型时，按档案的来。`}</Text>
+          <Text block size="xs" tone="soft" className="leading-5">{t`额度用完会换这一档里的下一个。指定了设备，就只在那台上找，它离线超过 5 分钟就转给你核对。所选档案自带模型时，按档案的来。`}</Text>
         </Stack>
       </Fold>
       <Trouble of={trial.error ?? enable.error} />
