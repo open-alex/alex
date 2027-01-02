@@ -152,7 +152,7 @@ func (v *Vault) watchMessage(ctx context.Context, tx *sql.Tx, a cipher.AEAD, s P
 				if _, e = tx.ExecContext(ctx, "UPDATE personal_matters SET state=? WHERE source=? AND id=?", MatterAnswered, s.ID, m.ID); e != nil {
 					return e
 				}
-			} else { // he said something there, and only a reader can tell to what
+			} else if kind != WatchAt { // he said something there, and only a reader can tell to what
 				kind = m.Kind
 			}
 		}
@@ -307,6 +307,8 @@ func (v *Vault) NextWatched(ctx context.Context, s PersonalSource, now time.Time
 		b.Want = w.Want
 	}
 	b.Open, e = openMatters(ctx, v.store.reader, a, s.ID, lane)
+	// Who called him there is a matter of its own. What else goes on in the group never takes its place.
+	b.Open = slices.DeleteFunc(b.Open, func(m PersonalMatter) bool { return m.Kind != b.Kind })
 	return b, e
 }
 

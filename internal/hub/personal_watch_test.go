@@ -3,6 +3,7 @@ package hub
 import (
 	"encoding/json"
 	"fmt"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -229,6 +230,31 @@ func TestWatchedMessagesBecomeMatters(t *testing.T) {
 		t.Fatalf("took somebody else for him: %+v", m)
 	} else if _, e := personalAction(ctx, h, archiveRequest{Action: "matter-done", ID: "s", MatterID: m.ID}); e != nil {
 		t.Fatal(e)
+	}
+	// Who calls him there stays, whatever else is read of the group.
+	say("room", "zhou", "please look at this one", toMe)
+	answer = func(string) string { return `{"matters":[{"title":"请他看一下","need":true,"messages":[1]}]}` }
+	if read(time.Minute) != 1 {
+		t.Fatal("who calls him in a group he watches is not read at once")
+	}
+	var called string
+	for _, m := range matters() {
+		if m.Kind == store.WatchAt {
+			called = m.ID
+		}
+	}
+	room("something else", "别的事")
+	if called == "" || strings.Contains(prompts[len(prompts)-1], called) || !slices.ContainsFunc(matters(), func(m store.PersonalMatter) bool {
+		return m.ID == called && m.Kind == store.WatchAt && m.Need
+	}) {
+		t.Fatalf("the group took the place of who called him: %+v", matters())
+	}
+	for _, m := range matters() {
+		if m.ID == called || m.Title == "别的事" {
+			if _, e := personalAction(ctx, h, archiveRequest{Action: "matter-done", ID: "s", MatterID: m.ID}); e != nil {
+				t.Fatal(e)
+			}
+		}
 	}
 	mine := say("room", "me", "I will look")
 	if m := room("how is it going", "问进展", func(r *larkarchive.Record) { r.Parent = mine }); !m.Need || len(m.Replies) != 1 {
