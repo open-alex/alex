@@ -496,7 +496,8 @@ test("OpenLark 多委托先预演，再启用，接手一条不影响另一条",
 test.describe("从域名进来", () => {
   test.use({ entry: "domain" });
   test("委托不用从消息起步：选会话和人，写明什么情况才处理，机器人的也能算", async ({ page }) => {
-    const source = { ID: "work", Binding: { Name: "LarkAgentX", Provider: "larkagentx", LiveOnly: true, Account: "me", Tenant: "org", HistoryDays: 0 }, Days: 7, Enabled: true, Agent: true, Updated: Date.now(), Rules: [], Called: { c1: "资源池巡检", p1: "小周" } };
+    const source = { ID: "work", Binding: { Name: "LarkAgentX", Provider: "larkagentx", LiveOnly: true, Account: "me", Tenant: "org", HistoryDays: 0 }, Days: 7, Enabled: true, Agent: true, Updated: Date.now(), Rules: [], Called: { c1: "资源池巡检", p1: "小周" },
+      Breaks: [{ From: 0, To: Date.parse("2027-01-02T09:00:00") }, { From: Date.parse("2027-01-02T16:16:50"), To: Date.parse("2027-01-02T16:17:05") }] };
     const tried = [];
     await page.route("**/api/v1/channels/feishu/personal", async route => {
       const q = route.request().postDataJSON();
@@ -512,6 +513,12 @@ test.describe("从域名进来", () => {
       await page.setViewportSize({ width, height: 900 });
       await page.goto("/settings?section=mine");
       await page.getByRole("button", { name: "打开 LarkAgentX" }).click();
+      // A cut line is told with its time and stops nothing.
+      await page.getByRole("button", { name: /^断过的时间/ }).click();
+      await expect(page.getByText(/16:16:50 至 .*16:17:05/)).toHaveCount(2);
+      await expect(page.getByText(/9:00:00 之前$/)).toBeVisible();
+      await expect(page.getByText("恢复后已经自动接着跑", { exact: false })).toBeVisible();
+      await capture(page, "scene-breaks-" + width);
       await page.getByRole("button", { name: "新建委托", exact: true }).click();
       const form = page.getByRole("dialog", { name: "新建场景委托" }), preview = form.getByRole("button", { name: "预演匹配" });
       await form.getByLabel("拟稿要求").fill("写清影响面");

@@ -22,8 +22,8 @@ func TestBudgetStopsOnlyAtTheDailyLimit(t *testing.T) {
 	h := newTestHub(t)
 	ctx := t.Context()
 	t.Cleanup(func() { say.Use("") })
-	now := time.Date(2026, 12, 19, 10, 0, 0, 0, time.Local)
-	h.SetClock(func() time.Time { return now })
+	now := clockAt(time.Date(2026, 12, 19, 10, 0, 0, 0, time.Local))
+	h.SetClock(now.Now)
 	sub, unsub := h.Bus().Subscribe()
 	defer unsub()
 	announced := func() (n int) {
@@ -94,7 +94,7 @@ func TestBudgetStopsOnlyAtTheDailyLimit(t *testing.T) {
 	if st := spend(t, h, 20); !st.Paused || announced() != 1 {
 		t.Fatalf("%+v", st)
 	}
-	now = now.Add(24 * time.Hour)
+	now.move(24 * time.Hour)
 	if st := h.GetBudgetStatus(ctx); st.Paused || st.DailySpendUSD != 0 || st.ResumedAtUSD != 0 {
 		t.Fatalf("a new day starts at nothing: %+v", st)
 	}
@@ -124,8 +124,8 @@ func TestResumingAtMoreThanWasSpentStillHoldsTheLimit(t *testing.T) {
 func TestADayDoesNotCountWhatIsDatedAfterIt(t *testing.T) {
 	h := newTestHub(t)
 	ctx := t.Context()
-	now := time.Date(2026, 12, 19, 10, 0, 0, 0, time.Local)
-	h.SetClock(func() time.Time { return now.AddDate(0, 1, 0) })
+	now := clockAt(time.Date(2026, 12, 19, 10, 0, 0, 0, time.Local))
+	h.SetClock(func() time.Time { return now.Now().AddDate(0, 1, 0) })
 	if _, err := h.UpdateBudgetConfig(ctx, BudgetConfig{DailyCostLimitUSD: 1, MaxConsecutiveUsageUnknown: 3}); err != nil {
 		t.Fatal(err)
 	}
@@ -133,11 +133,11 @@ func TestADayDoesNotCountWhatIsDatedAfterIt(t *testing.T) {
 		t.Fatalf("%+v", st)
 	}
 	for range 3 {
-		h.SetClock(func() time.Time { return now })
+		h.SetClock(now.Now)
 		if st := h.GetBudgetStatus(ctx); st.Paused || st.DailySpendUSD != 0 {
-			t.Fatalf("%s counts a report of next month: %+v", now.Format("01-02"), st)
+			t.Fatalf("%s counts a report of next month: %+v", now.Now().Format("01-02"), st)
 		}
-		now = now.AddDate(0, 0, 1)
+		now.set(now.Now().AddDate(0, 0, 1))
 	}
 }
 

@@ -9,6 +9,8 @@ export type Device = { ID: string; Name: string };
 export type Source = {
   ID: string; Binding: Binding; Node: string; Days: number; Updated: number; Enabled: boolean;
   Agent: boolean; Online: boolean; Gap: boolean; Problem: string; Partial?: string; Resuming?: boolean;
+  /** When a live source may have missed something. From is 0 when it is not known since when. */
+  Breaks?: { From: number; To: number }[];
   Coverage?: {
     Sequence: string; Head: string; HistoryPending: boolean; HistoryPages: number;
     Checking: boolean; LastCheck: number; CheckedRecords: number; NeedsDirectory: boolean;

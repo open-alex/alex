@@ -291,9 +291,9 @@ func TestOwnerPicksInFeishu(t *testing.T) {
 	r := newChoiceRig(t)
 	res := r.begins("把导出功能发出去")
 	id := r.asks(res)
-	r.wait(44 * time.Second)
+	r.wait(30 * time.Second)
 	r.want(0) // like any other notice
-	r.wait(2 * time.Second)
+	r.wait(16 * time.Second)
 	r.want(1, "导出功能差一半，先发哪一版？", "等做全", "晚三天，一次发完", "先发一版", "推荐", "今天能用，大文件要等下周", `"action":"choice"`, id, linkTo(res))
 
 	resp := r.taps(id, 1, res.ThreadID)

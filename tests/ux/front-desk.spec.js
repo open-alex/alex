@@ -187,9 +187,11 @@ for (const [entry, width] of [["local", 1440], ["domain", 390]]) {
       await expect(unhandled).toHaveCount(0);
     });
 
-    test(`口头让停一件，点了按钮才停，只停那一件 ${entry} ${width}`, async ({ page }) => {
+    test(`口头让停一件，点了按钮才停，只停那一件 ${entry} ${width}`, async ({ page, request }) => {
       await page.setViewportSize({ width, height: 860 });
       await switchOn(page);
+      // 两件一直在做，总台还要有位子回话；核数少的机器默认只有两个。
+      expect((await request.patch("/api/v1/nodes/local", { data: { turns: 4 } })).ok()).toBeTruthy();
       await page.goto("/");
       // 只让派出去的一直在做：方括号写成转义，总台那一轮自己认不出这个暗号。
       const start = (part, title) => tool("start", { event_id: "$EVENT", part, title, task: title + " HOLD", done_when: title }).replace("HOLD", "\\u005bFAKE:STREAM:HOLD]");

@@ -24,7 +24,7 @@ func TestWaitHistorySeparatesCompletionFromIntervention(t *testing.T) {
 				if e := h.store.UpdateMissionStatus(ctx, dep, domain.MissionCompleted); e != nil {
 					t.Fatal(e)
 				}
-				*now = now.Add(time.Minute)
+				now.move(time.Minute)
 				h.tickControls(ctx)
 				h.tickControls(ctx)
 				want, n = "met", 1
@@ -34,7 +34,7 @@ func TestWaitHistorySeparatesCompletionFromIntervention(t *testing.T) {
 				}
 			case "intervention":
 				want = "intervened"
-				*now = now.Add(time.Hour)
+				now.move(time.Hour)
 				h.tickControls(ctx)
 				c, _ = h.store.Control(ctx, mid)
 				if _, e := h.answerControl(ctx, mid, ownerAnswer{Generation: c.Generation, Instruction: "改查已经保存的记录"}, false); e != nil {
@@ -74,8 +74,8 @@ func TestLegacyWaitDisplaysItsSubjectAndActualOutcome(t *testing.T) {
 		t.Fatalf("unreadable %q %q", title, act)
 	}
 	id := domain.TriggerID(domain.NewID("trg"))
-	tr := domain.Trigger{ID: id, AgentID: "a", MissionID: mid, Kind: "condition", Prompt: raw, Enabled: true, ScheduleExpr: `{"kind":"git","commit":"abc1234","branch":"refs/remotes/origin/main"}`, NextRunAt: now.Add(time.Minute)}
-	if _, err := h.store.ChangeControl(ctx, mid, store.ControlChange{Now: *now, State: store.MissionControl{Revision: 1, Phase: "waiting"}, Wait: &tr}); err != nil {
+	tr := domain.Trigger{ID: id, AgentID: "a", MissionID: mid, Kind: "condition", Prompt: raw, Enabled: true, ScheduleExpr: `{"kind":"git","commit":"abc1234","branch":"refs/remotes/origin/main"}`, NextRunAt: now.Now().Add(time.Minute)}
+	if _, err := h.store.ChangeControl(ctx, mid, store.ControlChange{Now: now.Now(), State: store.MissionControl{Revision: 1, Phase: "waiting"}, Wait: &tr}); err != nil {
 		t.Fatal(err)
 	}
 	if err := h.store.SetSystemState(ctx, waitSubjectKey(id), "修复登录过期提示"); err != nil {
@@ -95,8 +95,8 @@ func TestWaitForReleaseSaysSo(t *testing.T) {
 		`{"kind":"git","commit":"abc1234","branch":"refs/remotes/origin/release/preview"}`: "改好了，等它进 origin/release/preview，由你或别的任务合入",
 	} {
 		h, _, mid, now := controlPair(t)
-		tr := domain.Trigger{ID: domain.TriggerID(domain.NewID("trg")), AgentID: "a", MissionID: mid, Kind: "condition", Prompt: "核对线上版本", LastError: "本地尚未看到指定提交", Enabled: true, ScheduleExpr: spec, NextRunAt: now.Add(time.Minute)}
-		if _, err := h.store.ChangeControl(t.Context(), mid, store.ControlChange{Now: *now, State: store.MissionControl{Revision: 1, Phase: "waiting"}, Wait: &tr}); err != nil {
+		tr := domain.Trigger{ID: domain.TriggerID(domain.NewID("trg")), AgentID: "a", MissionID: mid, Kind: "condition", Prompt: "核对线上版本", LastError: "本地尚未看到指定提交", Enabled: true, ScheduleExpr: spec, NextRunAt: now.Now().Add(time.Minute)}
+		if _, err := h.store.ChangeControl(t.Context(), mid, store.ControlChange{Now: now.Now(), State: store.MissionControl{Revision: 1, Phase: "waiting"}, Wait: &tr}); err != nil {
 			t.Fatal(err)
 		}
 		p, err := h.progress(t.Context())
@@ -138,8 +138,8 @@ func TestSidebarRetainsOldWorkAndApprovals(t *testing.T) {
 		t.Fatal(err)
 	}
 	create := func(status string, m domain.MissionID) domain.ThreadID {
-		*now = now.Add(time.Second)
-		th, e := h.store.CreateThread(ctx, domain.Thread{ChatID: ch.ID, AgentID: ag.ID, PersonaID: per.ID, MissionID: m, Title: "测试对话", Status: status, UpdatedAt: *now}, store.ByOwner)
+		now.move(time.Second)
+		th, e := h.store.CreateThread(ctx, domain.Thread{ChatID: ch.ID, AgentID: ag.ID, PersonaID: per.ID, MissionID: m, Title: "测试对话", Status: status, UpdatedAt: now.Now()}, store.ByOwner)
 		if e != nil {
 			t.Fatal(e)
 		}
@@ -195,7 +195,7 @@ func TestProgressDistinguishesReplyIdleAndInterruption(t *testing.T) {
 	if _, _, e = h.store.EnqueueMissionMailbox(ctx, mid, store.MissionMailboxItem{ThreadID: tid, ControlRevision: 1, ReplyID: "reply", Instruction: "查询构建记录", Status: "done"}); e != nil {
 		t.Fatal(e)
 	}
-	if _, e = h.store.ChangeControl(ctx, mid, store.ControlChange{State: store.MissionControl{Revision: 1, Thread: tid, Phase: "review"}, Now: *now}); e != nil {
+	if _, e = h.store.ChangeControl(ctx, mid, store.ControlChange{State: store.MissionControl{Revision: 1, Thread: tid, Phase: "review"}, Now: now.Now()}); e != nil {
 		t.Fatal(e)
 	}
 	p, e := h.progress(ctx)
@@ -221,19 +221,19 @@ func TestLegacyWakeAttributionNeedsMatchingDispatch(t *testing.T) {
 	ctx := t.Context()
 	const thread domain.ThreadID = "thread"
 	prompt := resumeText("等 abc1234 推到 origin 后核对版本")
-	tr := domain.Trigger{ID: domain.TriggerID(domain.NewID("trg")), AgentID: "a", MissionID: mid, Kind: "condition", Prompt: prompt, ScheduleExpr: `{"kind":"git","commit":"abc1234","branch":"refs/remotes/origin/main","thread_id":"thread","subject":"修复登录过期提示"}`, NextRunAt: *now}
-	c, e := h.store.ChangeControl(ctx, mid, store.ControlChange{Now: *now, State: store.MissionControl{Revision: 1, Phase: "waiting", Thread: thread}, Wait: &tr})
+	tr := domain.Trigger{ID: domain.TriggerID(domain.NewID("trg")), AgentID: "a", MissionID: mid, Kind: "condition", Prompt: prompt, ScheduleExpr: `{"kind":"git","commit":"abc1234","branch":"refs/remotes/origin/main","thread_id":"thread","subject":"修复登录过期提示"}`, NextRunAt: now.Now()}
+	c, e := h.store.ChangeControl(ctx, mid, store.ControlChange{Now: now.Now(), State: store.MissionControl{Revision: 1, Phase: "waiting", Thread: thread}, Wait: &tr})
 	if e != nil {
 		t.Fatal(e)
 	}
-	*now = now.Add(time.Minute)
+	now.move(time.Minute)
 	automatic := store.MissionMailboxItem{AuthorID: "condition", Instruction: prompt, ThreadID: thread}
-	if _, e = h.store.ChangeControl(ctx, mid, store.ControlChange{State: c, Now: *now, FinishWait: tr.ID, Enqueue: &automatic}); e != nil {
+	if _, e = h.store.ChangeControl(ctx, mid, store.ControlChange{State: c, Now: now.Now(), FinishWait: tr.ID, Enqueue: &automatic}); e != nil {
 		t.Fatal(e)
 	}
 	// Reproduce the historical format without a revision or wait ID.
 	for i, input := range []domain.MessageID{"wake", "also-user"} {
-		it := store.MissionMailboxItem{AuthorID: "owner", RequestID: "control-" + string(input), ThreadID: thread, InputID: input, EnqueuedAt: now.Add(time.Duration(i) * time.Minute), Instruction: prompt, Status: "done"}
+		it := store.MissionMailboxItem{AuthorID: "owner", RequestID: "control-" + string(input), ThreadID: thread, InputID: input, EnqueuedAt: now.Now().Add(time.Duration(i) * time.Minute), Instruction: prompt, Status: "done"}
 		if _, _, e = h.store.EnqueueMissionMailbox(ctx, mid, it); e != nil {
 			t.Fatal(e)
 		}

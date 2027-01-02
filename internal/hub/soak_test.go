@@ -20,8 +20,8 @@ func TestAcceleratedSoak72hSimulated(t *testing.T) {
 	h := newTestHub(t)
 	ctx := t.Context()
 
-	now := time.Date(2026, 12, 19, 0, 0, 0, 0, time.UTC)
-	h.SetClock(func() time.Time { return now })
+	now := clockAt(time.Date(2026, 12, 19, 0, 0, 0, 0, time.UTC))
+	h.SetClock(now.Now)
 
 	ag, _, err := h.EnsureDefaults(ctx)
 	if err != nil {
@@ -71,7 +71,7 @@ func TestAcceleratedSoak72hSimulated(t *testing.T) {
 	secBypasses := 0
 
 	for hour := range 72 {
-		now = now.Add(time.Hour)
+		now.move(time.Hour)
 
 		// 1. Multi-node circuit breaker trip & recovery every 12h.
 		switch hour % 12 {

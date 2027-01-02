@@ -131,8 +131,8 @@ func TestDeskOwnerStoppedWrap(t *testing.T) {
 func TestDeskOwnerRelease(t *testing.T) {
 	h, mac := newerDesk(t)
 	h.cfg.HomeDir = t.TempDir()
-	now := time.Now()
-	h.SetClock(func() time.Time { return now })
+	now := clockAt(time.Now())
+	h.SetClock(now.Now)
 	commit := strings.Repeat("b", 40)
 	board := func(name, state string) {
 		writeBoard(t, h, name, "", map[string]any{"commit": commit, "title": "更新图标", "state": state})
@@ -144,25 +144,25 @@ func TestDeskOwnerRelease(t *testing.T) {
 	mac.answers(cmd, "已登记")
 	// Its turn comes by itself, however long the line is.
 	for range 2 {
-		now = now.Add(stallInterval + time.Minute)
-		if err := os.Chtimes(boardAt(t, h, "site"), now, now); err != nil {
+		now.move(stallInterval + time.Minute)
+		if err := os.Chtimes(boardAt(t, h, "site"), now.Now(), now.Now()); err != nil {
 			t.Fatal(err)
 		}
 		h.tickControls(t.Context())
 		checkOwnerRows(t, h, res.ThreadID, 0, 0)
 	}
 	// Nothing heard from the tool any more: that is for him to know.
-	now = now.Add(releaseQuiet)
+	now.move(releaseQuiet)
 	h.tickControls(t.Context())
 	checkOwnerRows(t, h, res.ThreadID, 1, 1)
 	// It is back, and the question goes away again.
-	if err := os.Chtimes(boardAt(t, h, "site"), now, now); err != nil {
+	if err := os.Chtimes(boardAt(t, h, "site"), now.Now(), now.Now()); err != nil {
 		t.Fatal(err)
 	}
-	now = now.Add(2 * conditionInterval)
+	now.move(2 * conditionInterval)
 	h.tickControls(t.Context())
 	checkOwnerRows(t, h, res.ThreadID, 0, 0)
-	now = now.Add(releaseQuiet + stallInterval)
+	now.move(releaseQuiet + stallInterval)
 	h.tickControls(t.Context())
 	checkOwnerRows(t, h, res.ThreadID, 1, 1)
 	board("another", "live")
@@ -176,7 +176,7 @@ func TestDeskOwnerRelease(t *testing.T) {
 		t.Fatalf("release before wake: %+v %v", p.Waiting, err)
 	}
 	mac.noMore(1)
-	now = now.Add(2 * conditionInterval)
+	now.move(2 * conditionInterval)
 	h.tickControls(t.Context())
 	next := mac.dispatched(2)
 	mac.answers(next, "已核对")

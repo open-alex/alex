@@ -279,12 +279,12 @@ func TestBudgetCountsWhateverWasReported(t *testing.T) {
 // day only with what was added there.
 func TestBudgetDayBeginsAtLocalMidnight(t *testing.T) {
 	h, mac := ownerDesk(t)
-	now := time.Date(2026, 12, 23, 23, 50, 0, 0, time.Local)
-	h.SetClock(func() time.Time { return now })
+	now := clockAt(time.Date(2026, 12, 23, 23, 50, 0, 0, time.Local))
+	h.SetClock(now.Now)
 	res := chat(t, h, "看一下 README", map[string]string{"harness": "cc"})
 	for i, total := range []float64{0.10, 0.25} {
 		if i > 0 {
-			now = now.Add(20 * time.Minute)
+			now.move(20 * time.Minute)
 			tell(t, h, res.ThreadID, "再看一遍", nil)
 		}
 		cmd := mac.dispatched(i + 1)

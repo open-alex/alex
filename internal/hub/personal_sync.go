@@ -16,6 +16,7 @@ import (
 // Every successful page and the cursor that names it commit together. A
 // concurrent grant change fences out old work through SavePersonal's version.
 func commitPersonalPage(ctx context.Context, h *Hub, s *store.PersonalSource, p larkarchive.Page, live bool) error {
+	before := s.Updated
 	if live {
 		s.Updated = h.now().UnixMilli()
 		// Keep the fence across page boundaries and worker restarts. Older
@@ -59,8 +60,12 @@ func commitPersonalPage(ctx context.Context, h *Hub, s *store.PersonalSource, p 
 	for i := range p.Records {
 		p.Records[i].Text = larkarchive.Flat(p.Records[i].Text)
 	}
+	if s.Binding.LiveOnly {
+		mendLine(s, &p, before, h.now().UnixMilli())
+	} else {
+		s.Gap = s.Gap || p.Gap
+	}
 	s.Cursor = p.Next
-	s.Gap = s.Gap || p.Gap
 	if p.Part != "" {
 		s.Coverage = p.Coverage
 	}
@@ -71,8 +76,31 @@ func commitPersonalPage(ctx context.Context, h *Hub, s *store.PersonalSource, p 
 	return nil
 }
 
+// mendLine goes on after a live source may have missed something. Nothing brings
+// that back, so the owner is told when it was and the delegations stay.
+func mendLine(s *store.PersonalSource, p *larkarchive.Page, before, now int64) {
+	s.Resuming = false // its line never says anything twice
+	if s.Gap {         // from when that stopped everything until he turned it on again
+		s.Gap = false
+		s.Broke(0, now)
+	}
+	switch {
+	case p.Gap:
+		if s.Broke(before, now); s.Broken {
+			// The plugin goes on saying so for as long as that line lasts. Ask for a new one.
+			p.Next = ""
+		}
+		s.Broken = true
+	case s.Broken:
+		if s.Cursor == "" { // what came until the new line stood is lost as well
+			s.Broke(before, now)
+		}
+		s.Broken = false
+	}
+}
+
 func personalPage(ctx context.Context, h *Hub, s store.PersonalSource, part string, watch bool) (larkarchive.Page, error) {
-	q := larkarchive.Request{Name: s.Binding.Name, Pin: s.Binding.Pin, Cursor: s.Cursor, Part: part, Watch: watch, Recover: s.Resuming || s.Problem != ""}
+	q := larkarchive.Request{Name: s.Binding.Name, Pin: s.Binding.Pin, Cursor: s.Cursor, Part: part, Watch: watch, Recover: !s.Binding.LiveOnly && (s.Resuming || s.Problem != "")}
 	p, err := readPersonal(ctx, h.nodes, s.Node, q)
 	if err != nil || !reflect.DeepEqual(p.Binding, s.Binding) || (len(p.Records) > 0 || p.More) && p.Next == s.Cursor || s.Cursor != "" && p.Next == "" {
 		return larkarchive.Page{}, store.ErrPersonalChanged

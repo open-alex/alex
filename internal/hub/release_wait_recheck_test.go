@@ -22,7 +22,7 @@ func TestReleaseWaitRechecksOpenTasks(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	c, err := h.store.ChangeControl(ctx, dep, store.ControlChange{Now: *now, State: store.MissionControl{
+	c, err := h.store.ChangeControl(ctx, dep, store.ControlChange{Now: now.Now(), State: store.MissionControl{
 		Revision: 1, Phase: "checking",
 		Job: &protocol.ProjectJob{ID: "job", Step: "check", Check: "regression", Finish: "staging"},
 	}})
@@ -50,7 +50,7 @@ func TestReleaseWaitRechecksOpenTasks(t *testing.T) {
 	if err != nil || strings.Contains(body, "演练站已更新到这个版本，没有推送") || !strings.Contains(body, "1 个子任务未完成") {
 		t.Errorf("handover misreported a later task update: %s, %v", body, err)
 	}
-	*now = now.Add(time.Minute)
+	now.move(time.Minute)
 	h.tickControls(ctx)
 	waiting, err := h.store.Control(ctx, mid)
 	if err != nil || waiting.WaitID == "" || waiting.Asked {
@@ -67,13 +67,13 @@ func TestReleaseWaitRechecksOpenTasks(t *testing.T) {
 	if err != nil || !strings.Contains(body, "演练站已更新到这个版本，没有推送") || !strings.Contains(body, "上次检查 · "+tr.LastError) {
 		t.Fatalf("handover confused a past observation with the current verdict: %s, %v", body, err)
 	}
-	*now = now.Add(time.Minute)
+	now.move(time.Minute)
 	h.tickControls(ctx)
 	body, err = h.coverageReport(ctx, scope.ThreadID)
 	if err != nil || !strings.Contains(body, "演练站已更新到这个版本，没有推送") || strings.Contains(body, "1 个子任务未完成") {
 		t.Fatalf("handover did not recover after polling: %s, %v", body, err)
 	}
-	*now = now.Add(time.Minute)
+	now.move(time.Minute)
 	h.tickControls(ctx)
 	tr, err = h.store.GetTrigger(ctx, waiting.WaitID)
 	items, readErr := h.store.ListMissionMailbox(ctx, mid)

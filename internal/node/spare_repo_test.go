@@ -11,7 +11,11 @@ import (
 
 func spareDevices(t *testing.T) (home, far *Daemon, repo string, git func(dir string, args ...string) string) {
 	t.Helper()
-	for k, v := range map[string]string{"GIT_CONFIG_GLOBAL": os.DevNull, "GIT_AUTHOR_NAME": "a", "GIT_AUTHOR_EMAIL": "a@example.com", "GIT_COMMITTER_NAME": "a", "GIT_COMMITTER_EMAIL": "a@example.com"} {
+	// Git tidies up by itself in the background after a commit or a fetch: that would
+	// still write while the directory of the test is being removed.
+	quiet := filepath.Join(t.TempDir(), "gitconfig")
+	write(t, quiet, "[gc]\n\tauto = 0\n[maintenance]\n\tauto = false\n")
+	for k, v := range map[string]string{"GIT_CONFIG_GLOBAL": quiet, "GIT_AUTHOR_NAME": "a", "GIT_AUTHOR_EMAIL": "a@example.com", "GIT_COMMITTER_NAME": "a", "GIT_COMMITTER_EMAIL": "a@example.com"} {
 		t.Setenv(k, v)
 	}
 	git = func(dir string, args ...string) string {

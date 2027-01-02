@@ -68,6 +68,10 @@ func (s PersonalSource) Match(m larkarchive.Record, now time.Time) (PersonalRule
 	if !s.Enabled || !s.Agent || s.Gap || s.Resuming || !s.Permits(m) || !m.Live && !m.Fresh || m.Sender == s.Binding.Account || m.At > now.UnixMilli() || m.At < now.Add(-5*time.Minute).UnixMilli() {
 		return PersonalRule{}, false
 	}
+	// Feishu counts in whole seconds.
+	if n := len(s.Breaks); n > 0 && m.At/1000 < s.Breaks[n-1].To/1000 {
+		return PersonalRule{}, false
+	}
 	var pick PersonalRule
 	for _, rule := range s.Rules {
 		if !m.Live && !rule.Bots || !rule.Matches(m) || !rule.Active(m.At) || !rule.Active(now.UnixMilli()) {

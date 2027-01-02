@@ -101,14 +101,21 @@ for (const width of [1440, 390]) for (const theme of ["light", "dark"])
       await measures(page, size[width]);
       if (width === 1440) {
         const pane = page.locator("[data-work-panel]");
-        const edges = await pane.evaluate((el) => {
-          /* 记号四周有 3 的空，量的是点本身；在跑的圈转着，外框会变，中心不变。 */ const box = el.getBoundingClientRect(), x = (at) => Math.round(at.getBoundingClientRect().x);
-          const row = el.querySelector("[data-item]").getBoundingClientRect(), words = (at) => { const range = document.createRange(); range.selectNodeContents(at); return Math.round(range.getBoundingClientRect().x); };
-          return { left: Math.round(row.x - box.x), right: Math.round(box.right - row.right),
-            marks: [...el.querySelectorAll("[data-item-group] .k-mark")].filter((m) => !m.closest("[data-next]")).map((m) => { const at = m.getBoundingClientRect(); return Math.round(at.x + at.width / 2 - 4); }), head: words(document.querySelector("[data-needs]").previousElementSibling) };
-        });
-        expect(edges.left, "左右一样宽").toBe(edges.right);
-        expect(new Set([...edges.marks, edges.head]).size, "标题、分组和每一行从同一条线开始").toBe(1);
+        const aligned = async (when) => {
+          const edges = await pane.evaluate((el) => {
+            /* 记号四周有 3 的空，量的是点本身；在跑的圈转着，外框会变，中心不变。 */ const box = el.getBoundingClientRect(), x = (at) => Math.round(at.getBoundingClientRect().x);
+            const row = el.querySelector("[data-item]").getBoundingClientRect(), words = (at) => { const range = document.createRange(); range.selectNodeContents(at); return Math.round(range.getBoundingClientRect().x); };
+            return { left: Math.round(row.x - box.x), right: Math.round(box.right - row.right),
+              marks: [...el.querySelectorAll("[data-item-group] .k-mark")].filter((m) => !m.closest("[data-next]")).map((m) => { const at = m.getBoundingClientRect(); return Math.round(at.x + at.width / 2 - 4); }), head: words(document.querySelector("[data-needs]").previousElementSibling) };
+          });
+          expect(edges.left, "左右一样宽" + when).toBe(edges.right);
+          expect(new Set([...edges.marks, edges.head]).size, "标题、分组和每一行从同一条线开始" + when).toBe(1);
+        };
+        await aligned("");
+        // 接着鼠标的 Mac、Windows 和 Linux 上滚动条占地方，这里的浏览器默认不占。
+        const bars = await page.addStyleTag({ content: "* { scrollbar-width: auto !important; scrollbar-color: auto !important } *::-webkit-scrollbar { width: 15px !important }" });
+        await aligned("，滚动条占地方时");
+        await bars.evaluate((el) => el.remove());
       }
       await measures(page, { ...colour[theme], ".companion-msg-bubble": { "background-color": "rgba(0, 0, 0, 0)" } });
       expect(await page.locator("main").evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);

@@ -92,7 +92,7 @@ func TestWhatHeReadsOfHisOwnCheck(t *testing.T) {
 		t.Helper()
 		h, _, _, now := controlPair(t)
 		mid := alexsOwn(t, h)
-		_, err := h.store.ChangeControl(t.Context(), mid, store.ControlChange{Now: *now, State: store.MissionControl{Revision: 1, Phase: "checking", Job: &protocol.ProjectJob{ID: "job_test", Step: "check", Check: "npm test", Finish: "commit"}}})
+		_, err := h.store.ChangeControl(t.Context(), mid, store.ControlChange{Now: now.Now(), State: store.MissionControl{Revision: 1, Phase: "checking", Job: &protocol.ProjectJob{ID: "job_test", Step: "check", Check: "npm test", Finish: "commit"}}})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -146,7 +146,7 @@ func TestProjectDeliveryReceipts(t *testing.T) {
 			ctx := t.Context()
 			c := store.MissionControl{Revision: 1, Phase: "checking", Job: &protocol.ProjectJob{ID: "job_test", Step: "check", Check: tc.check, Finish: tc.finish}}
 			var err error
-			c, err = h.store.ChangeControl(ctx, mid, store.ControlChange{State: c, Now: *now})
+			c, err = h.store.ChangeControl(ctx, mid, store.ControlChange{State: c, Now: now.Now()})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -215,7 +215,7 @@ func TestAutoCloseRequiresVerifiedDelivery(t *testing.T) {
 			c := store.MissionControl{Revision: 1, Phase: "done", Job: &protocol.ProjectJob{Step: "release", Check: "regression", Finish: "staging"}}
 			r := protocol.ProjectResult{Status: "passed", Summary: "通过", Commit: strings.Repeat("a", 40), BinaryHash: strings.Repeat("b", 64)}
 			for _, step := range []string{"独立检查", "构建", "分支集成", "演练部署", "健康回读"} {
-				recordEvidence(&c, step, r, *now)
+				recordEvidence(&c, step, r, now.Now())
 			}
 			switch fault {
 			case "missing-health":
@@ -227,7 +227,7 @@ func TestAutoCloseRequiresVerifiedDelivery(t *testing.T) {
 			case "unfinished-step":
 				c.Job.Step = "integrate"
 			}
-			_, err := h.store.ChangeControl(ctx, mid, store.ControlChange{State: c, Now: *now, Complete: true})
+			_, err := h.store.ChangeControl(ctx, mid, store.ControlChange{State: c, Now: now.Now(), Complete: true})
 			if !errors.Is(err, store.ErrStaleControl) {
 				t.Fatalf("invalid completion returned %v", err)
 			}
@@ -246,7 +246,7 @@ func TestAmbiguousReleaseNeedsOwnerReview(t *testing.T) {
 	c := store.MissionControl{Revision: 1, Phase: "closing", Uncommitted: &store.Uncommitted{}, Job: &protocol.ProjectJob{Step: "release", Check: "regression", Finish: "staging"}}
 	r := protocol.ProjectResult{Status: "passed", Summary: "已切换", Commit: strings.Repeat("a", 40), BinaryHash: strings.Repeat("b", 64)}
 	for _, step := range []string{"独立检查", "构建", "分支集成"} {
-		recordEvidence(&c, step, r, *now)
+		recordEvidence(&c, step, r, now.Now())
 	}
 	c.Evidence = append(c.Evidence, c.Evidence[2])
 	h.recordProjectResult(ctx, mid, c, r)
@@ -536,7 +536,7 @@ func TestAfterTheGoalIsDoneByTheButton(t *testing.T) {
 func TestReleaseWaitTakesTheOwnersWord(t *testing.T) {
 	h, dep, mid, now := controlPair(t)
 	ctx := t.Context()
-	if _, err := h.store.ChangeControl(ctx, dep, store.ControlChange{State: store.MissionControl{Revision: 1, Phase: "checking", Job: &protocol.ProjectJob{ID: "job", Step: "check", Check: "regression", Finish: "staging"}}, Now: *now}); err != nil {
+	if _, err := h.store.ChangeControl(ctx, dep, store.ControlChange{State: store.MissionControl{Revision: 1, Phase: "checking", Job: &protocol.ProjectJob{ID: "job", Step: "check", Check: "regression", Finish: "staging"}}, Now: now.Now()}); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := h.registerWait(ctx, mid, waitRequest{Kind: "mission", Mission: dep, Released: true, Instruction: "核对线上"}); err != nil {
@@ -550,7 +550,7 @@ func TestReleaseWaitTakesTheOwnersWord(t *testing.T) {
 	if err = h.store.ChangeMission(ctx, dep, store.MissionChange{Action: "complete", Checked: &[]int{}, Revision: 1}); err != nil {
 		t.Fatal(err)
 	}
-	*now = now.Add(conditionInterval)
+	now.move(conditionInterval)
 	h.tickControls(ctx)
 	if c, err = h.store.Control(ctx, mid); err != nil || c.WaitID != "" {
 		t.Fatalf("still waits: %+v %v", c, err)
