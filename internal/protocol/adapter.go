@@ -86,6 +86,10 @@ const TierUnreviewed = "unreviewed"
 // report that only a device workspace grant applies.
 const TierUnreported = "unreported"
 
+// TierOff is why as well, where the settings of the program on the device
+// forbid the tier. The files that do follow, one a line, if they were found.
+const TierOff = "off"
+
 type AdapterEvent struct {
 	SessionID      domain.SessionID
 	Kind           string // "started", "delta", "message", "tool_started", "tool_completed", "activity", "approval", "usage", "quota", "compacted", "completed", "error"
