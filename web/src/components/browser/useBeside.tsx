@@ -14,8 +14,10 @@ const stepOf = (run: ToolRunSummary) => (/^browser_\w+$/.test(run.tool ?? "") ? 
 const shown = new Set<string>();
 
 /** 对话旁边的那个浏览器：它一用就自己展开，他收起以后这一轮不再弹。 */
-export function useBeside({ thread, can, busy, runs, messages, tell }: {
+export function useBeside({ thread, device, can, busy, runs, messages, tell }: {
   thread?: string;
+  /** 它在哪台设备上 */
+  device?: string;
   /** 这台设备有浏览器可看，这一页的人也看得了 */
   can: boolean;
   busy: boolean;
@@ -52,7 +54,7 @@ export function useBeside({ thread, can, busy, runs, messages, tell }: {
     full: on && (full || phone),
     toggle: can && thread ? () => set(!on) : undefined,
     given: () => held.current(),
-    panel: on && <Side key={thread} thread={thread} busy={busy} full={full || phone} onFull={phone ? undefined : () => setFull(!full)} onClose={() => set(false)} give={held}
+    panel: on && <Side key={thread} thread={thread} device={device} busy={busy} full={full || phone} onFull={phone ? undefined : () => setFull(!full)} onClose={() => set(false)} give={held}
       onGiven={() => {
         tell(t`浏览器交还给你了，接着做`);
         if (phone) set(false);
@@ -63,7 +65,7 @@ export function useBeside({ thread, can, busy, runs, messages, tell }: {
   };
 }
 
-function Side({ full, onFull, ...rest }: { thread: string; busy: boolean; full: boolean; onFull?: () => void; onClose: () => void; onGiven: () => void; give: { current: () => void } }) {
+function Side({ full, onFull, ...rest }: { thread: string; device?: string; busy: boolean; full: boolean; onFull?: () => void; onClose: () => void; onGiven: () => void; give: { current: () => void } }) {
   const box = useRef<HTMLDivElement>(null);
   const [room, setRoom] = useState(0);
   const [part, setPart] = useState(() => Number(localStorage.getItem(WIDE)) || 0.55);

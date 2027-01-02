@@ -15,6 +15,7 @@ import (
 	"os/user"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"time"
 
@@ -33,7 +34,7 @@ const askedFor = 80 * time.Second
 
 var (
 	errNotAllowed = say.Errorf("没有在那台设备上允许读取密码")
-	errNoWords    = say.Errorf("这台设备上的密码取不出来")
+	errNoWords    = say.Errorf("这个浏览器存的密码取不出来")
 )
 
 // atHome says whether this is the home of the one who runs it. In a trial it is another.
@@ -99,6 +100,11 @@ func takeLogins(ctx context.Context, b his, profile string, chosen func(host str
 	}
 	if len(found) == 0 {
 		return nil, nil
+	}
+	// What newer versions of Chrome shut in another way is not asked for: he would have to
+	// allow it at the device, for nothing.
+	if !slices.ContainsFunc(found, func(one shut) bool { return bytes.HasPrefix(one.value, []byte("v10")) }) {
+		return nil, errNoWords
 	}
 	secret, rounds, err := secretOf(ctx, b)
 	if err != nil {

@@ -280,7 +280,8 @@ func Take(ctx context.Context, want Want) (t Taken, err error) {
 		}
 		if want.Passwords {
 			// He may not be at that device to allow it. The rest is worth having then.
-			if t.Logins, err = takeLogins(ctx, b, profile, func(host string) bool { return slices.Contains(want.Sites, siteOf(host)) }); err != nil {
+			logins, err := takeLogins(ctx, b, profile, func(host string) bool { return slices.Contains(want.Sites, siteOf(host)) })
+			if t.Logins = logins; err != nil {
 				t.Without = err.Error()
 			}
 		}

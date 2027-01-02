@@ -1,6 +1,6 @@
 import { t } from "@lingui/core/macro";
-import { ArrowLeft, ArrowRight, Download, Ellipsis, Globe, Keyboard, Maximize2, Minimize2, MousePointer2, Plus, RotateCw, X } from "lucide-react";
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type MouseEvent } from "react";
+import { ArrowLeft, ArrowRight, Download, Ellipsis, Globe, Keyboard, Maximize2, Minimize2, MousePointer2, Plus, RotateCw, Star, X } from "lucide-react";
+import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent, type MouseEvent } from "react";
 import { useKeyboard } from "@/components/chat/useKeyboard";
 import { Button, IconButton, Spinner } from "@/components/kit/button";
 import { usePhone } from "@/components/look/Look";
@@ -9,7 +9,7 @@ import { toast } from "@/components/shell/Toast";
 import { goTo, short } from "./address";
 import { ImportSignIns } from "./ImportSignIns";
 import { keyOf, mods } from "./keys";
-import { useBrowser, type Picture, type Step, type Tab } from "./useBrowser";
+import { useBrowser, type Picture, type Place, type Step, type Tab } from "./useBrowser";
 import "./browser.css";
 
 /** 它上一步做完这么久还没有下一步，就当它在想，页面让人直接用。 */
@@ -42,8 +42,9 @@ const doing = (step: Step) => {
 };
 
 /** 对话旁边的浏览器：看着 Alex 操作，随时接过来自己用。 */
-export function BrowserPanel({ thread, busy, full, onFull, onClose, onGiven, give: later }: {
+export function BrowserPanel({ thread, device, busy, full, onFull, onClose, onGiven, give: later }: {
   thread: string;
+  device?: string;
   /** 这条对话正在做 */
   busy: boolean;
   /** 占满，不和对话并排 */
@@ -64,7 +65,7 @@ export function BrowserPanel({ thread, busy, full, onFull, onClose, onGiven, giv
   const [importing, setImporting] = useState(false);
   useKeyboard(root, phone, typing);
 
-  const { seen, link, say, copy, again } = useBrowser(thread, useCallback(({ bitmap, w, h }: Picture) => {
+  const { seen, link, say, copy, find, again } = useBrowser(thread, useCallback(({ bitmap, w, h }: Picture) => {
     const to = canvas.current;
     if (!to) return;
     if (to.width !== bitmap.width || to.height !== bitmap.height) Object.assign(to, { width: bitmap.width, height: bitmap.height });
@@ -254,7 +255,7 @@ export function BrowserPanel({ thread, busy, full, onFull, onClose, onGiven, giv
         {onFull && <IconButton label={full ? t`和对话并排` : t`占满`} icon={full ? <Minimize2 /> : <Maximize2 />} onClick={onFull} />}
         <IconButton label={t`收起浏览器`} icon={<X />} onClick={onClose} />
       </>} />
-      <Bar key={tab?.id ?? ""} tab={tab} locked={drives} say={say} zoom={zoom} onZoom={setZoom} onDone={() => box.current?.focus({ preventScroll: true })} onImport={() => setImporting(true)}
+      <Bar key={tab?.id ?? ""} tab={tab} locked={drives} say={say} find={find} zoom={zoom} onZoom={setZoom} onDone={() => box.current?.focus({ preventScroll: true })} onImport={() => setImporting(true)}
         keys={phone ? () => box.current?.focus({ preventScroll: true }) : undefined} />
       <div ref={stage} className="bw-stage" data-blank={!tab || undefined}>
         {tab && (
@@ -289,7 +290,12 @@ export function BrowserPanel({ thread, busy, full, onFull, onClose, onGiven, giv
           <div className="bw-note" onMouseDown={stay} data-note="held" role="status"><span>{seen?.owed ? t`你在操作，Alex 等着` : t`你在操作`}</span><Button variant="primary" onClick={give}>{t`交还给 Alex`}</Button></div>
         ) : null)}
       </div>
-      <ImportSignIns thread={thread} open={importing} onOpenChange={setImporting} onDone={(got) => toast(broughtWords(got))} />
+      <ImportSignIns thread={thread} here={device} open={importing} onOpenChange={setImporting} onDone={(got) => {
+        toast(broughtWords(got), got.failed.length || got.without ? { bad: true } : {});
+        // 开着的正是刚导入的站点，就重新打开，登录马上看得见。
+        const host = tab && !drives ? URL.parse(tab.url)?.hostname ?? "" : "";
+        if (got.sites.some((it) => host === it || host.endsWith("." + it))) say({ do: "reload" });
+      }} />
     </section>
   );
 }
@@ -316,7 +322,7 @@ function Tabs({ tabs, at, say, tools }: { tabs: Tab[]; at?: string; say: (what: 
   );
 }
 
-function Bar({ tab, locked, say, zoom, onZoom, onDone, onImport, keys }: { tab?: Tab; locked: boolean; say: (what: { do: string; url?: string }) => void; zoom: number; onZoom: (to: number) => void; onDone: () => void; onImport: () => void; keys?: () => void }) {
+function Bar({ tab, locked, say, find, zoom, onZoom, onDone, onImport, keys }: { tab?: Tab; locked: boolean; say: (what: { do: string; url?: string }) => void; find: (text: string, done: (it: Place[]) => void) => void; zoom: number; onZoom: (to: number) => void; onDone: () => void; onImport: () => void; keys?: () => void }) {
   const [text, setText] = useState<string>();
   const [open, setOpen] = useState(false);
   const more = useRef<HTMLButtonElement>(null), field = useRef<HTMLInputElement>(null);
@@ -330,21 +336,44 @@ function Bar({ tab, locked, say, zoom, onZoom, onDone, onImport, keys }: { tab?:
     if (blank && !locked) field.current?.focus({ preventScroll: true });
   }, [blank, locked]);
   const to = (by: number) => onZoom(zoomBy(zoom, by));
+  const [places, setPlaces] = useState<Place[]>([]), [on, setOn] = useState(-1), list = useId();
+  const look = (words: string) => find(words, (it) => { setPlaces(it); setOn(-1); });
+  const shown = writing ? places : [];
+  const go = (url: string) => {
+    say({ do: "go", url });
+    setText(undefined);
+    onDone();
+  };
   return (
     <form className="bw-bar" onSubmit={(e) => {
       e.preventDefault();
-      if (!text?.trim()) return;
-      say({ do: "go", url: goTo(text) });
-      setText(undefined);
-      onDone();
+      const url = shown[on]?.url ?? (text?.trim() && goTo(text));
+      if (url) go(url);
     }}>
       <IconButton label={t`后退`} icon={<ArrowLeft />} disabled={!tab?.back || locked} onClick={() => say({ do: "back" })} />
       <IconButton label={t`前进`} icon={<ArrowRight />} disabled={!tab?.ahead || locked} onClick={() => say({ do: "ahead" })} />
       <IconButton label={tab?.loading ? t`停止加载` : t`重新加载`} icon={tab?.loading ? <X /> : <RotateCw />} disabled={!tab || locked} onClick={() => say({ do: tab?.loading ? "stop" : "reload" })} />
       <input ref={field} type="text" inputMode="url" aria-label={t`网址`} placeholder={t`搜索或输入网址`} disabled={locked} autoCapitalize="off" autoCorrect="off" spellCheck={false}
-        value={text ?? short(tab?.url ?? "")} onFocus={() => { setText(blank ? "" : tab?.url ?? ""); fresh.current = true; }} onBlur={() => setText(undefined)}
+        value={text ?? short(tab?.url ?? "")} onFocus={() => { setText(blank ? "" : tab?.url ?? ""); fresh.current = true; setPlaces([]); if (blank || !tab) look(""); }} onBlur={() => setText(undefined)}
         onPointerUp={(e) => { const it = e.currentTarget; if (fresh.current && it.selectionStart === it.selectionEnd) it.select(); fresh.current = false; }}
-        onChange={(e) => setText(e.target.value)} onKeyDown={(e) => e.key === "Escape" && e.currentTarget.blur()} />
+        onChange={(e) => { setText(e.target.value); look(e.target.value); }}
+        role="combobox" aria-expanded={shown.length > 0} aria-controls={list} aria-activedescendant={on >= 0 ? `${list}${on}` : undefined} aria-autocomplete="list"
+        onKeyDown={(e) => {
+          if (e.key === "Escape") return e.currentTarget.blur();
+          const by = ({ ArrowDown: 1, ArrowUp: -1 } as Record<string, number>)[e.key];
+          if (!by || !shown.length || e.nativeEvent.isComposing) return;
+          e.preventDefault();
+          setOn(on + by < -1 ? shown.length - 1 : on + by >= shown.length ? -1 : on + by);
+        }} />
+      {shown.length > 0 && (
+        <ul id={list} className="bw-places" role="listbox" aria-label={t`去过和收藏的网页`}>
+          {shown.map((it, i) => (
+            <li key={it.url} id={`${list}${i}`} role="option" aria-selected={i === on} onMouseDown={(e) => e.preventDefault()} onClick={() => go(it.url)}>
+              {it.marked ? <Star /> : <Globe />}<span className="ell">{it.title || short(it.url)}</span><small className="ell">{short(it.url)}</small>
+            </li>
+          ))}
+        </ul>
+      )}
       {keys && <IconButton label={t`键盘`} icon={<Keyboard />} disabled={!tab || locked} onClick={keys} />}
       <IconButton ref={more} label={t`更多`} icon={<Ellipsis />} aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen(!open)} />
       <Menu open={open} onClose={() => setOpen(false)} anchor={more} title={t`浏览器`}>

@@ -3093,5 +3093,16 @@
   "要恢复，在那台设备上打开 %s，删掉 %s 这一项，下一句就生效": "To get it back, open %s on that device and remove %s. It applies from your next message",
   "这台设备没有开放浏览器": "This device does not offer its browser",
   "这台设备的浏览器没能启动": "The browser of this device did not start",
-  "这条对话还没有开始，没有可以看的浏览器": "This conversation has not started, so there is no browser to show"
+  "这条对话还没有开始，没有可以看的浏览器": "This conversation has not started, so there is no browser to show",
+  "系统没有允许 Alex 读这个浏览器的数据": "The system does not let Alex read what this browser keeps",
+  "这台设备上没有这个浏览器了": "This browser is no longer on the device",
+  "没有在那台设备上允许读取密码": "Reading the passwords was not allowed on that device",
+  "这个浏览器存的密码取不出来": "The passwords in this browser cannot be read",
+  "浏览器没能存下密码": "The browser did not keep the passwords",
+  "这台设备的浏览器正在用，还是更新前的版本。等它空下来再导入": "The browser of this device is in use and still the version from before the update. Import once it is free",
+  "这次导入的数据打不开了，请重试": "What was imported could not be opened. Try again",
+  "这台设备现在不在线，连上后再试": "This device is offline. Try again when it is connected",
+  "没有说从哪里导入什么": "It was not said what to import from where",
+  "这条对话还没有开始，没有可以导入的浏览器": "This conversation has not started, so there is no browser to import into",
+  "仅限本人": "Only for the owner"
 }
