@@ -14,7 +14,7 @@ import (
 
 // watchFront keeps note of which program is in front, by which the owner tells one terminal
 // from another. Only its name: what it was given can hold a secret.
-func (k *keeper) watchFront(shell int) {
+func (k *keeper) watchFront(ctx context.Context, shell int) {
 	at := shell
 	for ; ; time.Sleep(time.Second) {
 		k.mu.Lock()
@@ -32,7 +32,7 @@ func (k *keeper) watchFront(shell int) {
 		at = group
 		name := ""
 		if group != shell {
-			name = nameOf(group)
+			name = nameOf(ctx, group)
 		}
 		k.mu.Lock()
 		k.front = name
@@ -52,11 +52,11 @@ func inFront(tty *os.File) (group int) {
 	return group
 }
 
-func nameOf(pid int) string {
+func nameOf(ctx context.Context, pid int) string {
 	id := strconv.Itoa(pid)
 	raw, err := os.ReadFile(filepath.Join("/proc", id, "comm"))
 	if err != nil {
-		ctx, done := context.WithTimeout(context.Background(), 2*time.Second)
+		ctx, done := context.WithTimeout(ctx, 2*time.Second)
 		defer done()
 		raw, _ = exec.CommandContext(ctx, "ps", "-o", "ucomm=", "-p", id).Output() // #nosec G204 -- a number
 	}

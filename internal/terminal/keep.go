@@ -77,7 +77,7 @@ func Keep(ctx context.Context, s Spec) error {
 		_ = tty.Close()
 	}()
 	go k.accept(listen)
-	go k.watchFront(cmd.Process.Pid)
+	go k.watchFront(ctx, cmd.Process.Pid)
 	go k.typeIn()
 	read := make(chan struct{})
 	go func() { defer close(read); k.read() }()
