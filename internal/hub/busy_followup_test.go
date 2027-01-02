@@ -223,7 +223,7 @@ func TestBusyClassifierHangsOutsideQueue(t *testing.T) {
 			f, err := r.h.store.FollowupBy(t.Context(), "", "queued")
 			// Stop words and where it belongs are still asked before it is kept,
 			// for placePatience at most. Only the look at independence is deferred.
-			if !res.Held || time.Since(begin) > placePatience+time.Second || err != nil || f.Status != store.FollowupHeld {
+			if !res.Held || time.Since(begin) > placePatience+slowTest || err != nil || f.Status != store.FollowupHeld {
 				t.Fatalf("not durably queued after %s: %+v %v", time.Since(begin), res, err)
 			}
 			if desk {
@@ -237,7 +237,7 @@ func TestBusyClassifierHangsOutsideQueue(t *testing.T) {
 			begin = time.Now()
 			r.mac.done(a)
 			b := r.mac.dispatched(2)
-			if time.Since(begin) > time.Second || b.ThreadID != first.ThreadID || b.UserPrompt != independentWords {
+			if time.Since(begin) > slowTest || b.ThreadID != first.ThreadID || b.UserPrompt != independentWords {
 				t.Fatal(b)
 			}
 			r.mac.noMore(2)

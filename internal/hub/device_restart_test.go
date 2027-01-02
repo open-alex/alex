@@ -193,6 +193,8 @@ func TestWaitingForApprovalGoesOnAfterARestart(t *testing.T) {
 	if list, err := h.store.SessionApprovals(t.Context(), cmd.SessionID); err != nil || len(list) != 1 || list[0].Status != domain.ApprovalExpired || next.PermissionMode != domain.PermDefault {
 		t.Fatalf("goes on in %s, and it asks for %+v: %v", next.PermissionMode, list, err)
 	}
+	// The device has its turn a moment before the Hub has written that down.
+	waitForCondition(t, 5*time.Second, func() bool { return openThread(t, h, res.ThreadID).Session.Status == domain.SessionRunning }, "it to run again")
 	if v := openThread(t, h, res.ThreadID); v.Session.Status != domain.SessionRunning || h.slots.Status(mac.id).Active != 1 || h.slots.Status(mac.id).WaitingApproval != 0 {
 		t.Errorf("it is %s on %+v", v.Session.Status, h.slots.Status(mac.id))
 	}

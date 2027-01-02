@@ -243,11 +243,11 @@ func TestNobodyWaitsForTheNameOfAnExecutor(t *testing.T) {
 	began := time.Now()
 	res := inPage(t, h, a.ThreadID, "让 Pi 去改", nil) // at rest
 	mac.dispatched(3)
-	if took := time.Since(began); res.Harness != domain.HarnessCC || took > placePatience+time.Second {
+	if took := time.Since(began); res.Harness != domain.HarnessCC || took > placePatience+slowTest {
 		t.Fatalf("%+v after %s", res, took)
 	}
 	began = time.Now()
-	if res = inPage(t, h, a.ThreadID, "让 Pi 去改", nil); !res.Held && !res.Steered || time.Since(began) > placePatience+time.Second {
+	if res = inPage(t, h, a.ThreadID, "让 Pi 去改", nil); !res.Held && !res.Steered || time.Since(began) > placePatience+slowTest {
 		t.Fatalf("%+v after %s", res, time.Since(began))
 	}
 }

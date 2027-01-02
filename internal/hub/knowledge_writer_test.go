@@ -26,7 +26,7 @@ type scribe struct {
 func newScribe(t *testing.T, h *Hub, write func(string) []knowledgeNote) *scribe {
 	t.Helper()
 	s := &scribe{write: write}
-	newStopDevice(t, h, "scribe", func(d *stopDevice, _ *domain.Node) {
+	d := newStopDevice(t, h, "scribe", func(d *stopDevice, _ *domain.Node) {
 		d.version, d.runs = "test", []domain.HarnessKind{domain.HarnessCC}
 		d.answer = func(m protocol.WireMessage) any {
 			if m.Method != protocol.MethodAskOnce {
@@ -37,6 +37,8 @@ func newScribe(t *testing.T, h *Hub, write func(string) []knowledgeNote) *scribe
 			return s.reply(q.Prompt)
 		}
 	})
+	// Its processors are busy, so what the owner asks for goes to the other device.
+	d.send(protocol.WireMessage{ID: "beat", Method: protocol.MethodNodeHeartbeat}, protocol.NodeHeartbeatParams{Load: 1})
 	if w := webCall(t, h, "PUT", "/api/v1/tiers/fast", map[string]any{"candidates": []map[string]any{{"harness": "cc", "model": "writer", "allowed_node_ids": []string{"nod_scribe"}}}}, nil); w.Code != 200 {
 		t.Fatalf("%d %s", w.Code, w.Body)
 	}
