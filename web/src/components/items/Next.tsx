@@ -5,6 +5,7 @@ import { useLocation } from "wouter";
 import { api, type ProgressItem } from "@/api/client";
 import { placeOf, RELEASES, useReleases } from "@/components/home/Publishing";
 import { MarkdownMessage } from "@/components/chat/MarkdownMessage";
+import { DeskSources } from "@/components/home/DeskSources";
 import { useNoNeed } from "@/components/home/NoNeed";
 import { Button, Go, type ButtonProps } from "@/components/kit/button";
 import { Flex, Stack, Text } from "@/components/kit/layout";
@@ -128,7 +129,9 @@ function State({ item, it, now, open, go, review, settle, owner }: Props) {
     default: {
       const since = item.desk?.since, why = item.desk?.quote ?? (item.desk?.source ? t`出自「${item.desk.source}」` : undefined);
       return op ? <Panel tone={tone} title={line || item.title} note={item.desk?.quote} foot={talk(t`去对话里答复`)} /> : <Panel tone={tone} title={line || t`等你拿主意`} note={<>{why !== line && why && <>{why} · </>}{since && <time data-waited dateTime={since} title={waitTime(since)}>{t`等了 ${elapsed(since, now)}`}</time>}</>}
-        foot={<>{talk(t`去对话里答复`)}{act("complete", t`完成`)}{act("shelve", t`放下`, "ghost")}{it.mine && can(item, "continue") && <Menu label={t`其他处理`} items={[{ label: t`继续`, onSelect: () => void settle.run("continue") }]} />}</>} />;
+        foot={<>{!item.desk?.same && talk(t`去对话里答复`)}{act("complete", t`完成`)}{act("shelve", t`放下`, "ghost")}{it.mine && can(item, "continue") && <Menu label={t`其他处理`} items={[{ label: t`继续`, onSelect: () => void settle.run("continue") }]} />}</>}>
+        {item.desk?.same && <DeskSources item={item.desk} />}
+      </Panel>;
     }
   }
 }

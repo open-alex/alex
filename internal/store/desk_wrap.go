@@ -205,7 +205,21 @@ func (s *Store) MatchDeskNotes(ctx context.Context, item, earlier DeskRemainder)
 	return tx.Commit()
 }
 
+// DeskSource is one note as he saw it, in the conversation that it is from.
+type DeskSource struct {
+	Thread  domain.ThreadID `json:"thread_id"`
+	ID      string          `json:"remainder_id"`
+	Version string          `json:"remainder_version"`
+}
+
 func (s *Store) SettleRemainder(ctx context.Context, tid domain.ThreadID, id, action, version string) error {
+	return s.SettleRemainders(ctx, action, DeskSource{tid, id, version})
+}
+
+// SettleRemainders settles what several conversations wait for with one word of his, all of it
+// or nothing: where one of them has moved on, he has not seen what he would close. Splitting
+// several takes them apart for good, and each stays open.
+func (s *Store) SettleRemainders(ctx context.Context, action string, sources ...DeskSource) error {
 	if action != "complete" && action != "shelve" && action != "split" {
 		return ErrStaleControl
 	}
@@ -214,24 +228,96 @@ func (s *Store) SettleRemainder(ctx context.Context, tid domain.ThreadID, id, ac
 		return err
 	}
 	defer func() { _ = tx.Rollback() }()
+	for _, d := range sources {
+		if len(sources) > 1 && d.Version == "" {
+			return ErrStaleControl
+		}
+		if err = settleRemainder(ctx, tx, d, action, len(sources) > 1); err != nil {
+			return err
+		}
+		if action == "split" {
+			for _, other := range sources {
+				if other.ID == d.ID {
+					continue
+				}
+				if _, err = tx.ExecContext(ctx, `INSERT OR REPLACE INTO desk_covers(wide,narrow,wide_version,narrow_version,verdict) VALUES(?,?,?,?,?)`,
+					d.ID, other.ID, d.Version, other.Version, coverApart); err != nil {
+					return err
+				}
+			}
+		} else if _, err = tx.ExecContext(ctx, `DELETE FROM desk_covers WHERE wide=?1 OR narrow=?1`, d.ID); err != nil {
+			return err
+		}
+	}
+	return tx.Commit()
+}
+
+// settleRemainder is one of them. Among several, a split leaves its own earlier wordings alone.
+func settleRemainder(ctx context.Context, tx *sql.Tx, d DeskSource, action string, among bool) error {
 	const members = `SELECT d.id FROM desk_remainders d JOIN threads t ON t.id=d.thread_id LEFT JOIN desk_groups g ON g.item=d.id
  WHERE d.thread_id=? AND ` + rootOf + `=? AND d.closed='' AND t.archived_at='' AND ` + hisOwn
 	var last string
-	if err = tx.QueryRowContext(ctx, members+" ORDER BY d.rowid DESC LIMIT 1", tid, id).Scan(&last); err != nil || version != "" && version != last {
+	err := tx.QueryRowContext(ctx, members+" ORDER BY d.rowid DESC LIMIT 1", d.Thread, d.ID).Scan(&last)
+	switch {
+	case err != nil || d.Version != "" && d.Version != last:
 		return ErrStaleControl
-	}
-	if action == "split" {
-		if last == id || version == "" {
-			return ErrStaleControl
-		}
+	case action != "split":
+		_, err = tx.ExecContext(ctx, `UPDATE desk_remainders SET closed=? WHERE id IN (`+members+`)`, action, d.Thread, d.ID)
+	case among:
+	case last == d.ID || d.Version == "":
+		return ErrStaleControl
+	default:
 		// A manual split is final for automatic reconciliation, even after restart.
 		_, err = tx.ExecContext(ctx, `INSERT OR REPLACE INTO desk_groups(item,root,reviewed)
- SELECT id,first_value(id) OVER(PARTITION BY title ORDER BY rowid),? FROM desk_remainders WHERE id IN (`+members+`)`, comparedNow, tid, id)
-	} else {
-		_, err = tx.ExecContext(ctx, `UPDATE desk_remainders SET closed=? WHERE id IN (`+members+`)`, action, tid, id)
+ SELECT id,first_value(id) OVER(PARTITION BY title ORDER BY rowid),? FROM desk_remainders WHERE id IN (`+members+`)`, comparedNow, d.Thread, d.ID)
 	}
+	return err
+}
+
+const (
+	coverYes   = "covers"
+	coverNo    = "open"
+	coverApart = "apart" // his own word, which no later wording changes
+)
+
+// DeskCovers are the answers to whether doing one thing settles another one, which is asked
+// for in another conversation. An answer holds for the wordings it was given on.
+type DeskCovers map[[2]string]deskCover
+type deskCover struct{ wide, narrow, verdict string }
+
+func (s *Store) DeskCovers(ctx context.Context) (DeskCovers, error) {
+	rows, err := s.reader.QueryContext(ctx, `SELECT wide,narrow,wide_version,narrow_version,verdict FROM desk_covers`)
 	if err != nil {
-		return err
+		return nil, err
 	}
-	return tx.Commit()
+	defer func() { _ = rows.Close() }()
+	out := DeskCovers{}
+	for rows.Next() {
+		var pair [2]string
+		var c deskCover
+		if err = rows.Scan(&pair[0], &pair[1], &c.wide, &c.narrow, &c.verdict); err != nil {
+			return nil, err
+		}
+		out[pair] = c
+	}
+	return out, rows.Err()
+}
+
+// Of tells whether doing the first settles the second, and whether that is known at all.
+func (c DeskCovers) Of(wide, narrow DeskRemainder) (covers, known bool) {
+	v, ok := c[[2]string{wide.ID, narrow.ID}]
+	known = ok && (v.verdict == coverApart || v.wide == wide.Version && v.narrow == narrow.Version)
+	return known && v.verdict == coverYes, known
+}
+
+// KeepDeskCover keeps an answer, unless he has taken the two apart while it was being found.
+func (s *Store) KeepDeskCover(ctx context.Context, wide, narrow DeskRemainder, covers bool) error {
+	verdict := coverNo
+	if covers {
+		verdict = coverYes
+	}
+	_, err := s.writer.ExecContext(ctx, `INSERT INTO desk_covers(wide,narrow,wide_version,narrow_version,verdict) VALUES(?,?,?,?,?)
+ ON CONFLICT(wide,narrow) DO UPDATE SET wide_version=excluded.wide_version,narrow_version=excluded.narrow_version,verdict=excluded.verdict
+ WHERE desk_covers.verdict<>?`, wide.ID, narrow.ID, wide.Version, narrow.Version, verdict, coverApart)
+	return err
 }

@@ -4,6 +4,7 @@ import type { DeskMatter, ProgressSnapshot } from "@/api/client";
 import { useGoOn } from "@/lib/useGoOn";
 import { clockTime, waitTime } from "@/lib/workStatus";
 import { useDeskActions } from "./DeskActions";
+import { DeskSources } from "./DeskSources";
 import { DeskSummary } from "./DeskSummary";
 import "./desk-note.css";
 
@@ -17,16 +18,17 @@ export function DeskNote({ item, actions, rail }: { item: DeskMatter; actions: A
         {rail && item.state === "replied" ? <DeskSummary item={item} /> : <>
           <span title={item.title}>{item.title}</span>
           <time dateTime={item.since} title={waitTime(item.since)}>{clockTime(item.since)}</time>
-          {item.source && <small className="desk-source" title={item.source}>{item.source}</small>}
+          {item.source && !item.same && <small className="desk-source" title={item.source}>{item.source}</small>}
           {item.quote && item.quote !== item.title && <q>{item.quote}</q>}
           {!item.classified && item.detail && <small>{item.detail}</small>}
         </>}
       </Link>
+      {item.same && <div className="px-2 pb-1"><DeskSources item={item} /></div>}
       {actions.controls(item)}
       {!!item.history?.length && <details>
         <summary>{t`之前的说法`} · {item.history.length}</summary>
         {item.history.map(old => <Link key={old.id} href={path(old.reply)}>{old.title}</Link>)}
-        {actions.split(item)}
+        {!item.same && actions.split(item)}
       </details>}
     </div>
   );
