@@ -281,12 +281,29 @@ func (*thisMac) stayAwake() func() {
 
 // State is how this Mac stands, see Ready.
 func State() string {
-	switch {
-	case load() != nil:
+	if load() != nil {
 		return Unsupported
-	case len(displaysHere()) == 0:
+	}
+	var displays uint32
+	if mac.attached(0, nil, &displays) != 0 {
+		displays = 0
+	}
+	session := mac.session()
+	if session != 0 {
+		mac.release(session)
+	}
+	return stateOf(session != 0, int(displays), mac.mayCapture())
+}
+
+// stateOf counts a display that sleeps: it wakes as soon as somebody looks. That holds for
+// the one under a shut lid too, as long as the Mac itself is awake.
+func stateOf(desktop bool, displays int, allowed bool) string {
+	switch {
+	case !desktop:
 		return NoScreen
-	case !mac.mayCapture():
+	case displays == 0:
+		return NoDisplay
+	case !allowed:
 		return NotAllowed
 	}
 	return Ready

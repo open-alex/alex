@@ -4991,6 +4991,10 @@ msgstr "{0} more versions"
 msgid "再看更早的"
 msgstr "Show earlier ones"
 
+#: src/components/desktop/DesktopSetup.tsx
+msgid "再看看"
+msgstr "Check again"
+
 #: src/components/OwnerList.tsx
 msgid "再等多久"
 msgstr "Extend wait"
@@ -16743,6 +16747,10 @@ msgstr "Remind me now"
 #: src/pages/settings/personal.tsx
 msgid "现在是 {0} 上的 {1}"
 msgstr "Right now {1} on {0}"
+
+#: src/components/desktop/DesktopSetup.tsx
+msgid "现在没有可用的显示器，打开盖子或接上显示器就能用"
+msgstr "No display to show right now. Open the lid or connect a display to use it"
 
 #: src/components/nodes/DeviceDetail.tsx
 msgid "现在没有在做的"

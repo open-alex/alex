@@ -38,5 +38,6 @@ const (
 	Ready       = "ready"
 	NotAllowed  = "not-allowed" // the system does not let Alex see the screen yet
 	NoScreen    = "no-screen"   // there is no desktop here
+	NoDisplay   = "no-display"  // there is one, but no display that would show it
 	Unsupported = "unsupported"
 )

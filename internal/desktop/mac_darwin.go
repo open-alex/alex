@@ -66,6 +66,7 @@ var mac struct {
 	trusted      func() bool
 	trustedAsk   func(options uintptr) bool
 	displays     func(most uint32, ids *uint32, n *uint32) int32
+	attached     func(most uint32, ids *uint32, n *uint32) int32 // those that sleep among them
 	bounds       func(display uint32) rect
 	mainDisplay  func() uint32
 	isBuiltin    func(display uint32) uint32
@@ -147,6 +148,7 @@ func load() error {
 		bind(&mac.trusted, as, "AXIsProcessTrusted")
 		bind(&mac.trustedAsk, as, "AXIsProcessTrustedWithOptions")
 		bind(&mac.displays, cg, "CGGetActiveDisplayList")
+		bind(&mac.attached, cg, "CGGetOnlineDisplayList")
 		bind(&mac.bounds, cg, "CGDisplayBounds")
 		bind(&mac.mainDisplay, cg, "CGMainDisplayID")
 		bind(&mac.isBuiltin, cg, "CGDisplayIsBuiltin")
