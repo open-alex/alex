@@ -48,6 +48,7 @@ var (
 	terminalIsHis   = say.Later("终端只有本人能在自己的网页里打开和关闭")
 	browserIsHis    = say.Later("浏览器只有本人能在自己的网页里看和操作")
 	desktopIsHis    = say.Later("远程桌面只有本人能在自己的网页里打开和操作")
+	consentIsHis    = say.Later("系统授权只有本人能在自己的网页里办")
 	approvalIsHis   = say.Later("只有本人能批准或拒绝，请在网页或飞书里批")
 	choiceIsHis     = say.Later("这是问本人的，只有本人能选，请在网页或飞书里选")
 	feishuIsHis     = say.Later("飞书渠道只有本人能管理")
@@ -207,6 +208,7 @@ var doors = map[string]door{
 	"POST /api/v1/devices/{device}/browser/import":   {who: ownerSettingsPage, say: browserIsHis},
 	"POST /api/v1/nodes/{node}/desktop":              {who: ownerSettingsPage, say: desktopIsHis}, // everything that he sees and can do there
 	"POST /api/v1/nodes/{node}/desktop/setup":        {who: ownerSettingsPage, say: desktopIsHis},
+	"POST /api/v1/nodes/{node}/consents":             {who: ownerSettingsPage, say: consentIsHis}, // it opens windows on that device
 	"POST /api/v1/terminals/{terminal}/end":          {who: ownerSettingsPage, say: terminalIsHis},
 	"POST /api/v1/sessions/{session}/undo":           {who: whoseItIs, say: threadIsHis},
 	"POST /api/v1/sessions/{session}/worktree/merge": {who: whoseItIs, say: threadIsHis},

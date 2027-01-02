@@ -88,19 +88,20 @@ type Daemon struct {
 	originsMu sync.Mutex
 	origins   map[string]*originLook // the last one at each branch of a remote
 
-	mu         sync.Mutex
-	runCtx     context.Context
-	conn       *websocket.Conn
-	nodeID     domain.NodeID
-	access     map[domain.SessionID]sessionAccess
-	checks     map[string]context.CancelFunc // of projects, by job
-	pendingMCP map[string]chan protocol.MCPProxyResponse
-	terminals  map[string]*keptTerminal
-	views      map[string]*browserView // by viewer
-	desk       desk
-	outsiders  map[domain.ThreadID]*outsiderTurn // the last one of each conversation
-	onUndo     func(step string, i int) error    // a test stops an undo half way
-	boxes      browser.Boxes                     // open boxes for an import coming in
+	mu            sync.Mutex
+	runCtx        context.Context
+	conn          *websocket.Conn
+	nodeID        domain.NodeID
+	access        map[domain.SessionID]sessionAccess
+	checks        map[string]context.CancelFunc // of projects, by job
+	pendingMCP    map[string]chan protocol.MCPProxyResponse
+	terminals     map[string]*keptTerminal
+	lostTerminals map[string]string       // found dead at the start of this program, and why
+	views         map[string]*browserView // by viewer
+	desk          desk
+	outsiders     map[domain.ThreadID]*outsiderTurn // the last one of each conversation
+	onUndo        func(step string, i int) error    // a test stops an undo half way
+	boxes         browser.Boxes                     // open boxes for an import coming in
 }
 
 func NewDaemon(ctx context.Context, cfg DaemonConfig) (*Daemon, error) {
@@ -458,8 +459,10 @@ func (d *Daemon) connectOnce(ctx context.Context) error {
 		Terminal:         d.terminalAccess(),
 		Shells:           true,
 		Terminals:        d.liveTerminals(),
+		LostTerminals:    d.terminalsLost(),
 		Browser:          d.browserAccess(),
 		Desktop:          d.desktopWay(ctx),
+		Consents:         consentsHere(),
 		Desk:             true,
 		Wraps:            true,
 		SteerFiles:       true,
@@ -753,6 +756,8 @@ func (d *Daemon) handleWire(ctx context.Context, c *websocket.Conn, msg protocol
 		d.toDesktop(context.WithoutCancel(ctx), msg.Params)
 	case protocol.MethodDesktopSet:
 		go answer(ctx, d, c, msg, d.setDesktop(context.WithoutCancel(ctx)))
+	case protocol.MethodConsents:
+		go answer(ctx, d, c, msg, d.consents(context.WithoutCancel(ctx)))
 	case protocol.MethodBrowserSources:
 		go answer(ctx, d, c, msg, d.browserSources)
 	case protocol.MethodBrowserSites:

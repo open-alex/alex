@@ -357,9 +357,19 @@ test.describe("主会话只有首页一个入口", () => {
     await expect(answers(page, "结尾记号")).toBeVisible();
     await expect.poll(async () => (await detail(page, thread)).permission_mode).toBe("default");
     await idle(page, thread);
+    // 收件箱里留着事，主会话就会自己起一轮去清，新开的那条也会，下一句话便换一条接。这里只看归档，先清掉。
+    const left = await page.evaluate(async () => {
+      const headers = { "X-Alex-Web": "1" }, { items } = await (await fetch("/api/v1/desk", { headers })).json();
+      for (const { id } of items) await fetch("/api/v1/desk/events/" + id, { method: "DELETE", headers });
+      return (await (await fetch("/api/v1/desk", { headers })).json()).items.length;
+    });
+    expect(left).toBe(0);
     await button(page, "新开主会话").click();
-    await button(page, "归档并新开").click();
-    await expect.poll(async () => (await deskOf(page)).thread_id).not.toBe(thread);
+    // 清之前已经起了的那一轮还在做时，归档被拒，提示还在做，做完再点一次就行。
+    await expect(async () => {
+      if ((await deskOf(page)).thread_id === thread) await button(page, "归档并新开").click({ timeout: 2000 });
+      expect((await deskOf(page)).thread_id).not.toBe(thread);
+    }).toPass({ timeout: 20_000, intervals: [500] });
     await expect(mine(page, "看看这几步")).toBeVisible(); // 换了主会话，说过的话还在首页
     const next = (await deskOf(page)).thread_id;
     expect(next).toBeTruthy();

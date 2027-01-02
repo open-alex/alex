@@ -40,6 +40,8 @@ type desktopChoice struct {
 	Open bool `json:"open"`
 }
 
+func (d *Daemon) desktopPath() string { return filepath.Join(d.cfg.NodeDir, "desktop", desktopName) }
+
 func (d *Daemon) desktopFile() string { return filepath.Join(d.cfg.NodeDir, "desktop.json") }
 
 // desktopOn is the owner's choice for this device. Without one it is off.
@@ -69,35 +71,49 @@ func (d *Daemon) desktopStanding(ctx context.Context) (s protocol.DesktopStandin
 		return s
 	}
 	s.Way = protocol.WayAsks
-	program, err := d.desktopProgram(ctx)
-	if err != nil {
-		Log.Printf("%q has no program for its screen: %v", d.cfg.NodeName, err)
-		return s
-	}
+	program, h, err := d.desktopState(ctx)
 	s.Program = program
-	ctx, cancel := context.WithTimeout(ctx, 8*time.Second)
-	defer cancel()
-	raw, err := exec.CommandContext(ctx, program, "desktop", "state").Output() // #nosec G204 -- this program itself
-	var h desktop.Standing
-	if err != nil || json.Unmarshal(raw, &h) != nil {
+	if err != nil {
 		Log.Printf("%q cannot tell how its screen stands: %v", d.cfg.NodeName, err)
 		return s
 	}
-	s.Types = h.Types
-	switch h.State {
-	case desktop.Ready:
-		s.Way = protocol.WayOpen
-	case desktop.NoScreen:
-		s.Way = protocol.WayNone
-	case desktop.NoDisplay:
-		s.Way = protocol.WayDark
-	case desktop.Unsupported:
-		s.Way = protocol.WayUnfit
-	}
-	if v, err := exec.CommandContext(ctx, "sw_vers", "-productVersion").Output(); err == nil {
-		s.System = strings.TrimSpace(string(v))
-	}
+	s.Types, s.Way, s.System = h.Types, wayOf(h.State), macVersion(ctx)
 	return s
+}
+
+// desktopState asks the program that shows the screen how that stands.
+func (d *Daemon) desktopState(ctx context.Context) (program string, h desktop.Standing, err error) {
+	if program, err = d.desktopProgram(ctx); err != nil {
+		return "", h, err
+	}
+	ctx, cancel := context.WithTimeout(ctx, 8*time.Second)
+	defer cancel()
+	raw, err := exec.CommandContext(ctx, program, "desktop", "state").Output() // #nosec G204 -- this program itself
+	if err == nil {
+		err = json.Unmarshal(raw, &h)
+	}
+	return program, h, err
+}
+
+func wayOf(state string) string {
+	switch state {
+	case desktop.Ready:
+		return protocol.WayOpen
+	case desktop.NoScreen:
+		return protocol.WayNone
+	case desktop.NoDisplay:
+		return protocol.WayDark
+	case desktop.Unsupported:
+		return protocol.WayUnfit
+	}
+	return protocol.WayAsks
+}
+
+func macVersion(ctx context.Context) string {
+	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	v, _ := exec.CommandContext(ctx, "sw_vers", "-productVersion").Output()
+	return strings.TrimSpace(string(v))
 }
 
 // desktopProgram is this program under a name and a place of its own, where it stays
@@ -114,7 +130,7 @@ func (d *Daemon) desktopProgram(ctx context.Context) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	path := filepath.Join(d.cfg.NodeDir, "desktop", desktopName)
+	path := d.desktopPath()
 	if was, err := os.Stat(path); err == nil && was.Size() == now.Size() && was.ModTime().Equal(now.ModTime()) {
 		return path, nil
 	}

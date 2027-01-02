@@ -22,7 +22,7 @@ export function whyNoDesktop(way: DesktopWay | undefined): string {
 }
 
 /** 管键盘鼠标的那一项，苹果在 27.0 和 27.3 各改过一次名。 */
-function handsIn(system = "") {
+export function handsIn(system = "") {
   const [major = 0, minor = 0] = system.split(".").map(Number);
   return major < 27 ? t`辅助功能` : major === 27 && minor < 3 ? t`设备控制和数据访问` : t`系统与 App 保护覆盖`;
 }

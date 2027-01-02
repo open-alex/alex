@@ -2,10 +2,14 @@ package desktop
 
 import (
 	"embed"
+	"errors"
 	"fmt"
 	"io"
 	"os"
+	"slices"
+	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 )
 
@@ -37,6 +41,23 @@ func PretendState(path string) string {
 		return string(raw)
 	}
 	return Ready
+}
+
+// PretendAllowed is whether a test has given one of the consents of a Mac. It writes those
+// that are given next to what was done, and without that all are.
+func PretendAllowed(path, what string) bool {
+	raw, err := os.ReadFile(path + ".allowed") // #nosec G304 -- a test says which
+	return err != nil || slices.Contains(strings.Fields(string(raw)), what)
+}
+
+// PretendAsk notes what the system would have asked for.
+func PretendAsk(path, what string) error {
+	f, err := os.OpenFile(path, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600) // #nosec G304 -- a test says which
+	if err != nil {
+		return err
+	}
+	_, err = fmt.Fprintf(f, "ask %s\n", what)
+	return errors.Join(err, f.Close())
 }
 
 type pretender struct {
@@ -109,6 +130,7 @@ type pretendCamera struct {
 	out     func(picture)
 	over    func(error)
 	come    chan struct{}
+	sole    atomic.Bool // asked for one that stands alone
 	stop    chan struct{}
 	once    sync.Once
 }
@@ -119,20 +141,22 @@ func (c *pretendCamera) look() {
 	default:
 	}
 }
-func (c *pretendCamera) whole()        { c.look() }
+func (c *pretendCamera) whole()        { c.sole.Store(true); c.look() }
 func (c *pretendCamera) pace(int)      {}
 func (c *pretendCamera) size(int, int) {}
 func (c *pretendCamera) end()          { c.once.Do(func() { close(c.stop) }) }
 
 func (c *pretendCamera) run() {
-	began, tick := time.Now(), time.NewTicker(100*time.Millisecond)
+	began, tick, sent := time.Now(), time.NewTicker(100*time.Millisecond), ""
 	defer tick.Stop()
 	for {
+		due := false
 		select {
 		case <-c.stop:
 			return
 		case <-c.come:
 		case <-tick.C:
+			due = true
 		}
 		if PretendState(c.p.path) == NotAllowed {
 			c.over(errNotAllowed)
@@ -147,6 +171,11 @@ func (c *pretendCamera) run() {
 		if c.display == 2 {
 			name = "second"
 		}
+		// As on a Mac: what the page has already is not sent once more because there is room.
+		if !c.sole.Swap(false) && !due && name == sent {
+			continue
+		}
+		sent = name
 		raw, err := pretended.ReadFile("pretend/" + name + ".h264")
 		if err != nil {
 			return

@@ -19,6 +19,7 @@ import { stateLine, useWorkStatus } from "@/lib/workStatus";
 import { Connect } from "./Connect";
 import { DeleteNodeDialog } from "./DeleteNodeDialog";
 import { DeviceSessions } from "./DeviceSessions";
+import { ConsentRow } from "./SystemConsents";
 import { NodeCapacity } from "./NodeCapacity";
 import { NodeDirectories } from "./NodeDirectories";
 import { LabelChips } from "./LabelChips";
@@ -75,6 +76,7 @@ export function DeviceDetail({ node: n, nodes, alex, onRemoved }: { node: NodeIn
           <Sec name={t`设备资料`}>
             <Row title={t`启动`} note={started ? <><Text size="xs" tone="soft" data-node-started={n.Name}>{started}</Text>{n.BootedAt && <Text size="xs" tone="soft"> · {t`设备 ${startTime(n.BootedAt)} 开机`}</Text>}</> : t`连上后才知道`} />
             <Row hooks={{ "data-node-labels": "" }} title={t`标签`} note={labels.length ? <LabelChips of={labels} /> : t`还没有标签`} control={[<Button key="edit" aria-label={t`编辑标签`} onClick={() => setAsk("labels")}>{t`编辑`}</Button>]} />
+            {owner && <ConsentRow of={n} />}
           </Sec>
         </Stack>
       </Detail>

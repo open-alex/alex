@@ -237,12 +237,14 @@ type NodeRegisterParams struct {
 	Terminal         string               `json:"terminal,omitempty"`    // a word of WayOpen and its like, as is the next
 	Browser          string               `json:"browser,omitempty"`
 	Desktop          string               `json:"desktop,omitempty"`
-	Shells           bool                 `json:"shells,omitempty"`      // opens a terminal without a conversation
-	Terminals        []TerminalInfo       `json:"terminals,omitempty"`   // those that are there now
-	OneTool          bool                 `json:"one_tool,omitempty"`    // keeps to DispatchCommandParams.OnlyTool
-	Desk             bool                 `json:"desk,omitempty"`        // knows DispatchCommandParams.Desk
-	Wraps            bool                 `json:"wraps,omitempty"`       // its program offers the wrap action of OwnerRequestTool
-	SteerFiles       bool                 `json:"steer_files,omitempty"` // knows SteerTurnParams.Attachments
+	Consents         string               `json:"consents,omitempty"`
+	Shells           bool                 `json:"shells,omitempty"`         // opens a terminal without a conversation
+	Terminals        []TerminalInfo       `json:"terminals,omitempty"`      // those that are there now
+	LostTerminals    map[string]string    `json:"lost_terminals,omitempty"` // that were gone when its program started, with LostWithService or its like
+	OneTool          bool                 `json:"one_tool,omitempty"`       // keeps to DispatchCommandParams.OnlyTool
+	Desk             bool                 `json:"desk,omitempty"`           // knows DispatchCommandParams.Desk
+	Wraps            bool                 `json:"wraps,omitempty"`          // its program offers the wrap action of OwnerRequestTool
+	SteerFiles       bool                 `json:"steer_files,omitempty"`    // knows SteerTurnParams.Attachments
 	ProtocolVersion  int                  `json:"protocol_version"`
 	NodeName         string               `json:"node_name"`
 	Labels           map[string]string    `json:"labels"`
