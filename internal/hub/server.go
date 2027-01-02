@@ -1276,15 +1276,7 @@ func (h *Hub) startTurn(ctx context.Context, req SendRequest) (_ SendResult, fai
 		recognition: req.Recognition, extensionOwner: extensionOwner && req.controlNotice == "", contextStamp: stamp, labels: maps.Clone(req.Labels), text: req.Prompt, modelPrompt: dispatch.UserPrompt, controlNotice: req.controlNotice, onlyTool: req.onlyTool, by: req.by, ownerBinding: req.ownerBinding, saidAt: said, asked: asked, picked: picked, directoryAuto: req.directoryAuto, placed: req.placed, small: req.small, unopened: dispatch.ResumeRef != ""}
 	h.mu.Unlock()
 	noteBegun(ctx, h, sess, req, words)
-	switch {
-	// Small talk and a look back are no work with a name or a project. How the sentence was
-	// sorted is saved only after this, so they could not tell it from something to do.
-	case req.ThreadID != "" || req.small:
-	case said != "" && ownWords(ctx, h, req) && req.firing == nil:
-		go nameBegun(context.WithoutCancel(ctx), h, th.ID)
-	case !external && req.FiledIn == "":
-		go considerProject(context.WithoutCancel(ctx), h, th.ID)
-	}
+	considerBegun(ctx, h, req, th.ID, said, external)
 	res := SendResult{
 		ChatID:       chat.ID,
 		ThreadID:     th.ID,

@@ -118,7 +118,7 @@ func TestDecisionExpiresBeforeDeviceReturns(t *testing.T) {
 		id := r.ask("apr_weekend")
 		d.leave()
 		r.click(id, true)
-		r.now = r.now.Add(13 * time.Hour)
+		r.now.move(13 * time.Hour)
 		if tick {
 			r.h.expireApprovals(t.Context())
 			r.wantSaid("过期", "要继续就直接说")
@@ -250,7 +250,7 @@ func TestBothAnswersArriveOnceASlotIsFree(t *testing.T) {
 // Built-in tools read the answer later; a closed laptop must not hold it back.
 func TestAnswerToFinishedTurnNeedsNoDevice(t *testing.T) {
 	r := newApprovalRig(t)
-	a, err := r.h.store.CreateApproval(t.Context(), domain.Approval{ID: "ask_merge", SessionID: r.sess.ID, ThreadID: r.th.ID, NodeID: "nod_laptop", Kind: domain.ApprovalPlanConfirm, Payload: "要不要现在合并", CreatedAt: r.now})
+	a, err := r.h.store.CreateApproval(t.Context(), domain.Approval{ID: "ask_merge", SessionID: r.sess.ID, ThreadID: r.th.ID, NodeID: "nod_laptop", Kind: domain.ApprovalPlanConfirm, Payload: "要不要现在合并", CreatedAt: r.now.Now()})
 	if err != nil {
 		t.Fatal(err)
 	}

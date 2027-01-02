@@ -161,7 +161,7 @@ func TestEveryAnswerReachesTheDevice(t *testing.T) {
 		one := r.ask("apr_one")
 		d.leave()
 		r.click(one, true)
-		r.now = r.now.Add(time.Minute)
+		r.now.move(time.Minute)
 		two := r.ask("apr_two")
 		d = r.connect(r.sess.ID)
 		hears(d, one)
@@ -175,7 +175,7 @@ func TestEveryAnswerReachesTheDevice(t *testing.T) {
 		r.fillSlots()
 		r.click(one, true)
 		r.click(two, true)
-		r.now = r.now.Add(time.Minute)
+		r.now.move(time.Minute)
 		three := r.ask("apr_three")
 		r.freeSlot()
 		hears(d, one, two)
@@ -234,7 +234,7 @@ func TestARequestThatRanOutIsNoRefusal(t *testing.T) {
 	d := r.connect(r.sess.ID)
 	d.asleep.Store(true)
 	r.ask("apr_late")
-	r.now = r.now.Add(48 * time.Hour)
+	r.now.move(48 * time.Hour)
 	r.h.expireApprovals(t.Context())
 	if state, text := whereOnPage(t, r.h, r.th.ID); state != "answered" || text != "请求已过期，等设备确认" {
 		t.Errorf("the page says %q %q", state, text)
@@ -262,7 +262,7 @@ func TestAnswerTheDeviceTurnsDown(t *testing.T) {
 func TestFinishedTurnVoidsWhatTheDeviceAsked(t *testing.T) {
 	r := newApprovalRig(t)
 	d := r.connect(r.sess.ID)
-	mine, err := r.h.store.CreateApproval(t.Context(), domain.Approval{ID: "ask_merge", SessionID: r.sess.ID, ThreadID: r.th.ID, NodeID: "nod_laptop", Kind: domain.ApprovalPlanConfirm, Payload: "要不要现在合并", CreatedAt: r.now})
+	mine, err := r.h.store.CreateApproval(t.Context(), domain.Approval{ID: "ask_merge", SessionID: r.sess.ID, ThreadID: r.th.ID, NodeID: "nod_laptop", Kind: domain.ApprovalPlanConfirm, Payload: "要不要现在合并", CreatedAt: r.now.Now()})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -343,7 +343,7 @@ func TestAnswerDoesNotReopenAFinishedTurn(t *testing.T) {
 				r := newApprovalRig(t)
 				d := r.connect(r.sess.ID)
 				id := r.ask("apr_ended")
-				if err := r.h.store.ResolveApprovalAt(r.Context(), id, domain.ApprovalApproved, "web", r.now); err != nil {
+				if err := r.h.store.ResolveApprovalAt(r.Context(), id, domain.ApprovalApproved, "web", r.now.Now()); err != nil {
 					t.Fatal(err)
 				}
 				turn := r.turn(id)
