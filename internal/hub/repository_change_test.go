@@ -1,10 +1,13 @@
 package hub
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
+	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/open-alex/alex/internal/domain"
 	"github.com/open-alex/alex/internal/protocol"
@@ -91,5 +94,71 @@ func TestRepositoryIsChangedOnItsDevice(t *testing.T) {
 	}
 	if got := paths(); got != "/wt/b</work/new /work/used</work/used /work/seen</work/seen" {
 		t.Fatal(got)
+	}
+}
+
+// He picked some to delete and went on to another page.
+func TestPickedDirectoriesAreRemovedWithoutThePage(t *testing.T) {
+	h := newTestHub(t)
+	ctx := t.Context()
+	const id = domain.NodeID("studio")
+	url, token := addDevice(t, h, id)
+	heard, _ := oldDevice(t, url, string(id), token, map[string]string{
+		protocol.MethodRepositoryChange: `{"Path":"/wt/a","Main":"/work/app","Trash":"/trash/a","Kept":"kept/a"}`,
+	})
+	at := func(path string) protocol.RepositoryIdentity {
+		return protocol.RepositoryIdentity{Path: path, Main: "/work/app"}
+	}
+	list := repositoryState{Nodes: []repositoryNode{{Node: id, Data: protocol.RepositoryInventory{Copies: []protocol.RepositoryIdentity{at("/work/app"), at("/wt/a"), at("/wt/used"), at("/wt/b")}}}}}
+	if err := h.saveRepoState(ctx, &list); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := h.store.SaveProject(ctx, store.Project{Name: "商城", Folders: []store.ProjectFolder{{NodeID: id, Path: "/wt/used"}}}); err != nil {
+		t.Fatal(err)
+	}
+	type answer struct {
+		Removals []repositoryRemoval
+		Groups   []repoGroup
+	}
+	post := func(body map[string]any, edit func(*http.Request)) (int, answer) {
+		t.Helper()
+		w := webCall(t, h, http.MethodPost, "/api/v1/projects/map/remove", body, edit)
+		var got answer
+		_ = json.Unmarshal(w.Body.Bytes(), &got)
+		return w.Code, got
+	}
+	var items []map[string]any
+	for _, path := range []string{"/wt/a", "/wt/used", "/wt/b", "/wt/a"} {
+		items = append(items, map[string]any{"Node": id, "Path": path, "Seen": "x"})
+	}
+	if code, _ := post(map[string]any{"Items": items}, func(r *http.Request) { r.Header.Set("Origin", "https://elsewhere.example") }); code != http.StatusForbidden {
+		t.Fatal("another site got through", code)
+	}
+	if code, _ := post(map[string]any{}, nil); code != http.StatusBadRequest {
+		t.Fatal(code)
+	}
+
+	// A scan is still on, so they wait for it, and he has his answer all the same.
+	h.removals.turn.Lock()
+	code, got := post(map[string]any{"Items": items}, func(r *http.Request) {
+		ctx, leave := context.WithCancel(r.Context())
+		*r = *r.WithContext(ctx)
+		r.Body = leavesAfter{r.Body, leave}
+	})
+	if code != http.StatusOK || len(got.Removals) != 3 || got.Removals[0].State != removalWaits || len(heard()) != 0 {
+		t.Fatal(code, got, len(heard()))
+	}
+	h.removals.turn.Unlock()
+	waitForCondition(t, 10*time.Second, func() bool { return !slices.ContainsFunc(h.removals.now(), repositoryRemoval.open) }, "it never came to an end")
+	done := h.removals.now()
+	if len(heard()) != 2 || done[0].State != removalDone || done[0].Trash != "/trash/a" || done[0].Kept != "kept/a" || done[1].State != removalFailed || !strings.Contains(done[1].Why, "「商城」") || done[2].State != removalDone {
+		t.Fatalf("%d %+v", len(heard()), done)
+	}
+	s, err := h.repoState(ctx)
+	if err != nil || len(s.Nodes[0].Data.Copies) != 2 {
+		t.Fatal(s, err)
+	}
+	if code, got = post(map[string]any{"SeenFailed": true}, nil); code != http.StatusOK || len(got.Removals) != 2 {
+		t.Fatal(code, got)
 	}
 }

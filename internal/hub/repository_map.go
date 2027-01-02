@@ -45,6 +45,7 @@ type repositoryState struct {
 	Nodes                  []repositoryNode
 }
 type mapRequest struct {
+	Later                      bool // for scan: answer at once, the devices are looked through without the page
 	DiscoveryOnce              bool
 	Action                     string
 	Revision                   int
@@ -240,12 +241,20 @@ func (h *Hub) linkRepositories(ctx context.Context, s repositoryState, in mapReq
 	return h.store.LinkRepositoryFolders(ctx, in.Project, in.Name, folders)
 }
 
+// listMovedError is about a list that somebody else changed in the meantime.
+type listMovedError struct{}
+
+func (listMovedError) Error() string { return say.T("其他页面已更新仓库，请刷新") }
+
 func (h *Hub) saveRepoState(ctx context.Context, s *repositoryState) error {
 	h.scanMu.Lock()
 	defer h.scanMu.Unlock()
 	old, e := h.repoState(ctx)
-	if e != nil || old.Revision != s.Revision {
-		return say.Errorf("其他页面已更新仓库，请刷新")
+	if e != nil {
+		return say.Errorf("无法读取仓库清单")
+	}
+	if old.Revision != s.Revision {
+		return listMovedError{}
 	}
 	s.Revision++
 	b, e := json.Marshal(s)
@@ -266,6 +275,7 @@ func (h *Hub) repositoryMapHandler(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, say.T("无法读取仓库清单"), 500)
 		return
 	}
+	begun := false
 	switch r.Method {
 	case http.MethodGet:
 	case http.MethodPost:
@@ -293,12 +303,29 @@ func (h *Hub) repositoryMapHandler(w http.ResponseWriter, r *http.Request) {
 				http.Error(w, say.T("只读识别仅限一次，不能定时执行"), 400)
 				return
 			}
+			if len(in.Nodes) == 0 || len(in.Nodes) > 32 {
+				http.Error(w, say.T("请选择 1 至 32 个设备"), http.StatusConflict)
+				return
+			}
 			if !h.scanning.CompareAndSwap(false, true) {
 				http.Error(w, say.T("正在扫描，完成后清单自动更新"), http.StatusConflict)
 				return
 			}
+			h.scanProblem.Store(new(string))
+			if in.Later {
+				begun = true
+				asked := s
+				go func() { _, _ = h.scanForHim(context.WithoutCancel(ctx), asked, in) }()
+				// What he sees until then is the last list, also its settings.
+				s, e = h.repoState(ctx)
+				break
+			}
 			s, e = h.scanForHim(context.WithoutCancel(ctx), s, in)
 		case "clear":
+			if h.scanning.Load() {
+				http.Error(w, say.T("正在扫描，完成后清单自动更新"), http.StatusConflict)
+				return
+			}
 			s = repositoryState{Revision: s.Revision}
 		case "link":
 			var id string
@@ -330,22 +357,47 @@ func (h *Hub) repositoryMapHandler(w http.ResponseWriter, r *http.Request) {
 	for i := range s.Nodes {
 		s.Nodes[i].Data.Copies = nil
 	}
-	writeJSON(w, 200, map[string]any{"State": s, "Groups": groups, "Scanning": h.scanning.Load()})
+	problem := ""
+	if p := h.scanProblem.Load(); p != nil {
+		problem = *p
+	}
+	writeJSON(w, 200, map[string]any{"State": s, "Groups": groups, "Scanning": begun || h.scanning.Load(), "ScanProblem": problem, "Removals": h.removals.now()})
 }
 
 // scanForHim goes on without his page: a phone that is put away or a page that is
 // loaded again would otherwise throw away what the devices had already found.
 func (h *Hub) scanForHim(ctx context.Context, s repositoryState, in mapRequest) (repositoryState, error) {
 	defer h.scanning.Store(false)
+	h.removals.turn.Lock()
+	defer h.removals.turn.Unlock()
 	begun := time.Now()
-	s, err := h.discover(ctx, s, in.Nodes, in.DiscoveryOnce)
-	if err == nil {
-		err = h.saveRepoState(ctx, &s)
+	var err error
+	for range 3 {
+		// He may have waited for a removal, or changed a repository while the devices
+		// were looked through. Then the list is a newer one and they are asked again.
+		now, e := h.repoState(ctx)
+		if e != nil {
+			err = say.Errorf("无法读取仓库清单")
+			break
+		}
+		now.Automatic, now.UseSessions = s.Automatic, s.UseSessions
+		if s, err = h.discover(ctx, now, in.Nodes, in.DiscoveryOnce); err == nil {
+			err = h.saveRepoState(ctx, &s)
+		}
+		if !errors.As(err, new(listMovedError)) {
+			break
+		}
+	}
+	if err != nil {
+		why := err.Error()
+		h.scanProblem.Store(&why)
 	}
 	deviceLog.Printf("repository scan of %d devices took %s: %v", len(in.Nodes), time.Since(begun).Round(time.Millisecond), err)
 	return s, err
 }
 func (h *Hub) refreshMap(ctx context.Context) {
+	h.removals.turn.Lock()
+	defer h.removals.turn.Unlock()
 	s, e := h.repoState(ctx)
 	if e != nil || !s.Automatic || h.now().Before(s.At.Add(time.Hour)) {
 		return

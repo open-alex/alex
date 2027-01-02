@@ -68,6 +68,7 @@ var doors = map[string]door{
 	"POST /api/v1/projects/filing":               {who: onlyTheOwner, say: filingIsHis},
 	"POST /api/v1/projects/map":                  {who: onlyTheOwner},
 	"POST /api/v1/projects/map/change":           {who: ownerSettingsPage, say: say.Later("设备上的仓库只有本人能删改，请在网页的仓库页里操作")},
+	"POST /api/v1/projects/map/remove":           {who: ownerSettingsPage, say: say.Later("设备上的仓库只有本人能删改，请在网页的仓库页里操作")},
 	"POST /api/v1/projects/repositories":         {who: onlyTheOwner},
 	"POST /api/v1/projects/browse":               {who: onlyTheOwner},
 	"PUT /api/v1/projects/policy":                {who: onlyTheOwner},

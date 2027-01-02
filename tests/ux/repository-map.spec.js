@@ -423,7 +423,10 @@ test.describe("只扫其中一台", () => {
         await scan.click();
         await page.getByRole("button", { name: "扫描并更新清单", exact: true }).click();
         await begun.promise;
-        await page.reload();
+        await expect(page.getByRole("dialog"), "设备还没答复，窗口已经关了").toHaveCount(0);
+        await capture(page, "scan-in-background");
+        await page.goto("/projects");
+        await page.goto("/nodes?view=repo");
         await expect(page.getByText("正在扫描，完成后清单自动更新")).toBeVisible();
         await expect(scan).toBeDisabled();
         await expect(page.getByRole("button", { name: "选择扫描设备", exact: true }), "不引人再扫一次").toHaveCount(0);

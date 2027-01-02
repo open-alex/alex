@@ -1,33 +1,21 @@
 import { t } from "@lingui/core/macro";
-import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useMutation } from "@tanstack/react-query";
 import { useState } from "react";
-import { api, type NodeInfo, type RepositoryMapData } from "@/api/client";
+import type { NodeInfo, RepositoryMapData } from "@/api/client";
 import { Button } from "@/components/kit/button";
 import { Dialog } from "@/components/kit/dialog";
 import { CheckField, SwitchField } from "@/components/kit/form";
 import { Stack, Text } from "@/components/kit/layout";
-import { useRefreshWork } from "@/components/MissionActions";
-import { toast } from "@/components/shell/Toast";
+import { useBackground } from "./repositories";
 
-export function RepositoryScanDialog({ nodes, state, close }: { nodes: NodeInfo[]; state: RepositoryMapData["State"]; close: (done?: boolean) => void }) {
-  const qc = useQueryClient(), refresh = useRefreshWork();
+/** 只管选和交出去。扫描在后台做，这里不等它。 */
+export function RepositoryScanDialog({ nodes, state, close }: { nodes: NodeInfo[]; state: RepositoryMapData["State"]; close: (begun?: boolean) => void }) {
+  const background = useBackground();
   const [chosen, select] = useState(() => nodes.filter((n) => n.Status === "online").map((n) => n.ID));
   const [automatic, setAuto] = useState(state.Automatic), [sessions, setSessions] = useState(state.UseSessions), [once, setOnce] = useState(false);
   const scan = useMutation({
-    mutationFn: () => api.changeRepositoryMap({ Action: "scan", Revision: state.Revision, Nodes: chosen, UseSessions: sessions, DiscoveryOnce: sessions && once && !automatic, Automatic: automatic }),
-    onSuccess: async (result) => {
-      qc.setQueryData(["repositoryMap"], result);
-      await refresh();
-      close(true);
-    },
-    // 回音断了，扫描不一定停：还在进行就不用他再点一次。
-    onError: async () => {
-      const now = await api.repositoryMap().catch(() => undefined);
-      if (now) qc.setQueryData(["repositoryMap"], now);
-      if (!now?.Scanning) return;
-      toast(t`扫描还在进行，完成后清单自动更新。`);
-      close();
-    },
+    mutationFn: () => background.scan({ Revision: state.Revision, Nodes: chosen, UseSessions: sessions, DiscoveryOnce: sessions && once && !automatic, Automatic: automatic }),
+    onSuccess: () => close(true),
   });
   const busy = scan.isPending;
   return (
