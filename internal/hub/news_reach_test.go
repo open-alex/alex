@@ -169,10 +169,10 @@ func TestAnApprovalSaysWhichConversationItIsIn(t *testing.T) {
 	d := r.connect(r.sess.ID)
 	news, leave := r.h.bus.Subscribe()
 	r.click(r.ask("apr_one"), true)
-	r.now = r.now.Add(time.Minute)
+	r.now.move(time.Minute)
 	d.decisions()
 	r.ask("apr_late")
-	r.now = r.now.Add(48 * time.Hour)
+	r.now.move(48 * time.Hour)
 	r.h.expireApprovals(t.Context())
 	leave()
 	n := 0

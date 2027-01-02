@@ -28,7 +28,7 @@ type approvalRig struct {
 	*testing.T
 	h    *Hub
 	srv  *httptest.Server
-	now  time.Time
+	now  *testClock
 	th   domain.Thread
 	sess domain.Session
 	seq  int64
@@ -40,8 +40,8 @@ type approvalRig struct {
 
 func newApprovalRig(t *testing.T) *approvalRig {
 	t.Helper()
-	r := &approvalRig{T: t, h: newTestHub(t), now: time.Now().UTC()}
-	r.h.SetClock(func() time.Time { return r.now })
+	r := &approvalRig{T: t, h: newTestHub(t), now: clockAt(time.Now().UTC())}
+	r.h.SetClock(r.now.Now)
 	r.srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
 		r.online.Add(1)
 		defer r.online.Done()
@@ -283,7 +283,7 @@ func TestApprovalLastsHalfADay(t *testing.T) {
 	d := r.connect(r.sess.ID)
 	id := r.ask("apr_meeting")
 
-	r.now = r.now.Add(3 * time.Hour) // a long meeting
+	r.now.move(3 * time.Hour) // a long meeting
 	r.h.expireApprovals(r.Context())
 	if code, body := r.click(id, true); code != http.StatusOK {
 		t.Fatalf("approve after three hours: %d %s", code, body)
@@ -293,12 +293,12 @@ func TestApprovalLastsHalfADay(t *testing.T) {
 	}
 
 	id = r.ask("apr_overnight")
-	r.now = r.now.Add(12*time.Hour - time.Minute)
+	r.now.move(12*time.Hour - time.Minute)
 	r.h.expireApprovals(r.Context())
 	if r.waiting() != 1 {
 		t.Fatal("expired before its deadline")
 	}
-	r.now = r.now.Add(time.Minute)
+	r.now.move(time.Minute)
 	r.h.expireApprovals(r.Context())
 	if r.waiting() != 0 || r.approval(id).Status != domain.ApprovalExpired {
 		t.Fatalf("still open after 12 hours: %+v", r.approval(id))
@@ -362,7 +362,7 @@ func TestStoppedTurnRetiresItsApproval(t *testing.T) {
 // Built-in tools ask and end their turn; the owner answers afterwards.
 func TestFinishedTurnKeepsItsRequest(t *testing.T) {
 	r := newApprovalRig(t)
-	_, err := r.h.store.CreateApproval(t.Context(), domain.Approval{ID: "ask_merge", SessionID: r.sess.ID, ThreadID: r.th.ID, NodeID: "nod_laptop", Kind: domain.ApprovalPlanConfirm, Payload: "要不要现在合并", CreatedAt: r.now})
+	_, err := r.h.store.CreateApproval(t.Context(), domain.Approval{ID: "ask_merge", SessionID: r.sess.ID, ThreadID: r.th.ID, NodeID: "nod_laptop", Kind: domain.ApprovalPlanConfirm, Payload: "要不要现在合并", CreatedAt: r.now.Now()})
 	if err != nil {
 		t.Fatal(err)
 	}

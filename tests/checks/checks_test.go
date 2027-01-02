@@ -154,7 +154,7 @@ func TestGoTestsAreDealtOutOnce(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
 	write(t, filepath.Join(dir, "go.mod"), "module example.test/m\n\ngo 1.24\n")
-	write(t, filepath.Join(dir, "internal/hub/a_test.go"), "package hub\n\nimport \"testing\"\n\nfunc TestA(t *testing.T) {}\nfunc TestB(t *testing.T) { t.Fail() }\nfunc TestC(t *testing.T) {}\nfunc TestD(t *testing.T) {}\nfunc TestE(t *testing.T) {}\n")
+	write(t, filepath.Join(dir, "internal/hub/a_test.go"), "package hub\n\nimport \"testing\"\n\nfunc TestA(t *testing.T) {}\nfunc TestB(t *testing.T) { t.Fail() }\nfunc TestC(t *testing.T) {}\nfunc TestD(t *testing.T) {}\nfunc TestE(t *testing.T) {}\nfunc TestG(t *testing.T) {}\nfunc TestH(t *testing.T) {}\n")
 	write(t, filepath.Join(dir, "internal/other/a_test.go"), "package other\n\nimport \"testing\"\n\nfunc TestF(t *testing.T) {}\n")
 	flow := read(t, "../../.github/workflows/ci.yml")
 	parts := regexp.MustCompile(`part: \[(.+)\]`).FindStringSubmatch(flow)
@@ -180,7 +180,7 @@ python3 "$NAMES" seal "$HUB_BUILD"`, env...); code != 0 {
 if [[ "$PART" == rest ]]; then bash "$TESTS" rest; else bash "$TESTS" $PART "$HUB_BUILD"; fi | python3 "$GATES" "$OUT" --part`,
 			append(env, "OUT="+out, "PART="+part)...)
 		events, bad := read(t, out, "go-events.jsonl"), false
-		for _, one := range regexp.MustCompile(`"Action": ?"(?:pass|fail)".*"Test": ?"(Test[A-F])"`).FindAllStringSubmatch(events, -1) {
+		for _, one := range regexp.MustCompile(`"Action": ?"(?:pass|fail)".*"Test": ?"(Test[A-H])"`).FindAllStringSubmatch(events, -1) {
 			ran[one[1]]++
 			bad = bad || one[1] == "TestB"
 		}
@@ -199,7 +199,7 @@ bash "$TESTS" hub 1/4 "$HUB_BUILD"`, env...)
 			t.Errorf("accepted different revision or binary: %s", said)
 		}
 	}
-	for _, name := range []string{"TestA", "TestB", "TestC", "TestD", "TestE", "TestF"} {
+	for _, name := range []string{"TestA", "TestB", "TestC", "TestD", "TestE", "TestF", "TestG", "TestH"} {
 		if ran[name] != 1 {
 			t.Errorf("%s ran %d times", name, ran[name])
 		}
@@ -684,9 +684,9 @@ func TestWorkflowOnGitHub(t *testing.T) {
 	}
 	if strings.Count(flow, "go test -race -c ") != 1 || strings.Count(flow, "hub-race-${{ github.sha }}") != 2 ||
 		!strings.Contains(flow, `go-tests.sh ${{ matrix.part }} "$RUNNER_TEMP/hub"`) ||
-		!strings.Contains(flow, "part: [hub 1/4, hub 2/4, hub 3/4, hub 4/4]") ||
-		!strings.Contains(flow, "go-tests.sh rest |") || !strings.Contains(gates, "go-names.py merge parts 4 ") {
-		t.Fatal("expected one Hub build, four consumers and an independent rest lane")
+		!strings.Contains(flow, "part: [hub 1/6, hub 2/6, hub 3/6, hub 4/6, hub 5/6, hub 6/6]") ||
+		!strings.Contains(flow, "go-tests.sh rest |") || !strings.Contains(gates, "go-names.py merge parts 6 ") || !strings.Contains(flow, "ALEX_HUB_PROCESSES: 3") {
+		t.Fatal("expected one Hub build, six consumers and an independent rest lane")
 	}
 	if strings.Count(flow, "uses: actions/upload-artifact@v4\n        if: always()") != 3 ||
 		strings.Count(flow, "-${{ github.run_attempt }}") != 2 || strings.Count(flow, "name: failed-") != 2 ||

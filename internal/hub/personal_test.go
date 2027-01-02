@@ -26,7 +26,7 @@ func TestPersonalSourceThroughNode(t *testing.T) {
 	var drafts atomic.Int32
 	var now atomic.Int64
 	now.Store(time.Now().UnixMilli())
-	h.nowFn = func() time.Time { return time.UnixMilli(now.Load()) }
+	h.SetClock(func() time.Time { return time.UnixMilli(now.Load()) })
 	d := newStopDevice(t, h, "collect", func(d *stopDevice, _ *domain.Node) {
 		d.version = "test"
 		d.answer = func(m protocol.WireMessage) any {

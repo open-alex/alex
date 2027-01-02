@@ -29,7 +29,7 @@ func TestALiveSourceKeepsToWhatCameAfterItWasTurnedOn(t *testing.T) {
 	}
 	var now atomic.Int64
 	now.Store(time.Now().Truncate(time.Second).UnixMilli() + 700)
-	h.nowFn = func() time.Time { return time.UnixMilli(now.Load()) }
+	h.SetClock(func() time.Time { return time.UnixMilli(now.Load()) })
 	binding := larkarchive.Binding{Name: "LarkAgentX", Tenant: "tenant", Account: "me", Provider: "larkagentx", LiveOnly: true, Pin: "bound"}
 	var drafts atomic.Int32
 	var next larkarchive.Page

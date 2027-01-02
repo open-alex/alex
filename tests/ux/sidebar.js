@@ -144,11 +144,14 @@ export async function unread(page, n) {
 /** 这一条自己的选单：桌面指过去才有那个按钮，手机一直在。 */
 export async function act(page, row, name) {
   // 清单还在展开时，这一行会从鼠标底下挪走，按钮就收起来了。和人一样，跟过去再点。
+  // 机器慢时那一下其实点开了，只是没等到：选单盖在上面，再点就点不着了。
+  const item = page.getByRole("menuitem", { name });
   await expect(async () => {
+    if (await item.isVisible()) return;
     if (page.viewportSize().width >= 768) await row.hover({ timeout: 2000 });
     await row.locator("[data-ask]").click({ timeout: 1000 });
   }).toPass();
-  await page.getByRole("menuitem", { name }).click();
+  await item.click();
 }
 
 /** 需要操作历史对话的用例，和本人一样先看「全部」。 */

@@ -16,7 +16,7 @@ func TestOwedAnswersOfAnOlderDatabase(t *testing.T) {
 	r.click(old, true)
 	d.decisions()
 	d.leave()
-	r.now = r.now.Add(time.Minute)
+	r.now.move(time.Minute)
 	owed := r.ask("apr_owed")
 	r.click(owed, true)
 	if _, err := r.h.store.Writer().ExecContext(t.Context(), "ALTER TABLE approvals DROP COLUMN heard_at"); err != nil {

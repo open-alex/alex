@@ -20,8 +20,8 @@ func TestWatchedMessagesBecomeMatters(t *testing.T) {
 	if h.vault == nil {
 		h.vault, _ = store.NewVault(h.store, make([]byte, 32))
 	}
-	at := time.Now().Truncate(time.Second)
-	h.nowFn = func() time.Time { return at }
+	now := clockAt(time.Now().Truncate(time.Second))
+	h.SetClock(now.Now)
 	var prompts []string
 	answer := func(string) string { return `{"matters":[]}` }
 	newStopDevice(t, h, "reader", func(d *stopDevice, _ *domain.Node) {
@@ -44,20 +44,20 @@ func TestWatchedMessagesBecomeMatters(t *testing.T) {
 		}
 		return l[0]
 	}
-	s := store.PersonalSource{ID: "s", Epoch: "e", Enabled: true, Days: 7, Updated: at.UnixMilli(), Binding: larkarchive.Binding{Pin: "pin", Account: "me", LiveOnly: true}}
+	s := store.PersonalSource{ID: "s", Epoch: "e", Enabled: true, Days: 7, Updated: now.Now().UnixMilli(), Binding: larkarchive.Binding{Pin: "pin", Account: "me", LiveOnly: true}}
 	n := 0
 	say := func(chat, sender, text string, more ...func(*larkarchive.Record)) string {
 		t.Helper()
 		n++
-		r := larkarchive.Record{ID: string(rune('a' + n)), At: at.UnixMilli(), Kind: "message", Chat: chat, Sender: sender, Text: text, Incoming: sender != "me" && sender != "robot", Private: strings.HasPrefix(chat, "dm")}
+		r := larkarchive.Record{ID: string(rune('a' + n)), At: now.Now().UnixMilli(), Kind: "message", Chat: chat, Sender: sender, Text: text, Incoming: sender != "me" && sender != "robot", Private: strings.HasPrefix(chat, "dm")}
 		for _, f := range more {
 			f(&r)
 		}
-		now := s
+		of := s
 		if n > 1 {
-			now = source()
+			of = source()
 		}
-		if e := h.vault.SavePersonal(ctx, now, []larkarchive.Record{r}, at); e != nil {
+		if e := h.vault.SavePersonal(ctx, of, []larkarchive.Record{r}, now.Now()); e != nil {
 			t.Fatal(e)
 		}
 		return r.ID
@@ -67,7 +67,7 @@ func TestWatchedMessagesBecomeMatters(t *testing.T) {
 	say("room", "robot", "from before")
 	say("dm1", "zhou", "from before")
 	names := []larkarchive.Name{{Kind: "chat", ID: "group", Name: "推进群"}, {Kind: "chat", ID: "room", Name: "巡检群"}, {Kind: "chat", ID: "dm1", Name: "小周", Direct: true}, {Kind: "person", ID: "zhou", Name: "小周", Is: "user"}, {Kind: "person", ID: "robot", Name: "巡检", Is: "bot"}}
-	if e := h.vault.SavePersonalNames(ctx, source(), names, names, at); e != nil {
+	if e := h.vault.SavePersonalNames(ctx, source(), names, names, now.Now()); e != nil {
 		t.Fatal(e)
 	}
 	watch := func(w store.PersonalWatch) error {
@@ -76,7 +76,7 @@ func TestWatchedMessagesBecomeMatters(t *testing.T) {
 	}
 	read := func(after time.Duration) int {
 		t.Helper()
-		at = at.Add(after)
+		now.move(after)
 		was := len(prompts)
 		for readWatched(ctx, h, source()) {
 		}
@@ -122,11 +122,11 @@ func TestWatchedMessagesBecomeMatters(t *testing.T) {
 	first := got[0].ID
 
 	// He is told once, a while later, and not in the clear in the database.
-	since := at.Add(-time.Hour)
+	since := now.Now().Add(-time.Hour)
 	if list, e := waitingMessages(ctx, h, since); e != nil || len(list) != 0 {
 		t.Fatal("told at once", list, e)
 	}
-	at = at.Add(noticeDelay)
+	now.move(noticeDelay)
 	list, e := waitingMessages(ctx, h, since)
 	if e != nil || len(list) != 1 || list[0].title != "问今晚能不能切流" || list[0].why != "推进群" || list[0].path() != "/feishu?at="+first {
 		t.Fatal(list, e)

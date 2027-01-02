@@ -18,7 +18,7 @@ import (
 func TestAModelWithNothingLeft(t *testing.T) {
 	h, _ := ownerDesk(t)
 	var later atomic.Int64
-	h.nowFn = func() time.Time { return time.Now().Add(time.Duration(later.Load())) }
+	h.SetClock(func() time.Time { return time.Now().Add(time.Duration(later.Load())) })
 	var mu sync.Mutex
 	asked, empty := map[string]int{}, map[string]bool{"first": true}
 	newStopDevice(t, h, "mac", func(d *stopDevice, _ *domain.Node) {
