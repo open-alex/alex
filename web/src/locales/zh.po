@@ -516,6 +516,16 @@ msgstr "{0} 查还是改"
 msgid "{0} 样"
 msgstr "{0} 样"
 
+#. placeholder {0}: timeOf(last.at, day)
+#: src/components/home/Matters.tsx
+msgid "{0} 核对过"
+msgstr "{0} 核对过"
+
+#. placeholder {0}: timeOf(of.at, day)
+#: src/components/home/Matters.tsx
+msgid "{0} 核对过，没有新进展"
+msgstr "{0} 核对过，没有新进展"
+
 #. placeholder {0}: history.length
 #: src/components/items/Tabs.tsx
 msgid "{0} 次"
@@ -14973,6 +14983,7 @@ msgstr "没有改动文件。"
 msgid "没有新的话，只是进度更新过。"
 msgstr "没有新的话，只是进度更新过。"
 
+#: src/components/home/Matters.tsx
 #: src/components/items/Rounds.tsx
 msgid "没有新进展"
 msgstr "没有新进展"
@@ -19195,6 +19206,7 @@ msgstr "过程 {0}"
 
 #. placeholder {0}: did.length
 #. placeholder {0}: row.steps
+#. placeholder {0}: whole.data.tool_runs.length
 #: src/components/chat/Process.tsx
 #: src/components/home/AnswerRow.tsx
 #: src/components/home/Matters.tsx

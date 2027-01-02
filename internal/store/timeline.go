@@ -123,6 +123,7 @@ type TalkLine struct {
 // TalkTurn is one time an executor was asked, the earliest first.
 type TalkTurn struct {
 	DeskWork bool // this turn left the front desk to work on the owner's request
+	Quiet    bool // Alex began it at the desk, and nothing was new, see FoundNothing
 	ID       string
 	Session  domain.SessionID
 	Input    domain.MessageID // the sentence that began it
@@ -253,7 +254,7 @@ func (s *Store) CameOf(ctx context.Context, input domain.MessageID) domain.Messa
 
 func (s *Store) talkTurns(ctx context.Context, list string, out map[domain.ThreadID]*Talk) error {
 	rows, err := s.reader.QueryContext(ctx, `SELECT i.id,i.session_id,s.thread_id,coalesce(`+cameOf("json_extract(i.item,'$.input_message_id')")+`,''),coalesce(json_extract(i.item,'$.reply_message_id'),''),coalesce(json_extract(i.item,'$.last_answer'),0),i.delivery,i.updated_at,coalesce(json_extract(i.item,'$.started_at'),''),i.files,coalesce(json_extract(i.item,'$.from_chat_page'),0),
- EXISTS(SELECT 1 FROM system_state WHERE key='`+deskWorkKey+`'||i.id)
+ EXISTS(SELECT 1 FROM system_state WHERE key='`+deskWorkKey+`'||i.id),EXISTS(SELECT 1 FROM desk_checks WHERE turn=i.id AND quiet<>'')
  FROM sessions s JOIN instructions i ON i.session_id=s.id WHERE s.thread_id IN (SELECT value FROM json_each(?)) ORDER BY i.rowid`, list)
 	if err != nil {
 		return err
@@ -265,7 +266,7 @@ func (s *Store) talkTurns(ctx context.Context, list string, out map[domain.Threa
 		var tid domain.ThreadID
 		var began, ended string
 		var chatPage bool
-		if err = rows.Scan(&t.ID, &t.Session, &tid, &t.Input, &t.Reply, &t.Last, &t.Delivery, &ended, &began, &t.Files, &chatPage, &t.DeskWork); err != nil {
+		if err = rows.Scan(&t.ID, &t.Session, &tid, &t.Input, &t.Reply, &t.Last, &t.Delivery, &ended, &began, &t.Files, &chatPage, &t.DeskWork, &t.Quiet); err != nil {
 			return err
 		}
 		if t.Ended = parseTime(ended); began != "" {

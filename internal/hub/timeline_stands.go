@@ -94,8 +94,8 @@ func (b *timeline) stand(ctx context.Context, rows []*timelineRow) error {
 			r.Brief = briefOf(lastAnswer(r, m.Content, m.Truncated))
 		}
 		last := b.latest(r.Thread.ID) == r
-		if !r.Thread.Desk {
-			r.Needs = b.needs(s, r, last)
+		if !r.Thread.Desk || r.woken() {
+			r.Needs = b.needs(s, r, last && !r.Thread.Desk) // at the desk only what this turn put down
 		}
 		if r.Stands = b.standsAt(s, r, last); r.Stands != standsDone || !last {
 			continue
@@ -104,6 +104,9 @@ func (b *timeline) stand(ctx context.Context, rows []*timelineRow) error {
 		if goal := pursuitNow(ctx, b.h, s.missions[r.Thread.Mission]); goal.active() {
 			r.Stands = standsGoesOn
 		}
+	}
+	if err = b.toldTo(ctx, rows); err != nil {
+		return err
 	}
 	return b.askedFor(ctx, rows)
 }

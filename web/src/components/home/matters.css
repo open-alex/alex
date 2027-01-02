@@ -29,6 +29,9 @@
 .look .hm-earlier-hit { display: inline-flex; align-items: center; gap: 4px; padding: 4px 0; border: 0; background: none; color: var(--secondary); font: inherit; cursor: pointer; }
 .look .hm-earlier-row { padding-inline-start: 12px; border-inline-start: 1px solid var(--hairline); }
 .look .hm-earlier-row > .hm-matter-hit { padding-block: 5px; }
+.look .hm-check > .hm-earlier-hit { padding: 0 0 7px; font-variant-numeric: tabular-nums; }
+.look .hm-earlier > .hm-check > .hm-earlier-hit { padding-block: 4px; }
+.look .hm-check > .hm-matter-body { padding-inline-start: 12px; border-inline-start: 1px solid var(--hairline); margin-bottom: 8px; }
 .look .hm-matter .hm-foot a { text-decoration: none; }
 .look :is(.hm-matter-hit, .hm-earlier-hit):focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; border-radius: 6px; }
 .look .hm-matter.is-highlighted { outline: 2px solid color-mix(in srgb, var(--brand-accent) 60%, transparent); outline-offset: -2px; border-radius: 10px; }

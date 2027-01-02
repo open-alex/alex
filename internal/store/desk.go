@@ -136,7 +136,7 @@ func (s *Store) migrateDesk(ctx context.Context) error {
  UPDATE desk_remainders SET kind='review', title=trim(substr(title,3)) WHERE closed='' AND kind IN ('pending','need_owner') AND title LIKE '! _%';`); err != nil {
 		return fmt.Errorf("create the inbox of the desk: %w", err)
 	}
-	return nil
+	return s.migrateDeskChecks(ctx)
 }
 
 const deskColumns = `id,key,kind,thread_id,title,text,urgent,picks,state,note,turn,began,heard,broke,woken,created_at,
@@ -250,12 +250,23 @@ func (s *Store) KeepDeskEvents(ctx context.Context, turn string) error {
 	return err
 }
 
-// CarryDeskEvents notes which turn hears of these. woken counts for what was put off and
-// is brought up again by Alex.
+// CarryDeskEvents notes which turn hears of these, and how they stood. woken counts for what was
+// put off and is brought up again by Alex.
 func (s *Store) CarryDeskEvents(ctx context.Context, turn string, ids []string, woken bool) error {
-	in, _ := json.Marshal(ids)
-	_, err := s.writer.ExecContext(ctx, `UPDATE desk_events SET turn=?1,began=1,woken=woken+?2,updated_at=?3 WHERE id IN (SELECT value FROM json_each(?4)) AND state IN ('open','todo')`, turn, woken, nowRFC3339(), string(in))
-	return err
+	in, now := jsonList(ids), nowRFC3339()
+	tx, err := s.writer.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback() }()
+	if _, err = tx.ExecContext(ctx, `INSERT OR IGNORE INTO desk_checks(turn,event_id,was,began) SELECT ?,id,state,? FROM desk_events
+ WHERE id IN (SELECT value FROM json_each(?)) AND state IN ('open','todo') AND kind NOT IN `+quietKinds, turn, now, in); err != nil {
+		return err
+	}
+	if _, err = tx.ExecContext(ctx, `UPDATE desk_events SET turn=?1,began=1,woken=woken+?2,updated_at=?3 WHERE id IN (SELECT value FROM json_each(?4)) AND state IN ('open','todo')`, turn, woken, now, in); err != nil {
+		return err
+	}
+	return tx.Commit()
 }
 
 // SettleDeskEvent keeps what became of one. What the owner heard was left lying can still

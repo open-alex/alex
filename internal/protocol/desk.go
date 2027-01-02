@@ -100,12 +100,14 @@ func deskTools() []declaration {
 				Label: ToolLabel{DisplayName: say.Later("登记处置"), Category: "mission", IsInternal: true},
 				Run:   BuiltinCall.DeskSettle,
 			},
-			Description: "Say what became of events. Every one that Alex shows you needs this before your turn ends, or it comes back. " +
-				"done: it is dealt with, and he has read what he has to know. todo: you go on with it later, also while work you handed out for it still runs; note says where it stands. waiting: only he can take it further; note says what he has to do. dismissed: nothing to do; note says why.",
+			Description: "Settle each event Alex shows you before your turn ends, or it comes back. " +
+				"done: dealt with, and he has read what he must know. todo: you go on with it later, also if work you handed out still runs; note: where it stands. waiting: only he can take it further; note: what he has to do. dismissed: nothing to do; note: why. " +
+				"unchanged: Alex woke you, you checked, nothing new.",
 			InputSchema: object([]string{"items"}, map[string]any{"items": map[string]any{"type": "array", "minItems": 1, "maxItems": 50, "items": object([]string{"event_id", "as"}, map[string]any{
-				"event_id": str(""),
-				"as":       map[string]any{"type": "string", "enum": []string{"done", "todo", "waiting", "dismissed"}},
-				"note":     str("Required unless it is done. Up to 500 characters."),
+				"event_id":  str(""),
+				"as":        map[string]any{"type": "string", "enum": []string{"done", "todo", "waiting", "dismissed"}},
+				"note":      str("Unless done. Up to 500 characters."),
+				"unchanged": map[string]any{"type": "boolean"},
 			})}}),
 		},
 		{
