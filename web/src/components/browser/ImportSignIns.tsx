@@ -9,11 +9,11 @@ import { CheckField, Find, PickField, SwitchField } from "@/components/kit/form"
 import { Spinner } from "@/components/kit/button";
 
 /** 把本人自己浏览器里的登录、浏览记录和书签，导入 Alex 的浏览器。数据只在本人的设备之间走，中间的总台看不到。 */
-export function ImportSignIns({ thread, open, onOpenChange, onDone }: { thread: string; open: boolean; onOpenChange: (open: boolean) => void; onDone: (got: BrowserBrought) => void }) {
+export function ImportSignIns({ thread, here, open, onOpenChange, onDone }: { thread: string; /** 这条对话所在的设备 */ here?: string; open: boolean; onOpenChange: (open: boolean) => void; onDone: (got: BrowserBrought) => void }) {
   const nodesQ = useQuery({ queryKey: ["nodes"], queryFn: api.nodes, enabled: open });
   const online = (nodesQ.data ?? []).filter((n) => n.Status === "online");
   const [device, setDevice] = useState("");
-  const from = device || online[0]?.ID || "";
+  const from = device || (online.find((n) => n.ID === here) ?? online[0])?.ID || "";
 
   const sourcesQ = useQuery({ queryKey: ["browser-sources", from], queryFn: () => api.browserSources(from), enabled: open && !!from, retry: false });
   const sources = sourcesQ.data ?? [];
@@ -26,8 +26,8 @@ export function ImportSignIns({ thread, open, onOpenChange, onDone }: { thread: 
 
   const [chosen, setChosen] = useState<Record<string, boolean>>({});
   const [passwords, setPasswords] = useState(false);
-  const [history, setHistory] = useState(true);
-  const [marks, setMarks] = useState(true);
+  const [history, setHistory] = useState(false);
+  const [marks, setMarks] = useState(false);
   const [find, setFind] = useState("");
   useEffect(() => { setChosen({}); setFind(""); }, [source?.id, from]);
 
@@ -42,7 +42,7 @@ export function ImportSignIns({ thread, open, onOpenChange, onDone }: { thread: 
 
   const devices = online.map((n) => ({ value: n.ID, label: n.Name }));
   const blocked = source?.blocked;
-  const nothing = !sitesQ.isLoading && sites.length === 0 && !blocked && !sourcesQ.isError;
+  const failed = (sourcesQ.error ?? sitesQ.error ?? run.error) as Error | null;
 
   return (
     <Dialog open={open} onOpenChange={(o) => { if (!run.isPending) onOpenChange(o); }} size="md"
@@ -58,15 +58,16 @@ export function ImportSignIns({ thread, open, onOpenChange, onDone }: { thread: 
           of={sources.map((s) => ({ value: s.id, label: s.profile ? `${s.browser} · ${s.profile}` : s.browser, note: s.blocked ? t`没授权` : undefined }))} />
       )}
       {(sourcesQ.isLoading || sitesQ.isLoading) && <p className="flex items-center gap-2 text-sm text-faint"><Spinner />{t`正在读这个浏览器`}</p>}
-      {sourcesQ.isError && <p className="text-sm text-bad">{(sourcesQ.error as Error).message}</p>}
+      {failed && <p role="alert" className="text-sm text-bad">{failed.message}</p>}
       {blocked && (
         <div className="flex flex-col gap-2 rounded-md bg-fill p-3 text-sm">
           <p className="flex items-center gap-2 font-medium"><ShieldAlert className="size-4 text-bad" />{t`系统没让 Alex 读这个浏览器`}</p>
-          <p className="text-faint">{t`在「系统设置 → 隐私与安全性 → 文件与文件夹 → alex」里，打开这个浏览器的开关，再重试。`}</p>
+          <p className="text-faint">{t`在那台 Mac 上打开「系统设置 → 隐私与安全性 → 完全磁盘访问权限」，打开 alex，再点重试。开着的时候，那台 Mac 上的 Agent 能读到你的所有文件，导完就关掉，已经导入的登录不受影响。`}</p>
           <Button size="sm" variant="secondary" loading={sourcesQ.isFetching} onClick={() => sourcesQ.refetch()}>{t`重试`}</Button>
         </div>
       )}
-      {nothing && <p className="text-sm text-faint">{t`这个浏览器里没有可导入的登录。`}</p>}
+      {sourcesQ.isSuccess && !source && <p className="text-sm text-faint">{t`这台设备上没有用过 Chrome 这类浏览器，Safari 的导不了。`}</p>}
+      {sitesQ.isSuccess && !sites.length && <p className="text-sm text-faint">{t`这个浏览器里没有登录过的站点。`}</p>}
       {sites.length > 0 && (
         <>
           <div className="flex items-center justify-between gap-2">
@@ -81,10 +82,13 @@ export function ImportSignIns({ thread, open, onOpenChange, onDone }: { thread: 
             {pick.length === 0 && <p className="px-1 py-2 text-sm text-faint">{t`没有这个站点`}</p>}
           </div>
           {canWord && <SwitchField name={t`连同这些站点保存的密码`} checked={passwords} onChange={setPasswords}
-            note={t`只试同一台设备，可能要在那台设备上允许一次。取不出来会如实说，不影响其它。`} />}
-          <SwitchField name={t`浏览记录`} checked={history} onChange={setHistory} note={t`给地址栏做建议用，不会展示给别人。`} />
-          <SwitchField name={t`书签`} checked={marks} onChange={setMarks} />
-          {run.isError && <p className="text-sm text-bad">{(run.error as Error).message}</p>}
+            note={t`新版 Chrome 存的密码取不出来，取不出来时会说明，登录照常导入。`} />}
+        </>
+      )}
+      {sitesQ.isSuccess && (
+        <>
+          <SwitchField name={t`浏览记录`} checked={history} onChange={setHistory} note={t`最近 90 天的，写网址时给你提示。`} />
+          <SwitchField name={t`书签`} checked={marks} onChange={setMarks} note={t`点网址栏时列出来，写网址时也能找到。`} />
         </>
       )}
     </Dialog>
