@@ -37,7 +37,8 @@ class FakeClient:
         self.disconnect = asyncio.Event()
         on_connected()
         # On connecting, Feishu first hands over what this device has not had yet.
-        for sender in ("old", "me", "bot", "missing", "user", "user", "excluded"):
+        # With a script that is there already, nothing is said but what it says.
+        for sender in () if self.script and self.script.exists() else ("old", "me", "bot", "missing", "user", "user", "excluded"):
             msg = dict(msg_id=sender, chat_id="other" if sender == "excluded" else "room",
                        from_id=sender, create_time=int(time.time()) - 7 * 86400 * (sender == "old"), content="fixture-" + sender,
                        scope="topic", anchor="topic1", parent_id="parent1", at_me=sender == "user", chat_type=2, app="77" if sender in ("user", "bot") else "")

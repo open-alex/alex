@@ -403,6 +403,8 @@ async function bindFixture(page, hubHome) {
   const dir = join(hubHome, "nodes", "local");
   await chmod(dir, 0o700);
   await writeFile(join(dir, "feishu-sources.json"), JSON.stringify([{ Name: "LarkAgentX", Provider: "larkagentx", Socket: "lx.sock", Chats: ["room", "pair"] }]), { mode: 0o600 });
+  // What Feishu hands over on connecting calls him as well. On a slow machine that came after he had pressed 开始整理.
+  await writeFile(join(dir, "lark-says.jsonl"), "");
   const base = new URL(".", import.meta.url);
   const fixture = fileURLToPath(new URL(base.pathname.endsWith("/tests/ux/") ? "../../plugins/larkagentx/test_source.py" : "./larkagentx/test_source.py", base));
   const proc = spawn("python3", ["-B", fixture, "--fixture", dir], { stdio: "inherit" });
