@@ -186,14 +186,14 @@ func lastNeed(t *testing.T, h *Hub) (need needNote) {
 func TestAMatterKnowsWhatHeSaid(t *testing.T) {
 	r := newDeskRig(t, domain.HarnessCC)
 	r.h.cfg.PrivateWeb = privateTestHub(t).cfg.PrivateWeb
-	now := time.Now()
-	r.h.SetClock(func() time.Time { return now })
+	now := clockAt(time.Now())
+	r.h.SetClock(now.Now)
 	r.says("十分钟后看看手册好了没有", nil)
 	first := r.turn(1)
 	r.settles(first, "done", "", eventAbout(t, first, "看看手册"))
 	asks(t, r.h, first, map[string]any{"action": "wait", "until": "time", "seconds": 600, "then": "看看手册好了没有"})
 	r.ends(first, "到时候去看")
-	now = now.Add(11 * time.Minute)
+	now.move(11 * time.Minute)
 	r.h.tickControls(t.Context())
 	const last = "手册整理好了。"
 	second := r.turn(2)

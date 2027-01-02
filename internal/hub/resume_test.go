@@ -443,7 +443,7 @@ func TestLostConversationIsGivenUpAfterTwoTries(t *testing.T) {
 func TestTooLargeConversationIsLeftAtOnce(t *testing.T) {
 	forEachExecutor(t, func(s *resumeSite, name string) {
 		if name != "codex" && name != "claude" {
-			s.Skip("it has no status of its own for that")
+			return // it has no status of its own for that
 		}
 		first, old := s.settled()
 		s.mood("413")

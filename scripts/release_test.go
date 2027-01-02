@@ -1579,7 +1579,7 @@ func TestReleasePutsProgramsOfOtherPlatformsWhereTheStationLooks(t *testing.T) {
 // Two releases that ask for the same thing are one program to it, so the owner is not asked again.
 func TestReleaseSignsMacProgramsAsOne(t *testing.T) {
 	if runtime.GOOS != "darwin" {
-		t.Skip("only a Mac signs programs")
+		t.Skip("only on darwin: a Mac signs programs")
 	}
 	s := newStation(t)
 	s.signing = filepath.Join(s.dir, "signing")

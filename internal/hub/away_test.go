@@ -95,8 +95,8 @@ func lastSeen(t *testing.T, h *Hub, id domain.NodeID, at time.Time) {
 func TestTurnIsGivenUpOnceItsDeviceIsAwayForADay(t *testing.T) {
 	h := newTestHub(t)
 	oneAtATime(t, h)
-	now := time.Now()
-	h.SetClock(func() time.Time { return now })
+	now := clockAt(time.Now())
+	h.SetClock(now.Now)
 	mac := newStopDevice(t, h, "mac")
 	ran := chat(t, h, "生成压测报表", nil)
 	cmd := mac.dispatched(1)
@@ -105,11 +105,11 @@ func TestTurnIsGivenUpOnceItsDeviceIsAwayForADay(t *testing.T) {
 
 	var hub awake
 	pass := func(d time.Duration) {
-		for end := now.Add(d); now.Before(end); now = now.Add(time.Minute) {
+		for end := now.Now().Add(d); now.Now().Before(end); now.move(time.Minute) {
 			hub.settle(t.Context(), h)
 		}
 	}
-	lastSeen(t, h, mac.id, now)
+	lastSeen(t, h, mac.id, now.Now())
 	pass(23 * time.Hour)
 	if v := openThread(t, h, ran.ThreadID); v.Session.Status != domain.SessionRunning {
 		t.Fatalf("given up within the day: %s", v.Session.Status)
@@ -139,38 +139,38 @@ func TestTurnIsGivenUpOnceItsDeviceIsAwayForADay(t *testing.T) {
 // passed meanwhile says nothing about them.
 func TestSleepOfTheHubIsNotAnAwayDevice(t *testing.T) {
 	h := newTestHub(t)
-	now := time.Now()
-	h.SetClock(func() time.Time { return now })
+	now := clockAt(time.Now())
+	h.SetClock(now.Now)
 	mac := newStopDevice(t, h, "mac")
 	ran := chat(t, h, "生成压测报表", nil)
 	mac.dispatched(1)
 	mac.drop()
-	lastSeen(t, h, mac.id, now)
+	lastSeen(t, h, mac.id, now.Now())
 	status := func() domain.SessionStatus { return openThread(t, h, ran.ThreadID).Session.Status }
 
 	var hub awake
 	hub.settle(t.Context(), h)
 	for range 20 {
-		now = now.Add(time.Minute)
+		now.move(time.Minute)
 		hub.settle(t.Context(), h)
 	}
-	now = now.Add(48 * time.Hour)
+	now.move(48 * time.Hour)
 	for range 5 {
 		hub.settle(t.Context(), h)
-		now = now.Add(time.Minute)
+		now.move(time.Minute)
 	}
 	if status() != domain.SessionRunning {
 		t.Fatal("given up right after waking up")
 	}
-	now = now.Add(-72 * time.Hour) // the clock was wrong and is set right
+	now.move(-72 * time.Hour) // the clock was wrong and is set right
 	hub.settle(t.Context(), h)
-	now = now.Add(72 * time.Hour)
+	now.move(72 * time.Hour)
 	hub.settle(t.Context(), h)
 	if status() != domain.SessionRunning {
 		t.Fatal("given up because the clock was moved")
 	}
 	for range 15 {
-		now = now.Add(time.Minute)
+		now.move(time.Minute)
 		hub.settle(t.Context(), h)
 	}
 	if status() != domain.SessionOutcomeUnknown {

@@ -18,8 +18,8 @@ func TestIncrementalKnowledgePatrol(t *testing.T) {
 	}
 	idx := h.gateway.sag2()
 	defer func() { _ = idx.Close() }()
-	now := time.Now().Add(-time.Hour)
-	h.SetClock(func() time.Time { return now })
+	now := clockAt(time.Now().Add(-time.Hour))
+	h.SetClock(now.Now)
 	const path = "/api/v1/settings/knowledge/patrol"
 	if w := webCall(t, h, "PUT", path, map[string]bool{"enabled": true}, nil); w.Code != 200 {
 		t.Fatal(w.Code)
@@ -59,7 +59,7 @@ func TestIncrementalKnowledgePatrol(t *testing.T) {
 	if second.Reports[0].Archived != 0 || second.Reports[0].Changes != 0 || second.Reports[0].Weekly {
 		t.Fatal("duplicate work")
 	}
-	now = now.Add(7 * 24 * time.Hour)
+	now.move(7 * 24 * time.Hour)
 	next, e := h.patrolKnowledge(ctx, false)
 	if e != nil || !next.Reports[0].Weekly || next.Reports[0].Monthly {
 		t.Fatal("weekly patrol", e)

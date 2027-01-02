@@ -32,6 +32,43 @@ var openEmptyStore = storetest.NewOpener(store.Open)
 // that is being measured. Whatever hangs in these tests hangs for good.
 const slowTest = 4 * time.Second
 
+// patient is how long to wait for what has to come. A runner of GitHub may need seconds
+// for what takes milliseconds here, where the short wait still tells a wake that got lost
+// from the next round.
+func patient(d time.Duration) time.Duration {
+	if os.Getenv("CI") != "" {
+		return 4 * d
+	}
+	return d
+}
+
+// testClock is a clock a test moves by hand. The Hub reads it in the background as well,
+// to give a conversation its title for one, so it cannot be a plain variable.
+type testClock struct {
+	mu sync.Mutex
+	at time.Time
+}
+
+func clockAt(at time.Time) *testClock { return &testClock{at: at} }
+
+func (c *testClock) Now() time.Time {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.at
+}
+
+func (c *testClock) set(at time.Time) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.at = at
+}
+
+func (c *testClock) move(by time.Duration) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.at = c.at.Add(by)
+}
+
 func newTestHub(t *testing.T) *Hub {
 	t.Helper()
 	st, err := openEmptyStore(context.Background(), filepath.Join(t.TempDir(), "alex.db"))

@@ -127,7 +127,7 @@ export function Look({ side, head, sideName, seat = "side", waiting = 0, open: w
         <>
           <div className="hd-right" inert={!open}>
             <div className="hd-right-in">
-              {head ? <div className="kit w-full">{head}</div> : <span className="rtitle hm-rtitle">{sideName}</span>}
+              {head ? <div className="kit k-over-scroll w-full">{head}</div> : <span className="rtitle hm-rtitle">{sideName}</span>}
             </div>
           </div>
           <aside className="rb" aria-label={sideName} inert={!open}>

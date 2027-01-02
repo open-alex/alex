@@ -77,8 +77,8 @@ func TestAReleaseIsWaitedForUntilItsToolIsDone(t *testing.T) {
 	for state, says := range map[string]string{releaseLive: "已上线，版本 v7", releaseFailed: "没过检查，没有上线。原因：用例红了", releaseHeld: "被扣住，没有上线。原因：用例红了"} {
 		h, mac := newerDesk(t)
 		h.cfg.HomeDir = t.TempDir()
-		now := time.Now()
-		h.SetClock(func() time.Time { return now })
+		now := clockAt(time.Now())
+		h.SetClock(now.Now)
 		res := chat(t, h, "上线以后核对", map[string]string{"harness": "cc", "cwd": "/work/site"})
 		cmd, ask := mac.dispatched(1), map[string]any{"action": "wait", "until": "release", "commit": commit[:9], "then": "核对线上版本"}
 		if _, refused := calls(t, h, cmd, "alex_owner_request", ask); !strings.Contains(refused, "发布记录里没有这个提交") {
@@ -115,7 +115,7 @@ func TestAReleaseIsWaitedForUntilItsToolIsDone(t *testing.T) {
 		if _, _, status := look(); !status.ready || !strings.Contains(status.note, says) {
 			t.Fatalf("%s: %+v", state, status)
 		}
-		now = now.Add(2 * conditionInterval)
+		now.move(2 * conditionInterval)
 		h.tickControls(t.Context())
 		if next := mac.dispatched(2); !strings.Contains(next.UserPrompt, says) {
 			t.Fatalf("%s: %s", state, next.UserPrompt)
