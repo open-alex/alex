@@ -128,6 +128,8 @@
 .k-rows > .k-row > [data-slot="item-media"]:has(> .k-mark) { margin-right: 15px; }
 /* Room for the scrollbar on both sides, so the column stays in the middle whether it shows or not. */
 .k-scroll-pane { scrollbar-gutter: stable both-edges; }
+/* What stands over it does not scroll and keeps the same room, or its edges are not those of the column. */
+.k-over-scroll { overflow: hidden; scrollbar-gutter: stable both-edges; }
 
 /* More to the side fades out; at the end of it nothing does. */
 @property --fade { syntax: "<length>"; inherits: false; initial-value: 0px; }

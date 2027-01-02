@@ -65,9 +65,24 @@ INSERT INTO urls(url, title, visit_count, last_visit_time) VALUES('https://news.
 	return b.data
 }
 
+// stillIn is 1 if the browser kept the sign-in that lasts until it is closed. On some
+// systems it drops such ones as it quits, and then there is nothing to bring along.
+func stillIn(t *testing.T, data string) (n int) {
+	t.Helper()
+	db, err := sql.Open("sqlite", filepath.Join(data, "Default", "Cookies"))
+	if err == nil {
+		err = db.QueryRow("SELECT count(*) FROM cookies WHERE name = 'sess'").Scan(&n)
+		_ = db.Close()
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	return n
+}
+
 // He brings along the sites that he chose, shut on the way, and no other.
 func TestWhatHeChoseIsTaken(t *testing.T) {
-	hisChrome(t)
+	brief := stillIn(t, hisChrome(t))
 	ctx := t.Context()
 	if got, _ := json.Marshal(Sources()); string(got) != `[{"id":"chrome/Default","browser":"Google Chrome","profile":"工作"}]` {
 		t.Fatalf("sources %s", got)
@@ -84,7 +99,7 @@ func TestWhatHeChoseIsTaken(t *testing.T) {
 		t.Fatal("took a profile that is not listed")
 	}
 	got, err := Take(ctx, Want{Source: "chrome/Default", Sites: []string{"127.0.0.1", "else.example", "shop.co.uk"}, Passwords: true, History: true, Marks: true})
-	if err != nil || len(got.Cookies) != 3 || len(got.History) != 1 || len(got.Marks) != 1 || strings.Join(got.None, " ") != "else.example" || len(got.Unread) > 0 {
+	if err != nil || len(got.Cookies) != 2+brief || len(got.History) != 1 || len(got.Marks) != 1 || strings.Join(got.None, " ") != "else.example" || len(got.Unread) > 0 {
 		t.Fatalf("%d cookies, %+v, %v", len(got.Cookies), got, err)
 	}
 	// Reading passwords back works only where the browser keeps them in the classic way.
@@ -126,7 +141,8 @@ func TestWhatHeChoseIsTaken(t *testing.T) {
 	}
 	a, w := d.executor("a"), d.watch("a")
 	a.do("browser_navigate", map[string]any{"url": url + "/who"})
-	has(t, a.do("browser_snapshot", nil), "sess=S1", "kept=K1")
+	signedIn := []string{"kept=K1", "sess=S1"}
+	has(t, a.do("browser_snapshot", nil), signedIn[:1+brief]...)
 	a.do("browser_navigate", map[string]any{"url": strings.Replace(url, "127.0.0.1", "localhost", 1) + "/who"})
 	has(t, a.do("browser_snapshot", nil), "!other=O1")
 
@@ -183,9 +199,9 @@ func TestABrowserThatIsKeptFromAlex(t *testing.T) {
 
 // He is not asked at the device to allow what will not come out anyway.
 func TestPasswordsThatCannotBeReadAreNotAskedFor(t *testing.T) {
-	hisChrome(t)
+	brief := stillIn(t, hisChrome(t))
 	got, err := Take(t.Context(), Want{Source: "chrome/Default", Sites: []string{"127.0.0.1"}, Passwords: true})
-	if err != nil || len(got.Cookies) != 2 || (got.Without == "") != (len(got.Logins) == 1) || got.Without == errNotAllowed.Error() {
+	if err != nil || len(got.Cookies) != 1+brief || (got.Without == "") != (len(got.Logins) == 1) || got.Without == errNotAllowed.Error() {
 		t.Fatalf("%d cookies, %d passwords, %q, %v", len(got.Cookies), len(got.Logins), got.Without, err)
 	}
 }

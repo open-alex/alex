@@ -407,6 +407,8 @@ def failed_from(source):
     # failed next to this must not explain it away.
     if (timings or {}).get("platforms", {}).get("exit"):
         raise ValueError(f"其他平台的程序没有编成，复验补不上，改好后从头再跑。看 {source / 'platforms.log'}")
+    if (timings or {}).get("lint", {}).get("exit"):
+        raise ValueError(f"静态检查没有过，再跑也一样，改好后从头再跑。看 {source / 'lint.log'}")
     retry_ci = False
     if previous.get("ci_check"):
         retry_ci = timings is None or timings["ci_check"]["exit"] != 0
@@ -691,7 +693,8 @@ def page_run(load, again):
     if os.environ.get("ALEX_UX_PATIENT"):
         return ["--workers=1"], {}
     if os.environ.get("GITHUB_ACTIONS") == "true":
-        return ["--workers=2"], {}
+        # Two cores for two pages, each with a Hub of its own. Slow is not broken, so they get the time of a second look.
+        return ["--workers=2"], {"ALEX_UX_PATIENT": "1"}
     cores = os.cpu_count() or 2
     workers = PAGE_WORKERS if cores >= 10 else max(2, cores // 4)
     if load > BUSY_LOAD:
@@ -908,10 +911,13 @@ def main():
         return result
 
     start = time.monotonic()
-    with ThreadPoolExecutor(max_workers=3) as pool:
+    with ThreadPoolExecutor(max_workers=4) as pool:
         checks = []
         if check_ci:
             checks.append(pool.submit(timed, "ci_check", run, ["make", "ci-check"], out / "ci-check.log"))
+        if packages and not source and (ROOT / ".golangci.yml").exists() and shutil.which("golangci-lint"):
+            # GitHub asks for this before main may follow, and there it costs a whole round.
+            checks.append(pool.submit(timed, "lint", run, ["golangci-lint", "run", "--allow-parallel-runners", "./..."], out / "lint.log"))
         if packages:
             checks.append(pool.submit(timed, "go", check_go, packages, out, source, package_exits, whole))
         if specs:

@@ -159,7 +159,7 @@ func (d *device) watch(talk string) *watcher {
 				Found  []Place `json:"found"`
 				Marks  []Place `json:"marks"`
 			}
-			if json.Unmarshal(raw, &c); c.Copied != nil {
+			if _ = json.Unmarshal(raw, &c); c.Copied != nil {
 				w.said <- *c.Copied
 				continue
 			}
@@ -288,9 +288,13 @@ func TestHeTakesTheBrowserOver(t *testing.T) {
 	w.do(said{Do: "key", Type: "keyDown", Key: "a", Code: "KeyA", VK: 65, Text: "a"})
 	w.do(said{Do: "key", Type: "keyUp", Key: "a", Code: "KeyA", VK: 65})
 	w.do(said{Do: "key", Type: "rawKeyDown", Key: "a", Code: "KeyA", VK: 65, Mods: 4, Edit: []string{"selectAll"}})
-	w.do(said{Do: "copy"})
-	if got := <-w.said; got != "中文a" {
-		t.Errorf("copied %q", got)
+	copied := ""
+	for end := time.Now().Add(5 * time.Second); copied != "中文a" && time.Now().Before(end); time.Sleep(50 * time.Millisecond) {
+		w.do(said{Do: "copy"}) // the page may not have done yet what he typed
+		copied = <-w.said
+	}
+	if copied != "中文a" {
+		t.Errorf("copied %q", copied)
 	}
 	click(20, 70)
 	w.until("his click", hasTitle("clicked"))

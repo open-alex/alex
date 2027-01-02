@@ -31,7 +31,7 @@ func whereOnPage(t *testing.T, h *Hub, tid domain.ThreadID) (state, text string)
 // and its connection stays open for minutes or for good.
 func TestSilentDeviceIsAway(t *testing.T) {
 	h := newTestHub(t)
-	h.nodes.silence = time.Second
+	h.nodes.silence = 2 * time.Second // a busy computer may take a second to start the work
 	inTouch := func(d *stopDevice, active ...domain.SessionID) {
 		for t.Context().Err() == nil {
 			d.heartbeat(active...)
@@ -43,7 +43,7 @@ func TestSilentDeviceIsAway(t *testing.T) {
 	job := chat(t, h, "生成压测报表", map[string]string{"node": "quiet"})
 	cmd := quiet.dispatched(1)
 	began := time.Now()
-	for h.nodes.IsOnline(quiet.id) && time.Since(began) < 5*time.Second {
+	for h.nodes.IsOnline(quiet.id) && time.Since(began) < 10*time.Second {
 		time.Sleep(50 * time.Millisecond)
 	}
 	if h.nodes.IsOnline(quiet.id) {
