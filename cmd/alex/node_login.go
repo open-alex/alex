@@ -8,7 +8,9 @@ import (
 	"fmt"
 	"net/http"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -269,4 +271,30 @@ func keptRunningBy() string {
 		return protocol.ServiceLaunchd
 	}
 	return protocol.ServiceNone
+}
+
+// startedAnew has launchd end this process and start its service again. macOS goes on taking
+// a process for the file it was started from, also once it runs a newer program in place, and
+// asks the owner about the same folders after every upgrade. It is false where launchd does
+// not run this very process or does not do it: the program then goes on in place, as elsewhere.
+func startedAnew(ctx context.Context) bool {
+	if keptRunningBy() != protocol.ServiceLaunchd || os.Getenv("ALEX_PAIR_TOKEN") != "" ||
+		slices.ContainsFunc(os.Args, func(arg string) bool { return strings.HasPrefix(strings.TrimLeft(arg, "-"), "pair-token") }) { // used up
+		return false
+	}
+	// The label is handed down to whatever a service starts, this program perhaps among it.
+	service := launchDomain() + "/" + os.Getenv("XPC_SERVICE_NAME")
+	out, err := tool(ctx, "launchctl", "print", service)
+	if m := launchPid.FindStringSubmatch(out); err != nil || m == nil || m[1] != strconv.Itoa(os.Getpid()) {
+		return false
+	}
+	_, err = tool(ctx, "launchctl", "kickstart", "-k", service)
+	return err == nil
+}
+
+// startsAt tells whether the program in a file runs here at all.
+func startsAt(ctx context.Context, exe string) bool {
+	ctx, cancel := context.WithTimeout(ctx, 20*time.Second)
+	defer cancel()
+	return exec.CommandContext(ctx, exe, "version").Run() == nil // #nosec G204 -- this program itself
 }
