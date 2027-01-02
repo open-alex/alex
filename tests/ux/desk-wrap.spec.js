@@ -275,3 +275,31 @@ for (const width of [1440, 390]) {
     await expect(listed, "不再等他").toHaveCount(0);
   });
 }
+
+// 他选了「先不提交」，那条登记还在「没做完」里标红。
+for (const width of [1440, 390]) {
+  test("他定了先放着的不算没做完，在等条件里查得到，之后又有新情况再提醒 " + width, async ({ page, request }) => {
+    await page.setViewportSize({ width, height: 900 });
+    const send = await replay(request), done = "三处文档已改好，还没有提交", left = "三处文档先不提交，留在本机 ~/work/docs", anew = "第三处又改了一版，链接检查没过";
+    const tid = await send(wrap("把文档改对", "改好了，要提交吗？", { pending: [done] }));
+    const ref = "#" + (await (await request.get("/api/v1/progress")).json()).home.find((it) => it.title === done).id.slice(4, 12);
+    await page.goto("/missions");
+    await expect(inGroup(page, "stuck")).toHaveText(new RegExp(done));
+
+    await send(wrap("先不提交", "好，不提交。", { pending: [ref + "~ " + left] }), tid);
+    await page.goto("/missions?view=all");
+    await expect(inGroup(page, "wait")).toContainText(left);
+    await expect(group(page, "stuck")).toHaveCount(0);
+    await page.goto("/");
+    await nothing(page);
+    await openItem(page, left, { view: "going", state: "wait" });
+    await expect(nextStep(page)).toContainText("你定了先放着，有新情况再提醒。");
+    for (const name of ["继续", "完成", "放下"]) await expect(button(nextStep(page), name)).toBeVisible();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(0);
+    await capture(page, "left-alone-" + width);
+
+    await send(wrap("再核对第三处", "没过。", { pending: [ref + " " + anew] }), tid);
+    await page.goto("/missions");
+    await expect(inGroup(page, "stuck")).toHaveText(new RegExp(anew));
+  });
+}

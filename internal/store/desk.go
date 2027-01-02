@@ -109,6 +109,9 @@ func (s *Store) migrateDesk(ctx context.Context) error {
    thread_id TEXT NOT NULL, turn TEXT NOT NULL, ref TEXT NOT NULL, root TEXT NOT NULL,
    PRIMARY KEY(thread_id,turn,ref)
  );
+ CREATE TABLE IF NOT EXISTS desk_left(
+   item TEXT PRIMARY KEY, answer TEXT NOT NULL, rests INTEGER NOT NULL
+ );
  CREATE TABLE IF NOT EXISTS desk_verdicts(
    input TEXT PRIMARY KEY, reply TEXT NOT NULL, choice TEXT NOT NULL
  );

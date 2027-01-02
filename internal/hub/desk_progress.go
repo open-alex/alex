@@ -493,6 +493,8 @@ func showDesk(ctx context.Context, h *Hub, d frontDesk, p *Progress) error {
 			row.State = resultOwner
 		case "review":
 			row.State = "replied"
+		case store.RemainderLeft:
+			row.State, row.Detail = "waiting", say.T("你定了先放着，有新情况再提醒。")
 		case "missing":
 			if sortOn {
 				groupReply(&row, item.Verdict)

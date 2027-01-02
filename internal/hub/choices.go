@@ -237,6 +237,7 @@ func pickChoice(ctx context.Context, h *Hub, id string, option int, by speaker, 
 		return c, res, choiceOverError{c}
 	}
 	res, err = sayPicked(ctx, h, c)
+	go reconcileWraps(context.WithoutCancel(ctx), h, c.Thread)
 	return c, res, err
 }
 
@@ -339,6 +340,7 @@ func choiceRoutes(h *Hub, mux *http.ServeMux) {
 			return nil, choiceOverError{c}
 		}
 		choiceMoved(r.Context(), h, c.Thread)
+		go reconcileWraps(context.WithoutCancel(r.Context()), h, c.Thread)
 		return map[string]any{"choice": viewChoice(c)}, nil
 	})
 }

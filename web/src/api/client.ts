@@ -1204,7 +1204,7 @@ export interface OwnerChoice {
 
 export interface DeskMatter extends ReviewNote {
   summary?: string;
-  remainder?: "pending" | "need_owner" | "missing" | "review";
+  remainder?: "pending" | "need_owner" | "missing" | "review" | "left";
   reply?: string;
   source?: string;
   quote?: string;
