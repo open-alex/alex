@@ -14,6 +14,7 @@ import { Slides } from "@/components/shell/motion";
 import { slots, useSorting } from "@/components/shell/useSorting";
 import { isUnread, Reading, Unread } from "@/components/Unread";
 import { DeviceDetail } from "./DeviceDetail";
+import { LabelChips } from "./LabelChips";
 import { shownLabels } from "./labels";
 import { NodeBatchUpgrade } from "./NodeBatchUpgrade";
 import { LabelsDialog } from "./NodeForms";
@@ -94,7 +95,7 @@ export function Devices({ of: q, picked, alex, top, foot, onRemoved }: { of: Use
       control={tidying ? [<IconButton key="grip" label={t`拖动「${it.Name}」排先后，也可以按上下键`} icon={<GripVertical />} className="cursor-grab touch-none text-faint" hooks={{ "data-grip": "" }} />] : undefined}
       note={<Stack className="gap-0.5">
         <Flex className="justify-between gap-3"><Text size="xs" tone={concern ? "warn" : "soft"} clip>{concern || engines}</Text>{on && it.SlotCap != null && <Text size="xs" tone="faint" className="shrink-0 tabular-nums">{it.ActiveSlots ?? 0} / {it.SlotCap}</Text>}</Flex>
-        {words.length > 0 && <Text size="xs" tone="faint" clip data-row-labels title={words.map((l) => l.word).join(" · ")}>{words.map((l, i) => <Text key={l.id} size="xs" tone={l.own ? "soft" : "faint"}>{i > 0 && " · "}{l.word}</Text>)}</Text>}
+        {words.length > 0 && <LabelChips of={words} data-row-labels="" />}
       </Stack>} />;
   };
   return (
