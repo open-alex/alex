@@ -79,6 +79,29 @@ for (const [entry, width] of [["domain", 1440], ["local", 390]])
   test.describe(entry + " " + width, () => {
     test.use({ entry, here: false, viewport: { width, height: 844 }, hasTouch: width === 390 });
 
+    test("刚往上翻，滚动的事件还没到，页面正好刷新了一次，不把人送回翻之前的地方", async ({ page, request, site }) => {
+      const device = await laptop(request, site);
+      await page.goto("/");
+      await say(page, "整理值班手册");
+      const job = await device.turn();
+      for (const line of lines(60)) job.writes(line + "\n\n");
+      await expect(doing(page).first()).toContainText("第 60 条已经理好。");
+      await readAt(page, "第 30 条已经理好。");
+      await pane(page).hover();
+      await page.mouse.wheel(0, -40);
+      await page.waitForTimeout(100);
+      const [to, now] = await pane(page).evaluate((el) => {
+        const to = el.scrollTop -= 400;
+        el.dispatchEvent(new Event("toggle")); // 选单关上时也会这样重新对一次位置
+        return [to, el.scrollTop];
+      });
+      expect(now, "当场没被送回去").toBe(to);
+      await page.waitForTimeout(300);
+      expect(Math.abs(await pane(page).evaluate((el) => el.scrollTop) - to), "过一会儿也还在那里").toBeLessThanOrEqual(1);
+      job.ends(lines(60).join("\n\n"));
+      device.leave();
+    });
+
     // 读到第 2 条时，他那句话也在屏上：回答排到另一件后面去了，要跟着的是正读的字，不是那句话。
     for (const [two, line] of [[false, 30], [true, 30], [true, 2]])
       for (const [how, over] of [["写完", "ends"], ["断了", "restart"]])

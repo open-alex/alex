@@ -185,6 +185,10 @@ export function usePlace(onTop: () => void, keep: { follow: boolean; places: Pla
       const end = box.scrollHeight - box.clientHeight;
       if (box.clientHeight === tall.current && Math.abs(end - top.current) <= 2 && box.scrollTop < end - 2) return;
       box.scrollTop = box.scrollHeight;
+    } else if (Math.abs(box.scrollTop - top.current) > 1 && gap() > 2 && performance.now() - hand.current < 500) {
+      // The same for who reads further up: he has just moved, and the scroll event that says so is still to come.
+      // What was in sight before is not where he is, so it must not be brought back.
+      return;
     } else if (pinned.current?.at.isConnected && performance.now() < pinned.current.until) shift(pinned.current.at, pinned.current.top - from);
     else {
       const rowOf = ({ id, part }: Pick<Place, "id" | "part">) =>
