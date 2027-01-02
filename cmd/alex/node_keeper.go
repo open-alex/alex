@@ -18,6 +18,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/open-alex/alex/internal/apart"
 	"github.com/open-alex/alex/internal/domain"
 	"github.com/open-alex/alex/internal/protocol"
 	"github.com/open-alex/alex/internal/say"
@@ -91,12 +92,7 @@ func tool(ctx context.Context, name string, args ...string) (string, error) {
 	ctx, cancel := context.WithTimeout(ctx, time.Minute)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, path, args...)
-	cmd.Env = os.Environ()
-	if dir := fmt.Sprintf("/run/user/%d", os.Getuid()); os.Getenv("XDG_RUNTIME_DIR") == "" { // e.g. after su
-		if info, err := os.Stat(dir); err == nil && info.IsDir() {
-			cmd.Env = append(cmd.Env, "XDG_RUNTIME_DIR="+dir)
-		}
-	}
+	cmd.Env = apart.WithRuntimeDir(os.Environ())
 	var out, words bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &out, &words
 	if err := cmd.Run(); err != nil {

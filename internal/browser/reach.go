@@ -9,14 +9,12 @@ import (
 	"net/http"
 	"net/url"
 	"os"
-	"os/exec"
 	"path/filepath"
-	"runtime"
-	"strconv"
 	"time"
 
 	"github.com/coder/websocket"
 
+	"github.com/open-alex/alex/internal/apart"
 	"github.com/open-alex/alex/internal/say"
 )
 
@@ -84,20 +82,8 @@ func launch(ctx context.Context, dir string) error {
 	if err != nil {
 		return err
 	}
-	run := []string{exe, "browser", "keep", "--dir", dir}
-	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
-	defer cancel()
-	// A systemd unit takes everything along that was ever started in it.
-	if runtime.GOOS == "linux" {
-		if home := "/run/user/" + strconv.Itoa(os.Getuid()); isDir(home) {
-			cmd := exec.CommandContext(ctx, "systemd-run", append([]string{"--user", "--scope", "--collect", "--quiet", "--"}, run...)...)
-			cmd.Env = append(os.Environ(), "XDG_RUNTIME_DIR="+home)
-			if cmd.Run() == nil {
-				return nil
-			}
-		}
-	}
-	return exec.CommandContext(ctx, run[0], run[1:]...).Run() // #nosec G204 -- this program itself
+	_, err = apart.Start(ctx, os.Environ(), exe, "browser", "keep", "--dir", dir)
+	return err
 }
 
 // KeeperLog is where the keeper writes what goes wrong.

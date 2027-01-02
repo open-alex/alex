@@ -1011,6 +1011,10 @@ msgstr "From {from} 00:00 to {through}, Hub local time"
 msgid "{going} 处在做"
 msgstr "{going} in progress"
 
+#: src/components/terminal/Screen.tsx
+msgid "{gone}，不知道里面做到了哪一步"
+msgstr "{gone}. How far its work got is unknown"
+
 #: src/components/nodes/RepositoryView.tsx
 msgid "{granted} 个已授权"
 msgstr "{granted} allowed"
@@ -18497,10 +18501,6 @@ msgstr "Terminal"
 #: src/components/chat/TalkTop.tsx
 msgid "终端 {0}"
 msgstr "Terminal {0}"
-
-#: src/components/terminal/Screen.tsx
-msgid "终端已断开，不知道里面做到了哪一步"
-msgstr "The terminal was cut off. How far it got is unknown"
 
 #: src/components/terminal/Screen.tsx
 msgid "终端按键"

@@ -40,7 +40,7 @@ function themed(box: HTMLElement, night: boolean) {
   return { theme: { ...(night ? dark : light), background, foreground, cursor: foreground, cursorAccent: background }, minimumContrastRatio: night ? 1 : 4.5 };
 }
 
-type Now = Link | { at: "stopping" } | { at: "ended"; code: number; cut: boolean };
+type Now = Link | { at: "stopping" } | { at: "ended"; code: number; cut: boolean; why?: string };
 /** 手机键盘上没有的几个键。方向键在全屏程序里换一种说法。 */
 const KEYS: [name: string, label: string, key: string][] = [["Esc", "Esc", "\x1b"], ["Tab", "Tab", "\t"]];
 const MORE: typeof KEYS = [["↑", t`上`, "A"], ["↓", t`下`, "B"], ["←", t`左`, "D"], ["→", t`右`, "C"]];
@@ -90,9 +90,9 @@ export function Screen({ id, node, takeover, shown = true, off, leave, reads, on
     const born = performance.now();
     /** 重放以前的画面时，里面的询问会让终端自己答话，那些不能发过去。 */
     let replaying = 0, drawn = 0;
-    const end = (code: number, cut: boolean) => {
+    const end = (code: number, cut: boolean, why?: string) => {
       over = true;
-      setNow({ at: "ended", code, cut });
+      setNow({ at: "ended", code, cut, why });
       calls.current.onEnded(!cut && (code === 0 || (!takeover && performance.now() - born > 3000)));
     };
     const fits = () => ({ cols: it.cols, rows: it.rows });
@@ -108,7 +108,7 @@ export function Screen({ id, node, takeover, shown = true, off, leave, reads, on
           return got.ticket;
         } catch (e) {
           if (gone) return null;
-          if (e instanceof HubError && e.status === 410) return end(0, true), null;
+          if (e instanceof HubError && e.status === 410) return end(0, true, e.message), null;
           // 开没开成不知道，不能自己再开一个。
           if (first) return setNow({ at: "failed", why: (e as Error).message }), null;
           throw e;
@@ -208,6 +208,7 @@ export function Screen({ id, node, takeover, shown = true, off, leave, reads, on
   }, [shown, phone]);
 
   const words = now.at === "opening" ? t`正在打开终端` : now.at === "stopping" ? t`正在停下这一轮，停好就打开` : now.at !== "away" ? "" : off ? t`设备断开了，连上以后自动接回。关机的话，里面的程序也就停了` : t`连接断了，正在接回。终端里的程序还在跑`;
+  const gone = now.at === "ended" && now.why || t`这个终端已经结束了`;
   // 点这一条上的键，键盘先别收。
   const stay = (e: { preventDefault: () => void }) => e.preventDefault();
   const paste = (text: string) => {
@@ -225,7 +226,7 @@ export function Screen({ id, node, takeover, shown = true, off, leave, reads, on
           {words && <><Spin /><span>{words}</span></>}
           {now.at === "taken" && <><span>{t`这个终端已在别处打开`}</span><Button variant="primary" onClick={() => acts.current.again()}>{t`拿回来`}</Button></>}
           {now.at === "failed" && <><span>{now.why}</span><Button onClick={() => acts.current.again()}>{t`重试`}</Button><Button variant="ghost" onClick={leave.go}>{leave.name}</Button></>}
-          {now.at === "ended" && <><span>{!now.cut ? t`程序退出了，返回 ${now.code}` : takeover ? t`终端已断开，不知道里面做到了哪一步` : t`这个终端已经结束了`}</span><Button onClick={leave.go}>{leave.name}</Button></>}
+          {now.at === "ended" && <><span>{!now.cut ? t`程序退出了，返回 ${now.code}` : takeover ? t`${gone}，不知道里面做到了哪一步` : gone}</span><Button onClick={leave.go}>{leave.name}</Button></>}
         </div>
       )}
       {phone && now.at === "live" && (

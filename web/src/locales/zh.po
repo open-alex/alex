@@ -1011,6 +1011,10 @@ msgstr "{from} 00:00 至 {through}，按 Hub 当地时间"
 msgid "{going} 处在做"
 msgstr "{going} 处在做"
 
+#: src/components/terminal/Screen.tsx
+msgid "{gone}，不知道里面做到了哪一步"
+msgstr "{gone}，不知道里面做到了哪一步"
+
 #: src/components/nodes/RepositoryView.tsx
 msgid "{granted} 个已授权"
 msgstr "{granted} 个已授权"
@@ -18497,10 +18501,6 @@ msgstr "终端"
 #: src/components/chat/TalkTop.tsx
 msgid "终端 {0}"
 msgstr "终端 {0}"
-
-#: src/components/terminal/Screen.tsx
-msgid "终端已断开，不知道里面做到了哪一步"
-msgstr "终端已断开，不知道里面做到了哪一步"
 
 #: src/components/terminal/Screen.tsx
 msgid "终端按键"

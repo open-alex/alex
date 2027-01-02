@@ -24,12 +24,13 @@ type terminals struct {
 	opening singleflight.Group // what takes a conversation over
 	changed func()
 
-	mu sync.Mutex
-	on map[domain.NodeID]map[string]protocol.TerminalInfo
+	mu   sync.Mutex
+	on   map[domain.NodeID]map[string]protocol.TerminalInfo
+	lost map[domain.NodeID]map[string]string // why some are gone, by the word of the device
 }
 
 func newTerminals() *terminals {
-	return &terminals{on: map[domain.NodeID]map[string]protocol.TerminalInfo{}}
+	return &terminals{on: map[domain.NodeID]map[string]protocol.TerminalInfo{}, lost: map[domain.NodeID]map[string]string{}}
 }
 
 var errNoTerminals = say.Errorf("这台设备限定了工作目录，没有开放终端")
@@ -99,12 +100,12 @@ func (nh *NodeHub) terminalWrote(node domain.NodeID, raw json.RawMessage) {
 
 // registered takes a device's own word for which terminals it has. Of one that is away they
 // are still on the list: they go on there.
-func (t *terminals) registered(node domain.NodeID, list []protocol.TerminalInfo) {
+func (t *terminals) registered(node domain.NodeID, list []protocol.TerminalInfo, lost map[string]string) {
 	all := make(map[string]protocol.TerminalInfo, len(list))
 	for _, info := range list {
 		all[info.ID] = info
 	}
-	t.change(func() { t.on[node] = all })
+	t.change(func() { t.on[node], t.lost[node] = all, lost })
 }
 
 func (t *terminals) add(node domain.NodeID, info protocol.TerminalInfo) {
@@ -153,6 +154,19 @@ func (t *terminals) find(id string) (terminalThere, bool) {
 		}
 	}
 	return terminalThere{}, false
+}
+
+// whyGone is for the owner who comes back to one that is not there any more.
+func (t *terminals) whyGone(node domain.NodeID, id string) string {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	switch t.lost[node][id] {
+	case protocol.LostWithService:
+		return say.T("这台设备上的 Alex 服务重启了，这个终端没能留下，里面的程序已经停了")
+	case protocol.LostWithComputer:
+		return say.T("这台设备重新开机了，这个终端和里面的程序都停了")
+	}
+	return say.T("这个终端已经结束了")
 }
 
 // A terminal belongs to a device. It can be opened where a conversation works, and then it is
@@ -228,7 +242,7 @@ func webTerminalRoutes(h *Hub, mux *http.ServeMux) {
 		case !h.nodes.IsOnline(cmp.Or(it.Node, in.Node)):
 			unreachable(w, errDeviceAway)
 		case !ok:
-			http.Error(w, say.T("这个终端已经结束了"), http.StatusGone)
+			http.Error(w, h.nodes.terminals.whyGone(in.Node, r.PathValue("terminal")), http.StatusGone)
 		default:
 			grantTerminal(h, w, it.Node, it.ID)
 		}

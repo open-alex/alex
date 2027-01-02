@@ -22,6 +22,7 @@ type terminalDesk struct {
 	mac  *stopDevice
 	mu   sync.Mutex
 	have []protocol.TerminalInfo
+	lost map[string]string
 	got  []protocol.TerminalFrame
 }
 
@@ -60,11 +61,11 @@ func newTerminalDesk(t *testing.T, shells bool) *terminalDesk {
 func (d *terminalDesk) signsIn(shells bool) {
 	d.t.Helper()
 	d.mu.Lock()
-	have := d.have
+	have, lost := d.have, d.lost
 	d.mu.Unlock()
 	d.mac.send(protocol.WireMessage{ID: "again", Method: protocol.MethodNodeRegister}, protocol.NodeRegisterParams{
 		ProtocolVersion: 1, Version: "3.0.1", NodeName: "mac", Harnesses: []domain.NodeHarness{{Harness: domain.HarnessCC, Status: "ready"}}, LastNodeEventSeq: d.mac.seq,
-		Terminal: protocol.WayOpen, Shells: shells, Terminals: have,
+		Terminal: protocol.WayOpen, Shells: shells, Terminals: have, LostTerminals: lost,
 	})
 	waitForCondition(d.t, 3*time.Second, func() bool {
 		want := map[bool]string{true: protocol.WayOpen, false: protocol.WayOld}[shells]
@@ -117,6 +118,27 @@ func (d *terminalDesk) status(sid domain.SessionID) domain.SessionStatus {
 func (d *terminalDesk) ended(sid domain.SessionID, id string, cut bool) {
 	d.t.Helper()
 	d.mac.event(sid, protocol.EventTerminalEnded, map[string]any{"id": id, "cut": cut})
+}
+
+// The page of one that went with the service or the computer is told so, also after the Hub
+// has heard it from the device again. Of any other it only says that it is over.
+func TestWhyATerminalIsGone(t *testing.T) {
+	d := newTerminalDesk(t, true)
+	size := map[string]any{"node": d.mac.id, "cols": 80, "rows": 24}
+	var ids []string
+	for range 3 {
+		ids = append(ids, d.page("POST", "/api/v1/terminals", size, 200)["id"].(string))
+	}
+	d.mu.Lock()
+	d.have, d.lost = nil, map[string]string{ids[0]: protocol.LostWithService, ids[1]: protocol.LostWithComputer}
+	d.mu.Unlock()
+	d.signsIn(true)
+	for i, want := range []string{"Alex 服务重启了", "重新开机了", "这个终端已经结束了"} {
+		w := webCall(t, d.h, "POST", "/api/v1/terminals/"+ids[i]+"/open", map[string]any{"node": d.mac.id}, nil)
+		if w.Code != http.StatusGone || !strings.Contains(w.Body.String(), want) {
+			t.Errorf("%d: %d %s, want %q", i, w.Code, w.Body, want)
+		}
+	}
 }
 
 // A device that was updated since opens one without a conversation. An older one is told to
