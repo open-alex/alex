@@ -204,7 +204,7 @@ export const test = base.extend({
         expect(set.ok, await set.text()).toBeTruthy();
       }
       if (hop) hop.hub = url;
-      await use({ url: hop?.origin ?? url, token: hop?.token, hub: url, leave: (id) => stop(others.get(id)), restart, rest: () => hop?.rest() }); // devices connect to hub
+      await use({ url: hop?.origin ?? url, token: hop?.token, hub: url, leave: (id) => stop(others.get(id)), restart, rest: () => hop?.rest(), log: () => log }); // devices connect to hub
     } finally {
       hop?.close();
       await Promise.all([...others.values(), child].map(stop));

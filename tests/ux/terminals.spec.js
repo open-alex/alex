@@ -235,6 +235,7 @@ test("Agent 的浏览器和别的程序开不了、看不到；写过的、画�
     const words = await readFile(join(file.parentPath, file.name)).catch(() => "");
     if (words.includes("TYPED''WORDS") || words.includes("TYPEDWORDS-4242")) found.push(file.name);
   }
+  if (/TYPED''WORDS|TYPEDWORDS-4242/.test(site.log())) found.push("Hub 的日志");
   expect(found).toEqual([]);
   await clean(request);
 });
