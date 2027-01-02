@@ -302,6 +302,11 @@ msgstr "{0} 个站点的登录"
 msgid "{0} 个项目共享"
 msgstr "{0} 个项目共享"
 
+#. placeholder {0}: date(it.To)
+#: src/pages/settings/personal.tsx
+msgid "{0} 之前"
+msgstr "{0} 之前"
+
 #. placeholder {0}: waitTime(op.ask_at)
 #: src/components/items/Next.tsx
 msgid "{0} 仍无进展就问你"
@@ -645,6 +650,12 @@ msgstr "{0} 秒"
 #: src/components/items/GoalBar.tsx
 msgid "{0} 等 {1} 样"
 msgstr "{0} 等 {1} 样"
+
+#. placeholder {0}: date(it.From)
+#. placeholder {1}: date(it.To)
+#: src/pages/settings/personal.tsx
+msgid "{0} 至 {1}"
+msgstr "{0} 至 {1}"
 
 #. placeholder {0}: clockTime(d.updated)
 #: src/pages/knowledge/Wishes.tsx
@@ -2621,10 +2632,6 @@ msgstr "中断 {0}"
 #: src/components/desktop/DesktopPanel.tsx
 msgid "中转"
 msgstr "中转"
-
-#: src/pages/settings/personal.tsx
-msgid "中间可能漏了消息，委托先停了。把「收新消息」关掉再打开，就从那时重新开始，委托要再建一次。"
-msgstr "中间可能漏了消息，委托先停了。把「收新消息」关掉再打开，就从那时重新开始，委托要再建一次。"
 
 #: src/components/home/SaidRow.tsx
 msgid "为什么到这里"
@@ -5073,6 +5080,11 @@ msgstr "最近 7 天"
 #: src/components/browser/ImportSignIns.tsx
 msgid "最近 90 天的，写网址时给你提示。"
 msgstr "最近 90 天的，写网址时给你提示。"
+
+#. placeholder {0}: cut(cuts[0]!)
+#: src/pages/settings/personal.tsx
+msgid "最近一次 {0}"
+msgstr "最近一次 {0}"
 
 #: src/components/home/Now.tsx
 msgid "最近上线"
@@ -13022,6 +13034,10 @@ msgstr "断开并移除"
 #: src/pages/health/model.ts
 msgid "断开的时刻"
 msgstr "断开的时刻"
+
+#: src/pages/settings/personal.tsx
+msgid "断过的时间"
+msgstr "断过的时间"
 
 #: src/lib/routes.ts
 msgid "新事"
@@ -21203,6 +21219,10 @@ msgstr "这些事项还没有成果"
 #: src/components/chat/ChangesView.tsx
 msgid "这些只在副本里，会一起丢掉："
 msgstr "这些只在副本里，会一起丢掉："
+
+#: src/pages/settings/personal.tsx
+msgid "这些时间里的消息可能没收到，委托也没处理。恢复后已经自动接着跑，不用你操作。"
+msgstr "这些时间里的消息可能没收到，委托也没处理。恢复后已经自动接着跑，不用你操作。"
 
 #: src/components/items/Asks.tsx
 msgid "这些要是可以说，到<0>它的机器人档案</0>里打开「可以讲代码细节」，以后就直接答。"

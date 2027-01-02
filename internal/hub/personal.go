@@ -352,7 +352,7 @@ func (c *builtinCall) searchPersonal(ctx context.Context, query, chat string, li
 		if !s.Agent {
 			continue
 		}
-		coverage = append(coverage, map[string]any{"source": s.Binding.Name, "last_sync_ms": s.Updated, "gap": s.Gap, "progress": s.Coverage, "partial": s.Partial, "paused": !s.Enabled, "problem": s.Problem, "retention_days": s.Days})
+		coverage = append(coverage, map[string]any{"source": s.Binding.Name, "last_sync_ms": s.Updated, "gap": s.Gap, "breaks_ms": s.Breaks, "progress": s.Coverage, "partial": s.Partial, "paused": !s.Enabled, "problem": s.Problem, "retention_days": s.Days})
 		rows, e := h.vault.SearchPersonalChat(ctx, s, query, chat, h.now())
 		if e != nil {
 			return nil, e

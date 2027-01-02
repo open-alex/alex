@@ -38,7 +38,26 @@ func (s *Store) migratePersonal(ctx context.Context) error {
 	return err
 }
 
+// PersonalBreak is when a live source may have missed something. From is 0 when
+// nobody knows since when.
+type PersonalBreak struct{ From, To int64 }
+
+const breaksKept = 20
+
+// Broke notes that the line was cut and is there again. Delegations go on from
+// then. What breaks off again within a minute is one break.
+func (s *PersonalSource) Broke(from, to int64) {
+	if n := len(s.Breaks); n > 0 && from-s.Breaks[n-1].To < time.Minute.Milliseconds() {
+		s.Breaks[n-1].To = to
+		return
+	}
+	s.Breaks = append(s.Breaks, PersonalBreak{from, to})
+	s.Breaks = s.Breaks[max(0, len(s.Breaks)-breaksKept):]
+}
+
 type PersonalSource struct {
+	Breaks        []PersonalBreak `json:",omitempty"` // of a live-only source, which has no Gap to hold it back
+	Broken        bool            `json:",omitempty"` // the last page told of one
 	RuleEpoch     string
 	Rules         []PersonalRule
 	Progress      map[string]RuleProgress `json:",omitempty"`
