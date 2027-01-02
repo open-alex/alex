@@ -7,6 +7,9 @@ const (
 	WayDesktop  = "desktop"
 	// WayTakeover is a terminal that belongs to a conversation. Devices offered that first.
 	WayTakeover = "takeover"
+	// WayConsents is not one of them. It says whether the system of a device has consents to
+	// give, see MethodConsents.
+	WayConsents = "consents"
 )
 
 // What a device says of each when it registers. Older ones say nothing of what came after

@@ -197,8 +197,10 @@ test("系统撤了授权：点开说明原因，设备页那一行跟着变；�
   await expect(row(beside).getByRole("button", { name: "打开桌面" })).toBeVisible();
 
   await system(hubHome, "not-allowed");
+  // 设备页一打开就会看一次系统授权，那一行不等人点进去才说。
   await page.goto("/nodes/" + id);
-  await row(page).getByRole("button", { name: "打开桌面" }).click();
+  await expect(row(page).getByRole("button", { name: "去允许" })).toBeVisible();
+  await page.goto(`/nodes/${id}/desktop`);
   await expect(section(page).getByRole("alert")).toContainText("还没有允许 Alex 看屏幕");
   // 旁边那一页没有刷新过。
   await expect(row(beside)).toHaveAttribute("data-way", "asks");

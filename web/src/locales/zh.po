@@ -59,6 +59,7 @@ msgstr "，这里列出前 {MOST} 个，写几个字缩小范围"
 #: src/components/nodes/RepositoryChange.tsx
 #: src/components/nodes/RepositoryScanDialog.tsx
 #: src/components/nodes/RepositoryView.tsx
+#: src/components/nodes/SystemConsents.tsx
 #: src/pages/health/Board.tsx
 #: src/pages/health/model.ts
 #: src/pages/ProjectPlaces.tsx
@@ -612,6 +613,11 @@ msgstr "{0} 的启动配置"
 #: src/pages/health/Board.tsx
 msgid "{0} 的每核负载"
 msgstr "{0} 的每核负载"
+
+#. placeholder {0}: n.Name
+#: src/components/nodes/SystemConsents.tsx
+msgid "{0} 的系统授权"
+msgstr "{0} 的系统授权"
 
 #. placeholder {0}: off.map((d) => d.Name).join(t`、`)
 #: src/pages/health/Board.tsx
@@ -1544,6 +1550,10 @@ msgstr "「{0}」里的对话"
 #: src/pages/knowledge/Wishes.tsx
 msgid "「{0}」里的相关对话都会带上这一条。"
 msgstr "「{0}」里的相关对话都会带上这一条。"
+
+#: src/components/nodes/SystemConsents.tsx
+msgid "「{at}」里打开「{called}」"
+msgstr "「{at}」里打开「{called}」"
 
 #: src/pages/TerminalPage.tsx
 msgid "「{name}」上没有开着的终端"
@@ -4590,6 +4600,10 @@ msgstr "全部项目"
 msgid "全都算"
 msgstr "全都算"
 
+#: src/components/nodes/SystemConsents.tsx
+msgid "公司的电脑先确认规定。不想给的可以空着，以后在设备页的「系统授权」里随时能补。"
+msgstr "公司的电脑先确认规定。不想给的可以空着，以后在设备页的「系统授权」里随时能补。"
+
 #: src/lib/schedule.ts
 msgid "六"
 msgstr "六"
@@ -6129,8 +6143,13 @@ msgstr "去交代一件事"
 
 #: src/components/desktop/DesktopPanel.tsx
 #: src/components/nodes/DesktopRow.tsx
+#: src/components/nodes/SystemConsents.tsx
 msgid "去允许"
 msgstr "去允许"
+
+#: src/components/nodes/SystemConsents.tsx
+msgid "去允许：{title}"
+msgstr "去允许：{title}"
 
 #: src/pages/settings/market.tsx
 msgid "去启用"
@@ -6834,6 +6853,15 @@ msgstr "只管这一个仓库。选中的设备会留一份代码。是私有仓
 #: src/pages/knowledge/Sources.tsx
 msgid "只给你自己的对话用"
 msgstr "只给你自己的对话用"
+
+#: src/components/nodes/SystemConsents.tsx
+msgid "只给远程桌面用，派的活用不到。"
+msgstr "只给远程桌面用，派的活用不到。"
+
+#. placeholder {0}: n.Name
+#: src/components/nodes/SystemConsents.tsx
+msgid "只能在 {0} 的屏幕上点，趁人在旁边一次办好。点「去允许」，那边会打开系统设置的对应一页，打开开关以后这里会自己变。"
+msgstr "只能在 {0} 的屏幕上点，趁人在旁边一次办好。点「去允许」，那边会打开系统设置的对应一页，打开开关以后这里会自己变。"
 
 #: src/pages/settings/skills.tsx
 msgid "只能用纯文字的技能"
@@ -8073,8 +8101,8 @@ msgid "在这里说的都归这件"
 msgstr "在这里说的都归这件"
 
 #: src/components/browser/ImportSignIns.tsx
-msgid "在那台 Mac 上打开「系统设置 → 隐私与安全性 → 完全磁盘访问权限」，打开 alex，再点重试。开着的时候，那台 Mac 上的 Agent 能读到你的所有文件，导完就关掉，已经导入的登录不受影响。"
-msgstr "在那台 Mac 上打开「系统设置 → 隐私与安全性 → 完全磁盘访问权限」，打开 alex，再点重试。开着的时候，那台 Mac 上的 Agent 能读到你的所有文件，导完就关掉，已经导入的登录不受影响。"
+msgid "在那台 Mac 上打开「系统设置 → 隐私与安全性 → 完全磁盘访问权限」，打开 alex，再点重试。开着的时候，那台 Mac 上的 Agent 能读到你的所有文件。不想一直开着，导完可以关掉，已经导入的登录不受影响。"
+msgstr "在那台 Mac 上打开「系统设置 → 隐私与安全性 → 完全磁盘访问权限」，打开 alex，再点重试。开着的时候，那台 Mac 上的 Agent 能读到你的所有文件。不想一直开着，导完可以关掉，已经导入的登录不受影响。"
 
 #: src/components/nodes/NodeUpgrade.tsx
 msgid "在那台设备上停掉原来的 Alex，再到下载目录运行下面的命令。它会校验安装包，只替换 ~/.local/bin/alex。自定义安装目录请先核对路径。"
@@ -8243,6 +8271,7 @@ msgstr "复制回复内容"
 
 #: src/components/desktop/DesktopPanel.tsx
 #: src/components/desktop/DesktopSetup.tsx
+#: src/components/nodes/SystemConsents.tsx
 #: src/components/terminal/Deck.tsx
 #: src/pages/FeishuPage.tsx
 msgid "复制好了"
@@ -8274,6 +8303,7 @@ msgid "复制路径"
 msgstr "复制路径"
 
 #: src/components/desktop/DesktopSetup.tsx
+#: src/components/nodes/SystemConsents.tsx
 msgid "复制这个路径"
 msgstr "复制这个路径"
 
@@ -8423,6 +8453,10 @@ msgstr "它在等你批准，现在说的要等你点过以后才送到…"
 msgid "它在群里只用得上这里选的，和标成「可对外」的知识。"
 msgstr "它在群里只用得上这里选的，和标成「可对外」的知识。"
 
+#: src/components/nodes/SystemConsents.tsx
+msgid "它是在终端里前台跑的，系统会把文件和操作程序这两项算在那个终端上。先装成后台服务再来允许。"
+msgstr "它是在终端里前台跑的，系统会把文件和操作程序这两项算在那个终端上。先装成后台服务再来允许。"
+
 #: src/components/nodes/DeviceDetail.tsx
 msgid "它是在终端里前台跑的，重启设备后也不会自己连回来。"
 msgstr "它是在终端里前台跑的，重启设备后也不会自己连回来。"
@@ -8509,6 +8543,10 @@ msgstr "完全放开"
 msgid "完全放开时，执行器可直接运行命令、读写账号能访问的文件。可在「执行器与目录」里移除不信任的执行器或模型。"
 msgstr "完全放开时，执行器可直接运行命令、读写账号能访问的文件。可在「执行器与目录」里移除不信任的执行器或模型。"
 
+#: src/components/nodes/SystemConsents.tsx
+msgid "完全磁盘访问权限"
+msgstr "完全磁盘访问权限"
+
 #: src/components/desktop/DesktopSetup.tsx
 #: src/components/home/DeskActions.tsx
 #: src/components/home/Matters.tsx
@@ -8517,6 +8555,7 @@ msgstr "完全放开时，执行器可直接运行命令、读写账号能访问
 #: src/components/items/Next.tsx
 #: src/components/nodes/Devices.tsx
 #: src/components/nodes/PairNodeDialog.tsx
+#: src/components/nodes/SystemConsents.tsx
 #: src/lib/items.ts
 #: src/pages/ItemsPage.tsx
 #: src/pages/settings/feishuSetup.tsx
@@ -9115,6 +9154,7 @@ msgid "已停用"
 msgstr "已停用"
 
 #: src/components/desktop/DesktopSetup.tsx
+#: src/components/nodes/SystemConsents.tsx
 msgid "已允许"
 msgstr "已允许"
 
@@ -10455,6 +10495,10 @@ msgstr "当前版本 {0} · {1}"
 msgid "当前话题"
 msgstr "当前话题"
 
+#: src/components/nodes/SystemConsents.tsx
+msgid "录屏与系统录音"
+msgstr "录屏与系统录音"
+
 #: src/pages/settings/capability.tsx
 msgid "影响主助理在你自己对话里的后续执行。仅使用已试运行的版本。"
 msgstr "影响主助理在你自己对话里的后续执行。仅使用已试运行的版本。"
@@ -11792,6 +11836,10 @@ msgstr "按设备规则"
 msgid "按键"
 msgstr "按键"
 
+#: src/components/nodes/SystemConsents.tsx
+msgid "按需"
+msgstr "按需"
+
 #: src/pages/settings/capability.tsx
 msgid "按需启用"
 msgstr "按需启用"
@@ -12061,8 +12109,18 @@ msgstr "推理强度"
 
 #: src/components/home/Ways.tsx
 #: src/components/items/Asks.tsx
+#: src/components/nodes/SystemConsents.tsx
 msgid "推荐"
 msgstr "推荐"
+
+#. placeholder {0}: lacks.map((it) => words(it, now.data?.system).title).join(t`、`)
+#: src/components/nodes/SystemConsents.tsx
+msgid "推荐的还差：{0}"
+msgstr "推荐的还差：{0}"
+
+#: src/components/nodes/SystemConsents.tsx
+msgid "推荐的都允许了"
+msgstr "推荐的都允许了"
 
 #: src/components/shell/pages.ts
 msgid "推进记录"
@@ -14212,6 +14270,10 @@ msgstr "松开就加进来，单个不超过 32 MB"
 msgid "查一件事"
 msgstr "查一件事"
 
+#: src/components/nodes/SystemConsents.tsx
+msgid "查不到"
+msgstr "查不到"
+
 #. placeholder {0}: toolRuns.length
 #: src/components/chat/TalkInfo.tsx
 msgid "查了 {found} 处，共 {0} 步"
@@ -14235,6 +14297,7 @@ msgid "查档案"
 msgstr "查档案"
 
 #: src/components/beside/useBeside.tsx
+#: src/components/nodes/SystemConsents.tsx
 msgid "查看"
 msgstr "查看"
 
@@ -14374,6 +14437,10 @@ msgstr "查看知识关联"
 #: src/components/WaitContext.tsx
 msgid "查看等待"
 msgstr "查看等待"
+
+#: src/components/nodes/SystemConsents.tsx
+msgid "查看系统授权"
+msgstr "查看系统授权"
 
 #: src/components/WaitContext.tsx
 msgid "查看结果"
@@ -14968,6 +15035,10 @@ msgstr "正在看你以前的对话，看完写草稿。"
 #: src/components/shell/Tree.tsx
 msgid "正在看最近的对话，看过 {0}/{1} 条"
 msgstr "正在看最近的对话，看过 {0}/{1} 条"
+
+#: src/components/nodes/SystemConsents.tsx
+msgid "正在看它允许了哪些"
+msgstr "正在看它允许了哪些"
 
 #: src/components/desktop/DesktopSetup.tsx
 msgid "正在看它现在怎样"
@@ -16155,6 +16226,14 @@ msgstr "派发档位"
 msgid "派活时会按标签挑设备，例如 net=corp。"
 msgstr "派活时会按标签挑设备，例如 net=corp。"
 
+#: src/components/nodes/SystemConsents.tsx
+msgid "派的活碰到桌面、文稿和别的程序的数据时，不会停在弹窗上等人点。给了以后，上面的 Agent 能读到你的所有文件，包括邮件和信息。"
+msgstr "派的活碰到桌面、文稿和别的程序的数据时，不会停在弹窗上等人点。给了以后，上面的 Agent 能读到你的所有文件，包括邮件和信息。"
+
+#: src/components/nodes/SystemConsents.tsx
+msgid "派的活能替你在这台 Mac 上点按钮、打字。不给不影响别的功能。"
+msgstr "派的活能替你在这台 Mac 上点按钮、打字。不给不影响别的功能。"
+
 #: src/components/models/ExecSheet.tsx
 msgid "派给它时"
 msgstr "派给它时"
@@ -16364,6 +16443,10 @@ msgstr "清单来源"
 msgid "清单里没有它，就点下面的加号，选这个文件："
 msgstr "清单里没有它，就点下面的加号，选这个文件："
 
+#: src/components/nodes/SystemConsents.tsx
+msgid "清单里没有它？"
+msgstr "清单里没有它？"
+
 #: src/components/nodes/DeleteNodeDialog.tsx
 msgid "清理命令"
 msgstr "清理命令"
@@ -16520,6 +16603,10 @@ msgstr "点开看每台设备的状态和模型"
 #: src/pages/health/model.ts
 msgid "点按 p75"
 msgstr "点按 p75"
+
+#: src/components/nodes/SystemConsents.tsx
+msgid "点系统清单下面的加号，选对应的文件："
+msgstr "点系统清单下面的加号，选对应的文件："
 
 #: src/components/browser/ImportSignIns.tsx
 msgid "点网址栏时列出来，写网址时也能找到。"
@@ -18306,6 +18393,11 @@ msgstr "系统上下文"
 msgid "系统与 App 保护覆盖"
 msgstr "系统与 App 保护覆盖"
 
+#: src/components/nodes/PairNodeDialog.tsx
+#: src/components/nodes/SystemConsents.tsx
+msgid "系统授权"
+msgstr "系统授权"
+
 #: src/components/browser/ImportSignIns.tsx
 msgid "系统没让 Alex 读这个浏览器"
 msgstr "系统没让 Alex 读这个浏览器"
@@ -19255,6 +19347,10 @@ msgstr "认识记录"
 msgid "让 Agent 找相关仓库"
 msgstr "让 Agent 找相关仓库"
 
+#: src/components/nodes/SystemConsents.tsx
+msgid "让 Agent 操作别的程序"
+msgstr "让 Agent 操作别的程序"
+
 #: src/pages/FeishuPage.tsx
 msgid "让 Alex 替你看飞书"
 msgstr "让 Alex 替你看飞书"
@@ -19895,6 +19991,10 @@ msgstr "读了多少"
 #: src/pages/health/model.ts
 msgid "读写失败"
 msgstr "读写失败"
+
+#: src/components/nodes/SystemConsents.tsx
+msgid "读写这台 Mac 上的文件"
+msgstr "读写这台 Mac 上的文件"
 
 #: src/pages/health/model.ts
 msgid "读写通过"
@@ -21036,6 +21136,7 @@ msgstr "这个浏览器"
 #: src/components/browser/BrowserPanel.tsx
 #: src/components/desktop/DesktopPanel.tsx
 #: src/components/desktop/DesktopSetup.tsx
+#: src/components/nodes/SystemConsents.tsx
 #: src/components/terminal/Deck.tsx
 #: src/pages/FeishuPage.tsx
 msgid "这个浏览器不让写剪贴板"
@@ -21520,6 +21621,10 @@ msgstr "这边收下和解开"
 msgid "这里只剩登记信息，没有对话正文。"
 msgstr "这里只剩登记信息，没有对话正文。"
 
+#: src/components/nodes/SystemConsents.tsx
+msgid "这里只是先允许，不会替你打开远程桌面。"
+msgstr "这里只是先允许，不会替你打开远程桌面。"
+
 #: src/pages/ItemsPage.tsx
 msgid "这里只看得到进展。要你处理的，本人登录后才能办。"
 msgstr "这里只看得到进展。要你处理的，本人登录后才能办。"
@@ -21583,6 +21688,14 @@ msgstr "远程服务，会向该地址发送请求"
 #: src/components/nodes/DesktopRow.tsx
 msgid "远程桌面"
 msgstr "远程桌面"
+
+#: src/components/nodes/SystemConsents.tsx
+msgid "远程桌面：用鼠标和键盘"
+msgstr "远程桌面：用鼠标和键盘"
+
+#: src/components/nodes/SystemConsents.tsx
+msgid "远程桌面：看画面"
+msgstr "远程桌面：看画面"
 
 #: src/components/nodes/RepositoryView.tsx
 msgid "远端"
@@ -22049,6 +22162,15 @@ msgstr "部分完成"
 #: src/components/Meet.tsx
 msgid "都停掉"
 msgstr "都停掉"
+
+#: src/components/nodes/SystemConsents.tsx
+msgid "都允许了"
+msgstr "都允许了"
+
+#. placeholder {0}: n.Name
+#: src/components/nodes/SystemConsents.tsx
+msgid "都允许了，不用再到 {0} 旁边点。"
+msgstr "都允许了，不用再到 {0} 旁边点。"
 
 #: src/pages/settings/judge.tsx
 msgid "都只在本机判断"

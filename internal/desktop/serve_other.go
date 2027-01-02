@@ -15,7 +15,11 @@ func StandAlone() error { return errNotHere }
 
 func Serve(io.Reader, io.Writer) error { return errNotHere }
 
-func Ask() error { return errNotHere }
+func Ask(string) error { return errNotHere }
+
+func Allowed() (Allowance, error) { return Allowance{}, errNotHere }
+
+func Allow(string) error { return errNotHere }
 
 // Here tells a system with a desktop that is not supported from one that has none.
 func Here() Standing {

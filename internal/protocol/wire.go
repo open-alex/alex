@@ -237,6 +237,7 @@ type NodeRegisterParams struct {
 	Terminal         string               `json:"terminal,omitempty"`    // a word of WayOpen and its like, as is the next
 	Browser          string               `json:"browser,omitempty"`
 	Desktop          string               `json:"desktop,omitempty"`
+	Consents         string               `json:"consents,omitempty"`
 	Shells           bool                 `json:"shells,omitempty"`      // opens a terminal without a conversation
 	Terminals        []TerminalInfo       `json:"terminals,omitempty"`   // those that are there now
 	OneTool          bool                 `json:"one_tool,omitempty"`    // keeps to DispatchCommandParams.OnlyTool
