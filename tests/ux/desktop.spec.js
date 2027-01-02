@@ -31,6 +31,19 @@ async function turnOn(request) {
   expect((await request.post(`/api/v1/nodes/${ID}/desktop/setup`, { data: { open: true } })).ok()).toBeTruthy();
   return { id: ID, name: Name };
 }
+/** 一张画面里的几小段，原样的和 base64 的都算。base64 从哪个字节开始编不一定，三种都要。 */
+const partsOf = (raw) => [300, 900, 1500].flatMap((from) => [raw.subarray(from, from + 48), ...[0, 1, 2].map((by) => raw.subarray(from + by, from + by + 48).toString("base64"))]);
+/** 这下面有哪些图片和录像，看内容的开头，不看名字 */
+async function media(home) {
+  const found = [];
+  for (const file of await readdir(home, { recursive: true })) {
+    const raw = file.includes("node_modules") ? undefined : await readFile(join(home, file)).catch(() => undefined), head = raw?.subarray(0, 12).toString("latin1") ?? "";
+    if (/^(\x89PNG|\xff\xd8\xff|GIF8|RIFF....WEBP|....ftyp|\x1a\x45\xdf\xa3|\x00\x00(\x00)?\x01[\x67\x27\x09])/s.test(head)) found.push(file);
+  }
+  return found;
+}
+/** 这一页找不到直连的路：对方给的地址都不要。 */
+const noWayOfTheirOwn = (page) => page.addInitScript(() => { RTCPeerConnection.prototype.addIceCandidate = async () => undefined; const set = RTCPeerConnection.prototype.setRemoteDescription; RTCPeerConnection.prototype.setRemoteDescription = function (it) { return set.call(this, { type: it.type, sdp: it.sdp.replace(/a=candidate.*\r\n/g, "") }); }; RTCPeerConnection.prototype.createOffer = undefined; Object.defineProperty(RTCPeerConnection.prototype, "onicecandidate", { set() {}, get: () => null }); });
 const numbers = (page) => page.getByRole("button", { name: /操作到画面约/ });
 
 test("默认关着，打开以后看得到也点得到，直连和中转都能用，关掉就断", async ({ page, request, hubHome }) => {
@@ -110,8 +123,7 @@ test("默认关着，打开以后看得到也点得到，直连和中转都能�
 
 test("直连不通时一直走中转，Alex 重启后自己接回，别的页面拿走了会说", async ({ page, context, request, site }) => {
   const { id } = await turnOn(request);
-  // 这一页找不到直连的路：对方给的地址都不要。
-  await page.addInitScript(() => { RTCPeerConnection.prototype.addIceCandidate = async () => undefined; const set = RTCPeerConnection.prototype.setRemoteDescription; RTCPeerConnection.prototype.setRemoteDescription = function (it) { return set.call(this, { type: it.type, sdp: it.sdp.replace(/a=candidate.*\r\n/g, "") }); }; RTCPeerConnection.prototype.createOffer = undefined; Object.defineProperty(RTCPeerConnection.prototype, "onicecandidate", { set() {}, get: () => null }); });
+  await noWayOfTheirOwn(page);
   await page.goto(`/nodes/${id}/desktop`);
   await shows(page, "blue");
   await expect(section(page)).toHaveAttribute("data-route", "relay");
@@ -250,7 +262,7 @@ test("用不了的设备说明为什么，不给入口", async ({ page, request,
   close.forEach((stop) => stop());
 });
 
-test("别的程序和 Alex 自己的浏览器打不开，画面和输入不留下来", async ({ page, request, outsider, site, hubHome, playwright }) => {
+test("别的程序和 Alex 自己的浏览器打不开，画面和输入不留下来", async ({ page, context, request, outsider, site, hubHome, playwright }) => {
   const { id } = await turnOn(request), ways = [`/api/v1/nodes/${id}/desktop`, `/api/v1/nodes/${id}/desktop/setup`];
   const state = await page.context().storageState(), web = { Origin: site.url, "X-Alex-Web": "1" };
   const agents = await playwright.request.newContext({ baseURL: site.url, ignoreHTTPSErrors: true, storageState: state, userAgent: "Mozilla/5.0 Chrome/159.0.0.0 Safari/537.36 AlexBrowser/1", extraHTTPHeaders: web });
@@ -262,19 +274,45 @@ test("别的程序和 Alex 自己的浏览器打不开，画面和输入不留�
   await agents.dispose();
   await stranger.dispose();
 
-  const secret = "只在屏上出现的一句话";
-  await page.goto(`/nodes/${id}/desktop`);
-  await shows(page, "blue");
-  await page.locator(".rd-screen").click();
-  await page.keyboard.insertText(secret);
-  await expect.poll(() => did(hubHome)).toContain("text " + secret);
-  await page.goto("/nodes/" + id);
-  await expect.poll(() => did(hubHome)).toContain("seen false");
-  const files = (await readdir(hubHome, { recursive: true })).filter((it) => it !== "desktop.log" && !it.includes("node_modules"));
-  for (const file of files) {
-    const at = join(hubHome, file), is = await stat(at).catch(() => undefined);
-    if (!is?.isFile() || is.size > 50e6) continue;
-    expect((await readFile(at)).includes(secret), file).toBe(false);
+  const secret = "只在屏上出现的一句话", before = new Set(await media(hubHome)), passed = [], plain = [];
+  // 中转和直连各看一遍，画面是同一批。中转时锁着从 Hub 经过，那个样子也不该留下；页面解开以后的原样，趁它交给浏览器解码时记下。
+  const relayed = await context.newPage();
+  await noWayOfTheirOwn(relayed);
+  await relayed.addInitScript(() => {
+    const seen = window.seenPictures = new Set(), Chunk = EncodedVideoChunk;
+    window.EncodedVideoChunk = class extends Chunk { constructor(it) { super(it); seen.add(btoa(String.fromCharCode(...it.data))); } };
+  });
+  relayed.on("websocket", (ws) => ws.on("framereceived", ({ payload }) => { if (typeof payload !== "string" && payload.length > 2000) passed.push(payload); }));
+  for (const [by, route, said] of [[relayed, "relay", secret], [page, "direct", secret + "，又一句"]]) {
+    await by.goto(`/nodes/${id}/desktop`);
+    await expect(section(by)).toHaveAttribute("data-route", route);
+    await expect.poll(() => color(by)).not.toBe("");
+    await by.locator(".rd-screen").click();
+    await shows(by, "green");
+    await by.keyboard.insertText(said);
+    await shows(by, "orange");
+    await expect.poll(() => did(hubHome)).toContain("text " + said);
+    if (by === relayed) plain.push(...(await by.evaluate(() => [...window.seenPictures])).map((it) => Buffer.from(it, "base64")));
+    await by.goto("/nodes/" + id);
+    await expect.poll(async () => (await did(hubHome)).filter((it) => it.startsWith("seen ")).at(-1)).toBe("seen false");
   }
-  expect(site.log().includes(secret), "Hub 的日志").toBe(false);
+  expect(passed.length, "经过 Hub 的画面").toBeGreaterThan(0);
+  expect(plain.length, "解开以后的画面：没动过、点过、打过字").toBe(3);
+  // 从头到尾取十二张来比
+  const some = Array.from({ length: 12 }, (_, i) => passed[Math.round((i * (passed.length - 1)) / 11)]);
+  const parts = [...plain, ...some].flatMap(partsOf), read = [], found = [];
+  const look = (raw, where) => { if (raw.includes(secret)) found.push(where + "：打的字"); if (parts.some((it) => raw.includes(it))) found.push(where + "：画面"); };
+  for (const file of await readdir(hubHome, { recursive: true })) {
+    // desktop.log 是假屏自己记的收到了什么，用例靠它核对，真的设备没有。
+    const at = join(hubHome, file), is = await stat(at).catch(() => undefined);
+    if (!is?.isFile() || file === "desktop.log" || file.includes("node_modules")) continue;
+    read.push(file);
+    look(await readFile(at), file);
+  }
+  look(Buffer.from(site.log(), "latin1"), "Hub 的日志");
+  look(Buffer.from(site.log()), "Hub 的日志");
+  expect(read).toContain("alex.db");
+  expect(found).toEqual([]);
+  // 换一种格式另存的，认不出内容，就看有没有多出图片和录像。
+  expect((await media(hubHome)).filter((it) => !before.has(it))).toEqual([]);
 });

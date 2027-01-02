@@ -7,7 +7,7 @@
   const shots = $("#stage").dataset.shots, lang = $("#stage").dataset.lang, night = matchMedia("(prefers-color-scheme: dark)");
   /** One picture in all its editions. The browser takes the one for its theme and width. */
   const shot = (view, state, { tall, ours, name = "" } = {}) => {
-    const file = (v, mode) => `${shots}${v}-${mode}${ours ? "-" + lang : ""}-${state}.webp`, el = document.createElement("picture");
+    const file = (v, mode) => `${shots}${v}-${mode}${ours ? "-" + lang : ""}-${state}.avif`, el = document.createElement("picture");
     el.className = name;
     el.innerHTML = (tall ? `<source media="(max-width: 760px) and (prefers-color-scheme: dark), (max-aspect-ratio: 4/5) and (prefers-color-scheme: dark)" srcset="${file(tall, "dark")}"><source media="(max-width: 760px), (max-aspect-ratio: 4/5)" srcset="${file(tall, "light")}">` : "") + `<source media="(prefers-color-scheme: dark)" srcset="${file(view, "dark")}"><img alt="" ${tall ? "" : 'loading="lazy"'} src="${file(view, "light")}">`;
     return el;

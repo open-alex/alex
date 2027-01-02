@@ -1,6 +1,6 @@
 # /// script
 # requires-python = ">=3.12"
-# dependencies = ["fonttools==4.69.1", "brotli>=1.1", "uharfbuzz==0.57.0", "pillow>=11"]
+# dependencies = ["fonttools==4.69.1", "brotli>=1.1", "uharfbuzz==0.57.0", "pillow>=11.3"]
 # ///
 """Draws the animated pictures of the README. Run: uv run docs/readme/src/build.py [name ...]"""
 
