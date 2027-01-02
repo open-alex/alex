@@ -94,6 +94,10 @@ msgstr ". That browser is not signed in to {0}"
 msgid "。{0} 的登录没带过来"
 msgstr ". The sign-in to {0} did not come over"
 
+#: src/pages/settings/personal.tsx
+msgid "。只有你点了提炼或建了委托的消息才会交给它，可能产生费用。"
+msgstr ". Only messages you extract from or set a delegation for are given to it, which may cost money."
+
 #: src/pages/settings/bot.tsx
 msgid "（会改）"
 msgstr " (can change)"
@@ -173,7 +177,7 @@ msgstr "{0} · group “{1}”"
 
 #. placeholder {0}: tier.name
 #: src/components/chat/Composer.tsx
-#: src/pages/AutomationsPage.tsx
+#: src/components/models/tierOptions.ts
 msgid "{0} · 默认"
 msgstr "{0} · default"
 
@@ -2794,6 +2798,10 @@ msgstr "Hand to the original mission"
 msgid "交给总台"
 msgstr "To the front desk"
 
+#: src/pages/settings/personal.tsx
+msgid "交给谁"
+msgstr "Goes to"
+
 #: src/components/chat/FlowDialog.tsx
 msgid "交谈中"
 msgstr "In conversation"
@@ -3770,7 +3778,7 @@ msgstr "For example: Daily engineering report"
 msgid "依据"
 msgstr "Why"
 
-#: src/pages/AutomationsPage.tsx
+#: src/components/models/tierOptions.ts
 msgid "便宜快速"
 msgstr "Quick and cheap"
 
@@ -4250,10 +4258,6 @@ msgstr "Held back and not sent yet"
 #: src/pages/AutomationsPage.tsx
 msgid "先停着"
 msgstr "On hold"
-
-#: src/pages/settings/personal.tsx
-msgid "先关上这里，在「查档案」上面选执行设备。"
-msgstr "Close this first and choose the device under Search the archive."
 
 #: src/pages/settings/judge.tsx
 msgid "先关掉分类器"
@@ -4930,7 +4934,7 @@ msgstr "Highest day"
 msgid "最多的三类，不算停止和额度"
 msgstr "The three most common, without stops and limits"
 
-#: src/pages/AutomationsPage.tsx
+#: src/components/models/tierOptions.ts
 msgid "最强推理"
 msgstr "Strongest"
 
@@ -5850,6 +5854,10 @@ msgstr "In minutes. Kept for later: it does not step in without a mention yet."
 msgid "单独指定的地方"
 msgstr "Places with their own choice"
 
+#: src/pages/settings/personal.tsx
+msgid "单独指定谁来写"
+msgstr "Pick who writes this one"
+
 #: src/components/browser/BrowserPanel.tsx
 #: src/components/terminal/BesideTerminal.tsx
 msgid "占满"
@@ -6635,6 +6643,11 @@ msgstr "Only reads"
 #: src/pages/settings/personal.tsx
 msgid "只查指定会话和已授权的历史时段。结果不加入档案，也不触发规则。需要采集设备在线并配置只读 MCP。"
 msgstr "Search a single chat within the authorized history period. Results stay out of the archive and rules. The collecting device must be online with read-only MCP configured."
+
+#. placeholder {0}: devices.find((d) => d.ID === r.Executor)?.Name || r.Executor
+#: src/pages/settings/personal.tsx
+msgid "只用 {0}"
+msgstr "Only {0}"
 
 #: src/pages/ProjectForm.tsx
 msgid "只用来归类对话和事项。每条对话的文件各放各的，互相看不到。要放在一起时，到项目的「仓库与目录」里建。"
@@ -11021,7 +11034,6 @@ msgstr "Runs on"
 #: src/pages/health/Use.tsx
 #: src/pages/settings/executors.tsx
 #: src/pages/settings/judge.tsx
-#: src/pages/settings/personal.tsx
 #: src/pages/SettingsPage.tsx
 msgid "执行器"
 msgstr "Executor"
@@ -11132,7 +11144,6 @@ msgid "执行记录"
 msgstr "Run history"
 
 #: src/components/nodes/HubDialog.tsx
-#: src/pages/settings/personal.tsx
 msgid "执行设备"
 msgstr "Executing device"
 
@@ -11662,6 +11673,10 @@ msgstr "Continue in a new session"
 msgid "换行"
 msgstr "Wrap"
 
+#: src/pages/settings/personal.tsx
+msgid "换谁来提炼和拟稿"
+msgstr "Change who extracts and drafts"
+
 #: src/components/items/One.tsx
 #: src/components/items/Tabs.tsx
 msgid "换项目"
@@ -11932,8 +11947,8 @@ msgid "提取记录"
 msgstr "Everything found"
 
 #: src/pages/settings/personal.tsx
-msgid "提炼和委托会把选中的消息交给这台设备上的模型，可能产生费用。只写私有草稿，不调用工具，也不发消息。"
-msgstr "Summaries and delegations give the chosen messages to the model on this device, which may cost money. They only write private drafts, use no tools and send nothing."
+msgid "提炼和拟稿"
+msgstr "Extracting and drafting"
 
 #: src/pages/settings/personal.tsx
 msgid "提炼这条记录"
@@ -13041,7 +13056,7 @@ msgstr "Sun"
 msgid "日常"
 msgstr "Daily"
 
-#: src/pages/AutomationsPage.tsx
+#: src/components/models/tierOptions.ts
 msgid "日常主力"
 msgstr "Everyday"
 
@@ -14242,6 +14257,7 @@ msgid "根目录 /"
 msgstr "Root /"
 
 #: src/components/chat/Composer.tsx
+#: src/pages/settings/personal.tsx
 msgid "档位"
 msgstr "Tier"
 
@@ -14263,6 +14279,10 @@ msgstr "Tier name"
 #: src/components/models/ExecSheet.tsx
 msgid "档位里选「跟随执行器默认型号」时用它"
 msgstr "Used when a tier says to follow the executor's default model"
+
+#: src/pages/settings/personal.tsx
+msgid "档案指定的模型"
+msgstr "The profile's own models"
 
 #: src/components/items/Product.tsx
 msgid "检查"
@@ -16320,7 +16340,7 @@ msgstr "Unknown status"
 msgid "独立事项"
 msgstr "Standalone mission"
 
-#: src/pages/AutomationsPage.tsx
+#: src/components/models/tierOptions.ts
 msgid "独立把关"
 msgstr "Second opinion"
 
@@ -16376,6 +16396,12 @@ msgstr "Current front-desk chat"
 msgid "现在提醒一次"
 msgstr "Remind me now"
 
+#. placeholder {0}: devices.find((d) => d.ID === w.Node)?.Name || w.Node
+#. placeholder {1}: [harnessDisplayName(w.Harness), w.Model].filter(Boolean).join(" · ")
+#: src/pages/settings/personal.tsx
+msgid "现在是 {0} 上的 {1}"
+msgstr "Right now {1} on {0}"
+
 #: src/components/nodes/DeviceDetail.tsx
 msgid "现在没有在做的"
 msgstr "Nothing running now"
@@ -16391,6 +16417,10 @@ msgstr "Nothing is being waited for"
 #: src/pages/settings/assistant.tsx
 msgid "现在没有能坐总台的设备"
 msgstr "No device can run the front desk right now"
+
+#: src/pages/settings/personal.tsx
+msgid "现在没有能用的设备或模型"
+msgstr "No device or model is available right now"
 
 #: src/components/nodes/Devices.tsx
 msgid "现在没法派活。把其中一台打开，或者配对一台新的。"
@@ -16643,6 +16673,10 @@ msgstr "Send to the group as a bot"
 #: src/components/chat/Composer.tsx
 msgid "由档位里排好的顺序决定"
 msgstr "The order in the tier decides"
+
+#: src/pages/settings/personal.tsx
+msgid "由谁来写"
+msgstr "Who writes"
 
 #: src/pages/knowledge/records.ts
 msgid "画像候选"
@@ -18602,6 +18636,7 @@ msgid "自动选择设备 · 项目的目录"
 msgstr "Pick a device automatically · the project's folder"
 
 #: src/components/models/TierSheet.tsx
+#: src/pages/settings/personal.tsx
 msgid "自动选设备"
 msgstr "picks the device itself"
 
@@ -18948,6 +18983,7 @@ msgstr "Make default tier"
 #: src/pages/DeviceBrowserPage.tsx
 #: src/pages/health/Use.tsx
 #: src/pages/NewDirectory.tsx
+#: src/pages/settings/personal.tsx
 #: src/pages/settings/skills.tsx
 #: src/pages/TerminalPage.tsx
 msgid "设备"
@@ -22213,6 +22249,10 @@ msgstr "Paused at quota limit {0}"
 #: src/pages/health/model.ts
 msgid "额度用完"
 msgstr "Quota exhausted"
+
+#: src/pages/settings/personal.tsx
+msgid "额度用完会换这一档里的下一个。指定了设备，就只在那台上找，它离线超过 5 分钟就转给你核对。所选档案自带模型时，按档案的来。"
+msgstr "When one has no allowance left, the next of the tier is asked. With a device picked, only that one is used, and what waited over 5 minutes for it is left for you to check. A profile with models of its own goes by those."
 
 #: src/components/home/SaidRow.tsx
 #: src/components/nodes/HubDialog.tsx

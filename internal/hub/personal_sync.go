@@ -188,8 +188,10 @@ func processPersonalDraft(ctx context.Context, h *Hub, s store.PersonalSource) {
 			_ = h.vault.PersonalTask(ctx, s, r, "pending", "review")
 			continue
 		}
-		if !h.nodes.IsOnline(rule.Executor) {
-			continue
+		if _, p, err := ruleProfile(ctx, h, &rule, false); err == nil {
+			if _, _, ok := pickWriter(ctx, h, rule, p); !ok {
+				continue
+			}
 		}
 		if err := draftPersonal(ctx, h, s, r, rule); err != nil {
 			// A policy failure never runs under a different agent or identity.
