@@ -4,6 +4,8 @@ import { useCallback, useEffect, useRef, useState, type FormEvent } from "react"
 import { ArrowUp, ArrowUpRight, Folder, LockKeyhole, CalendarDays, Check, ChevronDown, CircleCheck, Copy, FileDiff, Highlighter, Link2, MessageSquare, MessageSquarePlus, RefreshCw, Reply, Share2, X } from "lucide-react";
 import { owner, request, type Plan, type Note, type Link } from "./api";
 import { Document, locate, selection, useMarks } from "./Document";
+import "../styles/tokens.css";
+import "../styles/skin.css";
 import "./style.css";
 
 const date = (at: number) => new Date(at * 1000).toLocaleDateString(document.documentElement.lang, { year: "numeric", month: "short", day: "numeric" });
@@ -231,7 +233,7 @@ function Reader({ initial }: { initial: Plan }) {
   const alert = error && <button className="alert" role="alert" onClick={() => setError("")}>{error}<X/></button>;
   return <>
     <header>
-      <strong className="brand"><svg viewBox="0 0 32 32" aria-hidden><rect width="32" height="32" rx="9" fill="currentColor"/><path d="M8 24 15 8h2l7 16m-13-5h10" fill="none" stroke="white" strokeLinecap="round" strokeWidth="2.5"/></svg>Alex</strong>
+      <strong className="brand"><svg viewBox="0 0 32 32" aria-hidden><rect width="32" height="32" rx="9" fill="currentColor"/><path d="M8 24 15 8h2l7 16m-13-5h10" fill="none" strokeLinecap="round" strokeWidth="2.5"/></svg>Alex</strong>
       <span className="divider"/>
       <span className="doc-type">{t`方案评审`}</span>
       {owner ? <div className="version choose"><select aria-label={t`版本`} value={plan.version} disabled={pending} onChange={e => void run(() => refresh(+e.target.value))}>

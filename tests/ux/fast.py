@@ -103,6 +103,8 @@ AREAS = {
     r"chat/(?:answer|matter|tablereader)\.|home/reading\.css": {"reading"},
     r"home/reading\.css": {"conversation", "chat-smooth"},
     r"/(?:skin|appearance)": {"skin"},
+    # The page of a proposal is a program of its own, in the same colors.
+    r"/src/review/|/hub/plan|/(?:skin|appearance|tokens|usediagram)": {"plans"},
     r"telemetry|execsheet|settings/executors": {"usage-work"},
     r"/pages/health/|kit/(?:chart|plot)[.]|/hub/health": {"health"},
     r"/pages/health/daily[.]": {"daily"},

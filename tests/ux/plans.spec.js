@@ -1,4 +1,4 @@
-import { test, expect, capture } from "./fixture.js";
+import { test, expect, capture, wear, wearSkin } from "./fixture.js";
 import { more, info } from "./home.js";
 
 test.use({ entry: "domain", sealed: true });
@@ -224,5 +224,94 @@ test("HTML 方案使用内置排版，作者选段自评，访客只看授权版
     await expect(visitor.getByText("写评论")).toHaveCount(0);
     expect(await visitor.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBeTruthy();
     await capture(visitor,"layout-mobile");
+  } finally { await guest.close(); }
+});
+
+// The lowest contrast of the words on the page against what is painted behind them, and whose it is.
+const faintest = (page) => page.evaluate(() => {
+  const pen = document.createElement("canvas").getContext("2d", { willReadFrequently: true });
+  const light = ([r, g, b]) => [r, g, b].map((v) => v / 255).map((v) => v <= .04045 ? v / 12.92 : ((v + .055) / 1.055) ** 2.4)
+    .reduce((sum, v, i) => sum + v * [.2126, .7152, .0722][i], 0);
+  const paint = (colors) => {
+    pen.clearRect(0, 0, 1, 1);
+    for (const color of colors) { pen.fillStyle = color; pen.fillRect(0, 0, 1, 1); }
+    return light(pen.getImageData(0, 0, 1, 1).data);
+  };
+  let least = { contrast: 21 };
+  const words = document.createTreeWalker(document.querySelector("#root"), NodeFilter.SHOW_TEXT);
+  while (words.nextNode()) {
+    const el = words.currentNode.parentElement;
+    if (!words.currentNode.data.trim() || !el.checkVisibility({ visibilityProperty: true }) || el.closest(":disabled, option")) continue;
+    const behind = [];
+    for (let e = el; e; e = e.parentElement) behind.unshift(getComputedStyle(e).backgroundColor);
+    const ground = paint(behind), ink = paint([...behind, getComputedStyle(el).color]);
+    const contrast = (Math.max(ground, ink) + .05) / (Math.min(ground, ink) + .05);
+    if (contrast < least.contrast) least = { contrast, text: words.currentNode.data.trim().slice(0, 30), on: el.className || el.tagName };
+  }
+  return least;
+});
+
+test("方案跟着皮肤走：换预设、换明暗当场变，刷新后还在，访客按自己的系统明暗", async ({ page, request, browser, context }) => {
+  test.setTimeout(60000);
+  await page.emulateMedia({ colorScheme: "light" });
+  const content = ["## 迁移策略", "先在小流量集群验证，`p99` 达标再扩量，见 [说明](https://example.com/a)。", "> 先确认增量同步已经追平。",
+    "```mermaid\nflowchart LR\n A(客户端) --> B(路由代理)\n```", "| 指标 | 阈值 |\n| --- | --- |\n| 错误率 | 0.1% |",
+    "```ts\n// 上一轮\nconst ready = rows.every(row => row.p99 < 8 && row.name === \"a\");\n```"].join("\n\n");
+  const res = await request.post("/api/v1/chat/send", { data: { harness: "fake", prompt: "提交方案 [FAKE:TOOL:alex_plan:" + JSON.stringify({ title: "换肤方案", content }) + "]" } });
+  const { thread_id } = await res.json();
+  const products = async () => (await (await request.get("/api/v1/threads/" + thread_id)).json()).products ?? [];
+  await expect.poll(async () => (await products()).length).toBe(1);
+
+  const ground = (p) => p.evaluate(() => getComputedStyle(document.documentElement).backgroundColor);
+  const figure = page.locator("article .figure img");
+  await page.goto((await products())[0].url);
+  await page.getByText("写评论", { exact: true }).click();
+  await page.getByLabel("意见").fill("核对采样周期");
+  await page.getByText("提交评论").click();
+  await expect(page.getByText("私有评论")).toBeVisible();
+  await expect(figure).toBeVisible();
+  expect(await ground(page)).toBe("rgb(255, 255, 255)");
+  const first = await figure.getAttribute("src");
+
+  // The plan stays open while he chooses in another tab.
+  const settings = await context.newPage();
+  await settings.emulateMedia({ colorScheme: "light" });
+  await settings.goto("/settings?section=appearance");
+  const readable = async (name) => {
+    const least = await faintest(page);
+    expect.soft(least.contrast, name + "：" + JSON.stringify(least)).toBeGreaterThanOrEqual(4.45);
+    await page.evaluate(() => scrollTo(0, 0));
+    await capture(page, "skin-" + name);
+  };
+  await readable("graphite-light");
+  await wearSkin(settings, "light", "catppuccin");
+  await expect.poll(() => ground(page)).toBe("rgb(239, 241, 245)");
+  await readable("catppuccin-light");
+  await wear(settings, "深色");
+  await expect.poll(() => ground(page)).toBe("rgb(26, 26, 27)");
+  await expect.poll(() => figure.getAttribute("src"), "图跟着重画").not.toBe(first);
+  await readable("graphite-dark");
+  for (const [id, color] of [["dracula", "rgb(40, 42, 54)"], ["alex", "rgb(24, 25, 30)"]]) {
+    await wearSkin(settings, "dark", id);
+    await expect.poll(() => ground(page)).toBe(color);
+    await readable(id + "-dark");
+  }
+  await page.reload();
+  await expect(figure).toBeVisible();
+  expect(await ground(page)).toBe("rgb(24, 25, 30)");
+  await page.getByRole("button", { name: "分享", exact: true }).click();
+  await page.getByText("生成链接").click();
+  const link = page.getByLabel("分享链接");
+  await expect(link).toHaveValue(/review_./);
+  await capture(page, "skin-share-dark");
+
+  const guest = await browser.newContext({ storageState: { cookies: [], origins: [] }, ignoreHTTPSErrors: true, colorScheme: "dark" });
+  try {
+    const visitor = await guest.newPage();
+    await visitor.goto(await link.inputValue());
+    await expect(visitor.locator("article .figure img")).toBeVisible();
+    expect(await ground(visitor), "不带出本人选的皮肤").toBe("rgb(26, 26, 27)");
+    await visitor.emulateMedia({ colorScheme: "light" });
+    await expect.poll(() => ground(visitor)).toBe("rgb(255, 255, 255)");
   } finally { await guest.close(); }
 });
