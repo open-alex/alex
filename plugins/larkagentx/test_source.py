@@ -7,12 +7,13 @@ import time
 import unittest
 from types import SimpleNamespace
 
-from source import Feed, identity, keep_app, readable, serve
+from source import Feed, calls, identity, keep_app, readable, serve
 
 
 class FakeClient:
     auth = SimpleNamespace(user_id="me", fetch_web_user=lambda: {"id": "me"})
     calls = 0
+    script = None  # a file with one message a line, said as the browser test adds them
 
     def api(self, method, args):
         if method == "chats.PullChatsByIdsRequest":
@@ -39,7 +40,7 @@ class FakeClient:
         for sender in ("old", "me", "bot", "missing", "user", "user", "excluded"):
             msg = dict(msg_id=sender, chat_id="other" if sender == "excluded" else "room",
                        from_id=sender, create_time=int(time.time()) - 7 * 86400 * (sender == "old"), content="fixture-" + sender,
-                       scope="topic", anchor="topic1", parent_id="parent1", app="77" if sender in ("user", "bot") else "")
+                       scope="topic", anchor="topic1", parent_id="parent1", at_me=sender == "user", chat_type=2, app="77" if sender in ("user", "bot") else "")
             if sender == "bot":
                 card = json.dumps({"header": {"title": {"tag": "plain_text", "content": "彩排提醒"}}, "elements": [
                     {"tag": "markdown", "content": "**还差 2 项**，见 [清单](https://example.com/list)"},
@@ -49,6 +50,14 @@ class FakeClient:
                 msg.update(msg_type=14, content="[卡片] 彩排提醒 " + card[:2000],
                            content_data={"cardHeader": {"title": "彩排提醒"}, "jsonCard": card})
             await asyncio.to_thread(asyncio.run, callback(msg))
+        told = 0
+        while self.script and not self.disconnect.is_set():
+            lines = self.script.read_text().splitlines() if self.script.exists() else []
+            for line in lines[told:]:
+                more = json.loads(line)
+                await asyncio.to_thread(asyncio.run, callback(dict(create_time=int(time.time()), chat_type=1 if more["chat_id"] == "pair" else 2, **more)))
+            told = len(lines)
+            await asyncio.sleep(0.2)
         await self.disconnect.wait()
 
 
@@ -71,6 +80,8 @@ class SourceTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual([m["SenderType"] for m in items], ["user", "self", "unknown", "unknown", "user", "user"])
         self.assertEqual(items[-1]["Thread"], "topic1")
         self.assertEqual(items[-1]["Parent"], "parent1")
+        self.assertEqual([m["ToMe"] for m in items], [False, False, False, False, True, True])
+        self.assertEqual([m["Private"] for m in items], [False] * 6)
         self.assertEqual([m["App"] for m in items], ["", "", "", "", "77", "77"])
         self.assertEqual(batch["Head"], 6)
         old = feed.epoch
@@ -169,6 +180,27 @@ class SourceTest(unittest.IsolatedAsyncioTestCase):
         got = {m["msg_id"]: m["app"] for m in decoders.push_messages(push.SerializeToString())}
         self.assertEqual(got, {"1": "", "2": "77", "3": "", "4": "78"})
 
+    def test_called_by_name(self):
+        for want, msg in ((True, {"called": {"me", "x"}}), (False, {"called": {"x"}, "at_me": True}), (True, {"at_me": True, "content": "@本人 在吗"}),
+                          (False, {"at_me": True, "content": "@所有人 开会"}), (False, {})):
+            self.assertEqual(calls(msg, "me"), want, msg)
+        try:
+            from larkx.proto import decoders, gateway
+        except ModuleNotFoundError as exc:
+            if exc.name != "larkx":
+                raise
+            self.skipTest("optional isolated SDK")
+        plain = decoders.message_dict, decoders.push_messages
+        self.addCleanup(lambda: [setattr(decoders, n, f) for n, f in zip(("message_dict", "push_messages"), plain)])
+        keep_app(decoders, gateway._lark_all())
+        push = gateway._lark_all().messages.PushMessagesRequest()
+        m = push.messages["1"]
+        m.id, m.type, m.fromId, m.chatId, m.chatType = "1", 4, "user", "room", 2
+        m.atUserIdList.append(42)
+        msg, = decoders.push_messages(push.SerializeToString())
+        self.assertTrue(calls(msg, "42"))
+        self.assertFalse(calls(msg, "43"))
+
     def test_wrong_identity(self):
         client = FakeClient()
         client.auth = SimpleNamespace(user_id="other", fetch_web_user=lambda: {"id": "me"})
@@ -198,6 +230,7 @@ if __name__ == "__main__":
         directory = Path(sys.argv[2])
         config, = json.loads((directory / "feishu-sources.json").read_text())
         client = FakeClient()
+        client.script = directory / "lark-says.jsonl"
         asyncio.run(serve(directory / config["Socket"], Feed(client, *identity(client), config)))
     else:
         unittest.main()

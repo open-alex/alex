@@ -1,3 +1,4 @@
+import { FeishuPage } from "./pages/FeishuPage";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { Route, Switch, useLocation } from "wouter";
 import { Safe } from "@/components/Safe";
@@ -51,6 +52,7 @@ function Pages() {
         <Route path="/projects/:projectId" component={ProjectsPage} />
         <Route path="/results/:id?" component={OldResults} />
         <Route path="/missions/:id?" component={ItemsPage} />
+        <Route path="/feishu" component={FeishuPage} />
         <Route path="/automations" component={AutomationsPage} />
         <Route path="/channels"><NowInSettings section="feishu" /></Route>
         <Route path="/profiles"><NowInSettings section="bots" /></Route>

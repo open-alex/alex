@@ -96,19 +96,16 @@ func TestLarkAgentXReplayAndGaps(t *testing.T) {
 	if err := json.Unmarshal([]byte(`{"Epoch":"a","Head":4,"Items":[
 		{"ID":"1","SenderType":"user","Chat":"room","Sender":"me","At":1},
 		{"ID":"2","SenderType":"unknown","Chat":"room","Sender":"other","At":2},
-		{"ID":"3","SenderType":"user","Chat":"room","Sender":"peer","At":3,"Thread":"topic","Parent":"parent"}]}`), &batch); err != nil {
+		{"ID":"3","SenderType":"user","Chat":"room","Sender":"peer","At":3,"ToMe":true,"Thread":"topic","Parent":"parent"}]}`), &batch); err != nil {
 		t.Fatal(err)
 	}
 	q := Request{Cursor: "a.0"}
 	p, e := batch.page(&src, q)
-	if e != nil || p.Gap || !p.More || p.Next != "a.3" || len(p.Records) != 3 || p.Records[0].Incoming || p.Records[1].Incoming || !p.Records[2].Live || p.Records[2].Thread != "topic" {
+	if e != nil || p.Gap || !p.More || p.Next != "a.3" || len(p.Records) != 3 || p.Records[0].Incoming || p.Records[1].Incoming || !p.Records[2].Live || p.Records[2].Thread != "topic" || !p.Records[2].ToMe || p.Records[2].Private {
 		t.Fatal(p, e)
 	}
-	if p.Records[0].Fresh || !p.Records[1].Fresh || !p.Records[2].Fresh { // a bot speaks as well
-		t.Fatal(p)
-	}
 	q.Recover = true
-	if p, e = batch.page(&src, q); e != nil || p.Records[2].Live || p.Records[1].Fresh {
+	if p, e = batch.page(&src, q); e != nil || p.Records[2].Live {
 		t.Fatal("replayed live", p, e)
 	}
 	q.Recover = false

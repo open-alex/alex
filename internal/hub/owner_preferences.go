@@ -25,7 +25,7 @@ func checkNoticePreferences(p *domain.NoticePreferences) error {
 	}
 	for _, key := range p.Muted {
 		switch key {
-		case noticeApproval, noticeChoice, noticeConfirmation, noticeFailure, noticeSchedule, noticeWait, noticeBatch, noticeDone:
+		case noticeApproval, noticeChoice, noticeConfirmation, noticeFailure, noticeSchedule, noticeWait, noticeBatch, noticeDone, noticeMessage:
 		default:
 			return say.Errorf("请选择已有的提醒类型")
 		}

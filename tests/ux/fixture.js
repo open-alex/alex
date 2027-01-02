@@ -304,7 +304,7 @@ export async function openMore(page) {
 }
 /** 调整菜单只列一级入口。用明确的名单，免得漏一项又多一项时数量碰巧相同。 */
 export async function expectMenuChoices(panel) {
-  const names = ["总台", ...(panel.page().viewportSize().width < 768 ? ["对话"] : []), "事项", "项目", "知识库", "设备", "自动化", "运行", ...(panel.page().viewportSize().width < 768 ? ["设置"] : [])];
+  const names = ["总台", ...(panel.page().viewportSize().width < 768 ? ["对话"] : []), "事项", "飞书", "项目", "知识库", "设备", "自动化", "运行", ...(panel.page().viewportSize().width < 768 ? ["设置"] : [])];
   await expect(panel.getByRole("switch")).toHaveCount(names.length);
   for (const name of names) {
     await expect(panel.getByRole("switch", { name: name + " 留在菜单里", exact: true })).toHaveCount(1);

@@ -62,7 +62,7 @@ func TestAnArchiveIsReadByTheNamesFeishuShows(t *testing.T) {
 	})
 	at := h.now().UnixMilli()
 	s := store.PersonalSource{ID: "s", Node: d.id, Enabled: true, Agent: true, Binding: binding, Days: 30, Updated: at,
-		Rules: []store.PersonalRule{{ID: "r", Chat: "700", Sender: "42", Executor: d.id}}}
+		Watch: store.PersonalWatch{Rooms: []store.WatchedRoom{{Chat: "700"}}}}
 	message := func(id, chat, sender string) larkarchive.Record {
 		return larkarchive.Record{Kind: "message", ID: id, Chat: chat, Sender: sender, Text: "text of " + id, At: at}
 	}
@@ -145,7 +145,7 @@ func TestAnArchiveIsReadByTheNamesFeishuShows(t *testing.T) {
 	}
 	w := webCall(t, h, "POST", "/api/v1/channels/feishu/personal", archiveRequest{Action: "list"}, viaLocal)
 	var view archiveView
-	if json.Unmarshal(w.Body.Bytes(), &view) != nil || view.Sources[0].Called["700"] != "彩排群" || view.Sources[0].Called["42"] != "小周" {
+	if json.Unmarshal(w.Body.Bytes(), &view) != nil || view.Sources[0].Called["700"] != "彩排群" {
 		t.Fatal(w.Body)
 	}
 

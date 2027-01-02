@@ -4,10 +4,13 @@ import (
 	"encoding/json"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/open-alex/alex/internal/decide"
+	"github.com/open-alex/alex/internal/domain"
 	"github.com/open-alex/alex/internal/feishu"
 	"github.com/open-alex/alex/internal/larkarchive"
+	"github.com/open-alex/alex/internal/protocol"
 	"github.com/open-alex/alex/internal/store"
 )
 
@@ -111,7 +114,7 @@ func TestPersonalDraftToOneNamedBot(t *testing.T) {
 	s.Version++
 	read := func() store.PersonalRecord {
 		t.Helper()
-		list, e := h.vault.PersonalSearch(ctx, s, "", false, h.now())
+		list, e := h.vault.PersonalSearch(ctx, s, "", h.now())
 		if e != nil || len(list) != 1 {
 			t.Fatal(e)
 		}
@@ -178,5 +181,119 @@ func TestVoiceNeedsPlatformEvidence(t *testing.T) {
 	ev.tenant = ""
 	if sharedMessage(ev) != "" {
 		t.Fatal("unverified tenant")
+	}
+}
+
+// Two bots and the owner's own account sit in one group and all hear the same
+// question. One bot answers it. What his account hears becomes a matter for him
+// alone, whoever may speak there, and is never said in the group.
+func TestOneVoiceWhereHisAccountListensToo(t *testing.T) {
+	g := newGroupTown(t, repeats)
+	h, ctx := g.h, t.Context()
+	first := g.app
+	id := g.create("值班答疑")
+	second := g.scan(id)
+	g.waits("值班答疑", feishu.BotConnected)
+	waitForCondition(t, 10*time.Second, func() bool { return g.town.connected(second) }, "the second bot to be connected")
+	newStopDevice(t, h, "reader", func(d *stopDevice, _ *domain.Node) {
+		d.version, d.runs = "test", []domain.HarnessKind{domain.HarnessFake}
+		d.answer = func(m protocol.WireMessage) any {
+			if m.Method != protocol.MethodAskOnce {
+				return nil
+			}
+			return protocol.AskOnceResult{Text: `{"matters":[{"title":"问发布窗口","need":true,"messages":[1],"replies":[{"text":"私下的建议"}]}]}`}
+		}
+	})
+	if w := webCall(t, h, "PUT", "/api/v1/tiers/"+draftTier, map[string]any{"candidates": []map[string]any{{"harness": "fake"}}}, nil); w.Code != 200 {
+		t.Fatal(w.Code, w.Body)
+	}
+	at := h.now()
+	s := store.PersonalSource{ID: "his", Epoch: "e", Enabled: true, Days: 7, Updated: at.UnixMilli(), Binding: larkarchive.Binding{Pin: "p", Account: "me", LiveOnly: true},
+		Watch: store.PersonalWatch{At: true, Since: at.Add(-time.Minute).UnixMilli()}}
+	if e := h.vault.SavePersonal(ctx, s, nil, at); e != nil {
+		t.Fatal(e)
+	}
+	his := func() store.PersonalSource {
+		t.Helper()
+		l, e := h.vault.PersonalSources(ctx)
+		if e != nil || len(l) != 1 {
+			t.Fatal(l, e)
+		}
+		return l[0]
+	}
+	// His account numbers the group and the message in its own way.
+	hears := func(n, text string) {
+		t.Helper()
+		r := larkarchive.Record{ID: n, At: h.now().Add(-30 * time.Second).UnixMilli(), Kind: "message", Chat: "7001", Sender: "zhou", Text: text, Incoming: true, ToMe: true}
+		if e := h.vault.SavePersonal(ctx, his(), []larkarchive.Record{r}, h.now()); e != nil {
+			t.Fatal(e)
+		}
+		if !readWatched(ctx, h, his()) {
+			t.Fatal("his account's message was not read")
+		}
+	}
+	both := func(text string) string {
+		g.app = first
+		q := g.ask(saying{text: text})
+		g.app = second
+		g.ask(saying{id: q, text: text})
+		return q
+	}
+	answers := func() (n int) {
+		for _, p := range g.mock.posted() {
+			if strings.Contains(p.text, "私下的建议") || strings.Contains(p.text, "问发布窗口") {
+				t.Fatalf("what is for him alone was said: %+v", p)
+			}
+			if strings.Contains(p.text, "答：") {
+				n++
+			}
+		}
+		return n
+	}
+	waiting := func() int {
+		t.Helper()
+		l, e := h.vault.PersonalMatters(ctx, his(), true, h.now())
+		if e != nil {
+			t.Fatal(e)
+		}
+		return len(l)
+	}
+
+	q := both("几点发布")
+	hears("1", "几点发布")
+	g.under(q)
+	g.quiet()
+	if n := answers(); n != 1 || waiting() != 1 {
+		t.Fatalf("%d answers in the group, %d matters for him", n, waiting())
+	}
+
+	// He picks the second one. It alone answers, whoever heard it first.
+	var chosen groupView
+	for _, v := range g.groups().Groups {
+		if v.Profile == id {
+			chosen = v
+		}
+	}
+	g.posts("voice", voiceChoice{Profile: id, Chat: chosen.Chat, Mode: "only", Connection: chosen.Connection})
+	q = both("发布要多久")
+	hears("2", "发布要多久")
+	g.under(q)
+	g.quiet()
+	if n := answers(); n != 2 || waiting() != 2 {
+		t.Fatalf("%d answers in the group, %d matters for him", n, waiting())
+	}
+	for _, p := range g.mock.posted() {
+		if p.under == q && p.app != second {
+			t.Fatalf("another one answered: %+v", p)
+		}
+	}
+
+	// Nobody is to speak there. He still learns of it, and the group hears nothing.
+	g.posts("voice", voiceChoice{Profile: id, Chat: chosen.Chat, Mode: "silent", Connection: chosen.Connection})
+	both("谁来发布")
+	hears("3", "谁来发布")
+	g.quiet()
+	if n := answers(); n != 2 || waiting() != 3 {
+		t.Fatalf("%d answers in the group, %d matters for him", n, waiting())
 	}
 }

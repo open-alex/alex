@@ -351,7 +351,7 @@ test.describe("设置分类入口", () => {
   test("在设置里排菜单：挪一格、收进更多、恢复默认，左栏当场跟着变，刷新还在", async ({ page }) => {
     await page.goto("/settings?section=menu");
     const rail = page.locator('.hm-nav-list[data-l="top"] a'), order = () => rail.evaluateAll((all) => all.map((a) => a.textContent.trim().replace(/\d+$/, "")));
-    await expect(rail).toHaveCount(5);
+    await expect(rail).toHaveCount(6);
     const usual = await order();
     await button(page, usual[2] + " 上移").click();
     await expect.poll(order).toEqual([usual[0], usual[2], usual[1], ...usual.slice(3)]);

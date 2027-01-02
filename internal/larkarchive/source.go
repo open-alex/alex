@@ -63,8 +63,8 @@ type Record struct {
 	App                               string `json:",omitempty"`
 	At                                int64
 	Deleted, Incoming, Live, Metadata bool
-	// Said just now by anybody but the owner, a bot as well. Live is for people only.
-	Fresh bool `json:",omitempty"`
+	// ToMe is called out to the owner by name, not with everybody. Private was said to him alone.
+	ToMe, Private bool `json:",omitempty"`
 }
 
 // Name is what Feishu shows for a conversation, a person or an app. Open is the
