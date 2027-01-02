@@ -62,6 +62,7 @@ msgstr ". The first {MOST} are listed, type to narrow it down"
 #: src/pages/health/Board.tsx
 #: src/pages/health/model.ts
 #: src/pages/ProjectPlaces.tsx
+#: src/pages/projects/Place.tsx
 #: src/pages/settings/market.tsx
 #: src/pages/settings/skills.tsx
 #: src/pages/settings/system.tsx
@@ -1454,12 +1455,6 @@ msgstr "{0}: {text}"
 #: src/components/OwnerList.tsx
 msgid "「{0}」不再列在这里"
 msgstr "“{0}” is no longer listed here"
-
-#. placeholder {0}: now.name
-#. placeholder {1}: now.home
-#: src/pages/projects/Place.tsx
-msgid "「{0}」在 {1} 上"
-msgstr "“{0}” is on {1}"
 
 #. placeholder {0}: it.title
 #: src/components/nodes/Connect.tsx
@@ -3144,10 +3139,6 @@ msgstr "Repositories and directories"
 msgid "仓库分组"
 msgstr "Repository groups"
 
-#: src/pages/projects/Place.tsx
-msgid "仓库的默认分支"
-msgstr "The repository's default branch"
-
 #: src/components/items/kinds.ts
 #: src/pages/ItemsPage.tsx
 msgid "代码"
@@ -3157,6 +3148,11 @@ msgstr "Code"
 #: src/pages/SettingsPage.tsx
 msgid "代码和命令输出"
 msgstr "Code and command output"
+
+#. placeholder {0}: [r.home, ...r.devices.filter((d) => d.has).map((d) => d.name)].join(t`、`)
+#: src/pages/projects/Place.tsx
+msgid "代码在 {0}"
+msgstr "Code is on {0}"
 
 #: src/pages/projects/Place.tsx
 msgid "代码备好了"
@@ -3171,10 +3167,6 @@ msgstr "Code font"
 #: src/components/chat/TalkTop.tsx
 msgid "代码改动"
 msgstr "Code changes"
-
-#: src/pages/projects/Place.tsx
-msgid "代码本来就在这里"
-msgstr "The code is already here"
 
 #: src/pages/settings/bot.tsx
 msgid "代码细节"
@@ -5464,9 +5456,14 @@ msgstr "Other names"
 msgid "别名 · {0}"
 msgstr "Alias · {0}"
 
+#. placeholder {0}: r.branch
 #: src/pages/projects/Place.tsx
-msgid "别的设备还不能接。在「调整」里选上，它们会留一份代码。"
-msgstr "No other device can take work yet. Choose some under “Adjust” and they will keep a copy of the code."
+msgid "别的设备从 {0} 开始"
+msgstr "Others start from {0}"
+
+#: src/pages/projects/Place.tsx
+msgid "别的设备从默认分支开始"
+msgstr "Others start from the default branch"
 
 #: src/components/nodes/PairNodeDialog.tsx
 msgid "别的设备连不上现在这个地址"
@@ -6724,6 +6721,10 @@ msgstr "Only for what it brings up itself. Replies, scheduled results and remind
 msgid "只管网页，飞书照旧"
 msgstr "Web only; Feishu stays as it is"
 
+#: src/pages/projects/Place.tsx
+msgid "只管这一个仓库。选中的设备会留一份代码。是私有仓库又有写权限时，Alex 会自动同步任务分支，其他情况在对话里说明提交留在哪。"
+msgstr "For this repository only. The chosen devices keep a copy of the code. Alex syncs task branches by itself if the repository is private and can be written to. Otherwise the conversation says where the commits are."
+
 #: src/pages/knowledge/Sources.tsx
 msgid "只给你自己的对话用"
 msgstr "For your own conversations only"
@@ -7463,6 +7464,11 @@ msgstr "Which browser"
 #: src/pages/projects/Place.tsx
 msgid "哪些设备能接"
 msgstr "Devices that can take work"
+
+#. placeholder {0}: saved.name
+#: src/pages/projects/Place.tsx
+msgid "哪些设备能接「{0}」"
+msgstr "Devices that can take “{0}”"
 
 #: src/components/nodes/RepositoryView.tsx
 msgid "哪些项目在用"
@@ -14862,6 +14868,10 @@ msgstr "One task per 2 cores or 4 GiB of RAM, whichever allows fewer tasks. Auto
 msgid "每 60 秒检查一次。一小时仍未满足时询问你，条件先满足则自动继续。"
 msgstr "Checked every 60 seconds. If the condition is still unmet after an hour, it asks you; if it is met first, it continues automatically."
 
+#: src/pages/projects/Place.tsx
+msgid "每个仓库单独设"
+msgstr "Set for each repository"
+
 #: src/pages/health/Use.tsx
 msgid "每个会话只统计最后一次状态。命中率是缓存读取量除以总输入量，一轮可能上报多次。"
 msgstr "Each session counts once, by its last state. The hit rate is cached input over all input, and one turn may report more than once."
@@ -18083,7 +18093,7 @@ msgstr "Theme to fine-tune"
 msgid "终端"
 msgstr "Terminal"
 
-#. placeholder {0}: terminal.n
+#. placeholder {0}: shells.n
 #: src/components/chat/TalkTop.tsx
 msgid "终端 {0}"
 msgstr "Terminal {0}"
@@ -20522,6 +20532,10 @@ msgstr "Not checked yet"
 msgid "还没派出去"
 msgstr "Not started"
 
+#: src/pages/projects/Place.tsx
+msgid "还没让别的设备接的仓库"
+msgstr "Repositories no other device can take"
+
 #: src/pages/settings/judge.tsx
 msgid "还没试过，停任务前先问你"
 msgstr "Not tried yet; asks you before it stops a task"
@@ -20645,6 +20659,10 @@ msgstr "Change this one device at a time"
 #: src/pages/settings/personal.tsx
 msgid "这个人在本会话的新消息"
 msgstr "New messages from this person in this chat"
+
+#: src/pages/projects/Place.tsx
+msgid "这个仓库的默认分支"
+msgstr "The repository’s default branch"
 
 #: src/components/nodes/NodeForms.tsx
 msgid "这个名称已经有了"
@@ -21470,10 +21488,6 @@ msgstr "Select text to annotate or leave a comment"
 #: src/components/browser/ImportSignIns.tsx
 msgid "选中的站点的 Cookie 会装进 Alex 的浏览器，之后各对话都用得上。数据只在你的设备之间传，经过总台时它看不到内容。"
 msgstr "Cookies for the sites you pick go into Alex's browser, for every conversation to use. The data travels only between your own devices; the hub cannot read it on the way."
-
-#: src/pages/projects/Place.tsx
-msgid "选中的设备会留一份代码。是私有仓库又有写权限时，Alex 会自动同步任务分支，其他情况在对话里说明提交留在哪。"
-msgstr "Chosen devices keep a copy of the code. For a private repository you can write to, Alex syncs the task branches by itself. Otherwise the conversation says where the commits are."
 
 #. placeholder {0}: o.name
 #: src/components/OwnerList.tsx

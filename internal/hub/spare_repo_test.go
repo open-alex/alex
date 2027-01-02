@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -104,9 +105,24 @@ func (d *stopDevice) short() string {
 	return "far"
 }
 
+func (d *spareDesk) project(t *testing.T) store.Project {
+	t.Helper()
+	all, err := d.h.store.ListProjects(t.Context())
+	k := slices.IndexFunc(all, func(p store.Project) bool { return p.ID == d.id })
+	if err != nil || k < 0 {
+		t.Fatal(k, err)
+	}
+	return all[k]
+}
+
+func (d *spareDesk) repo(t *testing.T) spareRepo {
+	t.Helper()
+	return spareRepos(d.project(t))[0]
+}
+
 func (d *spareDesk) allow(t *testing.T) spareRepo {
 	t.Helper()
-	if err := saveSpares(t.Context(), d.h, d.id, spareChoice{Nodes: []domain.NodeID{d.far.id}}); err != nil {
+	if err := saveSpares(t.Context(), d.h, d.repo(t), spareChoice{Nodes: []domain.NodeID{d.far.id}}); err != nil {
 		t.Fatal(err)
 	}
 	s, ok := spareCalled(t.Context(), d.h, func(s spareRepo) bool { return s.Project == d.id })
@@ -205,7 +221,7 @@ func TestExecutorGetsTheRepositoryWhereItIs(t *testing.T) {
 	if note, _ := out["note"].(string); !strings.Contains(note, "从 main 的 ") || !strings.Contains(note, "提交送回 mac 的同名分支") || !strings.Contains(note, "要上线时，才先提交") {
 		t.Errorf("the executor is not told how its work gets home and live: %s", note)
 	}
-	if here := devicesFor(t.Context(), d.h, d.far.id)[string(d.far.id)]; !strings.Contains(here, "「todo」的代码在这台也备好了") {
+	if here := devicesFor(t.Context(), d.h, d.far.id)[string(d.far.id)]; !strings.Contains(here, "的代码在这台也备好了") {
 		t.Errorf("the list sends it away for what it can have here: %s", here)
 	}
 	if refused != "" || !strings.HasPrefix(dir, "/spare/") {
@@ -241,6 +257,133 @@ func TestBusyProcessorsCount(t *testing.T) {
 	a, b := domain.Node{ActiveSlots: 1, SlotCap: 9, Load: 3.7}, domain.Node{ActiveSlots: 2, SlotCap: 5, Load: 0.1}
 	if compareNodeLoad(a, b) <= 0 {
 		t.Error("a device whose processors are taken is preferred for its free turns")
+	}
+}
+
+// two gives the project a second repository, which is on mac as well.
+func (d *spareDesk) two(t *testing.T, remote string) spareRepo {
+	t.Helper()
+	p, dir := d.project(t), "/work/second"
+	d.mac.mu.Lock()
+	d.mac.dirs = append(d.mac.dirs, dir)
+	d.mac.mu.Unlock()
+	id := checkout(dir, remote).ID(d.mac.id)
+	p.Folders = append(p.Folders, store.ProjectFolder{NodeID: d.mac.id, Path: dir, VCS: "git", GitRoot: dir, Remote: remote, RepositoryID: id})
+	p.Repositories = nil
+	for k, f := range p.Folders {
+		p.Repositories = append(p.Repositories, store.RepositoryLink{ID: f.RepositoryID, Alias: fmt.Sprint("repo", k), Primary: k == 0})
+	}
+	if _, err := d.h.store.SaveProject(t.Context(), p); err != nil {
+		t.Fatal(err)
+	}
+	onRecord(t, d.h, map[*stopDevice][]protocol.RepositoryIdentity{d.mac: {checkout("/work/near", "example.com/me/todo"), checkout(dir, remote)}})
+	list := spareRepos(d.project(t))
+	if len(list) != 2 || !list[0].Main || list[1].Main || list[1].ID != id {
+		t.Fatalf("%+v", list)
+	}
+	return list[1]
+}
+
+// Each repository has devices and a branch of its own. What was chosen for the project
+// before that was about the main one.
+func TestEachRepositoryHasItsOwnDevicesAndBranch(t *testing.T) {
+	d := newSpareDesk(t)
+	ctx := t.Context()
+	second := d.two(t, "example.com/me/notes")
+	first := d.repo(t)
+	old, _ := json.Marshal(map[string]spareChoice{d.id: {Nodes: []domain.NodeID{d.far.id}, Branch: "release/next"}})
+	for key, v := range map[string]string{spareKey: string(old), spareStateKey + d.id + ":" + string(d.far.id): `{"head":"aaaa","branch":"release/next"}`} {
+		if err := d.h.store.SetSystemState(ctx, key, v); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for range 2 { // every start does it, and the second finds nothing to do
+		if err := splitSpares(ctx, d.h); err != nil {
+			t.Fatal(err)
+		}
+	}
+	list := allSpares(ctx, d.h)
+	if len(list) != 1 || list[0].ID != first.ID || list[0].Branch != "release/next" || list[0].state(ctx, d.h, d.far.id).Head != "aaaa" {
+		t.Fatalf("%+v", list)
+	}
+	put := func(body map[string]any, want int) (v struct{ Repositories []spareView }) {
+		t.Helper()
+		w := webCall(t, d.h, "PUT", "/api/v1/projects/spares", body, viaLocal)
+		if w.Code != want {
+			t.Fatal(w.Code, w.Body)
+		}
+		_ = json.Unmarshal(w.Body.Bytes(), &v)
+		return v
+	}
+	put(map[string]any{"project_id": d.id, "nodes": []string{string(d.far.id)}}, 400)
+	got := put(map[string]any{"project_id": d.id, "repository_id": second.ID, "nodes": []string{string(d.far.id)}, "branch": "main"}, 200)
+	if r := got.Repositories; len(r) != 2 || r[0].Branch != "release/next" || !r[0].Main || r[1].Branch != "main" || !r[1].Devices[0].On {
+		t.Fatalf("%+v", got)
+	}
+	// Turning one off leaves the other as it is.
+	got = put(map[string]any{"project_id": d.id, "repository_id": second.ID, "nodes": []string{}}, 200)
+	if r := got.Repositories; r[1].Devices[0].On || !r[0].Devices[0].On {
+		t.Fatalf("%+v", got)
+	}
+	// Another main one does not take over the devices and the branch of this one.
+	p := d.project(t)
+	p.Repositories[0].Primary, p.Repositories[1].Primary = false, true
+	if _, err := d.h.store.SaveProject(ctx, p); err != nil {
+		t.Fatal(err)
+	}
+	if list = allSpares(ctx, d.h); len(list) != 1 || list[0].ID != first.ID || list[0].Main {
+		t.Fatalf("%+v", list)
+	}
+}
+
+// Work on the project goes to its main repository. That others can be had on the device
+// too must not put it into one of them.
+func TestProjectWorkStaysInItsMainRepository(t *testing.T) {
+	d := newSpareDesk(t)
+	ctx := t.Context()
+	second := d.two(t, "example.com/me/notes")
+	on := spareChoice{Nodes: []domain.NodeID{d.far.id}}
+	may := anyOf([]domain.NodeID{d.far.id})
+	if err := saveSpares(ctx, d.h, second, on); err != nil {
+		t.Fatal(err)
+	}
+	at, err := inProject(ctx, d.h, nil, d.id, true)
+	if _, far := at[d.far.id]; err != nil || far || at[d.mac.id].dir != "/work/near" {
+		t.Fatalf("%+v %v", at, err)
+	}
+	if at, err = inProject(ctx, d.h, may, d.id, true); err != nil || at[d.far.id].spare == nil || at[d.far.id].spare.ID != second.ID {
+		t.Fatalf("%+v %v", at, err)
+	}
+	if err := saveSpares(ctx, d.h, d.repo(t), on); err != nil {
+		t.Fatal(err)
+	}
+	for _, among := range []spots{nil, may} {
+		at, err := inProject(ctx, d.h, among, d.id, true)
+		if err != nil || at[d.far.id].spare == nil || !at[d.far.id].spare.Main {
+			t.Fatalf("%+v %v", at, err)
+		}
+	}
+}
+
+// Two repositories may go by one name. The executor is asked which one, and not given either.
+func TestExecutorChoosesBetweenRepositoriesOfOneName(t *testing.T) {
+	d := newSpareDesk(t)
+	second := d.two(t, "example.com/them/todo")
+	for _, s := range []spareRepo{d.repo(t), second} {
+		if err := saveSpares(t.Context(), d.h, s, spareChoice{Nodes: []domain.NodeID{d.far.id}}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	chat(t, d.h, "看一下", map[string]string{"node": "macbook-pro"})
+	cmd := d.far.dispatched(1)
+	if _, refused := calls(t, d.h, cmd, goToRepositoryTool, map[string]any{"name": "todo"}); !strings.Contains(refused, second.ID) || !strings.Contains(refused, "2 个不同的仓库") {
+		t.Fatal(refused)
+	}
+	if out, refused := calls(t, d.h, cmd, goToRepositoryTool, map[string]any{"name": second.ID}); refused != "" || !strings.HasPrefix(fmt.Sprint(out["dir"]), "/spare/") {
+		t.Fatal(out, refused)
+	}
+	if w := spareWorks(t.Context(), d.h, func(spareWork) bool { return true }); len(w) != 1 || w[0].Repository != second.ID {
+		t.Fatalf("%+v", w)
 	}
 }
 
@@ -307,7 +450,7 @@ func TestSpareOfflineHandoff(t *testing.T) {
 			return protocol.SpareRepoResult{Dir: dir, Head: head, Branch: q.Branch}
 		}
 	})
-	if err := saveSpares(ctx, d.h, d.id, spareChoice{Nodes: []domain.NodeID{d.far.id, dest.id}}); err != nil {
+	if err := saveSpares(ctx, d.h, d.repo(t), spareChoice{Nodes: []domain.NodeID{d.far.id, dest.id}}); err != nil {
 		t.Fatal(err)
 	}
 	// No refresh and no cached head on either spare.
@@ -399,7 +542,7 @@ func TestSpareToolMovesSharedBranch(t *testing.T) {
 			return protocol.SpareRepoResult{Dir: dev.dirs[0], Head: q.Have, Branch: q.Branch}
 		}
 	})
-	if err := saveSpares(ctx, d.h, d.id, spareChoice{Nodes: []domain.NodeID{d.far.id, dest.id}}); err != nil {
+	if err := saveSpares(ctx, d.h, d.repo(t), spareChoice{Nodes: []domain.NodeID{d.far.id, dest.id}}); err != nil {
 		t.Fatal(err)
 	}
 	chat(t, d.h, "处理待办", map[string]string{"node": "macbook-pro"})
@@ -530,7 +673,7 @@ func TestSpareFailedHandoffNeverUsesOnlineHome(t *testing.T) {
 	}
 	// The executor's repository tool has the same stop condition.
 	other := newStopDevice(t, d.h, "studio", func(dev *stopDevice, _ *domain.Node) { dev.version = "3.0.9" })
-	if err := saveSpares(ctx, d.h, d.id, spareChoice{Nodes: []domain.NodeID{d.far.id, other.id}}); err != nil {
+	if err := saveSpares(ctx, d.h, d.repo(t), spareChoice{Nodes: []domain.NodeID{d.far.id, other.id}}); err != nil {
 		t.Fatal(err)
 	}
 	_, err := spareHere(ctx, d.h, domain.Session{ThreadID: cmd.ThreadID, NodeID: other.id}, domain.Thread{}, "todo", "")

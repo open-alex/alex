@@ -210,6 +210,9 @@ func (h *Hub) StartBackground(ctx context.Context) {
 		fmt.Fprintf(os.Stderr, "alex triggers: could not move saved schedules to local time: %v\n", err)
 	}
 	go h.watchRepositories(ctx)
+	if err := splitSpares(ctx, h); err != nil {
+		fmt.Fprintf(os.Stderr, "alex: could not move which devices may have a repository: %v\n", err)
+	}
 	go watchSpares(ctx, h)
 	go (&ownerNotices{hub: h}).run(ctx)
 	go settleAway(ctx, h)

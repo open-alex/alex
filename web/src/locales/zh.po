@@ -62,6 +62,7 @@ msgstr "，这里列出前 {MOST} 个，写几个字缩小范围"
 #: src/pages/health/Board.tsx
 #: src/pages/health/model.ts
 #: src/pages/ProjectPlaces.tsx
+#: src/pages/projects/Place.tsx
 #: src/pages/settings/market.tsx
 #: src/pages/settings/skills.tsx
 #: src/pages/settings/system.tsx
@@ -1454,12 +1455,6 @@ msgstr "「{0}」{text}"
 #: src/components/OwnerList.tsx
 msgid "「{0}」不再列在这里"
 msgstr "「{0}」不再列在这里"
-
-#. placeholder {0}: now.name
-#. placeholder {1}: now.home
-#: src/pages/projects/Place.tsx
-msgid "「{0}」在 {1} 上"
-msgstr "「{0}」在 {1} 上"
 
 #. placeholder {0}: it.title
 #: src/components/nodes/Connect.tsx
@@ -3144,10 +3139,6 @@ msgstr "仓库与目录"
 msgid "仓库分组"
 msgstr "仓库分组"
 
-#: src/pages/projects/Place.tsx
-msgid "仓库的默认分支"
-msgstr "仓库的默认分支"
-
 #: src/components/items/kinds.ts
 #: src/pages/ItemsPage.tsx
 msgid "代码"
@@ -3157,6 +3148,11 @@ msgstr "代码"
 #: src/pages/SettingsPage.tsx
 msgid "代码和命令输出"
 msgstr "代码和命令输出"
+
+#. placeholder {0}: [r.home, ...r.devices.filter((d) => d.has).map((d) => d.name)].join(t`、`)
+#: src/pages/projects/Place.tsx
+msgid "代码在 {0}"
+msgstr "代码在 {0}"
 
 #: src/pages/projects/Place.tsx
 msgid "代码备好了"
@@ -3171,10 +3167,6 @@ msgstr "代码字体"
 #: src/components/chat/TalkTop.tsx
 msgid "代码改动"
 msgstr "代码改动"
-
-#: src/pages/projects/Place.tsx
-msgid "代码本来就在这里"
-msgstr "代码本来就在这里"
 
 #: src/pages/settings/bot.tsx
 msgid "代码细节"
@@ -5464,9 +5456,14 @@ msgstr "别名"
 msgid "别名 · {0}"
 msgstr "别名 · {0}"
 
+#. placeholder {0}: r.branch
 #: src/pages/projects/Place.tsx
-msgid "别的设备还不能接。在「调整」里选上，它们会留一份代码。"
-msgstr "别的设备还不能接。在「调整」里选上，它们会留一份代码。"
+msgid "别的设备从 {0} 开始"
+msgstr "别的设备从 {0} 开始"
+
+#: src/pages/projects/Place.tsx
+msgid "别的设备从默认分支开始"
+msgstr "别的设备从默认分支开始"
 
 #: src/components/nodes/PairNodeDialog.tsx
 msgid "别的设备连不上现在这个地址"
@@ -6724,6 +6721,10 @@ msgstr "只管主动提醒。原对话的回复、定时结果和你特意要求
 msgid "只管网页，飞书照旧"
 msgstr "只管网页，飞书照旧"
 
+#: src/pages/projects/Place.tsx
+msgid "只管这一个仓库。选中的设备会留一份代码。是私有仓库又有写权限时，Alex 会自动同步任务分支，其他情况在对话里说明提交留在哪。"
+msgstr "只管这一个仓库。选中的设备会留一份代码。是私有仓库又有写权限时，Alex 会自动同步任务分支，其他情况在对话里说明提交留在哪。"
+
 #: src/pages/knowledge/Sources.tsx
 msgid "只给你自己的对话用"
 msgstr "只给你自己的对话用"
@@ -7463,6 +7464,11 @@ msgstr "哪个浏览器"
 #: src/pages/projects/Place.tsx
 msgid "哪些设备能接"
 msgstr "哪些设备能接"
+
+#. placeholder {0}: saved.name
+#: src/pages/projects/Place.tsx
+msgid "哪些设备能接「{0}」"
+msgstr "哪些设备能接「{0}」"
 
 #: src/components/nodes/RepositoryView.tsx
 msgid "哪些项目在用"
@@ -14862,6 +14868,10 @@ msgstr "每 2 核、每 4 GiB 各算一件，取较小值，最少 1 件、最�
 msgid "每 60 秒检查一次。一小时仍未满足时询问你，条件先满足则自动继续。"
 msgstr "每 60 秒检查一次。一小时仍未满足时询问你，条件先满足则自动继续。"
 
+#: src/pages/projects/Place.tsx
+msgid "每个仓库单独设"
+msgstr "每个仓库单独设"
+
 #: src/pages/health/Use.tsx
 msgid "每个会话只统计最后一次状态。命中率是缓存读取量除以总输入量，一轮可能上报多次。"
 msgstr "每个会话只统计最后一次状态。命中率是缓存读取量除以总输入量，一轮可能上报多次。"
@@ -18083,7 +18093,7 @@ msgstr "细调哪个主题"
 msgid "终端"
 msgstr "终端"
 
-#. placeholder {0}: terminal.n
+#. placeholder {0}: shells.n
 #: src/components/chat/TalkTop.tsx
 msgid "终端 {0}"
 msgstr "终端 {0}"
@@ -20522,6 +20532,10 @@ msgstr "还没检查过"
 msgid "还没派出去"
 msgstr "还没派出去"
 
+#: src/pages/projects/Place.tsx
+msgid "还没让别的设备接的仓库"
+msgstr "还没让别的设备接的仓库"
+
 #: src/pages/settings/judge.tsx
 msgid "还没试过，停任务前先问你"
 msgstr "还没试过，停任务前先问你"
@@ -20645,6 +20659,10 @@ msgstr "这一项要一台一台改"
 #: src/pages/settings/personal.tsx
 msgid "这个人在本会话的新消息"
 msgstr "这个人在本会话的新消息"
+
+#: src/pages/projects/Place.tsx
+msgid "这个仓库的默认分支"
+msgstr "这个仓库的默认分支"
 
 #: src/components/nodes/NodeForms.tsx
 msgid "这个名称已经有了"
@@ -21470,10 +21488,6 @@ msgstr "选中文字标注，或直接留言"
 #: src/components/browser/ImportSignIns.tsx
 msgid "选中的站点的 Cookie 会装进 Alex 的浏览器，之后各对话都用得上。数据只在你的设备之间传，经过总台时它看不到内容。"
 msgstr "选中的站点的 Cookie 会装进 Alex 的浏览器，之后各对话都用得上。数据只在你的设备之间传，经过总台时它看不到内容。"
-
-#: src/pages/projects/Place.tsx
-msgid "选中的设备会留一份代码。是私有仓库又有写权限时，Alex 会自动同步任务分支，其他情况在对话里说明提交留在哪。"
-msgstr "选中的设备会留一份代码。是私有仓库又有写权限时，Alex 会自动同步任务分支，其他情况在对话里说明提交留在哪。"
 
 #. placeholder {0}: o.name
 #: src/components/OwnerList.tsx
