@@ -518,6 +518,7 @@ test.describe("从域名进来", () => {
       await capture(page, "feishu-phone");
       await rows.getByRole("button").first().click();
       await expect(page.getByText("可以这样回")).toBeVisible();
+      await expect(page.locator("article")).toHaveCSS("opacity", "1"); // it fades in
       await capture(page, "feishu-phone-open");
       expect(await page.locator("main").evaluate(el => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
       await page.getByRole("button", { name: "飞书", exact: true }).click();

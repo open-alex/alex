@@ -347,7 +347,7 @@ func nextDispatch(t *testing.T, cmds <-chan protocol.DispatchCommandParams) prot
 	select {
 	case cmd := <-cmds:
 		return cmd
-	case <-time.After(3 * time.Second):
+	case <-time.After(patient(3 * time.Second)):
 		t.Fatal("nothing reached the model")
 	}
 	return protocol.DispatchCommandParams{}

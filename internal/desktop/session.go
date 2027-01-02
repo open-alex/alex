@@ -29,6 +29,8 @@ type visit struct {
 	pace    *pace
 	cam     camera
 	opening bool
+	waking  bool // no display shows anything yet
+	wanted  asks // and what the page asked to see meanwhile
 	at      Display
 	room    struct{ w, h int }
 	w, h    int // of the pictures
@@ -89,6 +91,9 @@ const (
 	kindPicture = 2
 	headLong    = 1 + 4 + 1 + 8 + 2 + 2 // kind, number, whole, time, size
 )
+
+// wakesIn is how long a display may take until it shows something.
+var wakesIn = 6 * time.Second
 
 func newVisit(m machine, post, plain func([]byte), done func(string)) *visit {
 	now := time.Now()
@@ -189,6 +194,10 @@ func (v *visit) tend(now time.Time) {
 	wait := v.pace.wait
 	v.mu.Unlock()
 	if cam != nil {
+		if len(v.m.displays()) == 0 { // the pictures may not end by themselves when the last one goes
+			v.end("stopped")
+			return
+		}
 		cam.pace(rate)
 		cam.look()
 		v.fit()
@@ -344,7 +353,7 @@ func (v *visit) work(a asks) {
 func (v *visit) view(a asks) {
 	all := v.m.displays()
 	if len(all) == 0 {
-		v.end("no-screen")
+		v.wake(a)
 		return
 	}
 	d := all[0]
@@ -388,12 +397,43 @@ func (v *visit) view(a asks) {
 			Log("the screen cannot be seen: %v", err)
 			why := "failed"
 			if errors.Is(err, errNotAllowed) {
-				why = "not-allowed"
+				why = NotAllowed
 			}
 			v.end(why)
 			return
 		}
 		cam.end()
+	}()
+}
+
+// wake gives a display that slept the time to come back. That it should was said in begin.
+func (v *visit) wake(a asks) {
+	v.mu.Lock()
+	already := v.waking
+	v.waking, v.wanted = true, a
+	v.mu.Unlock()
+	if already {
+		return
+	}
+	go func() {
+		tick := time.NewTicker(100 * time.Millisecond)
+		defer tick.Stop()
+		for end := time.Now().Add(wakesIn); time.Now().Before(end); {
+			select {
+			case <-v.stop:
+				return
+			case <-tick.C:
+			}
+			if len(v.m.displays()) > 0 {
+				v.mu.Lock()
+				a := v.wanted
+				v.waking = false
+				v.mu.Unlock()
+				v.view(a)
+				return
+			}
+		}
+		v.end(NoDisplay)
 	}()
 }
 

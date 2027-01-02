@@ -145,8 +145,8 @@ func TestOwnerNamesTheProject(t *testing.T) {
 // after it is for that next one.
 func TestConversationDoesNotWaitForThePlace(t *testing.T) {
 	h, mac, far := twoDevices(t)
-	now := time.Now()
-	h.SetClock(func() time.Time { return now })
+	now := clockAt(time.Now())
+	h.SetClock(now.Now)
 	d, next := newDecider(t), newDecider(t)
 	d.where = map[string]string{"mbp": "mbp"}
 	stuck := make(chan struct{})
@@ -185,7 +185,7 @@ func TestConversationDoesNotWaitForThePlace(t *testing.T) {
 	tell(1, 1, soon) // both are left alone by now
 	far.none(t)
 	// Once it answers again, the device they name counts again.
-	now = now.Add(2 * time.Minute)
+	now.move(2 * time.Minute)
 	d.mu.Lock()
 	d.hang = nil
 	d.mu.Unlock()

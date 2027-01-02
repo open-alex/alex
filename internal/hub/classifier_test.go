@@ -814,8 +814,8 @@ func TestClassifierDownMeansTheFixedRule(t *testing.T) {
 // A service that hangs holds up one sentence and not every one after it.
 func TestClassifierThatHangsIsLeftAloneForAWhile(t *testing.T) {
 	h, mac := ownerDesk(t)
-	now := time.Now()
-	h.SetClock(func() time.Time { return now })
+	now := clockAt(time.Now())
+	h.SetClock(now.Now)
 	d := newDecider(t)
 	stuck := make(chan struct{})
 	t.Cleanup(func() { close(stuck) })
@@ -837,7 +837,7 @@ func TestClassifierThatHangsIsLeftAloneForAWhile(t *testing.T) {
 		t.Fatalf("%+v", got)
 	}
 	tell(1)
-	now = now.Add(2 * time.Minute)
+	now.move(2 * time.Minute)
 	d.mu.Lock()
 	d.down, d.hang = true, nil
 	d.mu.Unlock()

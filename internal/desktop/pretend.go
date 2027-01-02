@@ -23,14 +23,24 @@ func Pretend(in io.Reader, out io.Writer, path string) error {
 		return err
 	}
 	defer func() { _ = f.Close() }()
-	p := &pretender{log: f, shows: "rest"}
+	p := &pretender{log: f, shows: "rest", path: path}
 	Stuns = nil // it asks nobody outside
 	h := &host{m: p, notice: func(on bool) { p.write("seen %v", on) }}
 	h.run(in, out)
 	return nil
 }
 
+// PretendState is how the screen that is made up stands. A test writes it next to what was
+// done, and without that all is well.
+func PretendState(path string) string {
+	if raw, err := os.ReadFile(path + ".state"); err == nil && len(raw) > 0 { // #nosec G304 -- a test says which
+		return string(raw)
+	}
+	return Ready
+}
+
 type pretender struct {
+	path  string
 	mu    sync.Mutex
 	log   io.Writer
 	shows string
@@ -54,12 +64,15 @@ func (p *pretender) turn(to string) {
 }
 
 func (p *pretender) displays() []Display {
+	if PretendState(p.path) == NoDisplay {
+		return nil
+	}
 	return []Display{{ID: 1, W: 960, H: 600, PixelW: 960, PixelH: 600, Main: true}, {ID: 2, X: 960, W: 960, H: 600, PixelW: 960, PixelH: 600}}
 }
 
-func (p *pretender) watch(display uint32, w, h, rate int, room func() bool, out func(picture), _ func(error)) (camera, error) {
+func (p *pretender) watch(display uint32, w, h, rate int, room func() bool, out func(picture), over func(error)) (camera, error) {
 	p.write("watch %d", display)
-	c := &pretendCamera{p: p, display: display, room: room, out: out, come: make(chan struct{}, 1), stop: make(chan struct{})}
+	c := &pretendCamera{p: p, display: display, room: room, out: out, over: over, come: make(chan struct{}, 1), stop: make(chan struct{})}
 	p.mu.Lock()
 	p.cam = c
 	p.mu.Unlock()
@@ -94,6 +107,7 @@ type pretendCamera struct {
 	display uint32
 	room    func() bool
 	out     func(picture)
+	over    func(error)
 	come    chan struct{}
 	stop    chan struct{}
 	once    sync.Once
@@ -119,6 +133,10 @@ func (c *pretendCamera) run() {
 			return
 		case <-c.come:
 		case <-tick.C:
+		}
+		if PretendState(c.p.path) == NotAllowed {
+			c.over(errNotAllowed)
+			return
 		}
 		if !c.room() {
 			continue

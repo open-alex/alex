@@ -487,7 +487,7 @@ func (m *mockFeishuOpenAPI) countPathContains(sub string, method string) int {
 
 func waitForCondition(t *testing.T, timeout time.Duration, fn func() bool, msg string) {
 	t.Helper()
-	deadline := time.Now().Add(timeout)
+	deadline := time.Now().Add(patient(timeout))
 	for time.Now().Before(deadline) {
 		if fn() {
 			return

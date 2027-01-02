@@ -15,11 +15,11 @@ import (
 	"github.com/open-alex/alex/internal/store"
 )
 
-func controlPair(t *testing.T) (*Hub, domain.MissionID, domain.MissionID, *time.Time) {
+func controlPair(t *testing.T) (*Hub, domain.MissionID, domain.MissionID, *testClock) {
 	t.Helper()
 	h := newTestHub(t)
-	now := time.Date(2026, 12, 21, 1, 0, 0, 0, time.UTC)
-	h.SetClock(func() time.Time { return now })
+	now := clockAt(time.Date(2026, 12, 21, 1, 0, 0, 0, time.UTC))
+	h.SetClock(now.Now)
 	ag, _, err := h.EnsureDefaults(t.Context())
 	if err != nil {
 		t.Fatal(err)
@@ -32,7 +32,7 @@ func controlPair(t *testing.T) (*Hub, domain.MissionID, domain.MissionID, *time.
 		}
 		ids = append(ids, m.ID)
 	}
-	return h, ids[0], ids[1], &now
+	return h, ids[0], ids[1], now
 }
 
 func TestCIWaitResumesOriginalThreadOnce(t *testing.T) {
@@ -80,8 +80,8 @@ func TestCIWaitResumesOriginalThreadOnce(t *testing.T) {
 	if err != nil || json.Unmarshal([]byte(tr.ScheduleExpr), &q) != nil || q.Kind != "check" || q.Check != "regression" || tr.Prompt != prompt {
 		t.Fatalf("wrong CI condition: %+v %v", tr, err)
 	}
-	now := c.Since.Add(time.Hour)
-	h.SetClock(func() time.Time { return now })
+	now := clockAt(c.Since.Add(time.Hour))
+	h.SetClock(now.Now)
 	h.tickControls(ctx) // No node connected, so no successful check yet.
 	c, err = h.store.Control(ctx, mid)
 	if err != nil || !c.Asked || c.WaitID != tr.ID {
@@ -92,7 +92,7 @@ func TestCIWaitResumesOriginalThreadOnce(t *testing.T) {
 	}
 
 	// Simulate a positive probe and a duplicate callback with the same snapshot.
-	now = now.Add(conditionInterval)
+	now.move(conditionInterval)
 	if err = h.resumeControlled(ctx, mid, c, ownerAnswer{Instruction: tr.Prompt}, true, "本机完整回归通过 · abc123def"); err != nil {
 		t.Fatal(err)
 	}
@@ -100,7 +100,7 @@ func TestCIWaitResumesOriginalThreadOnce(t *testing.T) {
 		t.Fatalf("duplicate result: %v", err)
 	}
 	after := New(h.store, nil, Config{})
-	after.SetClock(func() time.Time { return now })
+	after.SetClock(now.Now)
 	after.tickControls(ctx)
 	finished, err := after.store.GetTrigger(ctx, c.WaitID)
 	if err != nil || finished.Enabled || finished.RunCount != 1 || after.held(ctx, mid) {
@@ -132,26 +132,26 @@ func TestOneHourQuestionAfterRestartAndExtension(t *testing.T) {
 		t.Fatalf("receipt=%q %v", receipt, err)
 	}
 	c, err := h.store.Control(ctx, mid)
-	if err != nil || c.WaitID == "" || !c.AskAt.Equal(now.Add(time.Hour)) {
+	if err != nil || c.WaitID == "" || !c.AskAt.Equal(now.Now().Add(time.Hour)) {
 		t.Fatalf("wait=%+v %v", c, err)
 	}
 	if _, err = h.registerWait(ctx, dep, waitRequest{Kind: "mission", Mission: mid, Instruction: "不能互等"}); err == nil {
 		t.Fatal("cycle accepted")
 	}
 	for i := 0; i < 59; i++ {
-		*now = now.Add(time.Minute)
+		now.move(time.Minute)
 		h.tickControls(ctx)
 	}
 	c, _ = h.store.Control(ctx, mid)
-	if c.Asked || !c.AskAt.Equal(now.Add(time.Minute)) {
+	if c.Asked || !c.AskAt.Equal(now.Now().Add(time.Minute)) {
 		t.Fatal("poll reset stall clock")
 	}
 	if arr, _ := h.store.ListMissionMailbox(ctx, mid); len(arr) > 0 {
 		t.Fatal("waiting consumed model calls")
 	}
 	another := New(h.store, nil, Config{})
-	another.SetClock(func() time.Time { return *now })
-	*now = now.Add(time.Minute)
+	another.SetClock(now.Now)
+	now.move(time.Minute)
 	another.tickControls(ctx)
 	asked, _ := h.store.Control(ctx, mid)
 	if !asked.Asked || !another.held(ctx, mid) {
@@ -177,16 +177,16 @@ func TestOneHourQuestionAfterRestartAndExtension(t *testing.T) {
 		t.Fatalf("double answer %v", err)
 	}
 	extended, _ := h.store.Control(ctx, mid)
-	if extended.Asked || !extended.AskAt.Equal(now.Add(2*time.Hour)) {
+	if extended.Asked || !extended.AskAt.Equal(now.Now().Add(2*time.Hour)) {
 		t.Fatalf("new deadline %+v", extended)
 	}
-	*now = now.Add(119 * time.Minute)
+	now.move(119 * time.Minute)
 	h.tickControls(ctx)
 	p, _ = h.progress(ctx)
 	if !hasCard(p.Waiting, mid) || hasCard(p.Owner, mid) {
 		t.Fatal("asked during extension")
 	}
-	*now = now.Add(time.Minute)
+	now.move(time.Minute)
 	h.tickControls(ctx)
 	c, _ = h.store.Control(ctx, mid)
 	if !c.Asked {
@@ -195,7 +195,7 @@ func TestOneHourQuestionAfterRestartAndExtension(t *testing.T) {
 	if err = h.store.UpdateMissionStatus(ctx, dep, domain.MissionCompleted); err != nil {
 		t.Fatal(err)
 	}
-	*now = now.Add(time.Minute)
+	now.move(time.Minute)
 	h.tickControls(ctx)
 	h.tickControls(ctx)
 	p, _ = h.progress(ctx)
@@ -219,7 +219,7 @@ func TestUnreachableWaitAsksOwnerAtOnce(t *testing.T) {
 	if _, err := h.registerWait(ctx, mid, waitRequest{Kind: "mission", Mission: dep, Instruction: "验证新版本"}); err != nil {
 		t.Fatal(err)
 	}
-	*now = now.Add(time.Minute)
+	now.move(time.Minute)
 	h.tickControls(ctx)
 	if c, _ := h.store.Control(ctx, mid); c.Asked {
 		t.Fatal("asked while predecessor still active")
@@ -227,7 +227,7 @@ func TestUnreachableWaitAsksOwnerAtOnce(t *testing.T) {
 	if err := h.store.UpdateMissionStatus(ctx, dep, domain.MissionArchived); err != nil {
 		t.Fatal(err)
 	}
-	*now = now.Add(time.Minute)
+	now.move(time.Minute)
 	h.tickControls(ctx)
 	asked, _ := h.store.Control(ctx, mid)
 	if !asked.Asked || asked.WaitID == "" {
@@ -246,7 +246,7 @@ func TestUnreachableWaitAsksOwnerAtOnce(t *testing.T) {
 		}
 	}
 	// The same reason is not asked again and an extension is respected.
-	*now = now.Add(time.Minute)
+	now.move(time.Minute)
 	h.tickControls(ctx)
 	if same, _ := h.store.Control(ctx, mid); same.Generation != asked.Generation {
 		t.Fatal("duplicate question")
@@ -255,13 +255,13 @@ func TestUnreachableWaitAsksOwnerAtOnce(t *testing.T) {
 		t.Fatal(err)
 	}
 	for range 29 {
-		*now = now.Add(time.Minute)
+		now.move(time.Minute)
 		h.tickControls(ctx)
 	}
 	if c, _ := h.store.Control(ctx, mid); c.Asked {
 		t.Fatal("re-asked during owner extension")
 	}
-	*now = now.Add(time.Minute)
+	now.move(time.Minute)
 	h.tickControls(ctx)
 	c, _ := h.store.Control(ctx, mid)
 	if !c.Asked {
@@ -288,7 +288,7 @@ func TestReleasedWaitOnCompletedGoalWithoutReceiptAsks(t *testing.T) {
 	if err := h.store.UpdateMissionStatus(ctx, dep, domain.MissionCompleted); err != nil {
 		t.Fatal(err)
 	}
-	*now = now.Add(time.Minute)
+	now.move(time.Minute)
 	h.tickControls(ctx)
 	c, _ := h.store.Control(ctx, mid)
 	if !c.Asked || c.WaitID == "" {
@@ -316,13 +316,13 @@ func TestOwnerInterventionRacesCondition(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	*now = now.Add(time.Hour)
+	now.move(time.Hour)
 	h.tickControls(ctx)
 	c, _ := h.store.Control(ctx, mid)
 	if err = h.store.UpdateMissionStatus(ctx, dep, domain.MissionCompleted); err != nil {
 		t.Fatal(err)
 	}
-	*now = now.Add(time.Minute)
+	now.move(time.Minute)
 	var wg sync.WaitGroup
 	for i := range 8 {
 		wg.Go(func() {
@@ -350,17 +350,17 @@ func TestOwnerInterventionRacesCondition(t *testing.T) {
 func TestWaitOwnerReplyAndDeadline(t *testing.T) {
 	h, dep, mid, now := controlPair(t)
 	ctx := t.Context()
-	_, err := h.registerWait(ctx, mid, waitRequest{Kind: "mission", Mission: dep, Instruction: "先检查", Deadline: now.Add(3 * time.Hour)})
+	_, err := h.registerWait(ctx, mid, waitRequest{Kind: "mission", Mission: dep, Instruction: "先检查", Deadline: now.Now().Add(3 * time.Hour)})
 	if err != nil {
 		t.Fatal(err)
 	}
-	*now = now.Add(61 * time.Minute)
+	now.move(61 * time.Minute)
 	h.tickControls(ctx)
 	c, _ := h.store.Control(ctx, mid)
 	if c.Asked {
 		t.Fatal("explicit deadline should win")
 	}
-	*now = now.Add(119 * time.Minute)
+	now.move(119 * time.Minute)
 	h.tickControls(ctx)
 	c, _ = h.store.Control(ctx, mid)
 	for _, q := range []ownerAnswer{{WaitSeconds: -1}, {WaitSeconds: 10, Instruction: "不能同时选择"}, {Instruction: "  "}} {
@@ -380,14 +380,14 @@ func TestWaitOwnerReplyAndDeadline(t *testing.T) {
 func TestNoProgressByAttemptCountAndRemoteIsolation(t *testing.T) {
 	h, _, mid, now := controlPair(t)
 	ctx := t.Context()
-	c, err := h.store.ChangeControl(ctx, mid, store.ControlChange{State: store.MissionControl{Phase: "repairing", Revision: 1, Since: *now, AskAt: now.Add(stallInterval)}, Now: *now})
+	c, err := h.store.ChangeControl(ctx, mid, store.ControlChange{State: store.MissionControl{Phase: "repairing", Revision: 1, Since: now.Now(), AskAt: now.Now().Add(stallInterval)}, Now: now.Now()})
 	if err != nil {
 		t.Fatal(err)
 	}
 	for i := range 5 {
-		*now = now.Add(10 * time.Minute)
+		now.move(10 * time.Minute)
 		c.Attempt = i
-		c, err = h.store.ChangeControl(ctx, mid, store.ControlChange{State: c, Now: *now})
+		c, err = h.store.ChangeControl(ctx, mid, store.ControlChange{State: c, Now: now.Now()})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -396,7 +396,7 @@ func TestNoProgressByAttemptCountAndRemoteIsolation(t *testing.T) {
 			t.Fatalf("repair still automatic %+v", p)
 		}
 	}
-	*now = now.Add(10 * time.Minute)
+	now.move(10 * time.Minute)
 	h.tickControls(ctx)
 	if !h.held(ctx, mid) {
 		t.Fatal("repair loop used more tokens")
@@ -431,14 +431,14 @@ func TestConditionRespectsInquiryScopeAfterRestart(t *testing.T) {
 				if _, _, e := h.store.ReviseMission(ctx, mid, tc.goal, nil, nil, "owner", "调整本轮目标"); e != nil {
 					t.Fatal(e)
 				}
-				_, err := h.registerWait(ctx, mid, waitRequest{Kind: "time", At: now.Add(time.Minute), Instruction: tc.instruction, AnswerOnly: readOnly})
+				_, err := h.registerWait(ctx, mid, waitRequest{Kind: "time", At: now.Now().Add(time.Minute), Instruction: tc.instruction, AnswerOnly: readOnly})
 				if err != nil {
 					t.Fatal(err)
 				}
-				*now = now.Add(time.Minute)
+				now.move(time.Minute)
 				h.tickControls(ctx)
 				after := New(h.store, nil, Config{})
-				after.SetClock(func() time.Time { return *now })
+				after.SetClock(now.Now)
 				after.missionDispatchFn = func(_ context.Context, req SendRequest) (SendResult, error) {
 					if req.Prompt != tc.instruction || (req.PermissionMode == domain.PermPlan) != readOnly {
 						t.Errorf("goal %q received permission %q, expected read-only=%v", tc.goal, req.PermissionMode, readOnly)

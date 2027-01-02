@@ -839,6 +839,8 @@ archtest = {"TestHubDoesNotGrow", "TestLayerImportBoundaries", "TestPagesKnowEve
 for path in ("web/src/api/useEvents.ts", "internal/feishu/send.go", "internal/hub/isolated_test.go"):
     if missing := archtest - plan([path])[1].get("./internal/archtest", set()):
         raise SystemExit("no check of the module boundaries for " + path + ": " + str(sorted(missing)))
+    if "TestNothingIsLeftUntranslated" not in plan([path])[1].get("./internal/say", set()):
+        raise SystemExit("a sentence without English is not noticed for " + path)
 usual = plan(["README.md"])[0]
 for path in ("web/src/styles/look/unknown.css", "web/scripts/look.mjs"):
     if plan([path])[0] != usual | {"style-cost"}:

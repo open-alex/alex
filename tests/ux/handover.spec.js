@@ -50,13 +50,13 @@ for (const width of [1440, 390]) {
       expect(r.ok(), await r.text()).toBeTruthy();
       return (await r.json()).mission.ID;
     };
-    // One that broke off, one that can be done, one that asks, two that take a while, and two that do not get their turn.
+    // One that broke off, one that can be done, one that asks, two that go on until they are stopped, and two that do not get their turn.
     await page.goto("/c");
     await says(page, "整理值班手册 [FAKE:503]");
     const broken = page.url().split("/").at(-1);
     await expect.poll(async () => (await (await request.get("/api/v1/threads/" + broken)).json()).thread.Status).toBe("failed");
     const goals = [];
-    for (const title of ["核对附件", "发布新版本 [FAKE:APPROVAL]", "汇总本周反馈 [FAKE:SLOW]", "写一页说明 [FAKE:SLOW]", "清理旧分支", "补齐目录"])
+    for (const title of ["核对附件", "发布新版本 [FAKE:APPROVAL]", "汇总本周反馈 [FAKE:HALF]", "写一页说明 [FAKE:HALF]", "清理旧分支", "补齐目录"])
       goals.push(await goal(title));
 
     await page.goto("/c");

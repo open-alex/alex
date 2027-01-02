@@ -387,7 +387,7 @@ func TestLookingAtARepositoryDoesNotLockIt(t *testing.T) {
 
 func TestGitIsNotLookedUpEachTime(t *testing.T) {
 	if runtime.GOOS != "darwin" {
-		t.Skip("macOS alone puts another program in its place")
+		t.Skip("only on darwin: there another program stands in its place")
 	}
 	real := filepath.Join(t.TempDir(), "git")
 	if err := testprog.WriteFile(real, nil, 0o700); err != nil {

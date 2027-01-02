@@ -138,7 +138,7 @@ func (f *feishuTown) taps(t *testing.T, app, who string, button map[string]any) 
 
 func (f *feishuTown) happens(t *testing.T, app, id, kind string, what map[string]any) {
 	t.Helper()
-	event, _ := json.Marshal(map[string]any{"schema": "2.0", "header": map[string]any{"event_id": "ev_" + id, "event_type": kind, "app_id": app}, "event": what})
+	event, _ := json.Marshal(map[string]any{"schema": "2.0", "header": map[string]any{"event_id": "ev_" + id, "event_type": kind, "app_id": app, "tenant_key": "town"}, "event": what})
 	frame := ws.Frame{Method: int32(ws.FrameTypeData), Service: 1, Payload: event, Headers: []ws.Header{
 		{Key: ws.HeaderType, Value: string(ws.MessageTypeEvent)}, {Key: ws.HeaderMessageID, Value: id}, {Key: ws.HeaderSum, Value: "1"}, {Key: ws.HeaderSeq, Value: "0"}}}
 	raw, err := frame.Marshal()
