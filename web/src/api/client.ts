@@ -717,6 +717,14 @@ export interface NodeUpgradeRun {
   elapsed_ms: number;
 }
 
+/** 本人某个浏览器里的一份资料，可以导入 Alex 的浏览器。 */
+export interface BrowserSource { id: string; browser: string; profile?: string; blocked?: boolean }
+/** 这份资料里有某个站点的什么。 */
+export interface BrowserSite { name: string; last?: string; signed_in?: boolean; password?: boolean }
+export interface BrowserWant { source: string; sites?: string[]; passwords?: boolean; history?: boolean; marks?: boolean }
+/** 导入之后的结果。 */
+export interface BrowserBrought { sites: string[]; failed: string[]; history: number; marks: number; logins: number; without?: string }
+
 export interface NodeInfo {
   ID: string;
   Name: string;
@@ -2235,6 +2243,11 @@ export const api = {
     reqJSON<{ id?: string; ticket?: string; stopping?: boolean }>(`/api/v1/threads/${encodeURIComponent(threadId)}/terminal`, { method: "POST", headers: webHeaders, body: JSON.stringify(body) }),
   openBrowser: (threadId: string) =>
     reqJSON<{ ticket: string }>(`/api/v1/threads/${encodeURIComponent(threadId)}/browser`, { method: "POST", headers: webHeaders }),
+  browserSources: (device: string) => reqJSON<BrowserSource[] | null>(`/api/v1/devices/${encodeURIComponent(device)}/browser/sources`).then((it) => it ?? []),
+  browserSites: (device: string, source: string) =>
+    reqJSON<BrowserSite[] | null>(`/api/v1/devices/${encodeURIComponent(device)}/browser/sites?source=${encodeURIComponent(source)}`).then((it) => it ?? []),
+  importBrowser: (threadId: string, from: string, want: BrowserWant) =>
+    reqJSON<BrowserBrought>(`/api/v1/threads/${encodeURIComponent(threadId)}/browser/import`, { method: "POST", headers: webHeaders, body: JSON.stringify({ from, want }) }),
   endTerminal: (id: string) => reqJSON<unknown>(`/api/v1/terminals/${encodeURIComponent(id)}/end`, { method: "POST", headers: webHeaders }),
   detachSession: (sessionId: string, reason?: string) =>
     reqJSON<SessionInfo>(`/api/v1/sessions/${encodeURIComponent(sessionId)}/detach`, {

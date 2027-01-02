@@ -215,6 +215,24 @@ test("自己打开网页：地址栏、新标签、后退、占满，刷新后�
   await expect(panel(page).getByRole("tab")).toHaveCount(2);
 });
 
+test("从自己的浏览器导入登录，入口在空白页和更多菜单里，没有数据就如实说", async ({ page, request, agent }) => {
+  await begun(page, request);
+  await page.getByRole("button", { name: "浏览器", exact: true }).click();
+  await expect(panel(page)).toBeVisible();
+  // 空白页上的入口。这台测试设备有自己独立的 HOME，里面没有本人的浏览器资料。
+  await panel(page).getByRole("button", { name: "从你的浏览器导入登录" }).click();
+  const dialog = page.getByRole("dialog");
+  await expect(dialog.getByRole("heading", { name: "从你自己的浏览器导入登录" })).toBeVisible();
+   await expect(dialog.getByText("这个浏览器里没有可导入的登录。")).toBeVisible();
+  await capture(page, "导入登录");
+  await dialog.getByRole("button", { name: "取消" }).click();
+  await expect(dialog).toBeHidden();
+  // 更多菜单里的入口。
+  await panel(page).getByRole("button", { name: "更多", exact: true }).click();
+  await page.getByRole("menuitem", { name: "导入登录" }).click();
+  await expect(page.getByRole("dialog").getByRole("heading", { name: "从你自己的浏览器导入登录" })).toBeVisible();
+});
+
 test.describe("手机", () => {
   test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
   test("它要人登录，从输入框上面过去，点着写着登录好，做好了就回到对话", async ({ page, request, shop, agent }) => {

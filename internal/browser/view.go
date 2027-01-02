@@ -316,6 +316,20 @@ func (k *keeper) fromViewer(v *viewer, s said) {
 			k.goOn(b)
 		}
 		return
+	case "find", "marks":
+		go func() {
+			said := map[string]any{"marks": []Place{}}
+			if s.Do == "find" {
+				said = map[string]any{"found": k.places.find(s.Text), "for": s.Text}
+			} else {
+				said["marks"] = k.places.marks()
+			}
+			k.mu.Lock()
+			v.said = append(v.said, said)
+			k.mu.Unlock()
+			v.wake()
+		}()
+		return
 	case "size":
 		if s.W < 200 || s.H < 150 || s.W > 4000 || s.H > 4000 {
 			return

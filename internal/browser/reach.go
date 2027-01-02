@@ -16,6 +16,8 @@ import (
 	"time"
 
 	"github.com/coder/websocket"
+
+	"github.com/open-alex/alex/internal/say"
 )
 
 const startsIn = 30 * time.Second
@@ -134,6 +136,16 @@ func (k *Keeper) Step(ctx context.Context, talk string, s Step) (held bool, err 
 // Ask has the owner do something in the browser.
 func (k *Keeper) Ask(ctx context.Context, talk, what string) error {
 	return k.call(ctx, http.MethodPost, "/asks/"+url.PathEscape(talk), Step{Target: what}, nil)
+}
+
+// Import puts in what was taken from a browser of the owner.
+func (k *Keeper) Import(ctx context.Context, t Taken) (got Brought, err error) {
+	var a about
+	if err = k.call(ctx, http.MethodGet, "/about", nil, &a); err == nil && a.Build != build() {
+		return got, say.Errorf("这台设备的浏览器正在用，还是更新前的版本。等它空下来再导入")
+	}
+	err = k.call(ctx, http.MethodPost, "/import", t, &got)
+	return got, err
 }
 
 // View shows the browser of a conversation.

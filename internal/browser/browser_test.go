@@ -132,6 +132,7 @@ type watcher struct {
 	seen chan Seen
 	pics chan [2]int
 	said chan string
+	told chan []Place
 }
 
 func (d *device) watch(talk string) *watcher {
@@ -140,7 +141,7 @@ func (d *device) watch(talk string) *watcher {
 	if err != nil {
 		d.t.Fatal(err)
 	}
-	w := &watcher{t: d.t, ws: ws, ctx: d.ctx, seen: make(chan Seen, 1000), pics: make(chan [2]int, 1000), said: make(chan string, 10)}
+	w := &watcher{t: d.t, ws: ws, ctx: d.ctx, seen: make(chan Seen, 1000), pics: make(chan [2]int, 1000), said: make(chan string, 10), told: make(chan []Place, 10)}
 	d.t.Cleanup(func() { _ = ws.CloseNow() })
 	go func() {
 		for {
@@ -155,9 +156,15 @@ func (d *device) watch(talk string) *watcher {
 			}
 			var c struct {
 				Copied *string `json:"copied"`
+				Found  []Place `json:"found"`
+				Marks  []Place `json:"marks"`
 			}
 			if json.Unmarshal(raw, &c); c.Copied != nil {
 				w.said <- *c.Copied
+				continue
+			}
+			if c.Found != nil || c.Marks != nil {
+				w.told <- append(c.Found, c.Marks...)
 				continue
 			}
 			var s Seen
@@ -196,6 +203,8 @@ func site(t *testing.T) string {
 			http.SetCookie(w, &http.Cookie{Name: "sess", Value: "S1", Path: "/", HttpOnly: true})
 			http.SetCookie(w, &http.Cookie{Name: "kept", Value: "K1", Path: "/", MaxAge: 9000})
 			_, _ = io.WriteString(w, "<title>in</title>")
+		case "/form":
+			_, _ = io.WriteString(w, `<title>form</title><form method=post><input name=u autocomplete=username><input name=p type=password autocomplete=current-password><button>in</button></form>`)
 		case "/who":
 			_, _ = fmt.Fprintf(w, "<title>who</title>cookies: %s", r.Header.Get("Cookie"))
 		default:
