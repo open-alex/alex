@@ -544,6 +544,7 @@ test.describe("从域名进来", () => {
       expect(q.Hours).toBe(-1);
       expect(q.Rule).toMatchObject({ Chat: "c1", Sender: "", Bots: true, When: "资源池突增告警", Once: false });
       await form.getByRole("button", { name: "确认委托拟稿" }).click();
+      await expect(form).toHaveCount(0);
       const list = page.getByRole("region", { name: "场景委托" });
       await expect(list.getByRole("listitem")).toContainText("4 条不是这类事");
       await expect(list.getByRole("listitem")).toContainText("资源池巡检");
