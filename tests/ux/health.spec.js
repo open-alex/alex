@@ -144,7 +144,7 @@ for (const width of [1280, 390]) {
       await choose(page, "时段", name);
       await expect(board.locator("[data-samples]")).toContainText(n + " 分钟里有");
     }
-    await expect(trends.locator("[data-trend]"), "五张图一起摆着，不用切换").toHaveCount(5);
+    await expect(trends.locator("[data-trend]"), "七张图一起摆着，不用切换").toHaveCount(7);
     await button(trends, "放大写入与交互").click();
     for (const word of ["写入等待 p95", "点按 p75", "预警线"]) await expect(page.getByRole("dialog")).toContainText(word);
     await settledPanel(page.getByRole("dialog"));
@@ -308,16 +308,21 @@ for (const width of [1280, 390]) {
 
 // 横向比较：每台设备一条线，一条都不用先选出来。
 for (const width of [1440, 1100, 390]) {
-  test("五张图一起看，负载图里每台设备各一条线 · " + width, async ({ page }) => {
+  test("七张图一起看，负载、新分配、执行与排队都按设备分开 · " + width, async ({ page }) => {
     await page.setViewportSize({ width, height: 900 });
     const names = ["Devbox", "Devbox GPU", "MacBook Pro", "Office MacBook Pro", "local", "第六台"];
+    let now;
     await page.route("**/api/v1/health", async route => {
-      const response = await route.fetch(), json = await response.json(), first = json.Devices[0], now = json.History.at(-1).Minute;
+      const response = await route.fetch(), json = await response.json(), first = json.Devices[0];
+      now ??= json.History.at(-1).Minute;
       json.Devices = names.map((Name, i) => ({ ...first, ID: "dev_" + i, Name, Hub: i === 4, Online: true, Resources: { ...first.Resources, load: i + 1 } }));
       json.History = Array.from({ length: 1440 }, (_, n) => ({
         Minute: now - 1439 + n, Online: 6, Active: n % 4, Latency: [20 + n % 7, 60 + n % 11, 5 + n % 3, 90 + n % 13],
         Load: Object.fromEntries(names.map((_, i) => ["dev_" + i, +(i + 1 + Math.sin(n / 9 + i) / 3).toFixed(2)])),
+        Turns: Object.fromEntries(names.map((_, i) => ["dev_" + i, (n + i) % 4])),
       }));
+      // 第一台一小时里分到 6 条，第六台 2 条，另有一条在一小时以前。别的一条也没有。
+      json.Assigned = { dev_0: { [now]: 1, [now - 10]: 2, [now - 30]: 3, [now - 90]: 1 }, dev_5: { [now]: 1, [now - 20]: 1 } };
       await route.fulfill({ response, json });
     });
     await page.goto("/health");
@@ -327,19 +332,34 @@ for (const width of [1440, 1100, 390]) {
     expect(new Set(looks).size, "每条线都认得出来").toBe(names.length);
     for (const name of names) await expect(chart.locator(".recharts-legend-wrapper").getByText(name, { exact: true })).toBeVisible();
     await expect(trends.getByRole("combobox")).toHaveCount(0);
-    for (const which of ["load", "ask", "write", "work", "mail"]) await expect(trends.locator(`[data-trend=${which}]`)).toBeVisible();
+    for (const which of ["load", "ask", "given", "turns", "write", "work", "mail"]) await expect(trends.locator(`[data-trend=${which}]`)).toBeVisible();
+    const given = trends.locator("[data-trend=given]"), legend = given.locator(".recharts-legend-wrapper");
+    for (const [name, n] of [["Devbox", 6], ["第六台", 2], ["local", 0]]) await expect(legend.getByText(`${name} ${n}`, { exact: true }), "名字后面是这段时间一共分到几条").toBeVisible();
+    await expect(given.locator(".recharts-bar-rectangle path")).toHaveCount(5);
+    const inks = await given.locator(".recharts-bar-rectangle path").evaluateAll((all) => all.map((x) => x.getAttribute("fill")));
+    expect(new Set(inks).size, "第六台和第一台同色，靠条纹分开").toBe(2);
+    await expect(trends.locator("[data-trend=turns] .recharts-area-curve")).toHaveCount(names.length);
     await trends.scrollIntoViewIfNeeded();
     await capture(page, "board-" + width);
     await chart.getByRole("slider").click();
-    await expect(trends.locator(".k-held"), "每张有读数的图都停在同一刻").toHaveCount(4);
+    await expect(trends.locator(".k-held"), "每张有读数的图都停在同一刻").toHaveCount(6);
     for (const name of names) await expect(trends.locator("[data-held]")).toContainText(name + " 每核负载");
+    const minute = Number(await trends.locator("[data-held]").getAttribute("data-held")), ago = now - minute;
+    await expect(trends.locator("[data-held]")).toContainText(`Devbox 会话新分配 ${{ 0: 1, 10: 2, 30: 3 }[ago] ?? 0}，执行与排队 ${(1439 - ago) % 4}`);
     expect(await page.evaluate(() => getComputedStyle(document.activeElement).outlineStyle), "点图后没有多余的框").toBe("none");
     await capture(page, "board-held-" + width);
     expect(await page.locator(".k-page").evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
     if (width === 1440) {
       await choose(page, "时段", "近 24 小时");
       await expect(lines).toHaveCount(names.length);
+      await expect(legend.getByText("Devbox 7", { exact: true }), "合计跟着时段变").toBeVisible();
+      await expect(trends.locator("[data-held]"), "和并起来的那根柱子同一个数").toContainText("Devbox 会话24 分钟里新分配 3，");
       await capture(page, "board-day");
+      await button(trends, "放大新分配会话").click();
+      await expect(page.getByRole("dialog")).toContainText("同一条对话在原设备上重开的不算");
+      await expect(page.getByRole("dialog")).toContainText("Devbox共 7");
+      await settledPanel(page.getByRole("dialog"));
+      await capture(page, "given-day");
     }
   });
 }

@@ -497,6 +497,35 @@ func (s *Store) CreateSession(ctx context.Context, sess domain.Session) (domain.
 	return sess, err
 }
 
+// AssignedSessions counts by device and epoch minute the sessions a device was given: those
+// that begin a conversation or bring it over from another device. One that begins anew where
+// the conversation already was took no choice of device and is left out.
+func (s *Store) AssignedSessions(ctx context.Context, since time.Time) (map[domain.NodeID]map[int64]int, error) {
+	rows, err := s.reader.QueryContext(ctx, `SELECT node_id, unixepoch(created_at)/60 AS minute, count(*) FROM sessions s
+		WHERE created_at>=? AND node_id IS NOT (SELECT node_id FROM sessions p
+			WHERE p.thread_id=s.thread_id AND (rtrim(p.created_at,'Z'), p.rowid)<(rtrim(s.created_at,'Z'), s.rowid)
+			ORDER BY rtrim(p.created_at,'Z') DESC, p.rowid DESC LIMIT 1)
+		GROUP BY node_id, minute`, since.UTC().Format(time.RFC3339Nano))
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = rows.Close() }()
+	out := map[domain.NodeID]map[int64]int{}
+	for rows.Next() {
+		var node domain.NodeID
+		var minute int64
+		var n int
+		if err := rows.Scan(&node, &minute, &n); err != nil {
+			return nil, err
+		}
+		if out[node] == nil {
+			out[node] = map[int64]int{}
+		}
+		out[node][minute] = n
+	}
+	return out, rows.Err()
+}
+
 // SessionOpened keeps where a device runs a session. The report may come after the
 // turn has asked for something, or has ended: then it still stands like that.
 func (s *Store) SessionOpened(ctx context.Context, id domain.SessionID, cliRef, resumeCmd, worktreePath string) error {

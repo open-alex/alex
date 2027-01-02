@@ -29,6 +29,7 @@ type healthPoint struct {
 	Minute         int64
 	Online, Active *int
 	Load           map[domain.NodeID]float64 `json:",omitempty"`
+	Turns          map[domain.NodeID]int     `json:",omitempty"` // running or queued there, what placement goes by
 	Drops          map[domain.NodeID]int     `json:",omitempty"`
 	Latency        [metrics]*float64
 	Slow           string `json:",omitempty"` // the device whose page got its news latest

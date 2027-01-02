@@ -17,11 +17,12 @@ export const SPANS = ["60", "15", "360", "1440"] as const;
 const toneOf = (level: number): Tone => level === 2 ? "bad" : level === 1 ? "warn" : level === 0 ? "good" : "faint";
 const MOST = 4;
 
-/** 每台设备一条线的那张最宽，其余四张一样大：宽屏两排，窄一点三排，手机一列。 */
-const CHARTS = "grid-cols-[minmax(0,1fr)_minmax(0,1fr)_336px] gap-x-12 gap-y-6 max-xl:grid-cols-2 max-xl:gap-x-8 max-md:grid-cols-1";
+/** 按设备比的两张宽，其余一样大：宽屏三排，窄一点两列，手机一列。 */
+const CHARTS = "grid-flow-dense grid-cols-[minmax(0,1fr)_minmax(0,1fr)_336px] gap-x-12 gap-y-6 max-xl:grid-cols-2 max-xl:gap-x-8 max-md:grid-cols-1";
+const WIDE: Partial<Record<Metric, string>> = { load: "col-span-2 max-md:col-span-1", given: "col-span-2 max-md:col-span-1", mail: "max-xl:col-span-2 max-md:col-span-1" };
 const HUES = 5;
 
-type Metric = "ask" | "write" | "load" | "work" | "mail";
+type Metric = "ask" | "write" | "load" | "given" | "turns" | "work" | "mail";
 type Open = Check | "alerts" | "chart";
 
 export function Board({ report: r, summary, stale, sampled, reading, again }: { report: Report; summary: ReturnType<typeof checks>; stale: boolean; sampled: string; reading: boolean; again: () => void }) {
@@ -37,18 +38,34 @@ export function Board({ report: r, summary, stale, sampled, reading, again }: { 
   const latency = (i: number): Series => ({ label: names[i]!, slot: i % 2 ? 2 : 1, values: rows.map((p) => p?.Latency[i]), limit: limits[i] });
   // 颜色跟着设备走，不随名字、状态和排序变。超过五台，再用一遍颜色，画成虚线。
   const ids = devices.map((d) => d.ID).sort();
-  const loads = (d: Device): Series => ({ label: d.Name, slot: (ids.indexOf(d.ID) % HUES + 1) as Series["slot"], dash: ids.indexOf(d.ID) >= HUES, values: rows.map((p) => p?.Load?.[d.ID]), limit: 1.25 });
+  const own = (d: Device, values: Value[]): Series => ({ label: d.Name, slot: (ids.indexOf(d.ID) % HUES + 1) as Series["slot"], dash: ids.indexOf(d.ID) >= HUES, values });
+  const loads = (d: Device): Series => ({ ...own(d, rows.map((p) => p?.Load?.[d.ID])), limit: 1.25 });
+  // 分配记在会话上，没采样的那几分钟也数得出来，所以没有就是 0。
+  const given = (d: Device): Series => { const values = rows.map((_, i) => r.Assigned?.[d.ID]?.[start + i] ?? 0); return { ...own(d, values), sum: total(values) ?? 0 }; };
   const plain = (n: number) => String(n);
   const shown: Record<Metric, { name: string; unit: string; series: Series[]; format: (n: number) => string; bar?: boolean }> = {
     load: { name: t`每核负载`, unit: t`倍`, format: load, series: devices.map(loads) },
     ask: { name: t`请求与推送`, unit: t`毫秒`, series: [latency(0), latency(1)], format: ms },
+    given: { name: t`新分配会话`, unit: t`条`, format: plain, bar: true, series: r.Assigned ? devices.map(given) : [] },
+    turns: { name: t`执行与排队`, unit: t`条`, format: plain, series: devices.map((d) => own(d, rows.map((p) => p?.Turns?.[d.ID]))) },
     write: { name: t`写入与交互`, unit: t`毫秒`, series: [latency(2), latency(3)], format: ms },
     work: { name: t`在线与执行`, unit: t`台、项`, format: plain, series: [{ label: t`在线设备`, slot: 1, values: rows.map((p) => p?.Online) }, { label: t`执行中`, slot: 2, values: rows.map((p) => p?.Active) }] },
     mail: { name: t`消息送达`, unit: t`条`, format: plain, bar: true, series: m ? [{ label: t`已送达`, slot: 1, values: rows.map((_, i) => m.ByMinute[start + i]) }, { label: t`失败`, slot: 2, values: rows.map((_, i) => m.Failures?.[start + i]) }] : [] },
   };
   const metrics = Object.keys(shown) as Metric[];
+  const barOf = Math.max(1, Math.ceil(span / 60)); // 柱子太多就并成几分钟一根
+  /** 固定的那根柱子里，这台分到几条。和图上同一个数。 */
+  const gave = (d: Device) => {
+    if (!r.Assigned || held === undefined) return "—";
+    const from = Math.floor((held - start) / barOf) * barOf;
+    return total(given(d).values.slice(from, from + barOf)) ?? 0;
+  };
+  const sessions = (d: Device) => {
+    const n = gave(d), on = at?.Turns?.[d.ID] ?? "—";
+    return barOf > 1 ? t`${barOf} 分钟里新分配 ${n}，执行与排队 ${on}` : t`新分配 ${n}，执行与排队 ${on}`;
+  };
   const chart = (which: Metric, { tall, only, lead, acts }: { tall?: boolean; only?: Device; lead?: React.ReactNode; acts?: React.ReactNode } = {}) => {
-    const of = shown[which], step = of.bar ? Math.max(1, Math.ceil(span / 60)) : 1; // 柱子太多就并成几分钟一根
+    const of = shown[which], step = of.bar ? barOf : 1;
     const series = (only ? [loads(only)] : of.series).map((s) => step === 1 ? s : { ...s, values: Array.from({ length: Math.ceil(span / step) }, (_, i) => total(s.values.slice(i * step, (i + 1) * step))) });
     return (
       <Chart label={only ? t`${only.Name} 的每核负载` : of.name} unit={of.unit} bar={of.bar} format={of.format} tall={tall} series={series}
@@ -120,7 +137,7 @@ export function Board({ report: r, summary, stale, sampled, reading, again }: { 
             <Stack className="gap-4 pt-1">
               <Grid className={CHARTS}>
                 {metrics.map((which) => (
-                  <Stack key={which} data-trend={which} className={which === "load" ? "col-span-2 max-md:col-span-1" : undefined}>
+                  <Stack key={which} data-trend={which} className={WIDE[which]}>
                     {chart(which, {
                       lead: <Title level={4}>{shown[which].name}</Title>,
                       acts: <Button size="xs" variant="ghost" aria-label={t`放大${shown[which].name}`} onClick={() => { setMetric(which); setOpen("chart"); }}>{t`放大`}</Button>,
@@ -131,7 +148,7 @@ export function Board({ report: r, summary, stale, sampled, reading, again }: { 
               {held !== undefined && (
                 <Stack className="gap-1" data-held={held}>
                   <Flex className="k-tail"><Text size="xs" strong className="tabular-nums">{t`固定在 ${time(held * 60)}`}</Text><Grow /><Button variant="ghost" size="xs" onClick={() => setPin(undefined)}>{t`解除固定`}</Button></Flex>
-                  <Facts of={[...devices.map((d) => [t`${d.Name} 每核负载`, load(at?.Load?.[d.ID])] as [string, string]), ...names.map((name, i) => [name, ms(at?.Latency[i])] as [string, string]), [t`在线设备`, at?.Online ?? "—"], [t`执行中`, at?.Active ?? "—"]]} />
+                  <Facts of={[...devices.map((d) => [t`${d.Name} 每核负载`, load(at?.Load?.[d.ID])] as [string, string]), ...devices.map((d) => [t`${d.Name} 会话`, sessions(d)] as [string, string]), ...names.map((name, i) => [name, ms(at?.Latency[i])] as [string, string]), [t`在线设备`, at?.Online ?? "—"], [t`执行中`, at?.Active ?? "—"]]} />
                 </Stack>
               )}
               <Text block size="xs" tone="faint" data-samples>{r.HistoryGap ? t`历史读取不完整` : t`每分钟采样`} · {t`${span} 分钟里有 ${rows.filter(Boolean).length} 次`} · {t`断开处没有读数`} · {Intl.DateTimeFormat().resolvedOptions().timeZone}</Text>
@@ -142,9 +159,9 @@ export function Board({ report: r, summary, stale, sampled, reading, again }: { 
       {open === "alerts" ? (
         <Dialog open onOpenChange={() => setOpen(undefined)} title={t`全部告警`} note={stale ? t`下面是 ${stamp(r.At)} 的情况。` : undefined}><Rows>{alerts.length ? alerts.map(alertRow) : nothing}</Rows></Dialog>
       ) : open === "chart" ? (
-        <Dialog open size="xl" onOpenChange={() => setOpen(undefined)} title={shown[metric].name} note={t`每分钟采样，缺测时曲线断开。`}>
+        <Dialog open size="xl" onOpenChange={() => setOpen(undefined)} title={shown[metric].name} note={metric === "given" ? t`新对话和换了设备的对话，包括你指定设备的。同一条对话在原设备上重开的不算。` : metric === "turns" ? t`正在执行和排队的会话，调度按它和负载挑设备。每分钟采样，缺测时曲线断开。` : t`每分钟采样，缺测时曲线断开。`}>
           {chart(metric, { tall: true, lead: <Pick label={t`看什么`} value={metric} onChange={(v) => setMetric(v as Metric)} of={metrics.map((value) => ({ value, label: shown[value].name }))} /> })}
-          <Facts wide of={shown[metric].series.map((s) => [s.label, [
+          <Facts wide of={shown[metric].series.map((s) => [s.label, s.sum !== undefined ? t`共 ${s.sum}` : [
             t`末值 ${say(s.values.at(-1), shown[metric].format)}`, t`峰值 ${say(peak(s.values), shown[metric].format)}`, s.limit !== undefined && t`预警线 ${shown[metric].format(s.limit)}`,
           ].filter(Boolean).join(" · ")])} />
         </Dialog>

@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"reflect"
 	"testing"
 	"time"
 
@@ -89,6 +90,50 @@ func TestHealthSampling(t *testing.T) {
 	collectHealth(ctx, h, start.Add(25*time.Hour))
 	if r = h.health.latest; len(r.History) != 1 || r.Devices[0].Drops != 0 {
 		t.Fatal("retention")
+	}
+}
+
+// Whether work is spread well shows only if a session counts for the device that
+// was chosen for it, and not again when it begins anew where it was.
+func TestHealthCountsWhatEachDeviceWasGiven(t *testing.T) {
+	h := newTestHub(t)
+	ctx := t.Context()
+	h.health.past = map[int64]healthPoint{}
+	now := time.Now().Truncate(time.Minute).Add(30 * time.Second)
+	for _, id := range []domain.NodeID{"desk", "box", "away"} {
+		if err := h.store.UpsertNode(ctx, domain.Node{ID: id, Name: string(id)}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, s := range []struct {
+		thread domain.ThreadID
+		node   domain.NodeID
+		ago    time.Duration
+	}{
+		{"old", "desk", 25 * time.Hour}, // before the day that is shown
+		{"old", "desk", 3 * time.Minute},
+		{"new", "desk", 2 * time.Minute},
+		{"new", "desk", time.Minute}, // begun anew in place
+		{"new", "box", 0},            // moved
+		{"other", "box", 0},
+	} {
+		if _, err := h.store.CreateSession(ctx, domain.Session{ThreadID: s.thread, NodeID: s.node, Harness: domain.HarnessFake, CreatedAt: now.Add(-s.ago)}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	h.nodes.conns["desk"] = &nodeConn{nodeID: "desk", registered: true}
+	h.nodes.conns["box"] = &nodeConn{nodeID: "box", registered: true}
+	h.slots.SetCaps(map[domain.NodeID]int{"desk": 1})
+	h.slots.TryAcquire(QueuedTurn{NodeID: "desk", SessionID: "a"})
+	h.slots.TryAcquire(QueuedTurn{NodeID: "desk", SessionID: "b"})
+	collectHealth(ctx, h, now)
+	r, minute := h.health.latest, now.Unix()/60
+	if want := map[domain.NodeID]map[int64]int{"desk": {minute - 2: 1}, "box": {minute: 2}}; !reflect.DeepEqual(r.Assigned, want) {
+		t.Fatalf("assigned %v, want %v", r.Assigned, want)
+	}
+	// One that is away has no reading. One with nothing to do reads zero.
+	if got, want := r.History[0].Turns, map[domain.NodeID]int{"desk": 2, "box": 0}; !reflect.DeepEqual(got, want) {
+		t.Fatalf("running or queued %v, want %v", got, want)
 	}
 }
 
