@@ -5,7 +5,8 @@ import { useEffect, useRef, useState } from "react";
 import { Redirect, useSearch } from "wouter";
 import { cn } from "cn";
 import { request, type Matter, type Source, type View } from "@/api/personal";
-import { ChannelLogo } from "@/components/brand/ProductLogo";
+import { ChannelLogo, resolveChannelBrand } from "@/components/brand/ProductLogo";
+import { Badge } from "@/components/ui/badge";
 import { Away, Button, Go, IconButton } from "@/components/kit/button";
 import { AreaField, Chips } from "@/components/kit/form";
 import { Flex, Grow, Stack, Text, Title } from "@/components/kit/layout";
@@ -21,7 +22,8 @@ const lastOf = (m: Matter) => m.Messages[m.Messages.length - 1]!;
 const whoOf = (m: Matter) => lastOf(m).SenderName || t`未知发送人`;
 const roomOf = (m: Matter) => m.Kind === "dm" ? t`私聊` : lastOf(m).ChatName || t`未知的群`;
 const titleOf = (m: Matter) => m.Failed ? t`有新消息，没整理出来，请看原话` : m.Title;
-const From = ({ m }: { m: Matter }) => <Flex title={m.App.Name} className="shrink-0"><ChannelLogo channel={m.App.ID} size="xs" variant="glyph" /><Text className="sr-only">{m.App.Name}</Text></Flex>;
+/** Its own mark, or its name when there is none to know it by. */
+const From = ({ m }: { m: Matter }) => !resolveChannelBrand(m.App.ID) ? <Badge variant="secondary" title={m.App.Name}>{m.App.Name}</Badge> : <Flex title={m.App.Name} className="shrink-0"><ChannelLogo channel={m.App.ID} size="xs" variant="glyph" /><Text className="sr-only">{m.App.Name}</Text></Flex>;
 type Settle = (of: Matter[], done: boolean) => void;
 
 /** The page was called after the one app it was for. */

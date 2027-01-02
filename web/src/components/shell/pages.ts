@@ -47,8 +47,8 @@ const JOINED: Record<string, string> = { "/progress": "/missions", "/results": "
 const IN_MENU = PAGES.filter((p) => !p.under).map((p) => p.path);
 /** 手机的底栏放菜单的前这么几项，第五格是「更多」。 */
 export const BAR = 4;
-/** 他没有动过的时候，前七项露着，其余收在「更多」里。 */
-const SHOWN = 7;
+/** 他没有动过的时候，前六项露着，有「消息」就多露一项，其余收在「更多」里。 */
+const SHOWN = 6;
 
 export const pageOf = (path: string) => PAGES.find((p) => p.path === path)!;
 
@@ -66,11 +66,11 @@ export const placeOf = (pathname: string) => pageAt(pathname).path === HOME ? "h
 
 /** 菜单就是一份排好的名单，这一格后面的都收在「更多」里。 */
 export const CUT = "|";
-/** 菜单上有的那几页。没接上来源时少一页，后面的往前补。 */
+/** 菜单上有的那几页。没接上来源时少一页。 */
 export const present = (list: string[], messages: boolean) => messages ? list : list.filter((path) => path !== MESSAGES);
 export function usualOf(messages: boolean) {
-  const all = present(IN_MENU, messages);
-  return [...all.slice(0, SHOWN), CUT, ...all.slice(SHOWN)];
+  const all = present(IN_MENU, messages), shown = SHOWN + Number(messages);
+  return [...all.slice(0, shown), CUT, ...all.slice(shown)];
 }
 
 export function cut(list: string[]) {
@@ -82,7 +82,7 @@ export function cut(list: string[]) {
 export function arranged(menu: { order: string[]; more: string[] } | undefined, messages: boolean): string[] {
   if (!menu?.order?.length) return usualOf(messages);
   const known = (list: string[]) => list.map((path) => JOINED[path] ?? path).filter((path) => IN_MENU.includes(path));
-  const list = [...new Set([...known(menu.order), CUT, ...known(menu.more ?? []), ...IN_MENU])];
+  const list = [...new Set([...known(menu.order), CUT, ...known(menu.more ?? []), ...present(IN_MENU, messages)])];
   return allowed(list) ? list : [HOME, ...list.filter((path) => path !== HOME)];
 }
 

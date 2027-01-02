@@ -464,7 +464,7 @@ test.describe("从域名进来", () => {
       await expect(switchover).toContainText("今晚能切流吗？");
       await expect(switchover).toContainText("小周 · 彩排群 · @你");
       await expect(switchover.getByTitle("飞书")).toBeVisible();
-      await expect(page.getByRole("group", { name: "来自" }), "只有一个来源，不用挑").toHaveCount(0);
+      await expect(page.getByRole("radiogroup", { name: "来自" }), "只有一个来源，不用挑").toHaveCount(0);
 
       // Several messages in a row are one matter. What he could answer is there without opening anything.
       await expect(approve).toContainText("小周 · 私聊");
@@ -570,7 +570,7 @@ test("几个应用的消息放在一页，各自标明来自哪里，能只看�
     if (q.Action === "matter-done") { settled.push([q.ID, q.MatterID]); Matters = Matters.filter((m) => m.ID !== q.MatterID); }
     return route.fulfill({ json: { Sources: [source("one", feishu), source("two", slack)], Devices: [], Writer: { Node: "n", Harness: "fake", Model: "m" }, Matters } });
   });
-  const waits = page.getByRole("region", { name: "等你回", exact: true }), know = page.getByRole("region", { name: "知道就行", exact: true }), from = page.getByRole("group", { name: "来自" });
+  const waits = page.getByRole("region", { name: "等你回", exact: true }), know = page.getByRole("region", { name: "知道就行", exact: true }), from = page.getByRole("radiogroup", { name: "来自" });
   for (const width of [1440, 390]) {
     await page.setViewportSize({ width, height: 900 });
     await page.goto("/messages");
@@ -584,6 +584,8 @@ test("几个应用的消息放在一页，各自标明来自哪里，能只看�
     await expect(talk.getByText("那我明天问问")).toHaveCount(0);
     for (const scheme of ["light", "dark"]) {
       await page.emulateMedia({ colorScheme: scheme });
+      await page.waitForTimeout(400); // the colours go over into each other
+      await page.evaluate(() => document.querySelector(".k-scroll-pane").scrollTo(0, 0));
       await capture(page, `messages-${width}-${scheme}`);
     }
     await talk.getByRole("button", { name: "看全部 7 条" }).click();
