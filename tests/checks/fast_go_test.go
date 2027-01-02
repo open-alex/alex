@@ -222,7 +222,7 @@ check(8, 3, False, ["--workers=2", side], quiet)
 check(18, 3, True, ["--workers=8", side], {})
 check(18, 3, False, ["--workers=8", side], {}, ALEX_UX_RECORD="1")
 check(18, 3, True, ["--workers=1"], {}, ALEX_UX_PATIENT="1")
-check(4, 3, False, ["--workers=2"], {}, GITHUB_ACTIONS="true")
+check(4, 3, False, ["--workers=2"], {"ALEX_UX_PATIENT": "1"}, GITHUB_ACTIONS="true")
 `
 	if out, err := exec.Command("python3", "-B", "-c", probe).CombinedOutput(); err != nil {
 		t.Fatalf("%v\n%s", err, out)

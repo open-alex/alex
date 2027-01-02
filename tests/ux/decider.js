@@ -53,6 +53,8 @@ export async function decider(hears = {}, trialAnswer = tried, places = {}, earl
       const [choice, confidence] = service.split?.(JSON.parse(state), questions.split) ?? ["whole", 1];
       return res.end(JSON.stringify({ answers: { split: { choice, confidence } } }));
     }
+    if (questions.through) return res.end(JSON.stringify({ answers: { through: { choice: "once", confidence: 0.98 } } })); // 是不是要 Alex 负责到底：跟着每句话单独问的，都不是
+    if (questions.goes_with) return res.end(JSON.stringify({ answers: { goes_with: { choice: "separate", confidence: 0.98 } } })); // 和刚说的那句是不是一口气说的：不是
     if (questions.topic) {
       const [choice, confidence] = service.topic?.(JSON.parse(state), questions.topic) ?? ["uncertain", 0.99];
       return res.end(JSON.stringify({ answers: { topic: { choice, confidence } } }));

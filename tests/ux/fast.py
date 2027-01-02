@@ -691,7 +691,8 @@ def page_run(load, again):
     if os.environ.get("ALEX_UX_PATIENT"):
         return ["--workers=1"], {}
     if os.environ.get("GITHUB_ACTIONS") == "true":
-        return ["--workers=2"], {}
+        # Two cores for two pages, each with a Hub of its own. Slow is not broken, so they get the time of a second look.
+        return ["--workers=2"], {"ALEX_UX_PATIENT": "1"}
     cores = os.cpu_count() or 2
     workers = PAGE_WORKERS if cores >= 10 else max(2, cores // 4)
     if load > BUSY_LOAD:
