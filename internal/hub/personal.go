@@ -137,13 +137,11 @@ func personalAction(ctx context.Context, h *Hub, q archiveRequest) (archiveView,
 		if q.Pin != previewPin || q.Days < b.HistoryDays || q.Days < 1 || q.Days > 3650 {
 			return view, store.ErrPersonalChanged
 		}
-		for _, existing := range list {
-			if existing.Binding.Tenant == b.Tenant && existing.Binding.Account == b.Account {
-				return view, say.Errorf("此账号已有档案，不能重复绑定")
-			}
-		}
 		id := domain.NewID("archive")
-		s := store.PersonalSource{ID: id, Epoch: domain.NewID("grant"), Node: q.Node, Days: q.Days, Binding: b, Enabled: true}
+		s := store.PersonalSource{ID: id, Epoch: domain.NewID("grant"), Node: q.Node, Days: q.Days, Binding: b, App: p.App, Enabled: true}
+		if slices.ContainsFunc(list, s.SameAccount) {
+			return view, say.Errorf("此账号已有档案，不能重复绑定")
+		}
 		if b.LiveOnly {
 			s.Since = h.now().UnixMilli()
 		}

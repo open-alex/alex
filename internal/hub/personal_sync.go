@@ -51,7 +51,9 @@ func commitPersonalPage(ctx context.Context, h *Hub, s *store.PersonalSource, p 
 	} else {
 		s.Gap = s.Gap || p.Gap
 	}
-	s.Cursor = p.Next
+	if s.Cursor = p.Next; p.App.ID != "" {
+		s.App = p.App
+	}
 	if p.Part != "" {
 		s.Coverage = p.Coverage
 	}

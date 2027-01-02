@@ -60,7 +60,7 @@ function Add({ devices, refresh, ...shown }: Shown & { devices: Device[]; refres
       {node && (sources.error || (sources.data && !names.length)) && <Flex wrap className="items-start justify-between"><Text size="xs" tone="warn" className="flex-1 basis-64 leading-5">{sources.error ? t`无法列出来源，请检查设备连接和版本，或手填已登记的名称。` : t`这台设备还没有只读来源。请在设备程序目录的 feishu-sources.json 登记 LarkAgentX 只读插件，凭据只保存在设备上。`}</Text><Button loading={sources.isFetching} onClick={() => again(() => { setName(""); void sources.refetch(); })}>{t`重新查找`}</Button></Flex>}
       {it && <>
         <Facts wide of={[[t`账号`, `${it.Tenant} / ${it.Account}`], [t`来源`, `${it.Name} · ${it.Provider}`], [t`会话`, it.Chats?.join(", ") || t`全部获准的会话`], [t`排除`, it.Exclude?.join(", ")], [t`也读取`, [it.Calendar && t`日程`, it.Documents && t`近期文档标题`].filter(Boolean).join("、")], [t`归档正文的文档`, it.DocIDs?.join(", ")], [t`以前的消息`, it.HistoryDays > 0 && t`导入最近 ${it.HistoryDays} 天，保留天数不能更短`]]} />
-        {it.LiveOnly && <Text block size="xs" tone="soft" className="leading-5">{t`LarkAgentX 只接收开启后的消息和话题，不补历史，不读取日程或文档。暂停后恢复从当时开始，撤回与编辑可能无法同步。`}</Text>}
+        {it.LiveOnly && <Text block size="xs" tone="soft" className="leading-5">{t`这个来源只接收开启后的消息和话题，不补历史，不读取日程或文档。暂停后恢复从当时开始，撤回与编辑可能无法同步。`}</Text>}
         <TextField type="number" min={1} max={3650} name={t`保留天数`} value={days} onChange={setDays} error={!fine && t`填 ${Math.max(1, it.HistoryDays)} 到 3650`} />
         <Text block size="xs" tone="soft" className="leading-5">{t`从连接后开始同步，存下的内容加密保存，也会进数据库备份。只归档，不调用模型，也不代你发。`}</Text>
       </>}
@@ -115,7 +115,7 @@ function Health({ s }: { s: Source }) {
       {s.Partial && <Notice>{s.Partial}</Notice>}
       {s.Gap && !s.Binding.LiveOnly && <Notice>{t`来源记录有缺口，自动处理已暂停。`}</Notice>}
       <Text block size="xs" tone="soft" className="leading-5">{s.Enabled ? s.Problem || (s.Resuming ? t`正在恢复订阅` : t`同步已开启`) : t`采集已暂停，历史仍可查`} · {s.Updated ? t`上次同步 ${date(s.Updated)}` : t`尚未同步`}</Text>
-      {s.Binding.LiveOnly && c && <Text block size="xs" tone="soft" className="leading-5">{t`LarkAgentX 实时消息 · 已存至序号 ${c.Sequence}，插件报告至 ${c.Head}。断线期间可能缺失消息。`}</Text>}
+      {s.Binding.LiveOnly && c && <Text block size="xs" tone="soft" className="leading-5">{t`实时消息 · 已存至序号 ${c.Sequence}，来源报告至 ${c.Head}。断线期间可能缺失消息。`}</Text>}
       {!!cuts.length && <Fold name={t`断过的时间`} note={t`最近一次 ${cut(cuts[0]!)}`}><Stack className="gap-1 pt-1">
         <Text block size="xs" tone="soft" className="leading-5">{t`这些时间里的消息可能没收到，也就没有整理。恢复后已经自动接着收，不用你操作。`}</Text>
         {cuts.map((it) => <Text key={it.To} block size="xs" tone="soft" className="leading-5 tabular-nums">{cut(it)}</Text>)}

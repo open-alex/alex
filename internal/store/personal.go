@@ -59,6 +59,7 @@ type PersonalSource struct {
 	Broken        bool            `json:",omitempty"` // the last page told of one
 	Watch         PersonalWatch
 	Called        map[string]string `json:",omitempty"` // only for the page
+	App           larkarchive.App   `json:",omitzero"`  // as the source last said
 	DeniedChats   map[string]bool
 	Online        bool
 	Coverage      larkarchive.Coverage
@@ -80,6 +81,18 @@ type PersonalSource struct {
 	Updated             int64
 	Problem             string
 }
+
+// accountKey is one account of one app. Two apps may well number theirs alike.
+func (s PersonalSource) accountKey() string {
+	if s.Binding.Provider == "messages" {
+		return domain.ComputeHash(s.Binding.Tenant, s.Binding.Account, s.App.ID)
+	}
+	return domain.ComputeHash(s.Binding.Tenant, s.Binding.Account)
+}
+
+// SameAccount tells whether both read the same account.
+func (s PersonalSource) SameAccount(o PersonalSource) bool { return s.accountKey() == o.accountKey() }
+
 type PersonalTransfer struct {
 	ID, Epoch, Connection, Chat, By, Room, Summary, Receipt, VoiceEpoch string
 	Until                                                               int64
@@ -192,7 +205,7 @@ func (v *Vault) SavePersonal(ctx context.Context, s PersonalSource, records []la
 	}
 	var ok bool
 	if s.Version == 1 {
-		ok, e = changed(tx.ExecContext(ctx, "INSERT OR IGNORE INTO personal_sources(id,account,version,data) VALUES(?,?,?,?)", s.ID, domain.ComputeHash(s.Binding.Tenant, s.Binding.Account), s.Version, data))
+		ok, e = changed(tx.ExecContext(ctx, "INSERT OR IGNORE INTO personal_sources(id,account,version,data) VALUES(?,?,?,?)", s.ID, s.accountKey(), s.Version, data))
 	} else {
 		ok, e = changed(tx.ExecContext(ctx, "UPDATE personal_sources SET version=?,data=? WHERE id=? AND version=? AND locked=0", s.Version, data, s.ID, s.Version-1))
 	}

@@ -395,14 +395,15 @@ test("在线查询和本地档案分开，私有知识须经本人核对且可�
   }
 });
 
-/** Alex with a source bound to a pretended Feishu, and a way to have somebody say something there. */
-async function bindFixture(page, hubHome) {
+/** Alex with a source bound to a pretended Feishu, and a way to have somebody say something there.
+ *  team adds the example source beside it, as a second app that numbers everything alike. */
+async function bindFixture(page, hubHome, { team = false } = {}) {
   const { spawn } = await import("node:child_process");
   const { stat, chmod, appendFile } = await import("node:fs/promises");
   const { fileURLToPath } = await import("node:url");
   const dir = join(hubHome, "nodes", "local");
   await chmod(dir, 0o700);
-  await writeFile(join(dir, "feishu-sources.json"), JSON.stringify([{ Name: "LarkAgentX", Provider: "larkagentx", Socket: "lx.sock", Chats: ["room", "pair"] }]), { mode: 0o600 });
+  await writeFile(join(dir, "feishu-sources.json"), JSON.stringify([{ Name: "LarkAgentX", Provider: "larkagentx", Socket: "lx.sock", Chats: ["room", "pair"] }, ...(team ? [{ Name: "team", Provider: "messages", Socket: "team.sock" }] : [])]), { mode: 0o600 });
   // What Feishu hands over on connecting calls him as well. On a slow machine that came after he had pressed 开始整理.
   await writeFile(join(dir, "lark-says.jsonl"), "");
   const base = new URL(".", import.meta.url);
@@ -412,13 +413,23 @@ async function bindFixture(page, hubHome) {
     expect.poll(() => stat(join(dir, "lx.sock")).then(s => s.isSocket(), () => false)).toBe(true),
     once(proc, "exit").then(([code]) => { throw new Error(`LarkAgentX fixture exited before startup (${code})`); }),
   ]);
+  let second;
+  if (team) {
+    await writeFile(join(dir, "team.example.json"), JSON.stringify({ App: { ID: "slack", Name: "Slack", Open: "https://slack.test/c/{chat}", Marks: ["to_me", "private"] }, Chats: { room: "release" }, People: { user: "Mia" } }));
+    await writeFile(join(dir, "team.jsonl"), "");
+    const example = fileURLToPath(new URL(base.pathname.endsWith("/tests/ux/") ? "../../plugins/messages-example/source.py" : "./messages-example/source.py", base));
+    second = spawn("python3", ["-B", example, "--node-dir", dir, "--name", "team"], { stdio: "inherit" });
+    await expect.poll(() => stat(join(dir, "team.sock")).then(s => s.isSocket(), () => false)).toBe(true);
+  }
   const ask = (data) => page.evaluate(async (body) => {
     const r = await fetch("/api/v1/channels/feishu/personal", { method: "POST", headers: { "Content-Type": "application/json", "X-Alex-Web": "1" }, body: JSON.stringify(body) });
     if (!r.ok) throw new Error(await r.text());
     return r.json();
   }, data);
-  const { Preview } = await ask({ Action: "preview", Node: (await ask({ Action: "list" })).Devices[0].ID, Name: "LarkAgentX" });
-  await ask({ Action: "bind", Node: (await ask({ Action: "list" })).Devices[0].ID, Name: "LarkAgentX", Pin: Preview.Pin, Days: 30 });
+  for (const Name of ["LarkAgentX", ...(team ? ["team"] : [])]) {
+    const Node = (await ask({ Action: "list" })).Devices[0].ID, { Preview } = await ask({ Action: "preview", Node, Name });
+    await ask({ Action: "bind", Node, Name, Pin: Preview.Pin, Days: 30 });
+  }
   let n = 100;
   return {
     says: async (...list) => {
@@ -426,7 +437,9 @@ async function bindFixture(page, hubHome) {
       await appendFile(join(dir, "lark-says.jsonl"), made.map((it) => JSON.stringify(it) + "\n").join(""));
       return made.map((it) => it.msg_id);
     },
-    stop: async () => { if (proc.exitCode === null && proc.kill()) await once(proc, "exit"); },
+    saysInTeam: (it) => appendFile(join(dir, "team.jsonl"), JSON.stringify({ ID: String(++n), Chat: "room", Sender: "user", ...it }) + "\n"),
+    stopFeishu: async () => { if (proc.exitCode === null && proc.kill()) await once(proc, "exit"); },
+    stop: async () => { for (const it of [proc, second]) if (it && it.exitCode === null && it.kill()) await once(it, "exit"); },
   };
 }
 
@@ -502,7 +515,7 @@ test.describe("从域名进来", () => {
       await drawer.getByRole("button", { name: "添加群" }).click();
       const room = page.getByRole("dialog", { name: "添加重点群" });
       await room.getByRole("combobox", { name: "哪个群" }).click();
-      await page.getByPlaceholder("搜群名或 oc_ 编号").fill("彩排");
+      await page.getByPlaceholder("搜群名或编号").fill("彩排");
       await expect(page.getByRole("option")).toHaveCount(1); // and no direct chat
       await page.getByRole("option", { name: /彩排群/ }).click();
       await room.getByLabel("留意什么").fill("只看割接");
@@ -552,10 +565,43 @@ test.describe("从域名进来", () => {
   });
 });
 
+test("照接入说明写的第二个来源和飞书同时收：编号一样也不串，飞书断了另一个照收", async ({ page, hubHome, request }) => {
+  test.setTimeout(120_000);
+  expect((await request.put("/api/v1/tiers/fast", { data: { candidates: [{ harness: "fake" }] } })).ok()).toBe(true);
+  await page.goto("/messages");
+  const both = await bindFixture(page, hubHome, { team: true });
+  try {
+    await page.getByRole("button", { name: "关注什么" }).click();
+    const drawer = page.getByRole("dialog", { name: "关注什么" });
+    for (const app of ["飞书", "Slack"]) {
+      await drawer.getByRole("radio", { name: app }).click();
+      await drawer.getByRole("switch", { name: "@我的" }).click();
+      await expect(drawer.getByRole("switch", { name: "@我的" })).toBeChecked();
+    }
+    await page.keyboard.press("Escape");
+    await both.says({ content: "飞书里的问题？", at_me: true });
+    await both.saysInTeam({ Text: "Slack 里的问题？", ToMe: true });
+    const cards = page.getByRole("region", { name: "等你回", exact: true }).locator("[data-matter]");
+    await expect(cards).toHaveCount(2, { timeout: 60_000 });
+    const one = cards.filter({ hasText: "飞书里的问题？" }), two = cards.filter({ hasText: "Slack 里的问题？" });
+    await expect(one).toContainText("小周 · 彩排群 · @你");
+    await expect(one).not.toContainText("Slack 里的问题");
+    await expect(two).toContainText("Mia · release · @你");
+    await expect(two.getByRole("button", { name: "复制，去 Slack 回" }).or(two.getByRole("button", { name: "复制，去Slack回" }))).toBeVisible();
+    await capture(page, "messages-two-sources");
+    await both.stopFeishu();
+    await both.saysInTeam({ Text: "Slack 又来一条", Chat: "other", ToMe: true });
+    await expect(cards).toHaveCount(3, { timeout: 60_000 });
+    await expect(page.getByText(/飞书那边断开了，正在重连/)).toBeVisible();
+    await expect(page.getByText(/Slack那边断开了/)).toHaveCount(0);
+    await expect(one).toBeVisible();
+  } finally { await both.stop(); }
+});
+
 test("几个应用的消息放在一页，各自标明来自哪里，能只看一个，收起时各归各", async ({ page }) => {
   const at = Date.now(), msg = (Key, Sender, SenderName, Text, more = {}) => ({ Key, ID: Key, Kind: "message", Chat: "c1", ChatName: "缓存迁移推进群", Sender, SenderName, SenderIs: "user", At: at - 60_000, Text, Shown: Text, Transfer: {}, ...more });
   const source = (ID, App) => ({ ID, App, Binding: { Name: ID, Provider: App.ID, LiveOnly: true, Account: "me", Tenant: "t" }, Enabled: true, Days: 30, Watch: { At: true, Direct: true }, Called: {} });
-  const feishu = { ID: "feishu", Name: "飞书" }, slack = { ID: "slack", Name: "Slack" };
+  const feishu = { ID: "feishu", Name: "飞书", Marks: ["to_me", "private"] }, slack = { ID: "slack", Name: "Slack", Marks: ["to_me"] };
   let Matters = [
     { ID: "a", Source: "one", App: feishu, Link: "https://applink.feishu.cn/x", Kind: "at", Title: "今晚 22 点能不能切流？", Need: true, At: at, Replies: [{ When: "可以", Text: "可以，22 点开始。切之前在群里说一声，我盯着。" }, { When: "先不", Text: "先等等，我看完压测再定。" }], Messages: [msg("m1", "zhou", "小周", "压测过了，今晚能切流吗？窗口是 22:00 到 23:00")] },
     { ID: "b", Source: "two", App: slack, Kind: "dm", Title: "评审时间要你确认", Need: true, At: at - 1000, Replies: [{ When: "", Text: "可以，周三下午我有空。" }], Messages: [msg("m2", "mia", "Mia", "在吗", { Chat: "c2", ChatName: "", Private: true }), msg("m3", "mia", "Mia", "评审挪到周三下午行不行？", { Chat: "c2", ChatName: "", Private: true })] },
@@ -606,7 +652,10 @@ test("几个应用的消息放在一页，各自标明来自哪里，能只看�
   // Each app has what is looked at in it.
   await page.getByRole("button", { name: "关注什么" }).click();
   const drawer = page.getByRole("dialog", { name: "关注什么" });
-  await expect(drawer.getByRole("radio", { name: "Slack" })).toBeVisible();
+  await expect(drawer.getByRole("switch", { name: "私聊我的" })).toBeVisible();
+  await drawer.getByRole("radio", { name: "Slack" }).click();
+  await expect(drawer.getByRole("switch", { name: "@我的" })).toBeVisible();
+  await expect(drawer.getByRole("switch", { name: "私聊我的" }), "它分不出私聊，就不给选").toHaveCount(0);
 });
 
 test("LarkAgentX 核对后才归档，重复消息只保留一条，未授权不开启 Agent", async ({ page, hubHome }) => {
@@ -632,13 +681,13 @@ test("LarkAgentX 核对后才归档，重复消息只保留一条，未授权不
     await pickFrom(page, "采集设备", "local");
     await pickFrom(page, "来源名称", "LarkAgentX");
     await page.getByRole("button", { name: "核对授权范围" }).click();
-    await expect(page.getByText(/LarkAgentX 只接收开启后的消息/)).toBeVisible();
+    await expect(page.getByText(/这个来源只接收开启后的消息/)).toBeVisible();
     await expect(page.getByRole("dialog")).toContainText("tenant / me");
     await expect(page.getByRole("dialog")).toContainText("room");
     await expect(page.getByLabel("搜索个人档案")).toHaveCount(0);
     await page.getByRole("button", { name: "确认并开启归档" }).click();
     await page.getByRole("button", { name: "打开 LarkAgentX" }).click();
-    await expect(page.getByText(/LarkAgentX 实时消息/)).toBeVisible();
+    await expect(page.getByText(/实时消息 · 已存至序号/)).toBeVisible();
     await expect(page.getByText(/在线搜索 · OpenLark/)).toHaveCount(0);
     await expect(async () => {
       await page.getByRole("button", { name: "查档案", exact: true }).click();

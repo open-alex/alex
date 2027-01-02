@@ -154,8 +154,9 @@ mkdir "$scratch/ux"
 cp tests/ux/{*.js,package*.json,offline-vars.txt} "$scratch/ux/"
 cp docs/design/prototypes/managed.html internal/decide/cases.json "$scratch/ux/"
 if [[ -f "$scratch/ux/feishu-access.spec.js" ]]; then
-  mkdir "$scratch/ux/larkagentx"
+  mkdir "$scratch/ux/larkagentx" "$scratch/ux/messages-example"
   cp plugins/larkagentx/{source,test_source}.py "$scratch/ux/larkagentx/"
+  cp plugins/messages-example/source.py "$scratch/ux/messages-example/"
 fi
 bash tests/ux/build.sh "$scratch" 2>&1 | tee "$out/build.log"
 cd "$scratch"

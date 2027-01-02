@@ -109,6 +109,31 @@ class SourceTest(unittest.IsolatedAsyncioTestCase):
             self.assertIsNone(feed.pending)
             self.assertFalse(feed.items)
 
+    async def test_both_sides_of_an_update(self):
+        """A device of before and one of now each get what they know."""
+        from source import BEFORE, PROTOCOL
+        client = FakeClient()
+        feed = Feed(client, *identity(client), {"Name": "test"})
+        self.addCleanup(feed.expire)
+
+        async def ask(protocol):
+            reader, sent = asyncio.StreamReader(), []
+            reader.feed_data(json.dumps({"Op": "manifest", "Protocol": protocol}).encode() + b"\n")
+            reader.feed_eof()
+
+            async def drain():
+                pass
+            await feed.handle(reader, SimpleNamespace(write=sent.append, drain=drain, close=lambda: None))
+            return [json.loads(it) for it in sent]
+
+        old, = await ask(BEFORE)
+        self.assertEqual(set(old), {"Protocol", "Name", "Tenant", "Account", "Chats", "Exclude"})
+        self.assertEqual(old["Protocol"], BEFORE)
+        new, = await ask(PROTOCOL)
+        self.assertEqual((new["Protocol"], new["App"]["ID"]), (PROTOCOL, "feishu"))
+        self.assertEqual(await ask("other"), [])
+        self.assertEqual(client.calls, 0)
+
     def test_names(self):
         client = FakeClient()
         feed = Feed(client, *identity(client), {"Name": "test", "Exclude": ["other"]})
@@ -229,7 +254,7 @@ class SourceTest(unittest.IsolatedAsyncioTestCase):
 if __name__ == "__main__":
     if len(sys.argv) == 3 and sys.argv[1] == "--fixture":
         directory = Path(sys.argv[2])
-        config, = json.loads((directory / "feishu-sources.json").read_text())
+        config, = [it for it in json.loads((directory / "feishu-sources.json").read_text()) if it["Provider"] == "larkagentx"]
         client = FakeClient()
         client.script = directory / "lark-says.jsonl"
         asyncio.run(serve(directory / config["Socket"], Feed(client, *identity(client), config)))

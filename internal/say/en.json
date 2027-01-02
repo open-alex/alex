@@ -3119,6 +3119,7 @@
   "私聊": "Direct chat",
   "现在没有能用的设备或模型": "No device or model is available right now",
   "飞书": "Feishu",
+  "这个来源分不出谁 @ 了你或私聊你，只能选重点群": "This source cannot tell who mentions you or writes to you alone, so only key groups can be chosen",
   "这个来源不能实时收消息，不支持整理": "This source does not receive messages as they come, so they cannot be sorted",
   "重点群最多 50 个": "At most 50 key groups",
   "留意什么最多写 200 个字": "What to look for can have at most 200 characters",
