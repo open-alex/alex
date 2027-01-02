@@ -44,6 +44,7 @@ type decider struct {
 	act   string              // whether a sentence only asks how the tasks stand or wants something done about them, asked after look
 	joins []string            // sentences that belong to what was said right before them
 	along []string            // what it was shown for that
+	goals []string            // sentences that want something seen through
 	back  []map[string]string // the conversations from further back it was asked about
 }
 
@@ -101,7 +102,7 @@ func newDecider(t *testing.T) *decider {
 					d.along = append(d.along, q.State)
 				case "earlier":
 					d.back = append(d.back, one.Criteria)
-				case "where", "look_or_change", "look_or_act", decide.Split: // comes at the same time as the one below, with nothing but the sentence
+				case "where", "look_or_change", "look_or_act", "through", decide.Split: // comes at the same time as the one below, with nothing but the sentence
 				default:
 					d.seen = append(d.seen, q.State)
 				}
@@ -131,6 +132,11 @@ func newDecider(t *testing.T) *decider {
 					_ = json.Unmarshal([]byte(q.State), &said)
 					if choice = "separate"; slices.Contains(d.joins, said.Message) {
 						choice = "together"
+					}
+				}
+				if name == "through" {
+					if choice = "once"; slices.ContainsFunc(d.goals, func(said string) bool { return strings.Contains(q.State, said) }) {
+						choice = "until_done"
 					}
 				}
 				if d.order != "" && name == "order" {

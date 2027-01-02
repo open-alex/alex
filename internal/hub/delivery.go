@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/open-alex/alex/internal/domain"
 	"github.com/open-alex/alex/internal/protocol"
@@ -143,7 +144,17 @@ func (h *Hub) sendQueued(ctx context.Context, node domain.NodeID, p protocol.Dis
 		addWaitOrigin(ctx, h, &p, wait)
 	}
 	p.UserPrompt += revisedInLine(ctx, h, p)
+	through, late := make(chan string, 1), time.NewTimer(throughPatience)
+	defer late.Stop()
+	go func(p protocol.DispatchCommandParams) { // beside the look at the repository, which is on the clock
+		through <- seenThrough(context.WithValue(ctx, turnClockKey{}, nil), h, p)
+	}(p)
 	p.LedgerBlock = tellBeside(ctx, h, node, p)
+	select {
+	case note := <-through:
+		p.LedgerBlock += note
+	case <-late.C:
+	}
 	deskTurn(ctx, h, node, &p)
 	p.LedgerBlock += openWraps(ctx, h, p)
 	if (p.Harness == domain.HarnessAgy || p.Harness == domain.HarnessPi) && p.OnlyTool == "" && (p.By == protocol.ByOwner || p.By == protocol.ByTask) {
