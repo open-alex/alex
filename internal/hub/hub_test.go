@@ -28,6 +28,10 @@ func TestMain(m *testing.M) {
 
 var openEmptyStore = storetest.NewOpener(store.Open)
 
+// slowTest is what a busy computer with the race detector may take on top of a wait
+// that is being measured. Whatever hangs in these tests hangs for good.
+const slowTest = 4 * time.Second
+
 func newTestHub(t *testing.T) *Hub {
 	t.Helper()
 	st, err := openEmptyStore(context.Background(), filepath.Join(t.TempDir(), "alex.db"))

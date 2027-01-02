@@ -10,6 +10,11 @@ test.use({ entry: "domain", volume: true });
 const pins = (page) => page.getByRole("group", { name: "置顶", exact: true });
 const row = (page, i) => page.locator(`#hm-threads [data-thread="thr_volume_${i}"]`);
 const pinned = (page) => pins(page).locator("[data-thread]").evaluateAll((all) => all.map((el) => el.dataset.thread.replace("thr_volume_", "")));
+/** 列表自己还在挪的时候，悬停会落到旁边那一行：没点着就重新移上去。 */
+const press = (page, i, name) => expect(async () => {
+  await row(page, i).hover();
+  await row(page, i).getByRole("button", { name }).click({ timeout: 1500 });
+}).toPass();
 const total = (page) => page.locator("[data-thread-total]");
 const kept = (home, i) => {
   const db = new DatabaseSync(join(home, "alex.db"), { readOnly: true });
@@ -41,8 +46,7 @@ for (const theme of ["light", "dark"])
 
       // 第一页取不到的那条，搜出来再置顶。
       await seek(page, title);
-      await row(page, 299).hover();
-      await row(page, 299).getByRole("button", { name: `置顶「${title}」` }).click();
+      await press(page, 299, `置顶「${title}」`);
       await expect.poll(() => pinned(page)).toEqual(["299"]);
       await seek(page, "");
       await expect.poll(() => pinned(page), "先置顶的在前").toEqual(["2", "299"]);
@@ -68,8 +72,7 @@ for (const theme of ["light", "dark"])
       await expect.poll(() => pinned(phone)).toEqual(["2"]);
       await expect.poll(() => pinned(page)).toEqual(["2"]);
       await still(page); // 收走的那一条还在滑，这时悬停会落到旁边
-      await row(page, 2).hover();
-      await row(page, 2).getByRole("button", { name: /^取消置顶「/ }).click();
+      await press(page, 2, /^取消置顶「/);
       await expect(pins(page)).toHaveCount(0);
       await expect(row(page, 2)).toBeVisible();
       expect(kept(hubHome, 299)).toEqual(was);
@@ -82,8 +85,7 @@ test("没存成就放回原处，并且说一声；键盘置顶后焦点跟着�
   await showAll(page);
   await expect(row(page, 2)).toBeVisible();
   await page.route("**/threads/*/pin", (r) => r.fulfill({ status: 500, contentType: "text/plain", body: "磁盘满了" }));
-  await row(page, 2).hover();
-  await row(page, 2).getByRole("button", { name: /^置顶「/ }).click();
+  await press(page, 2, /^置顶「/);
   await expect(page.locator(".toast")).toContainText("没有置顶成：磁盘满了");
   await expect(pins(page)).toHaveCount(0);
   await page.unroute("**/threads/*/pin");
@@ -136,12 +138,11 @@ test("英文侧栏可置顶和取消", async ({ page, request }) => {
   await useEnglish(request);
   await page.goto("/");
   await page.getByRole("radiogroup", { name: "Filter by state" }).getByRole("radio", { name: /^All/ }).click();
-  await row(page, 2).hover();
-  await row(page, 2).getByRole("button", { name: /^Pin “/ }).click();
+  await press(page, 2, /^Pin “/);
   const area = page.getByRole("group", { name: "Pinned", exact: true });
   await expect(area.locator("[data-thread]")).toHaveCount(1);
   await row(page, 2).hover();
   await capture(page, "pinned-en");
-  await row(page, 2).getByRole("button", { name: /^Unpin “/ }).click();
+  await press(page, 2, /^Unpin “/);
   await expect(area).toHaveCount(0);
 });

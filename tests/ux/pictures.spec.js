@@ -203,7 +203,9 @@ const line = (v) => console.log(JSON.stringify({ ...v, session_id: "native-qa" }
 ${png}
 line({ type: "system", subtype: "init" });
 const page = args.at(-1).includes("README"), file = at + (page ? "/使用指南.html" : "/每月支出.png");
-fs.writeFileSync(file, page ? "<h1>账本</h1>" : png(deflateSync, 1280, 720, [37, 99, 235]));
+// It is asked for a title as well, and then the page may just be reading what is there.
+fs.writeFileSync(file + "." + process.pid, page ? "<h1>账本</h1>" : png(deflateSync, 1280, 720, [37, 99, 235]));
+fs.renameSync(file + "." + process.pid, file);
 line({ type: "result", subtype: "success", is_error: false, result: (page ? "导好了：![使用指南](" : "画好了：\\n\\n![每月支出](") + file + ")", usage: { input_tokens: 1, output_tokens: 1 } });
 `;
 

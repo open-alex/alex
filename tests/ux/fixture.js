@@ -4,7 +4,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { chmod, mkdir, mkdtemp, readFile, rm, writeFile, realpath } from "node:fs/promises";
 import http from "node:http";
 import https from "node:https";
-import { tmpdir } from "node:os";
+import { homedir, tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { once } from "node:events";
 import { DatabaseSync } from "node:sqlite";
@@ -131,7 +131,9 @@ export const test = base.extend({
     const binary = resolve(process.env.UX_BIN || "./bin/alex");
     const programs = Object.entries({ claude, codex }).filter(([, script]) => script);
     for (const [name, script] of programs) await writeFile(join(home, name), script, { mode: 0o700 });
-    const options = { cwd: home, env: { PATH: (programs.length ? home + ":" : "") + (toolPath ?? process.env.PATH), HOME: home, TMPDIR: tmpdir(), ALEX_HOME: home, ...(hubZone && { TZ: hubZone }), ...(desktop && { ALEX_DESKTOP_PRETEND: join(home, "desktop.log") }), ...(sealed && { HTTPS_PROXY: "http://127.0.0.1:9" }) } };
+    // The home is empty. A device without Chrome still has the browser that was fetched for it once.
+    const browsers = process.env.PLAYWRIGHT_BROWSERS_PATH || join(homedir(), process.platform === "darwin" ? "Library/Caches/ms-playwright" : ".cache/ms-playwright");
+    const options = { cwd: home, env: { PATH: (programs.length ? home + ":" : "") + (toolPath ?? process.env.PATH), HOME: home, TMPDIR: tmpdir(), ALEX_HOME: home, PLAYWRIGHT_BROWSERS_PATH: browsers, ...(hubZone && { TZ: hubZone }), ...(desktop && { ALEX_DESKTOP_PRETEND: join(home, "desktop.log") }), ...(sealed && { HTTPS_PROXY: "http://127.0.0.1:9" }) } };
     const others = new Map();
     let child, hop, log = "";
     try {
@@ -243,6 +245,8 @@ export const test = base.extend({
     });
     await use(page);
     expect(errors, "页面未捕获异常").toEqual([]);
+    // A page that asks again and again may have asked just now. Nobody waits for that answer.
+    await page.unrouteAll({ behavior: "ignoreErrors" });
   },
 });
 

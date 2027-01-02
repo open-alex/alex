@@ -56,7 +56,7 @@ export function Page({ name, views, view, onView, act, menu, pane, wide, childre
   const head = pane
     ? <Stack as="header" className="k-head-bar shrink-0"><Flex className="k-tail h-12 gap-1 px-4"><Title level={1} className="text-[15px]">{name}</Title><Grow />{act}{more}</Flex>{tabs}</Stack>
     : (
-      <Stack as="header" className={cn("k-head-bar shrink-0", views && "k-tabline max-md:pt-1.5")}>
+      <Stack as="header" className={cn("k-head-bar k-over-scroll shrink-0", views && "k-tabline max-md:pt-1.5")}>
         <Flex className={cn(COLUMN, wide && WIDE, "k-tail min-h-12 gap-1 max-md:flex-wrap")}>
           <Title level={1} className="text-[15px] max-md:leading-9">{name}</Title>{tabs && <Separator orientation="vertical" className="ml-4 h-3.5! self-center! max-md:hidden" />}{tabs}<Grow />{act}{more}
         </Flex>
@@ -74,7 +74,9 @@ export const Column = ({ children, wide }: { children: ReactNode; wide?: boolean
 );
 /** Search and filters. In a pane they stand above its list, else under the head of the page. */
 export const Tools = ({ children, pane }: { children: ReactNode; pane?: boolean }) => (
-  <Flex className={cn("shrink-0 no-scrollbar", pane ? "flex-wrap gap-1.5 px-2 pt-1.5 pb-2 max-md:px-4" : cn(COLUMN, WIDE, "k-tail pt-3 pb-2 *:shrink-0 max-md:overflow-x-auto md:flex-wrap"))}>{children}</Flex>
+  pane
+    ? <Flex className="shrink-0 no-scrollbar flex-wrap gap-1.5 px-2 pt-1.5 pb-2 max-md:px-4">{children}</Flex>
+    : <Stack className="k-over-scroll shrink-0"><Flex className={cn(COLUMN, WIDE, "k-tail no-scrollbar pt-3 pb-2 *:shrink-0 max-md:overflow-x-auto md:flex-wrap")}>{children}</Flex></Stack>
 );
 /** One button for all filters. When some are on it says how many. */
 export const Filter = ({ n, children, onClear }: { n?: number; children: ReactNode; onClear?: () => void }) => (

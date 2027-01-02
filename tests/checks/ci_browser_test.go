@@ -95,7 +95,7 @@ assert expected == selected, (selected, expected)
 		check(missing, "front-desk project-spares aside panes web-terminal browser approval-card claude-approval work-flow slots stop takeover meet node-upgrade node-version classifier no-device stream rereads managed-preview usage usage-work mobile-composer composer composer-hints palette appearance away patrol skin limits uncommitted arbitrary permission-receipt partial-table mission-autonomy task-session timeline chat-smooth reading settings restart live-tail phone-reading continue-trial")
 	}
 	workflow := read(t, "../../.github/workflows/ci.yml")
-	for _, part := range []string{"github.event.pull_request.base.sha || github.event.before", `--ci-base "$BASE_SHA"`,
+	for _, part := range []string{"github.event.pull_request.base.sha", `--ci-base "${BASE_SHA:-$(git merge-base origin/main HEAD)}"`,
 		"/browser/fast-*/plan.json", "/browser/fast-*/selected/flows.json"} {
 		if !strings.Contains(workflow, part) {
 			t.Errorf("missing CI browser step %s", part)

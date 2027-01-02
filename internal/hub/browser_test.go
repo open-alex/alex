@@ -60,7 +60,7 @@ func TestATicketLetsInOnce(t *testing.T) {
 	}
 	token := ticket(browser)
 	p, ok := r.enter(token, now)
-	if !ok || p.pass.about != "thr_a" {
+	if !ok || p.about != "thr_a" {
 		t.Fatal("a good ticket did not open")
 	}
 	if _, ok := r.enter(token, now); ok {

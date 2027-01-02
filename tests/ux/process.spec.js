@@ -149,7 +149,7 @@ test("对话按 720 像素阅读栏排版，正文、过程和命令输出各自
   const near = (got, want, what) => expect.soft(Math.abs(got - want), `${what}：${got.toFixed(2)}，应为 ${want}`).toBeLessThanOrEqual(1);
   const answer = page.locator("[data-turn-answer]"), p = answer.locator("p"), li = answer.locator("li"), look = trace(page).locator("[data-steps] > .m > [data-trace-tool]");
   near((await page.locator("[data-talk] > div").boundingBox()).width, 720, "正文栏宽");
-  await expect(page.locator("main .composer")).toHaveCSS("border-radius", "16px");
+  await expect(page.locator("main .composer")).toHaveCSS("border-radius", "12px");
   await expect(page.locator("main .composer .send")).toHaveCSS("border-radius", "9px");
   await expect(trace(page).locator("[data-steps]")).toHaveCSS("border-left-width", "1px");
   expect.soft(await p.first().evaluate((el) => [getComputedStyle(el).fontSize, getComputedStyle(el).lineHeight])).toEqual(["15px", "25.05px"]);

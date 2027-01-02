@@ -650,6 +650,9 @@ func TestWorkflowOnGitHub(t *testing.T) {
 	if !strings.Contains(flow, "github.event.pull_request.number || github.run_id") || !strings.Contains(flow, "cancel-in-progress: ${{ github.event_name == 'pull_request' }}") {
 		t.Error("superseded PR checks must not compete with new ones or cancel checks of a main commit")
 	}
+	if !strings.Contains(flow, "  push:\n    branches: [main-next]\n") {
+		t.Error("what becomes main has to be checked before, on main-next")
+	}
 	for _, use := range regexp.MustCompile(`uses: (\S+)`).FindAllStringSubmatch(flow, -1) {
 		if !strings.HasPrefix(use[1], "actions/") && !regexp.MustCompile(`@[0-9a-f]{40}$`).MatchString(use[1]) {
 			t.Errorf("%s can change under us", use[1])

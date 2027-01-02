@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -130,7 +131,9 @@ func TestWordsBringTheirFiles(t *testing.T) {
 	hub.say("cmd_running")
 	hub.event(protocol.EventSessionStarted)
 	ear := slowEar{nil, make(chan []protocol.StagedAttachment, 4), make(chan string, 4), make(chan error, 1)}
-	from := &Daemon{cfg: d.cfg, access: d.access}
+	d.mu.Lock() // the other one has a lock of its own
+	from := &Daemon{cfg: d.cfg, access: maps.Clone(d.access)}
+	d.mu.Unlock()
 	from.cfg.HubWSURL = "ws" + strings.TrimPrefix(files.URL, "http")
 	say := func(id string) error {
 		return from.steer(t.Context(), ear, protocol.SteerTurnParams{SessionID: "ses", Prompt: "照这份改", Attachments: []protocol.AttachmentRef{{ID: id, Name: "值班表.txt", ContentType: "text/plain"}}})

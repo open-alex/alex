@@ -556,7 +556,15 @@ func TestWhatHeSaidBeforeTheChangeCounts(t *testing.T) {
 	})
 	t.Run("换到有仓库的设备接着做", func(t *testing.T) {
 		s := fresh(t)
-		far := newStopDevice(t, s.h, "macbook-pro", func(d *stopDevice, _ *domain.Node) { d.dirs = []string{"/work/far"} })
+		far := newStopDevice(t, s.h, "macbook-pro", func(d *stopDevice, _ *domain.Node) {
+			d.dirs, d.version = []string{"/work/far"}, "test"
+			d.answer = func(m protocol.WireMessage) any { // either of them may be asked what he meant
+				if m.Method == protocol.MethodAskOnce {
+					return s.answer(m)
+				}
+				return nil
+			}
+		})
 		onRecord(t, s.h, map[*stopDevice][]protocol.RepositoryIdentity{s.mac: {checkout(hostedRepo, "")}, far: {checkout("/work/far", "")}})
 		if w := webCall(t, s.h, "POST", "/api/v1/chat/send", map[string]any{"prompt": showFirst, "harness": "cc", "node": "macbook-pro"}, viaLocal); w.Code != 200 {
 			t.Fatal(w.Body)

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""等 GitHub 上一个提交的检查跑完，没过就说出哪里没过。推送后运行 make ci-result。
+"""等 GitHub 上一个提交的检查跑完，没过就说出哪里没过。推到 main-next 后运行 make ci-result。
 
   ci_result.py [提交]     不写就是当前提交。只读检查结果和复验记录，不触发重跑。
 
@@ -15,6 +15,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parent.parent
+BRANCH = "main-next"  # 通过了才快进到 main，main 自己不再跑一遍
 FIRST = re.compile(r"(?:INFRA|GO_FAILED)\s+.+|missing test lanes: \[[^\]]+\]|empty test artifact .+")
 NO_BUILD = re.compile(r"Artifact not found for name:\s*hub-race-([a-f0-9]{40})\b", re.I)
 NO_LANES = re.compile(r"missing test lanes:\s*\[([^\]\r\n]+)\]")
@@ -46,7 +47,7 @@ def latest(commit):
     # 只看推送后的检查。合并请求的检查也挂在这个提交名下，跑的却是它和目标分支合起来的样子。
     try:
         found = json.loads(gh("run", "list", "--workflow", "ci.yml", "--event", "push", "--commit", commit,
-                              "--branch", "main", "--limit", "1", "--json", "databaseId,status,conclusion,url"))
+                              "--branch", BRANCH, "--limit", "1", "--json", "databaseId,status,conclusion,url"))
     except ValueError as error:
         raise Unknown("GitHub 检查列表不是有效的 JSON") from error
     if not isinstance(found, list) or len(found) > 1:
@@ -106,7 +107,7 @@ def details(commit, run, *, first=False):
         return {}
     # 从列表读到完成后，有人可能又开始了一轮。不同提交或未完成的明细不能混入。
     if (not isinstance(info, dict) or info.get("databaseId") != run["databaseId"]
-            or info.get("event") != "push" or info.get("headBranch") != "main" or info.get("headSha") != commit
+            or info.get("event") != "push" or info.get("headBranch") != BRANCH or info.get("headSha") != commit
             or info.get("status") != "completed" or not info.get("conclusion")
             or type(info.get("attempt")) is not int or info["attempt"] < 1
             or (first and info["attempt"] != 1) or (not first and info.get("conclusion") != run["conclusion"])):
