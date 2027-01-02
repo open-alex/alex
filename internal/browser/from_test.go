@@ -180,3 +180,12 @@ func TestABrowserThatIsKeptFromAlex(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+// He is not asked at the device to allow what will not come out anyway.
+func TestPasswordsThatCannotBeReadAreNotAskedFor(t *testing.T) {
+	hisChrome(t)
+	got, err := Take(t.Context(), Want{Source: "chrome/Default", Sites: []string{"127.0.0.1"}, Passwords: true})
+	if err != nil || len(got.Cookies) != 2 || (got.Without == "") != (len(got.Logins) == 1) || got.Without == errNotAllowed.Error() {
+		t.Fatalf("%d cookies, %d passwords, %q, %v", len(got.Cookies), len(got.Logins), got.Without, err)
+	}
+}

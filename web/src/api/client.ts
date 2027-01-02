@@ -2243,9 +2243,9 @@ export const api = {
     reqJSON<{ id?: string; ticket?: string; stopping?: boolean }>(`/api/v1/threads/${encodeURIComponent(threadId)}/terminal`, { method: "POST", headers: webHeaders, body: JSON.stringify(body) }),
   openBrowser: (threadId: string) =>
     reqJSON<{ ticket: string }>(`/api/v1/threads/${encodeURIComponent(threadId)}/browser`, { method: "POST", headers: webHeaders }),
-  browserSources: (device: string) => reqJSON<BrowserSource[] | null>(`/api/v1/devices/${encodeURIComponent(device)}/browser/sources`).then((it) => it ?? []),
+  browserSources: (device: string) => reqJSON<BrowserSource[] | null>(`/api/v1/devices/${encodeURIComponent(device)}/browser/sources`, { headers: webHeaders }).then((it) => it ?? []),
   browserSites: (device: string, source: string) =>
-    reqJSON<BrowserSite[] | null>(`/api/v1/devices/${encodeURIComponent(device)}/browser/sites?source=${encodeURIComponent(source)}`).then((it) => it ?? []),
+    reqJSON<BrowserSite[] | null>(`/api/v1/devices/${encodeURIComponent(device)}/browser/sites?source=${encodeURIComponent(source)}`, { headers: webHeaders }).then((it) => it ?? []),
   importBrowser: (threadId: string, from: string, want: BrowserWant) =>
     reqJSON<BrowserBrought>(`/api/v1/threads/${encodeURIComponent(threadId)}/browser/import`, { method: "POST", headers: webHeaders, body: JSON.stringify({ from, want }) }),
   endTerminal: (id: string) => reqJSON<unknown>(`/api/v1/terminals/${encodeURIComponent(id)}/end`, { method: "POST", headers: webHeaders }),

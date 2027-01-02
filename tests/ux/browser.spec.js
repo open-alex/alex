@@ -1,9 +1,10 @@
 import http from "node:http";
 import { existsSync } from "node:fs";
-import { appendFile, readFile, writeFile } from "node:fs/promises";
+import { appendFile, chmod, readFile, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { once } from "node:events";
+import { chromium } from "@playwright/test";
 import { test as base, expect as patient, capture } from "./fixture.js";
 
 // An agent that does in its browser what the test writes down, line by line, until it says "end".
@@ -189,7 +190,7 @@ test("自己打开网页：地址栏、新标签、后退、占满，刷新后�
   await page.getByRole("button", { name: "浏览器", exact: true }).click();
   await expect(panel(page).getByText("还没有打开网页")).toBeVisible();
   await capture(page, "空着");
-  const address = panel(page).getByRole("textbox", { name: "网址" });
+  const address = panel(page).getByRole("combobox", { name: "网址" });
   await address.fill(shop.url.replace("http://", ""));
   await address.press("Enter");
   await expect(tab(page, "请登录")).toBeVisible();
@@ -215,22 +216,73 @@ test("自己打开网页：地址栏、新标签、后退、占满，刷新后�
   await expect(panel(page).getByRole("tab")).toHaveCount(2);
 });
 
-test("从自己的浏览器导入登录，入口在空白页和更多菜单里，没有数据就如实说", async ({ page, request, agent }) => {
+/** 本人平时用的 Chrome：登录过这家店，也登录过另一个站点，去过店里，收藏了一页。 */
+async function hisChrome(home, shop) {
+  const linux = process.platform === "linux";
+  base.skip(!existsSync(linux ? "/opt/google/chrome/chrome" : "/Applications/Google Chrome.app"), "这台设备没有 Chrome");
+  const data = join(home, ...(linux ? [".config", "google-chrome"] : ["Library", "Application Support", "Google", "Chrome"]));
+  const chrome = await chromium.launchPersistentContext(data, { channel: "chrome" });
+  const expires = Date.now() / 1000 + 9000;
+  await chrome.addCookies([{ name: "who", value: encodeURIComponent("老李"), url: shop.url, expires }, { name: "who", value: "other", url: "http://else.test", expires }]);
+  await chrome.pages()[0].goto(shop.url + "/orders");
+  await chrome.pages()[0].waitForTimeout(500);
+  await chrome.close();
+  await writeFile(join(data, "Default", "Bookmarks"), JSON.stringify({ roots: { bookmark_bar: { type: "folder", name: "bar", children: [{ type: "url", name: "常买的", url: shop.url + "/mine" }] } } }));
+  return data;
+}
+
+test("从自己的 Chrome 里挑一个站点导入，开着的网页马上是登录的，没挑的不带，书签和去过的写网址时找得到", async ({ page, request, shop, agent, hubHome }) => {
+  const data = await hisChrome(hubHome, shop);
+  await begun(page, request);
+  await agent.does("browser_navigate", { url: shop.url });
+  await agent.does("end");
+  await expect(tab(page, "请登录")).toBeVisible();
+  const open = async () => {
+    await panel(page).getByRole("button", { name: "更多", exact: true }).click();
+    await page.getByRole("menuitem", { name: "导入登录" }).click();
+  };
+  const dialog = page.getByRole("dialog", { name: "从你自己的浏览器导入登录" });
+
+  // 系统不让读的时候说清去哪里打开，打开以后重试就行。
+  await chmod(join(data, "Local State"), 0);
+  await open();
+  await expect(dialog).toContainText("完全磁盘访问权限");
+  await expect(dialog.getByRole("button", { name: "导入", exact: true })).toBeDisabled();
+  await capture(page, "没有授权");
+  await chmod(join(data, "Local State"), 0o600);
+  await dialog.getByRole("button", { name: "重试" }).click();
+
+  // 什么都没替他选。
+  await expect(dialog.getByRole("checkbox", { name: "127.0.0.1" })).not.toBeChecked();
+  await expect(dialog.getByRole("checkbox", { name: "else.test" })).not.toBeChecked();
+  await expect(dialog.getByRole("button", { name: "导入", exact: true })).toBeDisabled();
+  await dialog.getByRole("checkbox", { name: "127.0.0.1" }).click();
+  await dialog.getByRole("switch", { name: "浏览记录" }).click();
+  await dialog.getByRole("switch", { name: "书签" }).click();
+  await capture(page, "挑好了");
+  await dialog.getByRole("button", { name: "导入", exact: true }).click();
+  await expect(page.getByText("已导入：1 个站点的登录、浏览记录、书签")).toBeVisible();
+  await expect(tab(page, "订单")).toBeVisible();
+
+  const address = panel(page).getByRole("combobox", { name: "网址" });
+  await panel(page).getByRole("button", { name: "打开新标签页" }).click();
+  await expect(panel(page).getByRole("option", { name: "常买的" })).toBeVisible();
+  await address.fill("orders");
+  await expect(panel(page).getByRole("option", { name: "订单" })).toBeVisible();
+  await capture(page, "写网址时的提示");
+  await address.fill("常买");
+  await expect(panel(page).getByRole("option")).toHaveCount(1);
+  await address.press("ArrowDown");
+  await address.press("Enter");
+  await expect(address).toHaveValue(/\/mine$/);
+  await expect(panel(page).getByRole("option")).toHaveCount(0);
+});
+
+test("没有能导入的浏览器，就说没有", async ({ page, request, agent }) => {
   await begun(page, request);
   await page.getByRole("button", { name: "浏览器", exact: true }).click();
-  await expect(panel(page)).toBeVisible();
-  // 空白页上的入口。这台测试设备有自己独立的 HOME，里面没有本人的浏览器资料。
   await panel(page).getByRole("button", { name: "从你的浏览器导入登录" }).click();
-  const dialog = page.getByRole("dialog");
-  await expect(dialog.getByRole("heading", { name: "从你自己的浏览器导入登录" })).toBeVisible();
-   await expect(dialog.getByText("这个浏览器里没有可导入的登录。")).toBeVisible();
-  await capture(page, "导入登录");
-  await dialog.getByRole("button", { name: "取消" }).click();
-  await expect(dialog).toBeHidden();
-  // 更多菜单里的入口。
-  await panel(page).getByRole("button", { name: "更多", exact: true }).click();
-  await page.getByRole("menuitem", { name: "导入登录" }).click();
-  await expect(page.getByRole("dialog").getByRole("heading", { name: "从你自己的浏览器导入登录" })).toBeVisible();
+  await expect(page.getByRole("dialog")).toContainText("这台设备上没有用过 Chrome 这类浏览器");
 });
 
 test.describe("手机", () => {

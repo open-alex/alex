@@ -4932,6 +4932,10 @@ msgstr "No usage recorded in the last 24 hours."
 msgid "最近 7 天"
 msgstr "Last 7 days"
 
+#: src/components/browser/ImportSignIns.tsx
+msgid "最近 90 天的，写网址时给你提示。"
+msgstr "From the last 90 days. Suggested as you enter an address."
+
 #: src/components/home/Now.tsx
 msgid "最近上线"
 msgstr "Recently live"
@@ -6071,6 +6075,10 @@ msgstr "Go to automations"
 msgid "去设备"
 msgstr "Go to the device"
 
+#: src/components/browser/BrowserPanel.tsx
+msgid "去过和收藏的网页"
+msgstr "Visited and bookmarked pages"
+
 #: src/pages/settings/notice.tsx
 msgid "去连接"
 msgstr "Connect"
@@ -6658,10 +6666,6 @@ msgstr "For your own conversations only"
 #: src/pages/settings/skills.tsx
 msgid "只能用纯文字的技能"
 msgstr "Can use text-only skills"
-
-#: src/components/browser/ImportSignIns.tsx
-msgid "只试同一台设备，可能要在那台设备上允许一次。取不出来会如实说，不影响其它。"
-msgstr "Same device only, and it may ask you to allow it once there. If they can't be read you'll be told plainly; the rest still comes over."
 
 #: src/components/shell/twigs.ts
 #: src/lib/permission.ts
@@ -7607,10 +7611,6 @@ msgstr "Run it in a terminal on {node}. Until then, everything here works as usu
 msgid "在「仓库」里扫一个目录，每个仓库建一个"
 msgstr "Scan a directory under Repositories and make one project for each repository"
 
-#: src/components/browser/ImportSignIns.tsx
-msgid "在「系统设置 → 隐私与安全性 → 文件与文件夹 → alex」里，打开这个浏览器的开关，再重试。"
-msgstr "In System Settings → Privacy & Security → Files and Folders → alex, turn on this browser, then try again."
-
 #: src/pages/settings/judge.tsx
 msgid "在你内网的另一台机器上"
 msgstr "on another machine in your network"
@@ -7836,6 +7836,10 @@ msgstr "Take over here"
 #: src/components/chat/TalkTop.tsx
 msgid "在这里说的都归这件"
 msgstr "What you say here belongs to this matter"
+
+#: src/components/browser/ImportSignIns.tsx
+msgid "在那台 Mac 上打开「系统设置 → 隐私与安全性 → 完全磁盘访问权限」，打开 alex，再点重试。开着的时候，那台 Mac 上的 Agent 能读到你的所有文件，导完就关掉，已经导入的登录不受影响。"
+msgstr "On that Mac, open System Settings → Privacy & Security → Full Disk Access, turn on alex, then retry. While it is on, agents on that Mac can read all your files. Turn it off after the import. Sign-ins already imported stay."
 
 #: src/components/nodes/NodeUpgrade.tsx
 msgid "在那台设备上停掉原来的 Alex，再到下载目录运行下面的命令。它会校验安装包，只替换 ~/.local/bin/alex。自定义安装目录请先核对路径。"
@@ -12772,6 +12776,10 @@ msgstr "New tab"
 msgid "新标签页"
 msgstr "New tab"
 
+#: src/components/browser/ImportSignIns.tsx
+msgid "新版 Chrome 存的密码取不出来，取不出来时会说明，登录照常导入。"
+msgstr "Passwords kept by newer versions of Chrome cannot be read. You are told if so, and the sign-ins are imported all the same."
+
 #. placeholder {0}: stateOf(review, assistant)
 #: src/pages/settings/assistant.tsx
 msgid "新版本 · {0}"
@@ -16074,6 +16082,10 @@ msgstr "Open one to see its state and models on each device"
 msgid "点按 p75"
 msgstr "Click p75"
 
+#: src/components/browser/ImportSignIns.tsx
+msgid "点网址栏时列出来，写网址时也能找到。"
+msgstr "Listed when you click an empty address bar, and found as you type."
+
 #: src/components/OwnerList.tsx
 msgid "照「{name}」接着做「{title}」"
 msgstr "“{title}” goes on with “{name}”"
@@ -17961,10 +17973,6 @@ msgstr "Give “Cheap and fast” a model that works."
 #: src/pages/settings/notice.tsx
 msgid "给你 45 秒先在网页处理。10 分钟内的普通提醒合并到同一张卡。"
 msgstr "You have 45 seconds to act on the web first. Routine alerts within 10 minutes share a single card."
-
-#: src/components/browser/ImportSignIns.tsx
-msgid "给地址栏做建议用，不会展示给别人。"
-msgstr "Used to suggest addresses; never shown to anyone else."
 
 #: src/pages/settings/system.tsx
 msgid "给登记过的其他人用。令牌只留在打开着的这一页，刷新就没了"
@@ -20452,8 +20460,8 @@ msgid "这个浏览器不让写剪贴板"
 msgstr "This browser does not allow writing to the clipboard"
 
 #: src/components/browser/ImportSignIns.tsx
-msgid "这个浏览器里没有可导入的登录。"
-msgstr "This browser has no sign-ins to import."
+msgid "这个浏览器里没有登录过的站点。"
+msgstr "This browser is not signed in to any site."
 
 #: src/components/ProjectDirectoryBrowser.tsx
 msgid "这个目录在设备给对话限定的范围之外。在这里做事，对话的权限要选「完全放开」。"
@@ -20583,6 +20591,10 @@ msgstr "Is this right?"
 #: src/pages/projects/Setup.tsx
 msgid "这台设备"
 msgstr "This device"
+
+#: src/components/browser/ImportSignIns.tsx
+msgid "这台设备上没有用过 Chrome 这类浏览器，Safari 的导不了。"
+msgstr "Chrome or a browser like it was never used on this device. Safari cannot be imported."
 
 #: src/components/nodes/NodeUpgrade.tsx
 msgid "这台设备上的 Alex 太旧，不认远程升级，所以这里没有「确认升级并重启」。"

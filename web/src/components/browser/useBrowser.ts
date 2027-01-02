@@ -19,6 +19,8 @@ export interface Seen {
   cursor?: { x: number; y: number; down?: boolean };
   dialog?: { type: string; message: string; preset?: string };
 }
+/** 去过或者收藏过的网页。 */
+export interface Place { url: string; title?: string; folder?: string; marked?: boolean }
 export type Link = { at: "opening" | "live" | "away" } | { at: "failed"; why: string };
 export interface Picture { bitmap: ImageBitmap; w: number; h: number }
 
@@ -26,7 +28,7 @@ export interface Picture { bitmap: ImageBitmap; w: number; h: number }
 export function useBrowser(thread: string, draw: (it: Picture) => void) {
   const [seen, setSeen] = useState<Seen>();
   const [link, setLink] = useState<Link>({ at: "opening" });
-  const socket = useRef<WebSocket>(undefined), again = useRef(() => {}), copied = useRef<(text: string) => void>(undefined);
+  const socket = useRef<WebSocket>(undefined), again = useRef(() => {}), copied = useRef<(text: string) => void>(undefined), found = useRef<(it: Place[]) => void>(undefined);
   const drawing = useRef(draw);
   drawing.current = draw;
   const size = useRef<object>(undefined);
@@ -39,6 +41,11 @@ export function useBrowser(thread: string, draw: (it: Picture) => void) {
     copied.current = done;
     say({ do: "copy" });
   }), [say]);
+  /** 网址里写到一半，去过和收藏过的有哪些。什么都没写就是收藏的。 */
+  const find = useCallback((text: string, done: (it: Place[]) => void) => {
+    found.current = done;
+    say(text.trim() ? { do: "find", text } : { do: "marks" });
+  }, [say]);
 
   useEffect(() => {
     let gone = false, timer = 0, tries = 0;
@@ -63,8 +70,9 @@ export function useBrowser(thread: string, draw: (it: Picture) => void) {
       ws.onopen = () => size.current && ws.send(JSON.stringify(size.current));
       ws.onmessage = async ({ data }) => {
         if (typeof data === "string") {
-          const said = JSON.parse(data) as Seen & { copied?: string };
+          const said = JSON.parse(data) as Seen & { copied?: string; found?: Place[]; for?: string; marks?: Place[] };
           if (said.copied !== undefined) return copied.current?.(said.copied);
+          if (said.found || said.marks) return found.current?.((said.found ?? said.marks!).slice(0, 7));
           tries = 0;
           setLink({ at: "live" });
           return setSeen(said);
@@ -99,5 +107,5 @@ export function useBrowser(thread: string, draw: (it: Picture) => void) {
     };
   }, [thread]);
 
-  return { seen, link, say, copy, again: useCallback(() => again.current(), []) };
+  return { seen, link, say, copy, find, again: useCallback(() => again.current(), []) };
 }
