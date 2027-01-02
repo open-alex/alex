@@ -59,7 +59,8 @@ for (const [entry, width] of [["local", 1440], ["domain", 1440], ["domain", 390]
       await expect(page.locator("main").getByText("三张都对。").first()).toBeVisible();
       if (!phone) {
         const bar = page.locator(".topbar");
-        await expect(bar.locator(".hm-talk-tools button")).toHaveCount(2);
+        await expect(bar.locator(".hm-talk-tools button")).toHaveCount(3);
+        await expect(bar.getByRole("button", { name: "终端", exact: true })).toBeVisible();
         await expect(bar.getByRole("button", { name: "资料", exact: true })).toBeVisible();
       }
       await page.getByTitle("这条对话的更多操作").click();

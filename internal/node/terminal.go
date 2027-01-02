@@ -53,14 +53,23 @@ func (d *Daemon) liveTerminals() (list []protocol.TerminalInfo) {
 	return list
 }
 
+// infoOf is what t is now. What the owner calls it changes while it runs.
+func (d *Daemon) infoOf(t *keptTerminal) protocol.TerminalInfo {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return t.TerminalInfo
+}
+
 func (d *Daemon) terminalDir() string { return filepath.Join(d.cfg.NodeDir, "terminals") }
 
+// openTerminal runs a shell. With a session and no Shell it runs the program that goes on
+// with that, for the Hub has taken the conversation out of Alex's hands then.
 func (d *Daemon) openTerminal(ctx context.Context) func(protocol.TerminalOpen) (any, error) {
 	return func(p protocol.TerminalOpen) (any, error) {
 		if !d.mayOpen() {
 			return nil, say.Errorf("这台设备限定了工作目录，没有开放网页终端")
 		}
-		if p.ID == "" || p.SessionID == "" || p.ID != sanitizeAttachmentSegment(p.ID, "") {
+		if p.ID == "" || p.SessionID == "" && !p.Shell || p.ID != sanitizeAttachmentSegment(p.ID, "") {
 			return nil, errors.New("invalid terminal")
 		}
 		if len(d.liveTerminals()) >= maxTerminals {
@@ -68,19 +77,18 @@ func (d *Daemon) openTerminal(ctx context.Context) func(protocol.TerminalOpen) (
 		}
 		sh := cmp.Or(os.Getenv("SHELL"), "/bin/sh")
 		s := terminal.Spec{TerminalInfo: p.TerminalInfo, Cols: p.Cols, Rows: p.Rows, Args: []string{sh, "-l"}}
-		s.StartedAt = time.Now().UTC()
-		s.Dir, _ = os.UserHomeDir()
-		if p.Shell {
-			at := p.Dir
+		s.StartedAt, s.Running = time.Now().UTC(), ""
+		if p.SessionID != "" { // its own record knows better than the Hub where it works
 			if ref, managed, _, err := lastTurn(ctx, d.cfg.NodeDir, p.SessionID); err == nil {
 				if t, err := takeover(d.cfg.NodeDir, p.SessionID, ref, managed); err == nil {
-					at = t.Dir
+					s.Dir = t.Dir
 				}
 			}
-			if filepath.IsAbs(at) && isDir(at) {
-				s.Dir = at
-			}
-		} else {
+		}
+		if !filepath.IsAbs(s.Dir) || !isDir(s.Dir) {
+			s.Dir, _ = os.UserHomeDir()
+		}
+		if p.TakesOver() {
 			// Not a login shell: that could put another program of the same name first than
 			// the one that Alex ran this session with.
 			s.Args = []string{"/bin/sh", "-c", takeoverCommand(d.cfg.NodeDir, p.SessionID)}
@@ -188,7 +196,9 @@ func (d *Daemon) findTerminals(ctx context.Context) {
 
 func (d *Daemon) terminalEnded(ctx context.Context, t protocol.TerminalInfo, path string, e protocol.TerminalEnded) {
 	e.ID, e.Shell = t.ID, t.Shell
-	d.recordAndSend(ctx, t.SessionID, protocol.EventTerminalEnded, e)
+	if t.SessionID != "" {
+		d.recordAndSend(ctx, t.SessionID, protocol.EventTerminalEnded, e)
+	}
 	_ = os.Remove(path)
 }
 
@@ -211,7 +221,7 @@ func (d *Daemon) hearKeeper(ctx context.Context, t *keptTerminal) {
 			}
 			s, err := terminal.Load(t.path)
 			if err != nil || d.meetKeeper(ctx, s, t.path, time.Second) != nil {
-				d.terminalEnded(ctx, t.TerminalInfo, t.path, protocol.TerminalEnded{Cut: true, Code: -1})
+				d.terminalEnded(ctx, d.infoOf(t), t.path, protocol.TerminalEnded{Cut: true, Code: -1})
 				d.frameToHub(ctx, protocol.TerminalFrame{ID: t.ID, Viewer: viewer, Ended: &protocol.TerminalEnded{ID: t.ID, Cut: true, Code: -1}})
 			}
 			return
@@ -224,6 +234,8 @@ func (d *Daemon) hearKeeper(ctx context.Context, t *keptTerminal) {
 		case terminal.Started:
 			viewer = n.Viewer
 			d.frameToHub(ctx, protocol.TerminalFrame{ID: t.ID, Viewer: viewer, Replay: &n.N})
+		case terminal.Front:
+			d.changeTerminal(ctx, t, func(it *protocol.TerminalInfo) { it.Running = n.Name })
 		case terminal.Output:
 			d.frameToHub(ctx, protocol.TerminalFrame{ID: t.ID, Viewer: viewer, Data: body})
 		case terminal.Ended:
@@ -232,11 +244,39 @@ func (d *Daemon) hearKeeper(ctx context.Context, t *keptTerminal) {
 			}
 			e := protocol.TerminalEnded{ID: t.ID, Shell: t.Shell, Code: n.Code, Cut: n.Cut}
 			d.frameToHub(ctx, protocol.TerminalFrame{ID: t.ID, Viewer: viewer, Ended: &e})
-			d.terminalEnded(ctx, t.TerminalInfo, t.path, e)
+			d.terminalEnded(ctx, d.infoOf(t), t.path, e)
 			_ = terminal.Tell(t.conn, terminal.Bye, terminal.Note{})
 			return
 		}
 	}
+}
+
+// changeTerminal notes something about a terminal and tells the Hub.
+func (d *Daemon) changeTerminal(ctx context.Context, t *keptTerminal, how func(*protocol.TerminalInfo)) {
+	d.mu.Lock()
+	how(&t.TerminalInfo)
+	now := t.TerminalInfo
+	d.mu.Unlock()
+	d.frameToHub(ctx, protocol.TerminalFrame{ID: t.ID, Info: &now})
+}
+
+// nameTerminal keeps what the owner calls one where the next device program finds it.
+func (d *Daemon) nameTerminal(ctx context.Context, id, name string) {
+	d.mu.Lock()
+	t := d.terminals[id]
+	d.mu.Unlock()
+	if t == nil {
+		return
+	}
+	s, err := terminal.Load(t.path)
+	if err == nil {
+		s.Name = name
+		err = s.Save(t.path)
+	}
+	if err != nil {
+		Log.Printf("%q cannot keep the name of a terminal: %v", d.cfg.NodeName, err)
+	}
+	d.changeTerminal(ctx, t, func(it *protocol.TerminalInfo) { it.Name = name })
 }
 
 func (d *Daemon) closing() bool {
@@ -250,7 +290,7 @@ func (d *Daemon) frameToHub(ctx context.Context, f protocol.TerminalFrame) {
 	d.mu.Lock()
 	c, registered := d.conn, d.nodeID != ""
 	d.mu.Unlock()
-	if c == nil || !registered || f.Viewer == "" {
+	if c == nil || !registered || f.Viewer == "" && f.Info == nil && f.Ended == nil {
 		return
 	}
 	raw, _ := json.Marshal(f)
@@ -260,9 +300,13 @@ func (d *Daemon) frameToHub(ctx context.Context, f protocol.TerminalFrame) {
 }
 
 // toTerminal passes on what comes from a page. It runs in the loop that reads the Hub.
-func (d *Daemon) toTerminal(raw json.RawMessage) {
+func (d *Daemon) toTerminal(ctx context.Context, raw json.RawMessage) {
 	var f protocol.TerminalFrame
 	if json.Unmarshal(raw, &f) != nil {
+		return
+	}
+	if f.Name != nil {
+		go d.nameTerminal(ctx, f.ID, *f.Name)
 		return
 	}
 	d.tellKeeper(f.ID, func(c net.Conn) error {
@@ -272,7 +316,7 @@ func (d *Daemon) toTerminal(raw json.RawMessage) {
 		case f.Attach:
 			return terminal.Tell(c, terminal.Attach, terminal.Note{Viewer: f.Viewer, Cols: f.Cols, Rows: f.Rows})
 		case f.Detach:
-			return terminal.Tell(c, terminal.Detach, terminal.Note{})
+			return terminal.Tell(c, terminal.Detach, terminal.Note{Viewer: f.Viewer})
 		case f.Cols > 0:
 			return terminal.Tell(c, terminal.Resize, terminal.Note{Cols: f.Cols, Rows: f.Rows})
 		case f.Ack > 0:

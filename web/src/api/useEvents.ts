@@ -7,13 +7,14 @@ import { forgetWaits } from "./waits";
 import { checkLogin, loginExpired, onLoggedIn, useOwnerPage } from "./webAccess";
 
 const EVENT_QUERY_KEYS: Record<string, string[]> = {
-  "node.updated": ["desk", "nodes", "node", "status", "tiers", "threads", "thread"],
+  "node.updated": ["desk", "terminals", "nodes", "node", "status", "tiers", "threads", "thread"],
   "feishu.updated": ["feishu", "feishuStatus", "status", "threads", "profiles"],
   "feishu.status": ["feishu", "feishuStatus", "status", "threads", "profiles"],
   "profile.updated": ["profiles"],
   "group.updated": ["progress", "groups", "status"],
   "feishu.inbound": ["feishu", "feishuStatus", "status", "threads"],
   "reply.seen": ["threads"],
+  "terminals.updated": ["terminals"],
   "thread.pinned": ["threads"],
   "thread.filed": ["threads", "thread", "filing"],
   "topic.updated": ["thread"],

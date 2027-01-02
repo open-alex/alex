@@ -725,6 +725,28 @@ export interface BrowserWant { source: string; sites?: string[]; passwords?: boo
 /** 导入之后的结果。 */
 export interface BrowserBrought { sites: string[]; failed: string[]; history: number; marks: number; logins: number; without?: string; /** 挑了，可是那个浏览器里没有它的登录 */ none?: string[] }
 
+/** closed 是设备限定了目录，none 是它那里没有，old 是它那一版还不会。takeover 是接着一条对话的终端，旧设备也会。 */
+export type Ways = Partial<Record<"terminal" | "takeover" | "browser", "open" | "closed" | "none" | "old">>;
+export interface TerminalSize { cols: number; rows: number }
+export interface TerminalTicket { id: string; node: string; ticket: string }
+/** 设备上开着的一个终端。 */
+export interface TerminalThere {
+  id: string;
+  node: string;
+  /** 本人起的名字 */
+  name?: string;
+  /** 在哪个目录里开的 */
+  dir?: string;
+  /** 正在前面跑的程序，没有就是命令行自己 */
+  running?: string;
+  /** 命令行。不是的那种在接着一条对话。 */
+  shell?: boolean;
+  started_at: string;
+  away?: boolean;
+  /** 从哪条对话开的 */
+  thread?: string;
+  title?: string;
+}
 export interface NodeInfo {
   ID: string;
   Name: string;
@@ -742,8 +764,8 @@ export interface NodeInfo {
   Restarts?: boolean;
   /** 它自己说由什么管着：none 是前台跑的，关掉终端就停。旧程序不说。 */
   Service?: "systemd" | "launchd" | "guard" | "none";
-  /** 本人能用哪些方式连上它，只在连着时有。closed 是它限定了目录，none 是它那里没有，old 是它那一版还不会。 */
-  Ways?: Partial<Record<"terminal" | "browser", "open" | "closed" | "none" | "old">>;
+  /** 本人能用哪些方式连上它，只在连着时有。 */
+  Ways?: Ways;
   LastSeenAt: string;
   /** 那台设备上的 Alex 程序和电脑什么时候启动的，是它上次连上时报的。旧程序不报。 */
   StartedAt?: string;
@@ -2186,10 +2208,8 @@ export const api = {
       directory_wait?: DirectoryWaitInfo;
       goal?: ThreadGoal;
       session_usage?: SessionUsageSummary | null;
-      /** Only on the owner's page: whether its device has a browser to look at. */
-      browser?: "open" | "closed" | "none" | "old" | "away";
-      /** Only on the owner's page: whether its device offers a terminal here, and those that are open. */
-      terminal?: { access: "open" | "closed" | "old" | "away"; open: { id: string; shell?: boolean }[] | null };
+      /** Only on the owner's page: how its device can be connected to. Empty while that is away. */
+      ways?: Ways;
     }>(`/api/v1/threads/${encodeURIComponent(id)}?${reply ? "reply="+encodeURIComponent(reply)+"&" : ""}steps=brief`, { headers: webHeaders, cache: "no-store", signal }),
   /** 一步的全部内容。 */
   step: (id: string, signal?: AbortSignal) => reqJSON<ToolRunSummary>(`/api/v1/steps/${encodeURIComponent(id)}`, { headers: webHeaders, cache: "no-store", signal }),
@@ -2240,16 +2260,25 @@ export const api = {
   /** threadId 留空就是另开一条；withThem 是跟着一起挪走的后面几句。 */
   moveRoute: (id: string, threadId: string, withThem: string[]) =>
     reqJSON<SendChatResult>(`/api/v1/routes/${encodeURIComponent(id)}/move`, { method: "POST", headers: webHeaders, body: JSON.stringify({ thread_id: threadId, with: withThem }) }),
-  /** 有 id 就只接回那一个，它没了是 410。stopping 是这一轮还没停好，过一会儿再问。 */
-  openTerminal: (threadId: string, body: { id?: string; shell: boolean; cols: number; rows: number }) =>
-    reqJSON<{ id?: string; ticket?: string; stopping?: boolean }>(`/api/v1/threads/${encodeURIComponent(threadId)}/terminal`, { method: "POST", headers: webHeaders, body: JSON.stringify(body) }),
-  openBrowser: (threadId: string) =>
-    reqJSON<{ ticket: string }>(`/api/v1/threads/${encodeURIComponent(threadId)}/browser`, { method: "POST", headers: webHeaders }),
+  /** 每台设备上开着的终端。设备不在线的也列着，它们在那边还跑着。 */
+  terminals: () => reqJSON<TerminalThere[]>("/api/v1/terminals", { headers: webHeaders, cache: "no-store" }),
+  /** 在一台设备上，或者在一条对话干活的目录里，新开一个。 */
+  openTerminal: (at: { node: string } | { thread: string }, size: TerminalSize) =>
+    reqJSON<TerminalTicket>("/api/v1/terminals", { method: "POST", headers: webHeaders, body: JSON.stringify({ ...at, ...size }) }),
+  /** 接回开着的那个，它没了是 410，不会另开。 */
+  enterTerminal: (id: string, node?: string) =>
+    reqJSON<TerminalTicket>(`/api/v1/terminals/${encodeURIComponent(id)}/open`, { method: "POST", headers: webHeaders, body: JSON.stringify({ node }) }),
+  nameTerminal: (id: string, name: string) => reqJSON<TerminalThere>(`/api/v1/terminals/${encodeURIComponent(id)}`, { method: "PUT", headers: webHeaders, body: JSON.stringify({ name }) }),
+  /** 在终端里接着这条对话。stopping 是这一轮还没停好，过一会儿再问。 */
+  takeOver: (threadId: string, size: TerminalSize) =>
+    reqJSON<Partial<TerminalTicket> & { stopping?: boolean }>(`/api/v1/threads/${encodeURIComponent(threadId)}/takeover`, { method: "POST", headers: webHeaders, body: JSON.stringify(size) }),
+  /** at 是 threads/编号 或者 devices/编号：看一条对话的那几页，还是这台设备自己的。 */
+  openBrowser: (at: string) => reqJSON<{ ticket: string }>(`/api/v1/${at}/browser`, { method: "POST", headers: webHeaders }),
   browserSources: (device: string) => reqJSON<BrowserSource[] | null>(`/api/v1/devices/${encodeURIComponent(device)}/browser/sources`, { headers: webHeaders }).then((it) => it ?? []),
   browserSites: (device: string, source: string) =>
     reqJSON<BrowserSite[] | null>(`/api/v1/devices/${encodeURIComponent(device)}/browser/sites?source=${encodeURIComponent(source)}`, { headers: webHeaders }).then((it) => it ?? []),
-  importBrowser: (threadId: string, from: string, want: BrowserWant) =>
-    reqJSON<BrowserBrought>(`/api/v1/threads/${encodeURIComponent(threadId)}/browser/import`, { method: "POST", headers: webHeaders, body: JSON.stringify({ from, want }) }),
+  importBrowser: (at: string, from: string, want: BrowserWant) =>
+    reqJSON<BrowserBrought>(`/api/v1/${at}/browser/import`, { method: "POST", headers: webHeaders, body: JSON.stringify({ from, want }) }),
   endTerminal: (id: string) => reqJSON<unknown>(`/api/v1/terminals/${encodeURIComponent(id)}/end`, { method: "POST", headers: webHeaders }),
   detachSession: (sessionId: string, reason?: string) =>
     reqJSON<SessionInfo>(`/api/v1/sessions/${encodeURIComponent(sessionId)}/detach`, {

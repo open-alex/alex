@@ -39,7 +39,7 @@ export function Failed({ title, next, raw, muted, acts, children, ...hooks }: {
 /** 登录失效了：到那台设备的命令行里登录，不用走过去。 */
 export function SignInThere({ thread }: { thread: string }) {
   const [pathname, navigate] = useLocation();
-  return <Button variant="primary" title={t`打开那台设备的命令行`} onClick={() => {
+  return <Button variant="primary" title={t`打开那台设备的终端`} onClick={() => {
     if (pathname !== "/c/" + thread) navigate("/c/" + thread);
     openHere(thread, "shell");
   }}>{t`去登录`}</Button>;

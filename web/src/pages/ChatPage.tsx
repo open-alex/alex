@@ -17,7 +17,8 @@ import { Talk, type TalkHandle } from "@/components/chat/Talk";
 import { copyCommand } from "@/components/chat/TakeOver";
 import { openHere, useOpenHere } from "@/lib/openHere";
 import { ProjectGuess } from "@/components/chat/ProjectGuess";
-import { useBeside } from "@/components/browser/useBeside";
+import { useBeside } from "@/components/beside/useBeside";
+import { useTerminals } from "@/components/terminal/terminals";
 import { TalkTop, type View } from "@/components/chat/TalkTop";
 import { FlowDialog, FlowOrigin, branchOf, flowActive } from "@/components/chat/FlowDialog";
 import { threadActivity } from "@/components/chat/threadActivity";
@@ -58,7 +59,7 @@ import { useWorkStatus } from "@/lib/workStatus";
 import "@/styles/graphite.css";
 import "@/components/chat/conversation.css";
 
-const WebTerminal = later(() => import("@/components/chat/WebTerminal").then((m) => m.WebTerminal), <div className="hm-term" />);
+const Screen = later(() => import("@/components/terminal/Screen").then((m) => m.Screen), <div className="hm-term" />);
 
 const CITABLE = 6;
 
@@ -282,16 +283,14 @@ export function ChatPage() {
   const [wanted, clearWanted] = useOpenHere();
   useEffect(() => {
     if (!wanted || wanted.thread !== activeId) return;
-    setMainTab(wanted.view);
+    if (wanted.view === "term") setMainTab("term");
+    else beside.openTerminal();
     clearWanted();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [wanted, activeId]);
-  const opened = detailQ.data?.terminal?.open ?? [];
-  const viewed = mainTab === "term" || mainTab === "shell" ? mainTab : undefined;
-  const terminalOf = (kind: "term" | "shell") => opened.find((it) => !!it.shell === (kind === "shell"))?.id;
-  const terms = (["term", "shell"] as const).filter((kind) => kind === viewed || terminalOf(kind));
-  const hasViews = (phone && (diffTabOpen || terms.length > 0)) || undefined;
-  const endShell = useMutation({ mutationFn: api.endTerminal, onSuccess: () => setMainTab("chat"), onError: (e: Error) => setErrMsg(e) });
+  const terminals = useTerminals().data?.filter((it) => it.thread === activeId) ?? [];
+  const taken = terminals.find((it) => !it.shell), viewed = mainTab === "term";
+  const hasViews = (phone && (diffTabOpen || viewed || !!taken)) || undefined;
   const live = useChatStream(activeId, detailQ.data, detailQ.dataUpdatedAt);
   const past = detailQ.data?.newer_messages;
   const asked = (detailQ.data?.approvals ?? []).filter((a) => a.Status === "pending");
@@ -475,7 +474,7 @@ export function ChatPage() {
   );
   const unsent = <Sending lost={lost.others.filter((it) => !isGoing(it))} doing="" again={composerBlockedByDetach ? undefined : send} />;
   const openFlow = detailQ.data?.flows?.length ? () => { setPanel(false); setFlowOpen(true); void detailQ.refetch(); } : undefined;
-  const beside = useBeside({ thread: activeId, device: sess?.NodeID, can: detailQ.data?.browser === "open", busy: canStop, runs: allTraceRuns, messages: msgs, tell: (text) => send(text) });
+  const beside = useBeside({ thread: activeId, device: sess?.NodeID, ways: detailQ.data?.ways, busy: canStop, runs: allTraceRuns, messages: msgs, tell: (text) => send(text) });
   const sheetFrom = useRef<HTMLElement>(null);
   const closeDiff = () => {
     setDiffTabOpen(false);
@@ -509,10 +508,9 @@ export function ChatPage() {
               archived={detailQ.data?.archived}
               pinned={!!detailQ.data?.pinned_at}
               diff={!historicalBranch && sess && diffTabOpen ? { onClose: closeDiff } : undefined}
-              view={viewed ?? (mainTab === "diff" && diffTabOpen ? "diff" : "chat")}
-              terms={terms}
-              end={viewed === "term" && sess ? { name: t`交还给 Alex`, busy: handBackMut.isPending, onEnd: () => handBackMut.mutate(sess.ID) }
-                : viewed && terminalOf(viewed) ? { name: t`结束命令行`, busy: endShell.isPending, onEnd: () => endShell.mutate(terminalOf(viewed)!) } : undefined}
+              view={viewed ? "term" : mainTab === "diff" && diffTabOpen ? "diff" : "chat"}
+              term={viewed || !!taken}
+              end={viewed && sess ? { name: t`交还给 Alex`, busy: handBackMut.isPending, onEnd: () => handBackMut.mutate(sess.ID) } : undefined}
               onView={(to) => {
                 if (to === "diff") {
                   setPaneConfirm(null);
@@ -524,19 +522,19 @@ export function ChatPage() {
               onNew={phone ? handleNewChat : undefined}
               onInfo={() => setPanel(true)}
               onSide={canSide && answeredLast(msgs, turnOn) ? () => void startSide(false) : undefined}
-              browser={beside.toggle && { on: beside.shown, onToggle: beside.toggle }}
+              browser={beside.browser && { on: beside.shown === "browser", onToggle: beside.browser }}
+              terminal={beside.terminal && { on: beside.shown === "terminal", n: terminals.filter((it) => it.shell).length, onToggle: beside.terminal }}
               canTake={!historicalBranch && !!sess && !isDetached}
             />
 
             {viewed && activeId ? (
-              <WebTerminal key={activeId + viewed} thread={activeId} shell={viewed === "shell"} id={terminalOf(viewed)}
-                onOpened={() => void qc.invalidateQueries({ queryKey: ["thread", activeId] })}
-                onLeave={() => setMainTab("chat")}
+              <Screen key={activeId} takeover={activeId} id={taken?.id} node={taken?.node} off={taken?.away}
+                leave={{ name: t`回到对话`, go: () => setMainTab("chat") }}
                 onEnded={(clean) => {
-                  for (const key of ["thread", "threads"]) void qc.invalidateQueries({ queryKey: [key] });
+                  for (const key of ["thread", "threads", "terminals"]) void qc.invalidateQueries({ queryKey: [key] });
                   if (!clean) return;
                   setMainTab("chat");
-                  if (viewed === "term") toast(t`终端里的程序退出了，对话交还给 Alex 了`);
+                  toast(t`终端里的程序退出了，对话交还给 Alex 了`);
                 }} />
             ) : mainTab === "diff" && diffTabOpen ? (
               <ChangesView
@@ -588,18 +586,18 @@ export function ChatPage() {
                   >
                     {isDetached && (
                       <div className="companion-vrow">
-                        <Failed muted data-in-terminal="" title={t`这条对话在终端里继续`} next={terminalOf("term") ? t`终端里说的不会显示在这里。退出里面的程序，或者点「交还给 Alex」，它从同一份记录往下接，终端里说过的它也知道。` : t`终端里说的不会显示在这里。要回来说，先退出终端里的程序，再交还给 Alex：它从同一份记录往下接，终端里说过的它也知道。`}
+                        <Failed muted data-in-terminal="" title={t`这条对话在终端里继续`} next={taken ? t`终端里说的不会显示在这里。退出里面的程序，或者点「交还给 Alex」，它从同一份记录往下接，终端里说过的它也知道。` : t`终端里说的不会显示在这里。要回来说，先退出终端里的程序，再交还给 Alex：它从同一份记录往下接，终端里说过的它也知道。`}
                           acts={
                             <>
-                              {!stopping && !terminalOf("term") && sess?.CLIResumeCmd && <Button onClick={() => copyCommand(sess.CLIResumeCmd).catch(setErrMsg)}><Icon name="copy" className="xs" />{t`复制命令`}</Button>}
-                              {!stopping && activeId && (terminalOf("term")
+                              {!stopping && !taken && sess?.CLIResumeCmd && <Button onClick={() => copyCommand(sess.CLIResumeCmd).catch(setErrMsg)}><Icon name="copy" className="xs" />{t`复制命令`}</Button>}
+                              {!stopping && activeId && (taken
                                 ? <Button variant="primary" onClick={() => setMainTab("term")}><Icon name="term" className="xs" />{t`打开终端`}</Button>
-                                : detailQ.data?.terminal?.access === "open" && sess?.CLIResumeCmd?.includes(" node resume ") && <Button title={t`先退出别处终端里的程序，两边同时写会乱`} onClick={() => openHere(activeId, "term")}><Icon name="term" className="xs" />{t`在这里打开`}</Button>)}
+                                : detailQ.data?.ways?.takeover === "open" && sess?.CLIResumeCmd?.includes(" node resume ") && <Button title={t`先退出别处终端里的程序，两边同时写会乱`} onClick={() => openHere(activeId, "term")}><Icon name="term" className="xs" />{t`在这里打开`}</Button>)}
                               <Button variant="primary" loading={handBackMut.isPending} onClick={() => sess && handBackMut.mutate(sess.ID)}>{t`交还给 Alex`}</Button>
                               <Button onClick={() => setForceNewOnDetached(true)}>{forceNewOnDetached ? t`已解锁新会话` : t`强制开启新会话`}</Button>
                             </>
                           }>
-                          {stopping ? <Small><span role="status">{t`${stopping}停下以后，这里给出终端命令。`}</span></Small> : !terminalOf("term") && sess?.CLIResumeCmd && <Code label={t`接管命令`}>{sess.CLIResumeCmd}</Code>}
+                          {stopping ? <Small><span role="status">{t`${stopping}停下以后，这里给出终端命令。`}</span></Small> : !taken && sess?.CLIResumeCmd && <Code label={t`接管命令`}>{sess.CLIResumeCmd}</Code>}
                         </Failed>
                       </div>
                     )}

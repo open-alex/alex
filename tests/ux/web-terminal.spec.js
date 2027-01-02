@@ -109,12 +109,12 @@ test("正在写的时候接管，先停下，停好自动打开；Alex 重启、
   await expect(screen(page)).toContainText("记下 重启之后");
   await page.reload();
   await expect(page.locator("[data-web-terminal]")).toHaveCount(0); // 刷新不会自己又开一个
-  await page.getByRole("tab", { name: "终端" }).click();
+  await page.getByRole("tab", { name: "接管的终端" }).click();
   await expect(screen(page)).toContainText("记下 重启之后");
   // 不退出，直接交还：先结束里面的程序。
   await page.getByRole("button", { name: "交还给 Alex" }).click();
   await expect(page.getByText("这条对话交还给 Alex 了")).toBeVisible();
-  await expect(page.getByRole("tab", { name: "终端" })).toHaveCount(0);
+  await expect(page.getByRole("tab", { name: "接管的终端" })).toHaveCount(0);
 });
 
 test("只开命令行时对话照常；刷屏时别的话照样有回音；换一处打开，这里写明", async ({ page, request, context }) => {
@@ -134,16 +134,17 @@ test("只开命令行时对话照常；刷屏时别的话照样有回音；换�
 
   const other = await context.newPage();
   await other.goto("/c/" + thread);
-  await other.getByRole("tab", { name: "命令行" }).click();
+  await other.getByRole("button", { name: "终端", exact: true }).click();
   await expect(screen(other)).toContainText("flooded");
   await expect(page.locator("[data-web-terminal=taken]")).toContainText("这个终端已在别处打开");
   await capture(page, "taken");
   await page.getByRole("button", { name: "拿回来" }).click();
   await expect(page.locator("[data-web-terminal=live]")).toBeVisible();
   await expect(other.locator("[data-web-terminal=taken]")).toBeVisible();
+  await expect(draft(page)).toBeEnabled(); // 对话就在旁边
   await type(page, "exit");
   await expect(page.locator("[data-web-terminal]")).toHaveCount(0);
-  await expect(draft(page)).toBeEnabled();
+  await expect(page.getByRole("region", { name: "旁边的终端" })).toHaveCount(0);
 });
 
 test("程序出错退出时画面留着，对话已经交还", async ({ page, request }) => {
@@ -159,14 +160,14 @@ test("程序出错退出时画面留着，对话已经交还", async ({ page, re
   await expect(page.getByText("这条对话交还给 Alex 了")).toBeVisible();
 });
 
-test("只有本人的网页能开；票据只用一次；别的网站连不上", async ({ page, request, outsider, site }) => {
+test("票据只用一次，别的网站连不上，结束了的接不回；接管只有本人的网页能开", async ({ page, request, outsider, site }) => {
   const thread = await begun(page, request, "写一份说明");
   await expect(page.getByText("写好了")).toBeVisible();
-  const path = "/api/v1/threads/" + thread + "/terminal", data = { shell: true, cols: 80, rows: 24 };
-  expect((await outsider.post(site.hub + path, { data })).status()).toBe(403);
+  const path = "/api/v1/terminals", data = { thread, cols: 80, rows: 24 };
+  for (const to of [path, "/api/v1/threads/" + thread + "/takeover"]) expect((await outsider.post(site.hub + to, { data })).status()).toBe(403);
   const opened = await request.post(path, { data });
   expect(opened.ok(), await opened.text()).toBeTruthy();
-  const { id: term, ticket } = await opened.json();
+  const { id: term, node, ticket } = await opened.json();
   const connect = (word) => page.evaluate((word) => new Promise((done) => {
     const ws = new WebSocket(location.origin.replace(/^http/, "ws") + "/api/v1/connect", ["alex.terminal", "alex.ticket." + word]);
     ws.onopen = () => { ws.close(); done("open"); };
@@ -175,9 +176,10 @@ test("只有本人的网页能开；票据只用一次；别的网站连不上",
   expect(await connect("t_wrong")).toBe("refused");
   expect(await connect(ticket)).toBe("open");
   expect(await connect(ticket)).toBe("refused");
-  const { ticket: next } = await (await request.post(path, { data })).json();
+  const back = path + "/" + term + "/open";
+  const { ticket: next } = await (await request.post(back, { data: { node } })).json();
   const foreign = await fetch(site.hub + "/api/v1/connect", { headers: { Origin: "https://evil.example", "Sec-WebSocket-Protocol": "alex.terminal, alex.ticket." + next } });
   expect(foreign.status).toBe(403);
-  expect((await request.post("/api/v1/terminals/" + term + "/end", { data: {} })).ok()).toBeTruthy();
-  expect((await request.post(path, { data: { ...data, id: term } })).status()).toBe(410);
+  expect((await request.post(path + "/" + term + "/end", { data: {} })).ok()).toBeTruthy();
+  expect((await request.post(back, { data: { node } })).status()).toBe(410);
 });

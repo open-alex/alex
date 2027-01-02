@@ -1,6 +1,6 @@
 import { t } from "@lingui/core/macro";
 import { ArrowLeft, ArrowRight, Download, Ellipsis, Globe, Keyboard, Maximize2, Minimize2, MousePointer2, Plus, RotateCw, Star, X } from "lucide-react";
-import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent, type MouseEvent } from "react";
+import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent, type MouseEvent, type ReactNode } from "react";
 import { useKeyboard } from "@/components/chat/useKeyboard";
 import { Button, IconButton, Spinner } from "@/components/kit/button";
 import { usePhone } from "@/components/look/Look";
@@ -43,19 +43,22 @@ const doing = (step: Step) => {
 };
 
 /** 对话旁边的浏览器：看着 Alex 操作，随时接过来自己用。 */
-export function BrowserPanel({ thread, device, busy, full, onFull, onClose, onGiven, give: later }: {
-  thread: string;
+export function BrowserPanel({ at: of, device, busy = false, full = true, onFull, onClose, onGiven, give: later, lead }: {
+  /** 看的是谁的，见 api.openBrowser */
+  at: string;
   device?: string;
   /** 这条对话正在做 */
-  busy: boolean;
+  busy?: boolean;
   /** 占满，不和对话并排 */
-  full: boolean;
+  full?: boolean;
   onFull?: () => void;
-  onClose: () => void;
+  onClose?: () => void;
   /** 它停下来等过他，现在交还了 */
-  onGiven: () => void;
+  onGiven?: () => void;
   /** 他在对话里说话了，也算交还 */
-  give: { current: () => void };
+  give?: { current: () => void };
+  /** 标签前面的，例如回到哪 */
+  lead?: ReactNode;
 }) {
   const phone = usePhone();
   const stage = useRef<HTMLDivElement>(null), canvas = useRef<HTMLCanvasElement>(null), box = useRef<HTMLTextAreaElement>(null), root = useRef<HTMLElement>(null);
@@ -66,7 +69,7 @@ export function BrowserPanel({ thread, device, busy, full, onFull, onClose, onGi
   const [importing, setImporting] = useState(false);
   useKeyboard(root, phone, typing);
 
-  const { seen, link, say, copy, find, again } = useBrowser(thread, useCallback(({ bitmap, w, h }: Picture) => {
+  const { seen, link, say, copy, find, again } = useBrowser(of, useCallback(({ bitmap, w, h }: Picture) => {
     const to = canvas.current;
     if (!to) return;
     if (to.width !== bitmap.width || to.height !== bitmap.height) Object.assign(to, { width: bitmap.width, height: bitmap.height });
@@ -106,10 +109,11 @@ export function BrowserPanel({ thread, device, busy, full, onFull, onClose, onGi
   const give = () => {
     const waited = !!asks || (!!seen?.owed && !busy);
     say({ do: "give" });
-    if (waited) onGiven();
+    if (waited) onGiven?.();
   };
 
   useEffect(() => {
+    if (!later) return;
     later.current = () => held && say({ do: "give" });
     return () => void (later.current = () => {});
   }, [later, held, say]);
@@ -252,9 +256,9 @@ export function BrowserPanel({ thread, device, busy, full, onFull, onClose, onGi
   const words = link.at === "opening" ? t`正在打开浏览器` : link.at === "away" ? t`连接断了，正在接回。页面还在` : "";
   return (
     <section ref={root} className="bw" onKeyDownCapture={shortcut} aria-label={t`浏览器`} data-browser={link.at} data-drives={drives || undefined} data-held={held || undefined}>
-      <Tabs tabs={seen?.tabs ?? []} at={seen?.at} say={say} tools={<>
+      <Tabs lead={lead} tabs={seen?.tabs ?? []} at={seen?.at} say={say} tools={<>
         {onFull && <IconButton label={full ? t`和对话并排` : t`占满`} icon={full ? <Minimize2 /> : <Maximize2 />} onClick={onFull} />}
-        <IconButton label={t`收起浏览器`} icon={<X />} onClick={onClose} />
+        {onClose && <IconButton label={t`收起浏览器`} icon={<X />} onClick={onClose} />}
       </>} />
       <Bar key={tab?.id ?? ""} tab={tab} locked={drives} say={say} find={find} zoom={zoom} onZoom={setZoom} onDone={() => box.current?.focus({ preventScroll: true })} onImport={() => setImporting(true)}
         keys={phone ? () => box.current?.focus({ preventScroll: true }) : undefined} />
@@ -291,7 +295,7 @@ export function BrowserPanel({ thread, device, busy, full, onFull, onClose, onGi
           <div className="bw-note" onMouseDown={stay} data-note="held" role="status"><span>{seen?.owed ? t`你在操作，Alex 等着` : t`你在操作`}</span><Button variant="primary" onClick={give}>{t`交还给 Alex`}</Button></div>
         ) : null)}
       </div>
-      <ImportSignIns thread={thread} here={device} open={importing} onOpenChange={setImporting} onDone={(got) => {
+      <ImportSignIns at={of} here={device} open={importing} onOpenChange={setImporting} onDone={(got) => {
         toast(broughtWords(got), got.failed.length || got.none?.length || got.without ? { bad: true } : {});
         // 开着的正是刚导入的站点，就重新打开，登录马上看得见。
         const host = tab && !drives ? URL.parse(tab.url)?.hostname ?? "" : "";
@@ -301,11 +305,12 @@ export function BrowserPanel({ thread, device, busy, full, onFull, onClose, onGi
   );
 }
 
-function Tabs({ tabs, at, say, tools }: { tabs: Tab[]; at?: string; say: (what: { do: string; id?: string }) => void; tools: React.ReactNode }) {
+function Tabs({ lead, tabs, at, say, tools }: { lead?: ReactNode; tabs: Tab[]; at?: string; say: (what: { do: string; id?: string }) => void; tools: ReactNode }) {
   const on = useRef<HTMLDivElement>(null);
   useEffect(() => void on.current?.scrollIntoView({ block: "nearest", inline: "nearest" }), [at]);
   return (
     <div className="bw-top">
+      {lead}
       <div className="bw-tabs" role="tablist" aria-label={t`网页标签`}>
         {tabs.map((it) => {
           const name = it.title || short(it.url) || t`新标签页`;
