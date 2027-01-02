@@ -68,6 +68,26 @@ func withClaudeModel(args []string, model string) []string {
 	return append(args, "--model", model)
 }
 
+// cacheTTL says how long what the main conversation has read stays cached, from Claude
+// Code 2.1.242 on. Helpers and compaction keep the default.
+const cacheTTL = "CLAUDE_CODE_PROMPT_CACHE_TTL"
+
+// claudeEnv keeps the cache of a conversation for an hour. Signed in with a key Claude
+// Code keeps it for five minutes, and after a long command or a wait for the owner the
+// whole conversation is written again. Nothing goes on from a single question, and
+// writing for an hour costs more, so there it stays as it is, as it does where the owner
+// has chosen himself.
+func claudeEnv(req protocol.AdapterStartRequest) []string {
+	env := slices.Clone(req.CleanEnv)
+	if len(env) == 0 {
+		env = os.Environ()
+	}
+	if req.OneShot || slices.ContainsFunc(env, func(pair string) bool { return strings.HasPrefix(pair, cacheTTL+"=") }) {
+		return env
+	}
+	return append(env, cacheTTL+"=1h")
+}
+
 func (c *ClaudeAdapter) execTurn(ctx context.Context, r *process, req protocol.AdapterStartRequest, from claudeAgain) {
 	if req.OnlyTool != "" {
 		req.PermissionMode = domain.PermPlan
@@ -216,9 +236,7 @@ func (c *ClaudeAdapter) execTurn(ctx context.Context, r *process, req protocol.A
 		return
 	}
 	cmd.Dir = req.CWD
-	if len(req.CleanEnv) > 0 {
-		cmd.Env = req.CleanEnv
-	}
+	cmd.Env = claudeEnv(req)
 	// Crucial OD-1 fix: pass explicit /dev/null stdin so `-p` never hangs waiting for TTY EOF.
 	// Profile materials must never appear in process arguments.
 	if req.OneShot {
