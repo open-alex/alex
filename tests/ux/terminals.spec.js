@@ -257,7 +257,8 @@ test("设备建不起独立的 scope：从页面重启，终端还是原来那�
   };
   const seen = async () => (await (await request.get("/api/v1/nodes")).json()).nodes.find((n) => n.Name === "studio");
   const ticks = async () => [...(await screen(page).innerText()).matchAll(/tick-(\d+)\./g)].map((m) => Number(m[1]));
-  const on = async () => { const n = (await ticks()).at(-1); await expect.poll(async () => (await ticks()).at(-1)).toBeGreaterThan(n + 2); };
+  const last = async () => (await ticks()).at(-1) ?? 0;
+  const on = async () => { await expect.poll(last).toBeGreaterThan(0); const n = await last(); await expect.poll(last).toBeGreaterThan(n + 2); };
   up();
   let prog;
   try {
@@ -284,12 +285,12 @@ test("设备建不起独立的 scope：从页面重启，终端还是原来那�
     await type(page, "echo SAME''PID=$$.");
     await expect(screen(page)).toContainText(`SAMEPID=${prog}.`);
 
-    // systemd 重启服务时，单元里的进程一个不留。
+    // systemd 重启服务时，单元里的进程一个不留，都没了才起新的。
     const gone = once(program, "exit");
     program.kill("SIGKILL");
-    process.kill(-prog, "SIGKILL");
-    spawn("pkill", ["-9", "-f", "node terminal --stay " + dir]);
     await gone;
+    await once(spawn("pkill", ["-9", "-f", "node terminal --stay " + dir]), "exit");
+    process.kill(-prog, "SIGKILL");
     up();
     const ended = page.locator("[data-web-terminal=ended]:visible");
     await expect(ended).toContainText("这台设备上的 Alex 服务重启了，这个终端没能留下，里面的程序已经停了");

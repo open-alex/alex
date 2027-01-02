@@ -6,6 +6,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/open-alex/alex/internal/testprog"
 )
 
 func TestWhichManagerKeepsIt(t *testing.T) {
@@ -31,7 +33,7 @@ func standIn(t *testing.T, then string) func() string {
 	dir := t.TempDir()
 	asked := filepath.Join(dir, "asked")
 	script := "#!/bin/sh\necho \"$XDG_RUNTIME_DIR $*\" >> '" + asked + "'\n" + then + "\n"
-	if err := os.WriteFile(filepath.Join(dir, "systemd-run"), []byte(script), 0o700); err != nil { // #nosec G306 -- it is run
+	if err := testprog.WriteFile(filepath.Join(dir, "systemd-run"), []byte(script), 0o700); err != nil {
 		t.Fatal(err)
 	}
 	t.Setenv("PATH", dir+":/usr/bin:/bin")
