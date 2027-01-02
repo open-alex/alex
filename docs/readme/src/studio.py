@@ -101,9 +101,9 @@ def mat(name, col, rough=0.4, metal=0.0, coat=0.0, emit=None, power=0.0, trans=0
     return m
 
 
-ALU = mat("alu", (0.58, 0.59, 0.61) if DARK else (0.70, 0.71, 0.73), 0.30, 1.0, grain=0.035)
+ALU = mat("alu", (0.70, 0.71, 0.73), 0.30, 1.0, grain=0.035)
 EDGE = mat("edge", (0.80, 0.81, 0.83), 0.12, 1.0)
-GRAPH = mat("graph", (0.20, 0.205, 0.22) if DARK else (0.11, 0.113, 0.12), 0.36, 1.0, grain=0.05)
+GRAPH = mat("graph", (0.15, 0.154, 0.165) if DARK else (0.11, 0.113, 0.12), 0.36, 1.0, grain=0.05)
 GRAPHEDGE = mat("graphedge", (0.30, 0.31, 0.33), 0.18, 1.0)
 RUBBER = mat("rubber", (0.008, 0.008, 0.009), 0.65)
 KEY = mat("key", (0.013, 0.013, 0.015), 0.42)
@@ -112,9 +112,11 @@ LEGEND = mat("legend", (0.75, 0.77, 0.8), 0.5, emit=(0.8, 0.88, 1), power=0.3 if
 HOLE = mat("hole", (0.0015, 0.0015, 0.0015), 0.7)
 STEEL = mat("steel", (0.55, 0.56, 0.58), 0.25, 1.0)
 BEZEL = mat("bezel", (0.002, 0.002, 0.0025), 0.06)
-PAD = mat("pad", (0.60, 0.61, 0.63) if DARK else (0.72, 0.73, 0.75), 0.20, 1.0)
-PADG = mat("padg", (0.17, 0.175, 0.19) if DARK else (0.095, 0.098, 0.105), 0.22, 1.0)
+PAD = mat("pad", (0.72, 0.73, 0.75), 0.20, 1.0)
+PADG = mat("padg", (0.13, 0.134, 0.145) if DARK else (0.095, 0.098, 0.105), 0.22, 1.0)
 ONYX = mat("onyx", (0.012, 0.014, 0.019), 0.17, 0.0, 1.0, coat_rough=0.03)
+SILVER = mat("silver", (0.74, 0.75, 0.78), 0.24, 1.0, 0.6, coat_rough=0.03)
+CHALK = mat("chalk", (0.80, 0.81, 0.83), 0.22, 0.0, 1.0, coat_rough=0.03)
 ONYXEDGE = mat("onyxedge", (0.34, 0.36, 0.40), 0.10, 1.0)
 
 
@@ -245,7 +247,7 @@ def screen(w, h, picture, power, parent, at, r=0.0, crop=(0, 0, 1, 1)):
 def spill(parent, at, high, power=1.0):
     """Blue light on the table around what has the job."""
     light = bpy.data.lights.new("spill", "POINT")
-    light.energy, light.color, light.shadow_soft_size = power * (14 if DARK else 9) * high / 0.3, (0.06, 0.34, 1), 0.10
+    light.energy, light.color, light.shadow_soft_size = power * (26 if DARK else 9) * high / 0.3, (0.06, 0.34, 1), 0.10
     o = put("spill", light, None, parent, (at[0], at[1], high))
     o.visible_glossy = False
     o.light_linking.receiver_collection = table
@@ -362,7 +364,7 @@ def mac(at, turn):
 
 
 def old(at, turn):
-    laptop("old", at, turn, 3.2, 2.2, 0.155, 0.075, GRAPH, GRAPHEDGE, PADG, HERE / "screens/old.webp", level("old", *((0, 0.8, 1.9) if DARK else (0, 0.70, 1.1))), 104, 0.10, 0.17, 0.055, False)
+    laptop("old", at, turn, 3.2, 2.2, 0.155, 0.075, GRAPH, GRAPHEDGE, PADG, HERE / f"screens/old.{MODE}.webp", level("old", *((0, 0.8, 1.9) if DARK else (0, 0.70, 1.1))), 104, 0.10, 0.17, 0.055, False)
 
 
 # ---------------------------------------------------------------- the small ones
@@ -474,7 +476,7 @@ def mark(at, turn, size=3.3):
     mesh = bpy.data.meshes.new("A")
     bm.to_mesh(mesh)
     bm.free()
-    a = put("A", mesh, mat("slate", (0.16, 0.17, 0.20) if DARK else (0.05, 0.052, 0.06), 0.40, 1.0, 0.3) if VIEW.startswith("hub") else ONYX, g, (0, thick / 2, 0))
+    a = put("A", mesh, (CHALK if DARK else mat("slate", (0.05, 0.052, 0.06), 0.40, 1.0, 0.3)) if VIEW.startswith("hub") else SILVER if DARK else ONYX, g, (0, thick / 2, 0))
     mesh.materials.append(ONYXEDGE)
     a.rotation_euler = (math.radians(90), 0, 0)
     b = a.modifiers.new("edge", "BEVEL")
@@ -498,7 +500,7 @@ def mark(at, turn, size=3.3):
     t = m.node_tree
     b = t.nodes["Principled BSDF"]
     b.inputs["Base Color"].default_value, b.inputs["Roughness"].default_value = (0.004, 0.05, 0.55, 1), 0.35
-    p = level("orb", 0.0, 0.9 if DARK else 0.75, 1.25 if DARK else 1.0)
+    p = level("orb", 0.0, 0.8 if DARK else 0.75, 1.0)
     q = level("orb", 0.0, 1.0, 1.35)  # lights up by getting clearer, not whiter
     where, parts, ramp = t.nodes.new("ShaderNodeTexCoord"), t.nodes.new("ShaderNodeSeparateXYZ"), t.nodes.new("ShaderNodeValToRGB")
     ramp.color_ramp.interpolation = "EASE"
@@ -636,8 +638,7 @@ def hub(at):
 
 # ---------------------------------------------------------------- what stands where
 
-STEEP = VIEW.startswith("hub") or VIEW == "tall"  # seen from above, where the table would mirror the lights themselves
-cam = dict(at=(0, -27, 4.1), to=(0, 0, 2.72), lens=73 * 1.6 / 2.4, size=(4608, 1920), stop=1.6, near=(0, -0.9, 1))
+cam = dict(at=(0, -27, 4.1), to=(0, 0, 2.72), lens=73 * 1.6 / 2.4, size=(4608, 3136), rise=(960 - 256) / 2 / 4608, stop=1.6, near=(0, -0.9, 1))
 if VIEW == "wide":  # far wider than what stands in it, so that it can be cut to any window
     mark((-0.28, 1.5, 0), -10, 2.8)
     mac((-3.30, -0.25, 0), 14)
@@ -710,12 +711,12 @@ mesh = bpy.data.meshes.new("room")
 mesh.from_pydata([(x, y, z) for y, z in profile for x in (-60, 60)], [], [(2 * i, 2 * i + 1, 2 * i + 3, 2 * i + 2) for i in range(len(profile) - 1)])
 for p in mesh.polygons:
     p.use_smooth = True
-table.objects.link(put("room", mesh, mat("room", (0.0085, 0.0095, 0.012) if DARK else (0.74, 0.75, 0.765), 0.24 if DARK else 0.38)))
+table.objects.link(put("room", mesh, mat("room", (0.052, 0.054, 0.058) if DARK else (0.74, 0.75, 0.765), 0.34 if DARK else 0.38)))
 S.world = bpy.data.worlds.new("world")
 S.world.use_nodes = True
 air = S.world.node_tree.nodes["Background"]
-air.inputs[0].default_value = (0.010, 0.012, 0.016, 1) if DARK else (0.84, 0.87, 0.91, 1)
-air.inputs[1].default_value = 0.35 if DARK else 0.62
+air.inputs[0].default_value = (0.88, 0.92, 1.0, 1) if DARK else (0.84, 0.87, 0.91, 1)
+air.inputs[1].default_value = 0.30 if DARK else 0.62
 
 things = bpy.data.collections.new("things")
 for o in S.objects:
@@ -770,25 +771,24 @@ def panel(at, to, w, h, power, col=(1, 1, 1), only=False, fall=2.0, floor=True):
     return o
 
 
-only_a = bpy.data.collections.new("a")
-if "A" in bpy.data.objects:
-    only_a.objects.link(bpy.data.objects["A"])
 if DARK:
-    panel((0.5, 8.0, 7.2), (0, 0, 0.9), 15, 3.2, 3.5 if STEEP else 5 if VIEW in ALONE else 9, (0.90, 0.95, 1), only=STEEP)          # the line along every upper edge
-    panel((-10, -1.0, 4.5), (-1, 0, 1), 3.2, 8, 7, (1, 0.975, 0.945), only=True)          # from the left, a little warm
-    panel((11, -2.0, 4.2), (1, 0, 1), 3, 7, 5, (0.82, 0.90, 1), only=True)               # from the right, a little cold
-    panel((0, -5, 12), (0, 0, 0), 16, 7, 0.6 if STEEP else 1.15, (0.92, 0.96, 1), only=True)                # tops
-    panel((-11, -19, 9), (0, 0, 1.5), 12, 9, 1.5, (0.9, 0.94, 1), only=True)              # fronts
-    panel((-4.5, -10, 2.0), (-0.5, 0, 0.5), 17, 5.0, 3.2, (0.93, 0.96, 1), only=machines)  # what the upright fronts see
-    panel((-4.6, -8.6, 2.1), (-0.5, 1, 1.2), 7.5, 5.6, 2.5, (0.78, 0.87, 1), only=only_a, fall=1.4)  # the shine on the A. Nearer than the one before, which would hide it
-    if STEEP:
-        panel((0, 24, 27), (0, 2, 0), 46, 22, 0.55, (0.72, 0.84, 1))                      # a sheen on the table, as wide as the picture
-    wall = bpy.data.lights.new("wall", "SPOT")  # a breath of light on the wall behind
-    wall.energy, wall.color, wall.spot_size, wall.spot_blend, wall.shadow_soft_size = 5200, (0.30, 0.50, 1.0), math.radians(66), 1.0, 1.5
-    o = put("wall light", wall, None, None, (0, 5, 9))
-    o.rotation_euler = (Vector((0, 18, 3.5)) - Vector((0, 5, 9))).to_track_quat("-Z", "Y").to_euler()
-    o.visible_glossy = False
-    o.hide_render = VIEW.startswith("hub")
+    panel((-4.5, -10, 2.0), (-0.5, 0, 0.5), 17, 5.0, 2.1, (1, 1, 1), only=True)
+    panel((-7, 3.5, 10), (0, 0, 0.6), 8, 8, 19, (1, 0.985, 0.96), only=True)
+    panel((0, 3, 13), (0, -1, 0), 34, 12, 6, (0.92, 0.96, 1), only=True)
+    panel((9, -3, 6), (0, 0, 0.8), 4, 8, 5.2, (0.88, 0.94, 1), only=True)
+    panel((7, -11, 3.0), (5.0, 0, 0.3), 9, 5, 4, (0.92, 0.96, 1), only=machines)
+    panel((-9, -18, 8), (0, 0, 1.5), 9, 7, 1.3, (1, 1, 1), only=True)
+    # the grey of the room: one lamp on the wall behind, one on the table. Cones that fade, so that neither draws an edge
+    dim = 0.25 if VIEW in ALONE else 0.5 if VIEW == "orb" else 1  # a picture that melts into the page has to be as dark as the page
+    for at, to, power, wide in (((0, 3.5, 12), (0, 18, 5), 10000, 120), ((0, -1, 17), (0, -1.5, 0), 14000, 110)):
+        if VIEW.startswith("hub") and to[1] == 18:
+            continue
+        lamp = bpy.data.lights.new("lamp", "SPOT")
+        lamp.energy, lamp.color, lamp.spot_size, lamp.spot_blend, lamp.shadow_soft_size = power * dim, (0.88, 0.93, 1.0), math.radians(wide), 1.0, 2.5
+        o = put("lamp", lamp, None, None, at)
+        o.rotation_euler = (Vector(to) - Vector(at)).to_track_quat("-Z", "Y").to_euler()
+        o.visible_glossy = False
+        o.light_linking.receiver_collection = table
 else:
     panel((-4.5, -10, 2.0), (-0.5, 0, 0.5), 17, 5.0, 1.6, (1, 1, 1), only=True)
     panel((-7, 3.5, 10), (0, 0, 0.6), 8, 8, 15, (1, 0.985, 0.96))
@@ -802,6 +802,7 @@ lens = bpy.data.cameras.new("camera")
 S.camera = put("camera", lens, None, at=cam["at"])
 S.camera.rotation_euler = (Vector(cam["to"]) - Vector(cam["at"])).to_track_quat("-Z", "Y").to_euler()
 lens.lens, lens.sensor_width, lens.sensor_fit = cam["lens"], 36, "HORIZONTAL"
+lens.shift_y = cam["rise"] if VIEW == "wide" else 0
 lens.dof.use_dof, lens.dof.aperture_fstop = True, cam["stop"]
 lens.dof.focus_distance = (Vector(cam["near"]) - Vector(cam["at"])).length
 found = bpy.context.preferences.addons["cycles"].preferences
@@ -820,7 +821,7 @@ C.device, C.samples, C.use_adaptive_sampling, C.use_denoising, C.denoiser = "GPU
 C.adaptive_threshold = 0.006
 C.max_bounces, C.transmission_bounces, C.transparent_max_bounces, C.sample_clamp_indirect = 32, 32, 16, 5
 S.render.resolution_x, S.render.resolution_y = (WIDTH, round(WIDTH * cam["size"][1] / cam["size"][0])) if WIDTH else cam["size"]
-S.view_settings.view_transform, S.view_settings.exposure = "Khronos PBR Neutral", 0.5 if DARK else 0.42
+S.view_settings.view_transform, S.view_settings.exposure = "Khronos PBR Neutral", 0.42
 f = S.render.image_settings
 f.file_format, f.color_depth, f.compression = "PNG", "16", 20
 PNG = Path(OUT).resolve() if OUT.endswith(".png") else Path(tempfile.gettempdir()) / (Path(OUT).stem + ".png")
