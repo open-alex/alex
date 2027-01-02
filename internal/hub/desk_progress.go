@@ -413,9 +413,6 @@ func showDesk(ctx context.Context, h *Hub, d frontDesk, p *Progress) error {
 			switch state {
 			case "replied":
 				state = deskOutcome(it)
-				if it.quiet && state == "replied" { // a check that found nothing is no result for him to look at
-					continue
-				}
 				if old.Result != "" {
 					// A later reply, edit timestamp or old wait cannot undo
 					// the live receipts of all current products.
@@ -435,6 +432,9 @@ func showDesk(ctx context.Context, h *Hub, d frontDesk, p *Progress) error {
 				}
 				if state == undelivered {
 					detail = outstandingDetail(it)
+				}
+				if it.quiet && state == "replied" { // a check that found nothing is no result for him to look at
+					state = "answer_only"
 				}
 			case resultIdle:
 				if deskHasChanges(it) {

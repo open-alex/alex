@@ -297,7 +297,7 @@ func TestACheckAtATimeHePutOff(t *testing.T) {
 		t.Fatalf("%s %+v", reads(view.Rows), view.Checks)
 	}
 	var p Progress
-	if w := webCall(t, r.h, "GET", "/api/v1/progress", nil, viaLocal); w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &p) != nil || len(p.Desk) != 0 {
+	if w := webCall(t, r.h, "GET", "/api/v1/progress", nil, viaLocal); w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &p) != nil || len(p.Desk) != 1 || p.Desk[0].State != "answer_only" {
 		t.Fatalf("there is something for him to look at: %+v", p.Desk)
 	}
 	var unread int

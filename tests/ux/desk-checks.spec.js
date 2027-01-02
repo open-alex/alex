@@ -99,9 +99,14 @@ for (const [width, colorScheme] of [[1440, "dark"], [390, "light"]]) test.descri
       await expect(line).toHaveCount(1);
       await expect(line).toContainText(/没有新进展.*看一眼供应商回信.*\d{1,2}:\d\d 核对过/s);
       await expect(page.locator("[data-timeline]")).not.toContainText("供应商还没有回信");
-      await expect.poll(async () => (await (await request.get("/api/v1/progress")).json()).desk).toEqual([]);
-      await expect(page.getByText(/^等条件/)).toHaveCount(0); // 右栏已经读到它结束了
-      await expect(page.getByText(/^有结果/), "没有要他看的").toHaveCount(0);
+      // 右栏读过进度、列出了别的事，才算数。
+      await d.sends("对一下账单");
+      await (await d.turn()).ends("账单对上了。");
+      await page.reload();
+      await expect(page.getByText(/^有结果/), "没有新进展的那件不算").toHaveText(/^有结果\s*1$/);
+      await page.waitForTimeout(1000); // 事项比进度晚到，到齐以后也还是 1
+      await expect(page.getByText(/^有结果/)).toHaveText(/^有结果\s*1$/);
+      await expect(line).toHaveCount(1);
       await fits(page);
       await capture(page, "checked-alone");
       await line.locator("[data-f=check]").first().click();
