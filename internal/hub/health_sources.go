@@ -20,6 +20,7 @@ type healthReport struct {
 	History    []healthPoint
 	HistoryGap bool
 	Devices    []deviceHealth
+	Assigned   map[domain.NodeID]map[int64]int // by minute, see store.AssignedSessions
 	HubVersion string
 	DB         bool
 	RSS        *uint64
@@ -76,7 +77,8 @@ func sampleDevices(ctx context.Context, h *Hub, now time.Time, r *healthReport, 
 	}
 	r.Devices = []deviceHealth{}
 	p.Online, p.Active = new(int), new(int)
-	p.Load = map[domain.NodeID]float64{}
+	p.Load, p.Turns = map[domain.NodeID]float64{}, map[domain.NodeID]int{}
+	r.Assigned, _ = h.store.AssignedSessions(ctx, now.Add(-minutesPerDay*time.Minute))
 	allowed, availabilityErr := h.nodes.availability(ctx)
 	open, openErr := h.store.OpenDeliveries(ctx)
 	for _, n := range nodes {
@@ -113,6 +115,7 @@ func sampleDevices(ctx context.Context, h *Hub, now time.Time, r *healthReport, 
 			d.Active = slots.Active
 			*p.Online++
 			*p.Active += d.Active
+			p.Turns[n.ID] = slots.Active + slots.Queued
 			if d.Resources != nil && d.Resources.Load != nil {
 				p.Load[n.ID] = *d.Resources.Load
 			}

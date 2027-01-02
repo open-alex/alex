@@ -17,6 +17,8 @@ export interface Series {
   slot?: 1 | 2 | 3 | 4 | 5 | 6;
   /** Drawn broken: a second one in a color that is taken */
   dash?: boolean;
+  /** What it comes to over the whole time, after its name in the legend */
+  sum?: number;
   /** Above this it needs a look: a dashed line with its number */
   limit?: number;
 }

@@ -1,5 +1,5 @@
 import { t } from "@lingui/core/macro";
-import type { MouseEvent, ReactElement } from "react";
+import { useId, type MouseEvent, type ReactElement } from "react";
 import { Area, AreaChart, Bar, BarChart, CartesianGrid, Rectangle, ReferenceLine, XAxis, YAxis, type BarShapeProps } from "recharts";
 import { ChartContainer, ChartLegend, ChartLegendContent, ChartTooltip, ChartTooltipContent } from "@/components/ui/chart";
 import type { ChartProps } from "./chart";
@@ -26,7 +26,9 @@ const Part = ({ x = 0, y = 0, width = 0, height = 0, fill, background, thin }: P
 export default function Plot({ label, labels, series, unit, bar, format, tall, at, onPick }: ChartProps & { format: (n: number) => string }) {
   const rows = labels.map((_, i) => ({ i, ...Object.fromEntries(series.map((s, n) => [`s${n}`, s.values[i] ?? null])) }));
   const color = (n: number) => `var(--sc-chart-${series[n]!.slot ?? n + 1})`;
-  const config = Object.fromEntries(series.map((s, n) => [`s${n}`, { label: s.label, color: color(n), ...(s.dash && { icon: () => <svg aria-hidden="true" viewBox="0 0 12 12"><path d="M0 6h12" stroke={color(n)} strokeWidth={3} strokeDasharray="5 2" /></svg> }) }]));
+  const config = Object.fromEntries(series.map((s, n) => [`s${n}`, { label: s.sum === undefined ? s.label : `${s.label} ${format(s.sum)}`, color: color(n), ...(s.dash && { icon: () => <svg aria-hidden="true" viewBox="0 0 12 12"><path d="M0 6h12" stroke={color(n)} strokeWidth={3} strokeDasharray="5 2" /></svg> }) }]));
+  // A bar cannot be broken like a line: it gets stripes.
+  const id = useId(), fill = (n: number) => series[n]!.dash ? `url(#${id}-${n})` : color(n);
   const tops = labels.map((_, i) => bar ? series.reduce((sum, s) => sum + (s.values[i] ?? 0), 0) : Math.max(0, ...series.map((s) => s.values[i] ?? 0))), top = Math.max(...tops);
   // A limit far above what was read would press the lines flat: it is drawn when they come near it, and always on a tall one.
   const limits = [...new Set(series.flatMap((s) => s.limit !== undefined && (tall || top > s.limit / 2) ? [s.limit] : []))];
@@ -63,7 +65,7 @@ export default function Plot({ label, labels, series, unit, bar, format, tall, a
   return (
     <ChartContainer config={config} className={"aspect-auto h-full w-full" + (onPick ? " cursor-pointer" : "")} onClick={onPick && pick} aria-label={onPick ? undefined : `${label}, ${unit}`}>
       {bar
-        ? <BarChart margin={margin} accessibilityLayer={!onPick} data={rows} barCategoryGap={many ? "8%" : "30%"}>{shared}{series.map((_, n) => <Bar key={n} dataKey={`s${n}`} stackId="a" maxBarSize={18} fill={color(n)} shape={(part: BarShapeProps) => <Part {...part} thin={many} />} isAnimationActive={false} />)}</BarChart>
+        ? <BarChart margin={margin} accessibilityLayer={!onPick} data={rows} barCategoryGap={many ? "8%" : "30%"}><defs>{series.map((s, n) => s.dash && <pattern key={n} id={`${id}-${n}`} width="6" height="6" patternUnits="userSpaceOnUse"><path d="M0 2h6" stroke={color(n)} strokeWidth={4} /></pattern>)}</defs>{shared}{series.map((_, n) => <Bar key={n} dataKey={`s${n}`} stackId="a" maxBarSize={18} fill={fill(n)} shape={(part: BarShapeProps) => <Part {...part} thin={many} />} isAnimationActive={false} />)}</BarChart>
         : <AreaChart margin={margin} accessibilityLayer={!onPick} data={rows}>{shared}{series.map((s, n) => <Area key={n} dataKey={`s${n}`} type="monotone" stroke={color(n)} strokeWidth={2} strokeDasharray={s.dash ? "5 3" : undefined} fill={color(n)} fillOpacity={series.length > 2 ? 0 : .1} dot={gaps[n] && alone(n)} activeDot={{ r: 4, stroke: "var(--sc-background)", strokeWidth: 2 }} isAnimationActive={false} />)}</AreaChart>}
     </ChartContainer>
   );

@@ -287,6 +287,11 @@ msgstr "{0} 件"
 msgid "{0} 份暂存（stash）"
 msgstr "{0} 份暂存（stash）"
 
+#. placeholder {0}: d.Name
+#: src/pages/health/Board.tsx
+msgid "{0} 会话"
+msgstr "{0} 会话"
+
 #. placeholder {0}: new Date(left).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })
 #: src/components/models/ExecSheet.tsx
 msgid "{0} 再试"
@@ -844,6 +849,10 @@ msgstr "{auto} 件"
 #: src/components/chat/Process.tsx
 msgid "{bad} 次失败"
 msgstr "{bad} 次失败"
+
+#: src/pages/health/Board.tsx
+msgid "{barOf} 分钟里新分配 {n}，执行与排队 {on}"
+msgstr "{barOf} 分钟里新分配 {n}，执行与排队 {on}"
 
 #: src/components/chat/Composer.tsx
 msgid "{beforeDir} 的副本"
@@ -4393,6 +4402,11 @@ msgstr "六"
 #: src/components/chat/HandoverCard.tsx
 msgid "共"
 msgstr "共"
+
+#. placeholder {0}: s.sum
+#: src/pages/health/Board.tsx
+msgid "共 {0}"
+msgstr "共 {0}"
 
 #. placeholder {0}: data.total
 #: src/components/ProjectDirectoryBrowser.tsx
@@ -10637,6 +10651,10 @@ msgstr "托管项目不会自动检查和交付，可以在对话里让它检查
 msgid "扣住了"
 msgstr "扣住了"
 
+#: src/pages/health/Board.tsx
+msgid "执行与排队"
+msgstr "执行与排队"
+
 #: src/components/chat/threadActivity.ts
 #: src/lib/workStatus.ts
 #: src/pages/health/Board.tsx
@@ -12355,6 +12373,14 @@ msgstr "新事"
 msgid "新分支"
 msgstr "新分支"
 
+#: src/pages/health/Board.tsx
+msgid "新分配 {n}，执行与排队 {on}"
+msgstr "新分配 {n}，执行与排队 {on}"
+
+#: src/pages/health/Board.tsx
+msgid "新分配会话"
+msgstr "新分配会话"
+
 #: src/pages/health/Daily.tsx
 msgid "新原话"
 msgstr "新原话"
@@ -12372,6 +12398,10 @@ msgstr "新对话"
 #: src/components/items/Dialogs.tsx
 msgid "新对话 · 默认档位"
 msgstr "新对话 · 默认档位"
+
+#: src/pages/health/Board.tsx
+msgid "新对话和换了设备的对话，包括你指定设备的。同一条对话在原设备上重开的不算。"
+msgstr "新对话和换了设备的对话，包括你指定设备的。同一条对话在原设备上重开的不算。"
 
 #: src/pages/settings/tiers.tsx
 msgid "新对话和新任务都用它"
@@ -14103,6 +14133,10 @@ msgstr "正在打开终端"
 #: src/components/nodes/NodeUpgrade.tsx
 msgid "正在执行 {step}"
 msgstr "正在执行 {step}"
+
+#: src/pages/health/Board.tsx
+msgid "正在执行和排队的会话，调度按它和负载挑设备。每分钟采样，缺测时曲线断开。"
+msgstr "正在执行和排队的会话，调度按它和负载挑设备。每分钟采样，缺测时曲线断开。"
 
 #: src/components/nodes/RepositoryView.tsx
 msgid "正在扫描，完成后清单自动更新"
