@@ -22,7 +22,7 @@ for (const width of [1440, 390]) {
     test.use({ entry: "domain", viewport: { width, height: 860 }, hasTouch: phone, isMobile: phone, colorScheme: phone ? "dark" : "light" });
 
     test("每行写着能不能升级和有哪些标签，按标签筛得出来", async ({ page, request, site }) => {
-      const made = await devices(request, site);
+      const made = await devices(request, site, { studio: { is_work: "true", work_env: "office" } });
       try {
         await page.goto("/nodes");
         await expect(row(page, "studio").locator("[data-behind]")).toHaveText("可升级");
@@ -30,8 +30,11 @@ for (const width of [1440, 390]) {
         await expect(row(page, "builder").locator("[data-behind]")).toHaveCount(0);
         await expect(page.locator("[data-upgrades]")).toContainText("2 台可以升级到 " + made.alex.version);
         await expect(button(page.locator("[data-upgrades]"), "升级 2 台")).toBeVisible();
-        await expect(row(page, "studio").locator("[data-row-labels]")).toHaveText("macOS · arm64 · Apple GPU · 有桌面");
-        await expect(row(page, "builder").locator("[data-row-labels]")).toHaveText("Linux · amd64 · NVIDIA GPU · 无桌面");
+        await expect(row(page, "studio").locator("[data-row-labels] [data-label]")).toHaveText(["is_work=true", "work_env=office", "macOS", "arm64", "Apple GPU", "有桌面"]);
+        await expect(row(page, "builder").locator("[data-row-labels] [data-label]")).toHaveText(["Linux", "amd64", "NVIDIA GPU", "无桌面"]);
+        // 一个标签一块，都看得全：不截断，也不伸出这一行。
+        const cut = await page.locator("[data-row-labels] [data-label]").evaluateAll((all) => all.filter((it) => { const word = it.firstElementChild, at = it.getBoundingClientRect(), line = it.closest("[data-node-row]").getBoundingClientRect(); return word.scrollWidth > word.clientWidth || at.right > line.right || at.bottom > line.bottom; }).map((it) => it.textContent));
+        expect(cut).toEqual([]);
         expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(0);
         await capture(page, "device-list-" + width);
         await page.getByRole("combobox", { name: "按标签筛选" }).click();

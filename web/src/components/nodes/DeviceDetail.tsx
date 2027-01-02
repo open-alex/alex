@@ -20,7 +20,8 @@ import { DeleteNodeDialog } from "./DeleteNodeDialog";
 import { DeviceSessions } from "./DeviceSessions";
 import { NodeCapacity } from "./NodeCapacity";
 import { NodeDirectories } from "./NodeDirectories";
-import { labelWords } from "./labels";
+import { LabelChips } from "./LabelChips";
+import { labelList } from "./labels";
 import { DiagDialog, LabelsDialog, NameDialog } from "./NodeForms";
 import { RestartDialog, ServiceDialog } from "./NodeRestart";
 import { UpgradeDialog, UpgradeProgress, upgrading } from "./NodeUpgrade";
@@ -37,7 +38,7 @@ export function DeviceDetail({ node: n, nodes, alex, onRemoved }: { node: NodeIn
   const again = () => { for (const key of ["nodes", "node", "tiers"]) void qc.invalidateQueries({ queryKey: [key] }); };
   const save = async (body: Parameters<typeof api.updateNode>[1]) => { await api.updateNode(n.ID, body); again(); };
   const current = !!alex && online && n.Version === alex.version && n.Commit === alex.commit;
-  const mine = owner && !n.InHub, started = startedWords(n), labels = labelWords(n.Labels);
+  const mine = owner && !n.InHub, started = startedWords(n), labels = labelList(n.Labels);
   return (
     <Stack className="contents" data-inspecting={n.ID}>
       <Detail title={n.Name}
@@ -71,7 +72,7 @@ export function DeviceDetail({ node: n, nodes, alex, onRemoved }: { node: NodeIn
           <DeviceSessions key={n.ID} node={n} />
           <Sec name={t`设备资料`}>
             <Row title={t`启动`} note={started ? <><Text size="xs" tone="soft" data-node-started={n.Name}>{started}</Text>{n.BootedAt && <Text size="xs" tone="soft"> · {t`设备 ${startTime(n.BootedAt)} 开机`}</Text>}</> : t`连上后才知道`} />
-            <Row hooks={{ "data-node-labels": "" }} title={t`标签`} note={labels || t`还没有标签`} control={[<Button key="edit" aria-label={t`编辑标签`} onClick={() => setAsk("labels")}>{t`编辑`}</Button>]} />
+            <Row hooks={{ "data-node-labels": "" }} title={t`标签`} note={labels.length ? <LabelChips of={labels} /> : t`还没有标签`} control={[<Button key="edit" aria-label={t`编辑标签`} onClick={() => setAsk("labels")}>{t`编辑`}</Button>]} />
           </Sec>
         </Stack>
       </Detail>

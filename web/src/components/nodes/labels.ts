@@ -21,9 +21,10 @@ export function labelWord(key: string, value: string): string {
 /** 先是他自己写的，再是设备自己是什么样的。 */
 export const USUAL = ["os", "arch", "gpu", "display", "browser"];
 const inOrder = (labels: Labels | null) => Object.entries(labels ?? {}).sort(([a], [b]) => USUAL.indexOf(a) - USUAL.indexOf(b) || a.localeCompare(b));
-export const labelWords = (labels: Labels | null) => inOrder(labels).map(([k, v]) => labelWord(k, v)).join(" · ");
+export type Label = { id: string; key: string; word: string; own: boolean };
+export const labelList = (labels: Labels | null): Label[] => inOrder(labels).map(([key, v]) => ({ id: key + "=" + v, key, word: labelWord(key, v), own: !USUAL.includes(key) }));
 export const sameLabels = (a: Labels, b: Labels) => Object.keys(a).length === Object.keys(b).length && Object.entries(a).every(([k, v]) => b[k] === v);
 
 /** 清单里那一行写得下的：主机名和设备名说的是一回事，随总台跑的那台另有记号，别名是叫法，都不列。 */
 const APART = ["host", "local", "alias"];
-export const shownLabels = (n: NodeInfo) => inOrder(n.Labels).filter(([k]) => !APART.includes(k)).map(([k, v]) => ({ id: k + "=" + v, word: labelWord(k, v), own: !USUAL.includes(k) }));
+export const shownLabels = (n: NodeInfo) => labelList(n.Labels).filter(({ key }) => !APART.includes(key));
