@@ -15,8 +15,8 @@ func TestPreferenceModelBudget(t *testing.T) {
 	h := newTestHub(t)
 	h.cfg.HomeDir = t.TempDir()
 	ctx := t.Context()
-	now := time.Now().UTC()
-	h.SetClock(func() time.Time { return now })
+	now := clockAt(time.Now().UTC())
+	h.SetClock(now.Now)
 	ag, _, e := h.EnsureDefaults(ctx)
 	if e != nil {
 		t.Fatal(e)
@@ -89,7 +89,7 @@ func TestPreferenceModelBudget(t *testing.T) {
 	if len(h.confirmedPreferences(ctx, ag.ID, idx)) != 0 {
 		t.Fatal("automatically accepted model inference")
 	}
-	now = now.Add(24 * time.Hour)
+	now.move(24 * time.Hour)
 	configure(srv.URL+"/v1", "changed")
 	if run().Meter.Issue == "" || calls.Load() != 1 {
 		t.Fatal("changed model retained authority")

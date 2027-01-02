@@ -100,8 +100,8 @@ func TestConversationsGoIntoProjectsWhenHeAsks(t *testing.T) {
 func TestConversationsAreFiledAfterAWait(t *testing.T) {
 	h, mac := ownerDesk(t)
 	h.cfg.HomeDir = t.TempDir()
-	now := time.Now()
-	h.SetClock(func() time.Time { return now })
+	now := clockAt(time.Now())
+	h.SetClock(now.Now)
 	kite := newProject(t, h, "Kite")
 	commit := strings.Repeat("b", 40)
 	board := func(state string) {
@@ -113,7 +113,7 @@ func TestConversationsAreFiledAfterAWait(t *testing.T) {
 	asks(t, h, cmd, map[string]any{"action": "wait", "until": "release", "commit": commit, "then": "把对话归好"})
 	mac.answers(cmd, "已登记")
 	board("live")
-	now = now.Add(2 * conditionInterval)
+	now.move(2 * conditionInterval)
 	h.tickControls(t.Context())
 	out, refused := calls(t, h, mac.dispatched(2), protocol.FileThreadsTool, fileList(id, kite))
 	if refused != "" || out["filed"] != 1.0 {

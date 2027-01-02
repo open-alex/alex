@@ -11,8 +11,12 @@ const drawer = (page) => page.getByRole("dialog", { name: /定时任务$/ });
 // 开关在行上，改完原地就是新的样子；删掉和全部暂停收在「更多操作」里。
 const on = (page, name) => row(page, name).getByRole("switch", { name: "启用 " + name });
 async function more(page, of, name) {
-  await button(page, of + "，更多操作").click();
-  await page.getByRole("menuitem", { name, exact: true }).click();
+  // A run that ends just now moves its row to another section, and the open menu goes with it.
+  const item = page.getByRole("menuitem", { name, exact: true });
+  await expect(async () => {
+    if (!await item.isVisible()) await button(page, of + "，更多操作").click({ timeout: 2000 });
+    await item.click({ timeout: 2000 });
+  }).toPass();
 }
 
 const sure = (page) => page.getByRole("alertdialog");

@@ -18,7 +18,7 @@ func TestDeliveryChecklistUsesFullPolicy(t *testing.T) {
 	h, _, _, now := controlPair(t)
 	mid := alexsOwn(t, h)
 	ctx := t.Context()
-	c, err := h.store.ChangeControl(ctx, mid, store.ControlChange{State: store.MissionControl{Revision: 1, Phase: "checking", Job: &protocol.ProjectJob{ID: "job", Step: "check", Finish: "staging", Check: "regression"}}, Now: *now})
+	c, err := h.store.ChangeControl(ctx, mid, store.ControlChange{State: store.MissionControl{Revision: 1, Phase: "checking", Job: &protocol.ProjectJob{ID: "job", Step: "check", Finish: "staging", Check: "regression"}}, Now: now.Now()})
 	if err == nil {
 		c, err = h.store.Control(ctx, mid)
 	}
@@ -84,7 +84,7 @@ func TestMissionDetailCarriesDeliveryVerdict(t *testing.T) {
 	if d := get(dep, true); d.Verified || d.Steps != 0 || d.Passed != 0 {
 		t.Fatalf("completed status taken as delivery: %+v", d)
 	}
-	c, err := h.store.ChangeControl(ctx, mid, store.ControlChange{State: store.MissionControl{Revision: 1, Phase: "checking", Job: &protocol.ProjectJob{ID: "job", Step: "check", Finish: "staging", Check: "regression"}}, Now: *now})
+	c, err := h.store.ChangeControl(ctx, mid, store.ControlChange{State: store.MissionControl{Revision: 1, Phase: "checking", Job: &protocol.ProjectJob{ID: "job", Step: "check", Finish: "staging", Check: "regression"}}, Now: now.Now()})
 	if err == nil {
 		c, err = h.store.Control(ctx, mid)
 	}
@@ -124,7 +124,7 @@ func TestDeliveryVerdictFollowsTaskUpdates(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	c, err := h.store.ChangeControl(ctx, mid, store.ControlChange{Now: *now, State: store.MissionControl{
+	c, err := h.store.ChangeControl(ctx, mid, store.ControlChange{Now: now.Now(), State: store.MissionControl{
 		Revision: 1, Phase: "checking",
 		Job: &protocol.ProjectJob{ID: "job", Step: "check", Check: "go-test", Finish: "verify"},
 	}})
@@ -170,7 +170,7 @@ func TestDeliveryRequiresCurrentDistinctChecks(t *testing.T) {
 	if _, _, err := h.store.ReviseMission(ctx, mid, "核对提交", nil, []string{"检查", "复核"}, alexAuthor, "追加复核"); err != nil {
 		t.Fatal(err)
 	}
-	c, err := h.store.ChangeControl(ctx, mid, store.ControlChange{Now: *now, State: store.MissionControl{
+	c, err := h.store.ChangeControl(ctx, mid, store.ControlChange{Now: now.Now(), State: store.MissionControl{
 		Revision: 2, Phase: "checking",
 		Job: &protocol.ProjectJob{ID: "job", Step: "check", Check: "go-test", Finish: "verify"},
 	}})
@@ -224,7 +224,7 @@ func TestDoneSaysHowFarItGot(t *testing.T) {
 					mid = alexsOwn(t, h)
 				}
 				job := &protocol.ProjectJob{ID: "job", Step: "check", Check: "regression", Finish: finish, Change: protocol.ProjectChange{Branch: "main"}}
-				if _, err := h.store.ChangeControl(ctx, mid, store.ControlChange{State: store.MissionControl{Revision: 1, Phase: "checking", Node: "nod_laptop", Job: job}, Now: *now}); err != nil {
+				if _, err := h.store.ChangeControl(ctx, mid, store.ControlChange{State: store.MissionControl{Revision: 1, Phase: "checking", Node: "nod_laptop", Job: job}, Now: now.Now()}); err != nil {
 					t.Fatal(err)
 				}
 				passes(t, h, mid)
@@ -271,9 +271,9 @@ func TestOwnerReceiptUsesRevisionAfterClockAdvance(t *testing.T) {
 	if err = h.store.ChangeMission(ctx, mid, store.MissionChange{Revision: 2, Checked: &checked}); err != nil {
 		t.Fatal(err)
 	}
-	*now = now.Add(7 * 24 * time.Hour)
+	now.move(7 * 24 * time.Hour)
 	after := New(h.store, nil, Config{})
-	after.SetClock(func() time.Time { return *now })
+	after.SetClock(now.Now)
 	body, err := after.auditAnswer(ctx, mid)
 	if err != nil {
 		t.Fatal(err)
@@ -295,7 +295,7 @@ func TestManualInstructionReplacesWaitExactlyOnce(t *testing.T) {
 		t.Fatal(e)
 	}
 	old, _ := h.store.Control(ctx, mid)
-	*now = now.Add(time.Hour)
+	now.move(time.Hour)
 	h.tickControls(ctx)
 	var dispatches int
 	h.missionDispatchFn = func(_ context.Context, req SendRequest) (SendResult, error) {
@@ -412,9 +412,9 @@ func TestInterruptedCheckRevalidatesSameSnapshotOnce(t *testing.T) {
 	const repo = "/work/repo"
 	snap := protocol.ProjectChange{Repository: repo, Branch: "main", Base: strings.Repeat("b", 40), Before: strings.Repeat("c", 40), After: strings.Repeat("d", 40)}
 	c, err := h.store.ChangeControl(ctx, mid, store.ControlChange{State: store.MissionControl{
-		Revision: 1, Node: "local", Phase: "checking", CWD: repo, Since: *now, AskAt: now.Add(time.Hour),
+		Revision: 1, Node: "local", Phase: "checking", CWD: repo, Since: now.Now(), AskAt: now.Now().Add(time.Hour),
 		Job: &protocol.ProjectJob{ID: domain.NewID("job"), Step: "check", Finish: "staging", Check: "regression", Change: snap},
-	}, Now: *now})
+	}, Now: now.Now()})
 	if err == nil {
 		c, err = h.store.Control(ctx, mid)
 	}
@@ -448,7 +448,7 @@ func TestInterruptedCheckRevalidatesSameSnapshotOnce(t *testing.T) {
 	for _, step := range []string{"integrate", "release"} {
 		c, _ := h.store.Control(ctx, mid)
 		c.Job.Step, c.Phase, c.Rechecks, c.Uncommitted.Hold = step, "closing", 0, ""
-		if c, err = h.store.ChangeControl(ctx, mid, store.ControlChange{State: c, Now: *now}); err != nil {
+		if c, err = h.store.ChangeControl(ctx, mid, store.ControlChange{State: c, Now: now.Now()}); err != nil {
 			t.Fatal(err)
 		}
 		h.recordProjectResult(ctx, mid, c, interrupted)
@@ -517,7 +517,7 @@ func TestOnlyRealControlInputsReceiveAttribution(t *testing.T) {
 	if controlNotice(next) != "" {
 		t.Fatal("caller-supplied author was mistaken for a Hub dispatch")
 	}
-	if _, err := h.store.ChangeControl(ctx, mid, store.ControlChange{State: store.MissionControl{Revision: 1, Thread: tid, Phase: "queued"}, Enqueue: &next, Now: *now}); err != nil {
+	if _, err := h.store.ChangeControl(ctx, mid, store.ControlChange{State: store.MissionControl{Revision: 1, Thread: tid, Phase: "queued"}, Enqueue: &next, Now: now.Now()}); err != nil {
 		t.Fatal(err)
 	}
 	msgs := []domain.Message{

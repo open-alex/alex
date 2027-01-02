@@ -446,9 +446,9 @@ func TestArchiveWaitsForAWriter(t *testing.T) {
 	h, ctx := d.h, t.Context()
 	h.cfg.HomeDir = t.TempDir()
 	ag, _, _ := h.EnsureDefaults(ctx)
-	now := time.Now()
-	h.SetClock(func() time.Time { return now })
-	if err := h.savePatrol(ctx, ag.ID, patrolState{knowledgePatrol: knowledgePatrol{Since: now.Add(-time.Hour)}}); err != nil {
+	now := clockAt(time.Now())
+	h.SetClock(now.Now)
+	if err := h.savePatrol(ctx, ag.ID, patrolState{knowledgePatrol: knowledgePatrol{Since: now.Now().Add(-time.Hour)}}); err != nil {
 		t.Fatal(err)
 	}
 	if err := h.store.UpdateMissionStatus(ctx, d.mid, domain.MissionCompleted); err != nil {
@@ -471,7 +471,7 @@ func TestArchiveWaitsForAWriter(t *testing.T) {
 	if err := writeArchives(ctx, h); err != nil || waiting() != 1 || len(s.asked()) != 1 {
 		t.Fatal("asked again at once", err)
 	}
-	now = now.Add(learnAgain + time.Second)
+	now.move(learnAgain + time.Second)
 	if err := writeArchives(ctx, h); err != nil || waiting() != 0 {
 		t.Fatal("not written", err)
 	}
