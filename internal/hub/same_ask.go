@@ -11,9 +11,14 @@ import (
 	"github.com/open-alex/alex/internal/store"
 )
 
-// compareAsks finds what several conversations wait for him to do. Only such notes are compared:
-// a question with buttons is answered where it is asked, whatever else is like it. Without an
-// answer, two things stay two.
+// asNote is a question with buttons as what it asks him to do. Its words never change.
+func asNote(c store.Choice) store.DeskRemainder {
+	return store.DeskRemainder{ID: c.ID, Version: c.ID, Kind: "need_owner", Thread: c.Thread, Title: c.Question, Source: c.Title}
+}
+
+// compareAsks finds what several conversations wait for him to do. A question with buttons is
+// answered where it is asked, whatever is like it elsewhere, so it is only compared with what
+// its own conversation put down for him as well. Without an answer, two things stay two.
 func compareAsks(ctx context.Context, h *Hub) {
 	defer meetTurn(h, "asks")()
 	c := readClassifier(ctx, h)
@@ -46,9 +51,17 @@ func compareAsks(ctx context.Context, h *Hub) {
 	todo := func(d store.DeskRemainder) decide.ToDo {
 		return decide.ToDo{From: plainLabel(feishu.CleanThreadTitle(d.Source), 120), Asks: d.Title}
 	}
-	for _, wide := range asks {
+	open, err := h.store.OpenChoices(ctx, "")
+	if err != nil {
+		return
+	}
+	var questions []store.DeskRemainder
+	for _, c := range open {
+		questions = append(questions, asNote(c))
+	}
+	for i, wide := range slices.Concat(questions, asks) {
 		for _, narrow := range asks {
-			if _, known := covers.Of(wide, narrow); known || wide.Thread == narrow.Thread {
+			if _, known := covers.Of(wide, narrow); known || (wide.Thread == narrow.Thread) != (i < len(questions)) {
 				continue
 			}
 			v, ok := inPassing(ctx, h, decide.Covers(todo(wide), todo(narrow)), onThisDevice, addressPatience)

@@ -23,6 +23,7 @@ type DeskRemainder struct {
 	Made                                            bool   // the turn of the latest wording made something that he can look at
 	Unread                                          bool   // nobody has looked yet whether its latest wording rests because he decided so
 	Answer                                          string // the question of its turn that he has answered
+	Own                                             bool   // its latest wording is of what the conversation does itself, also where he was asked for something before
 }
 
 type DeskVersion struct {
@@ -173,7 +174,7 @@ func (s *Store) DeskRemainders(ctx context.Context, tid domain.ThreadID) ([]Desk
 			return nil, err
 		}
 		d.At = parseTime(at)
-		d.Last = d.At
+		d.Last, d.Own = d.At, d.Kind == "pending"
 		if k, ok := positions[d.ID]; ok {
 			old := items[k]
 			d.At = old.At
