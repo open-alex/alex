@@ -51,6 +51,10 @@ func commitPersonalPage(ctx context.Context, h *Hub, s *store.PersonalSource, p 
 			s.RuleEpoch = domain.NewID("rules")
 		}
 	}
+	if s.Binding.LiveOnly {
+		// Feishu counts in whole seconds.
+		p.Records = slices.DeleteFunc(p.Records, func(r larkarchive.Record) bool { return r.At/1000 < s.Since/1000 })
+	}
 	s.Cursor = p.Next
 	s.Gap = s.Gap || p.Gap
 	if p.Part != "" {
@@ -83,7 +87,12 @@ func personalPage(ctx context.Context, h *Hub, s store.PersonalSource, part stri
 }
 
 func syncPersonal(ctx context.Context, h *Hub, s store.PersonalSource) time.Duration {
-	const retry = 20 * time.Second
+	retry := 20 * time.Second
+	if s.Binding.LiveOnly {
+		// The plugin lets go of its line after 15 seconds without a reader, and
+		// what comes before the next one is lost.
+		retry = 3 * time.Second
+	}
 	if !s.Enabled {
 		_ = h.vault.ExpirePersonal(ctx, s, h.now())
 		return time.Hour

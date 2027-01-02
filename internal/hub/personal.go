@@ -132,6 +132,9 @@ func personalAction(ctx context.Context, h *Hub, q archiveRequest) (archiveView,
 		}
 		id := domain.NewID("archive")
 		s := store.PersonalSource{ID: id, Epoch: domain.NewID("grant"), Node: q.Node, Days: q.Days, Binding: b, Enabled: true}
+		if b.LiveOnly {
+			s.Since = h.now().UnixMilli()
+		}
 		// Establish the live boundary on confirmation, before the next background tick.
 		initial := larkarchive.Request{Name: b.Name, Pin: b.Pin}
 		if b.Provider == "openlark" || b.LiveOnly {
@@ -183,6 +186,10 @@ func personalAction(ctx context.Context, h *Hub, q archiveRequest) (archiveView,
 			}
 			return view, h.vault.ForgetPersonal(ctx, s)
 		case "pause", "resume":
+			if q.Action == "resume" && !s.Enabled && s.Binding.LiveOnly {
+				// A new live boundary: what was missed before it is not missed any more.
+				s.Since, s.Gap = h.now().UnixMilli(), false
+			}
 			s.Enabled = q.Action == "resume"
 			s.Resuming = s.Enabled
 			if !s.Enabled && s.Binding.LiveOnly {

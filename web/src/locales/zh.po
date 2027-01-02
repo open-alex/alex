@@ -2456,6 +2456,10 @@ msgstr "中断"
 msgid "中断 {0}"
 msgstr "中断 {0}"
 
+#: src/pages/settings/personal.tsx
+msgid "中间可能漏了消息，委托先停了。把「收新消息」关掉再打开，就从那时重新开始，委托要再建一次。"
+msgstr "中间可能漏了消息，委托先停了。把「收新消息」关掉再打开，就从那时重新开始，委托要再建一次。"
+
 #: src/components/home/SaidRow.tsx
 msgid "为什么到这里"
 msgstr "为什么到这里"

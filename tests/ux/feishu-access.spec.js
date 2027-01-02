@@ -517,6 +517,9 @@ test("LarkAgentX 核对后才归档，重复消息只保留一条，未授权不
       await expect(page.getByText("fixture-user", { exact: true })).toHaveCount(1, { timeout: 500 });
     }).toPass({ timeout: 15000 });
     await expect(page.getByText("fixture-excluded")).toHaveCount(0);
+    // Feishu hands over the week before too. He agreed only to what comes after he turned it on.
+    await expect(page.getByText("fixture-me", { exact: true })).toHaveCount(1);
+    await expect(page.getByText("fixture-old")).toHaveCount(0);
     await expect(page.getByText("提炼这条记录")).toHaveCount(0);
     await page.getByRole("switch", { name: "收新消息" }).click();
     await expect(page.getByText(/采集已暂停/)).toBeVisible();

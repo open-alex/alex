@@ -48,6 +48,9 @@ type PersonalSource struct {
 	Partial       string
 	Resuming      bool
 	LastResources int64
+	// What a live-only source may keep starts here. Feishu pushes a device what it
+	// missed for days, and the owner agreed only to what comes after he turned it on.
+	Since int64 `json:",omitempty"`
 
 	Epoch               string // changes with the owner grant, not with sync progress
 	ID                  string
