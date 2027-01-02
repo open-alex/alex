@@ -209,6 +209,7 @@ type station struct {
 	interrupt, with                            string // INTERRUPT_AT for the next runs, and which signal
 	again                                      string // INTERRUPT_AGAIN: the signal comes once more after each of these milliseconds
 	remotes                                    []map[string]string
+	signing                                    string // the folder with the key, if this station signs
 }
 
 func newStation(t *testing.T) *station {
@@ -481,7 +482,7 @@ func (s *station) releaseFromInside(args ...string) (string, error) {
 func (s *station) script(wait int, args ...string) []string {
 	s.Helper()
 	site, _ := json.Marshal(map[string]any{
-		"program": s.program, "home": s.home, "url": s.url, "records": s.records,
+		"signing": s.signing, "program": s.program, "home": s.home, "url": s.url, "records": s.records,
 		"launch_agents": filepath.Join(s.dir, "agents"),
 		"services":      []string{label + "hub", label + "node"}, "devices": []string{"workstation"}, "wait_seconds": wait,
 		"remotes": s.remotes, "ssh_seconds": 3,
@@ -1571,6 +1572,99 @@ func TestReleasePutsProgramsOfOtherPlatformsWhereTheStationLooks(t *testing.T) {
 	s.expect(out, "证据目录里没有其他平台的程序", "ALEX_KEEP_TEST_BUILD=1")
 	if got := s.read("home/releases/alex-linux-amd64"); got != "linux program of "+built.next {
 		t.Errorf("what was placed is gone: %q", got)
+	}
+}
+
+// macOS remembers which folders a program may open by what its signature asks for.
+// Two releases that ask for the same thing are one program to it, so the owner is not asked again.
+func TestReleaseSignsMacProgramsAsOne(t *testing.T) {
+	if runtime.GOOS != "darwin" {
+		t.Skip("only a Mac signs programs")
+	}
+	s := newStation(t)
+	s.signing = filepath.Join(s.dir, "signing")
+	s.must("bash", "new-signing.sh", s.signing)
+	asks := func(path string) string {
+		out, err := exec.Command("codesign", "--display", "-r-", path).CombinedOutput()
+		_, asked, found := strings.Cut(string(out), "designated => ")
+		if err != nil || !found {
+			t.Fatalf("%s: %v\n%s", path, err, out)
+		}
+		if out, err = exec.Command("codesign", "--verify", "--strict", path).CombinedOutput(); err != nil {
+			t.Errorf("%s is not validly signed: %v\n%s", path, err, out)
+		}
+		return strings.TrimSpace(asked)
+	}
+	other := map[string]string{"arm64": "alex-darwin-amd64", "amd64": "alex-darwin-arm64"}[runtime.GOARCH]
+	for _, one := range []string{built.update, built.newer} {
+		if strings.Contains(asks(one), "identifier") {
+			t.Fatal("the programs are signed before the release")
+		}
+	}
+	// What the devices page hands out for the other kind of Mac is signed, too. A program for Linux stays as it is.
+	evidence := s.evidence(built.update, built.next)
+	pack := func(evidence, program string) {
+		body, err := os.ReadFile(program)
+		if err != nil {
+			t.Fatal(err)
+		}
+		s.write(filepath.Join(filepath.Base(evidence), "releases", other), string(body))
+		s.write(filepath.Join(filepath.Base(evidence), "releases", "alex-linux-amd64"), "linux program of "+built.next)
+	}
+	pack(evidence, built.update)
+	placed := filepath.Join(s.home, "releases", other)
+
+	// A key that cannot be used stops the release before the station is touched.
+	password := s.read("signing/unlock")
+	s.write("signing/unlock", "wrong")
+	s.must("security", "lock-keychain", filepath.Join(s.signing, "alex-signing.keychain-db"))
+	before := s.calls()
+	out, err := s.release("", 30, "--evidence", evidence, "apply")
+	if err == nil || s.calls() != before {
+		t.Error("released without a signature")
+	}
+	s.expect(out, "没有签好名", "正式站没有动")
+	s.expectLive(built.old)
+	s.write("signing/unlock", password)
+
+	if out, err = s.release("", 30, "--evidence", evidence, "apply"); err != nil {
+		t.Fatal(out, err)
+	}
+	s.expectLive(built.next)
+	first := asks(s.program)
+	if !strings.HasPrefix(first, `identifier "io.github.open-alex.alex" and certificate leaf = H"`) || asks(placed) != first {
+		t.Errorf("signed as %q and %q", first, asks(placed))
+	}
+	if got := s.read("home/releases/alex-linux-amd64"); got != "linux program of "+built.next {
+		t.Errorf("the Linux program was changed: %q", got)
+	}
+
+	// Signed once more, the bytes differ and the program does not: nothing is restarted, and the way back stays.
+	s.write("home/releases/"+other+".previous", "the one before")
+	if err := os.RemoveAll(filepath.Join(evidence, "signed")); err != nil {
+		t.Fatal(err)
+	}
+	time.Sleep(time.Second) // the signature holds the time in seconds
+	before = s.calls()
+	if out, err = s.release("", 30, "--evidence", evidence, "apply"); err != nil || s.calls() != before {
+		t.Errorf("the same program was put in place again: %v", err)
+	}
+	s.expect(out, "不用换")
+	if got := s.read("home/releases/" + other + ".previous"); got != "the one before" {
+		t.Error("the same program took the place of the previous one")
+	}
+
+	// The next release is another program and asks for the same.
+	next := s.evidence(built.newer, built.next)
+	pack(next, built.newer)
+	if out, err = s.release("", 30, "--evidence", next, "apply"); err != nil {
+		t.Fatal(out, err)
+	}
+	if s.calls() == before {
+		t.Error("the next release was not put in place")
+	}
+	if asks(s.program) != first || asks(placed) != first {
+		t.Errorf("macOS would ask again: %q, then %q", first, asks(s.program))
 	}
 }
 
