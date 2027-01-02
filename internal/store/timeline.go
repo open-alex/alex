@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -471,12 +472,33 @@ func (s *Store) StepsFor(ctx context.Context, in Stretch, most int) ([]domain.To
 	return runs, err
 }
 
-func attributeReplies(ctx context.Context, db instructionReader, tid domain.ThreadID, w *ThreadWindow) error {
-	rows, err := db.QueryContext(ctx, `SELECT `+cameOf("json_extract(i.item,'$.input_message_id')")+`,coalesce(json_extract(i.item,'$.reply_message_id'),'')
+// begunTurn is when an executor set out on a sentence.
+type begunTurn struct {
+	session domain.SessionID
+	input   domain.MessageID
+	at      time.Time
+}
+
+// begunTurns are those of a conversation, the latest first.
+type begunTurns []begunTurn
+
+// of is the sentence a step was done for: that of the last turn its session had begun
+// by then. Neither a reply nor what else was said meanwhile has a say in it.
+func (list begunTurns) of(run domain.ToolRun) domain.MessageID {
+	for _, t := range list {
+		if t.session == run.SessionID && !t.at.After(run.StartedAt) {
+			return t.input
+		}
+	}
+	return ""
+}
+
+func attributeReplies(ctx context.Context, db instructionReader, tid domain.ThreadID, w *ThreadWindow) (turns begunTurns, err error) {
+	rows, err := db.QueryContext(ctx, `SELECT `+cameOf("json_extract(i.item,'$.input_message_id')")+`,coalesce(json_extract(i.item,'$.reply_message_id'),''),i.session_id,coalesce(json_extract(i.item,'$.started_at'),'')
  FROM sessions s JOIN instructions i ON i.session_id=s.id
  WHERE s.thread_id=? AND i.delivery<>'' AND json_extract(i.item,'$.input_message_id')<>'' ORDER BY i.rowid DESC`, tid)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	defer func() { _ = rows.Close() }()
 	w.ReplyInputs = map[domain.MessageID]domain.MessageID{}
@@ -486,8 +508,13 @@ func attributeReplies(ctx context.Context, db instructionReader, tid domain.Thre
 	}
 	for rows.Next() {
 		var reply, input domain.MessageID
-		if err = rows.Scan(&input, &reply); err != nil {
-			return err
+		var session domain.SessionID
+		var began string
+		if err = rows.Scan(&input, &reply, &session, &began); err != nil {
+			return nil, err
+		}
+		if began != "" {
+			turns = append(turns, begunTurn{session, input, parseTime(began)})
 		}
 		if w.CurrentInput == "" {
 			w.CurrentInput = input
@@ -497,8 +524,9 @@ func attributeReplies(ctx context.Context, db instructionReader, tid domain.Thre
 		}
 	}
 	if err = rows.Err(); err != nil {
-		return err
+		return nil, err
 	}
+	slices.SortStableFunc(turns, func(a, b begunTurn) int { return b.at.Compare(a.at) })
 	// What was said before a turn was over, or broke off, is not its reply. It
 	// belongs to the turn that had begun last when it was stored.
 	var parts []domain.MessageID
@@ -508,28 +536,28 @@ func attributeReplies(ctx context.Context, db instructionReader, tid domain.Thre
 		}
 	}
 	if len(parts) == 0 {
-		return nil
+		return turns, nil
 	}
 	list, err := json.Marshal(parts)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	said, err := db.QueryContext(ctx, `WITH asked AS MATERIALIZED (SELECT DISTINCT q.rowid AS at,`+cameOf("q.id")+` AS id FROM sessions s JOIN instructions i ON i.session_id=s.id
  JOIN messages q ON q.id=json_extract(i.item,'$.input_message_id') WHERE s.thread_id=?1 AND q.thread_id=?1 AND i.delivery<>'')
  SELECT m.id,(SELECT id FROM asked WHERE at<m.rowid ORDER BY at DESC LIMIT 1) AS input FROM messages m
  WHERE m.id IN (SELECT value FROM json_each(?2)) AND input IS NOT NULL`, tid, string(list))
 	if err != nil {
-		return err
+		return nil, err
 	}
 	defer func() { _ = said.Close() }()
 	for said.Next() {
 		var part, input domain.MessageID
 		if err = said.Scan(&part, &input); err != nil {
-			return err
+			return nil, err
 		}
 		w.ReplyInputs[part] = input
 	}
-	return said.Err()
+	return turns, said.Err()
 }
 
 // DraftCut records only how many Unicode code points had been shown at the

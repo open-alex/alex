@@ -1,6 +1,7 @@
 package store
 
 import (
+	"cmp"
 	"context"
 	"database/sql"
 	"encoding/json"
@@ -143,9 +144,10 @@ func upsertToolRun(ctx context.Context, db interface {
 	return tr, err
 }
 
-// AttachToolRunsToMessage binds the current turn's tool runs to its reply. Runs
-// before a notice belong to a turn that ended there, not to this reply. Those from
-// before the owner cut in stay above his words, where they were when he said them.
+// AttachToolRunsToMessage binds the current turn's tool runs to its reply. Runs from
+// before it began belong to a turn that ended without one. What Alex says while it goes
+// on, like a receipt, does not end it. Those from before the owner cut in stay above his
+// words, where they were when he said them.
 func (s *Store) AttachToolRunsToMessage(ctx context.Context, sessionID domain.SessionID, messageID domain.MessageID) error {
 	return attachToolRuns(ctx, s.writer, sessionID, messageID)
 }
@@ -155,9 +157,9 @@ func attachToolRuns(ctx context.Context, db messageWriter, sessionID domain.Sess
 		return nil
 	}
 	_, err := db.ExecContext(ctx,
-		`UPDATE tool_runs SET message_id=?1 WHERE session_id=?2 AND message_id='' AND started_at > coalesce((
-			SELECT max(created_at) FROM messages
-			WHERE thread_id=tool_runs.thread_id AND session_id=?2 AND sender_type='system'),'')
+		`UPDATE tool_runs SET message_id=?1 WHERE session_id=?2 AND message_id='' AND rtrim(started_at,'Z') >= coalesce((
+			SELECT max(rtrim(json_extract(item,'$.started_at'),'Z')) FROM instructions
+			WHERE session_id=?2 AND delivery<>'' AND rtrim(json_extract(item,'$.started_at'),'Z') <= (SELECT rtrim(created_at,'Z') FROM messages WHERE id=?1)),'')
 		 AND rtrim(started_at,'Z') > coalesce((SELECT max(rtrim(created_at,'Z')) FROM messages
 			WHERE thread_id=tool_runs.thread_id AND sender_type='user'
 			AND rtrim(created_at,'Z') < (SELECT rtrim(created_at,'Z') FROM messages WHERE id=?1)),'')`,
@@ -314,7 +316,8 @@ func readThreadWindow(ctx context.Context, tx *sql.Tx, threadID domain.ThreadID,
 	}
 	// A queued question may precede the answer to an earlier question.
 	// Use actual turn membership instead of the nearest preceding sentence.
-	if err = attributeReplies(ctx, tx, threadID, &w); err != nil {
+	turns, err := attributeReplies(ctx, tx, threadID, &w)
+	if err != nil {
 		return ThreadWindow{}, err
 	}
 	if w.Cuts, err = draftCuts(ctx, tx, threadID); err != nil {
@@ -331,6 +334,18 @@ func readThreadWindow(ctx context.Context, tx *sql.Tx, threadID domain.ThreadID,
 	w.ToolRuns, err = windowRuns(ctx, tx, threadID, w, target)
 	if err != nil {
 		return ThreadWindow{}, err
+	}
+	for i := range w.ToolRuns {
+		r := &w.ToolRuns[i]
+		if r.InputID = cmp.Or(turns.of(*r), w.ReplyInputs[r.MessageID]); r.InputID != "" {
+			continue
+		}
+		// Until 2026-12-24 not every turn had a note of when it began. What was asked last stands for it.
+		for _, m := range w.Messages {
+			if m.SenderType == "user" && m.SenderID != "handoff" && !m.CreatedAt.After(r.StartedAt) {
+				r.InputID = m.ID
+			}
+		}
 	}
 	if !w.Newer && len(w.ToolRuns) == 0 {
 		// An empty filtered window must not bring back an invisible reply
@@ -357,12 +372,16 @@ func windowRuns(ctx context.Context, db instructionReader, threadID domain.Threa
 	if err != nil {
 		return nil, err
 	}
-	// An interrupted turn can have tools without a reply. On the last
-	// page keep those since its first message. Seek to the whole second
-	// first (indexed), then compare fractional timestamps without the Z.
-	var since string
+	// An interrupted turn can have tools without a reply. Keep those between
+	// the messages of this page, and on the last page also what came after
+	// them. Seek to the whole second first (indexed), then compare fractional
+	// timestamps without the Z.
+	var since, until string
 	if w.Older && len(w.Messages) > 0 {
 		since = w.Messages[0].CreatedAt.UTC().Format(time.RFC3339Nano)
+	}
+	if w.Newer && len(w.Messages) > 0 {
+		until = w.Messages[len(w.Messages)-1].CreatedAt.UTC().Format(time.RFC3339Nano)
 	}
 	rows, err := db.QueryContext(ctx, `WITH candidates AS (
  SELECT r.rowid AS rid,r.started_at AS started,r.message_id=?3 AS chosen
@@ -370,13 +389,13 @@ func windowRuns(ctx context.Context, db instructionReader, threadID domain.Threa
  WHERE r.thread_id=?1 AND r.message_id<>'' AND r.message_id=v.key AND r.session_id=v.value
  UNION ALL
  SELECT rowid,started_at,0 FROM tool_runs
- WHERE ?4 AND thread_id=?1 AND message_id='' AND started_at>=substr(?5,1,19) AND rtrim(started_at,'Z')>=rtrim(?5,'Z')
+ WHERE thread_id=?1 AND message_id='' AND started_at>=substr(?4,1,19) AND rtrim(started_at,'Z')>=rtrim(?4,'Z') AND (?5='' OR rtrim(started_at,'Z')<rtrim(?5,'Z'))
 )
 SELECT id,session_id,thread_id,message_id,kind,tool,target,input_preview,output_preview,status,duration_ms,started_at,completed_at,
  COALESCE(progress_before,''),progress_before IS NULL,pictures,scope
  FROM tool_runs WHERE rowid IN (
  SELECT rid FROM candidates ORDER BY chosen DESC,rtrim(started,'Z') DESC,rid DESC LIMIT 200)
- ORDER BY rtrim(started_at,'Z'),rowid`, threadID, string(ids), target, !w.Newer, since)
+ ORDER BY rtrim(started_at,'Z'),rowid`, threadID, string(ids), target, since, until)
 	if err != nil {
 		return nil, err
 	}
