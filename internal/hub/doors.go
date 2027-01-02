@@ -47,6 +47,7 @@ var (
 	wordsAreHis     = say.Later("这句话只有本人能改发法或删掉")
 	terminalIsHis   = say.Later("终端只有本人能在自己的网页里打开和关闭")
 	browserIsHis    = say.Later("浏览器只有本人能在自己的网页里看和操作")
+	desktopIsHis    = say.Later("远程桌面只有本人能在自己的网页里打开和操作")
 	approvalIsHis   = say.Later("只有本人能批准或拒绝，请在网页或飞书里批")
 	choiceIsHis     = say.Later("这是问本人的，只有本人能选，请在网页或飞书里选")
 	feishuIsHis     = say.Later("飞书渠道只有本人能管理")
@@ -199,6 +200,8 @@ var doors = map[string]door{
 	"POST /api/v1/threads/{thread}/terminal":         {who: ownerSettingsPage, say: terminalIsHis}, // a command line on the device
 	"POST /api/v1/threads/{thread}/browser":          {who: ownerSettingsPage, say: browserIsHis},  // signed in as he is
 	"POST /api/v1/threads/{thread}/browser/import":   {who: ownerSettingsPage, say: browserIsHis},  // bring his own sign-ins over
+	"POST /api/v1/nodes/{node}/desktop":              {who: ownerSettingsPage, say: desktopIsHis},  // everything that he sees and can do there
+	"POST /api/v1/nodes/{node}/desktop/setup":        {who: ownerSettingsPage, say: desktopIsHis},
 	"POST /api/v1/terminals/{terminal}/end":          {who: ownerSettingsPage, say: terminalIsHis},
 	"POST /api/v1/sessions/{session}/undo":           {who: whoseItIs, say: threadIsHis},
 	"POST /api/v1/sessions/{session}/worktree/merge": {who: whoseItIs, say: threadIsHis},

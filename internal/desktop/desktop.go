@@ -6,6 +6,8 @@
 // read none of it.
 package desktop
 
+import "errors"
+
 // Display is a screen of the device, in the points its mouse moves in.
 type Display struct {
 	ID      uint32  `json:"id"`
@@ -18,3 +20,23 @@ type Display struct {
 	Main    bool    `json:"main,omitempty"`
 	Builtin bool    `json:"builtin,omitempty"`
 }
+
+var errNotAllowed = errors.New("the system does not let this program see the screen")
+
+// Log takes what goes wrong, never what is seen or typed.
+var Log = func(format string, args ...any) {}
+
+// Standing is how a device stands with showing its screen.
+type Standing struct {
+	State    string    `json:"state"`
+	Types    bool      `json:"types,omitempty"` // its mouse and keyboard may be worked
+	Displays []Display `json:"displays,omitempty"`
+}
+
+// How a device can stand.
+const (
+	Ready       = "ready"
+	NotAllowed  = "not-allowed" // the system does not let Alex see the screen yet
+	NoScreen    = "no-screen"   // there is no desktop here
+	Unsupported = "unsupported"
+)

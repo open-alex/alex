@@ -125,6 +125,9 @@ func watch(display uint32, w, h, fps int, got func(shot), over func(error)) (*sc
 		return nil, errors.New("the system does not say what screens there are")
 	}
 	if c.of == 0 {
+		if !mac.mayCapture() {
+			return nil, errNotAllowed
+		}
 		return nil, fmt.Errorf("the screen cannot be seen: %w", c.err)
 	}
 	defer c.of.Send(sel("release"))

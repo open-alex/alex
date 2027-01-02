@@ -4,6 +4,7 @@ package protocol
 const (
 	WayTerminal = "terminal"
 	WayBrowser  = "browser"
+	WayDesktop  = "desktop"
 )
 
 // What a device says of each when it registers. Older ones say nothing of what came after
@@ -12,6 +13,9 @@ const (
 	WayOpen   = "open"
 	WayClosed = "closed" // its grant holds the owner's work to some directories
 	WayNone   = "none"   // it has nothing that will do
+	WayOff    = "off"    // the owner has not turned it on there
+	WayAsks   = "asks"   // its system wants his consent first, which he gives there
+	WayUnfit  = "unfit"  // not on a system like this yet
 	WayOld    = "old"
 	WayAway   = "away"
 )

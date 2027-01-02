@@ -30,7 +30,7 @@ const (
 	pagePing    = 20 * time.Second
 )
 
-var allWays = map[string]way{protocol.WayTerminal: terminalWay, protocol.WayBrowser: browserWay}
+var allWays = map[string]way{protocol.WayTerminal: terminalWay, protocol.WayBrowser: browserWay, protocol.WayDesktop: desktopWay}
 
 type way struct {
 	most  int   // bytes that wait for a page that does not take them
@@ -189,7 +189,7 @@ func (r *switchboard) leave(p *page) (last bool) {
 // waysOf is how a device can be reached, by its own word when it registered. Older ones say
 // nothing of what came after them.
 func waysOf(p protocol.NodeRegisterParams) map[string]string {
-	all := map[string]string{protocol.WayTerminal: p.Terminal, protocol.WayBrowser: p.Browser}
+	all := map[string]string{protocol.WayTerminal: p.Terminal, protocol.WayBrowser: p.Browser, protocol.WayDesktop: p.Desktop}
 	for name, state := range all {
 		if state == "" {
 			all[name] = protocol.WayOld

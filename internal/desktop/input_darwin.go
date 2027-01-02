@@ -130,8 +130,8 @@ func (h *hands) turn(k uint16, down bool) {
 	h.send(mac.keyEvent(h.source, k, down), h.flags()|extraFlags[k])
 }
 
-// write types text that no key may have, in pieces the system takes.
-func (h *hands) write(s string) {
+// typed types text that no key may have, in pieces the system takes.
+func (h *hands) typed(s string) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	units := utf16.Encode([]rune(s))
@@ -179,12 +179,6 @@ func (h *hands) letGo() {
 func (h *hands) end() {
 	h.letGo()
 	mac.release(h.source)
-}
-
-// pointer is how the mouse looks on this Mac, as PNG, and where in it the tip is.
-type pointer struct {
-	png          []byte
-	w, h, tx, ty float64
 }
 
 // pointers says so whenever it looks different.

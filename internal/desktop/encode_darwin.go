@@ -16,21 +16,13 @@ import (
 type encoder struct {
 	session uintptr
 	key     atomic.Bool // the next one has to stand alone
+	w, h    int
 	rate    int
 	fps     int
 	out     func(picture)
 
 	mu   sync.Mutex
 	over bool
-}
-
-// picture is one that is ready to go: H.264 in Annex B.
-type picture struct {
-	data     []byte
-	key      bool
-	at       time.Duration // on the clock of the screen
-	captured time.Time
-	encoded  time.Time
 }
 
 const h264 = 0x61766331 // avc1
@@ -47,7 +39,7 @@ func newEncoder(w, h, fps, rate int, out func(picture)) (*encoder, error) {
 	if err := load(); err != nil {
 		return nil, err
 	}
-	e := &encoder{out: out, rate: rate, fps: fps}
+	e := &encoder{w: w, h: h, out: out, rate: rate, fps: fps}
 	n := encoderID.Add(1)
 	var status int32
 	pooled(func() {
@@ -101,7 +93,7 @@ func (e *encoder) encode(image uintptr, at time.Duration, captured time.Time) er
 		return nil
 	}
 	shot := shotID.Add(1)
-	shots.Store(shot, captured)
+	shots.Store(shot, [2]time.Time{captured, time.Now()})
 	var props id
 	var status int32
 	pooled(func() {
@@ -145,8 +137,10 @@ func fromEncoder(ref, shot uintptr, status int32, _ uint32, sample uintptr) uint
 	}
 	e := of.(*encoder)
 	t := mac.sampleTime(sample)
-	p := picture{encoded: now, at: time.Duration(t.Value) * time.Second / time.Duration(max(t.Scale, 1))}
-	p.captured, _ = captured.(time.Time)
+	p := picture{encoded: now, w: e.w, h: e.h, at: time.Duration(t.Value) * time.Second / time.Duration(max(t.Scale, 1))}
+	if when, ok := captured.([2]time.Time); ok {
+		p.captured, p.encodedFrom = when[0], when[1]
+	}
 	block := mac.sampleData(sample)
 	n := mac.dataLength(block)
 	if block == 0 || n == 0 {
