@@ -70,11 +70,13 @@ export function TalkTop(props: Props) {
     setOpen(false);
     act();
   };
-  const also = (!!onSide || !!next || (phone && (!!onNew || !!browser || !!terminal))) && <>
+  // 手机的菜单短，新开一个已经在「终端接管」里。
+  const shells = terminal && (terminal.n > 0 || !canTake) ? terminal : undefined;
+  const also = (!!onSide || !!next || (phone && (!!onNew || !!browser || !!shells))) && <>
     {phone && onNew && <Item icon="plus" name={t`新建对话`} onPick={pick(onNew)} />}
     {onSide && <Item icon="branch" name={t`开一条旁支`} sub={t`带着前面的内容另外问，不打断这条`} onPick={pick(onSide)} />}
     {phone && browser && <Item icon="globe" name={t`浏览器`} sub={t`看 Alex 打开的网页，也可以自己操作`} onPick={pick(browser.onToggle)} />}
-    {phone && terminal && <Item icon="term" name={terminal.n ? t`终端 ${terminal.n}` : t`终端`} sub={t`在同一个目录里跑命令，对话照常进行`} onPick={pick(terminal.onToggle)} />}
+    {phone && shells && <Item icon="term" name={shells.n ? t`终端 ${shells.n}` : t`终端`} sub={t`在同一个目录里跑命令，对话照常进行`} onPick={pick(shells.onToggle)} />}
     {next && <Item icon="down" name={t`下一条待处理`} onPick={pick(next)} />}
   </>;
   const more = <IconButton ref={button} className="text-muted-foreground max-md:size-9" label={t`更多`} title={t`这条对话的更多操作`} icon={<Ellipsis />} aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen(!open)} />;
