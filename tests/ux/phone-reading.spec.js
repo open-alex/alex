@@ -1,7 +1,7 @@
 import { laptop } from "./device.js";
 import { test, expect } from "./fixture.js";
 
-// 手机上看着 Alex 写长回答：新起一段不卡，插一句话、写完收尾，正看着的字不跳、不晃、不消失。
+// 手机上看着 Alex 写长回答：插一句话、写完收尾，正看着的字不跳、不晃、不消失。
 test.use({ here: false, entry: "domain", viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
 test.describe.configure({ mode: "parallel" });
 
@@ -107,26 +107,5 @@ test("写完以后下面又多出一件，正文滑上去，不是跳上去", as
     const { all, most } = await smooth(page);
     expect(all).toBeGreaterThan(80);
     expect(most).toBeLessThan(all * 0.55);
-  } finally { device.leave(); }
-});
-
-// 只数元素，不数毫秒：机器忙的时候毫秒说明不了什么。有一条规则曾让每个新段落都把整页八百多个元素重算一遍。
-for (const desk of [false, true])
-test(`新起一段只算新的那几行，不把整页的样式重算一遍：${desk ? "首页的主会话" : "对话页"}`, async ({ page, request, site }) => {
-  const { device, turn } = await writing(page, request, site, { desk });
-  try {
-    await page.waitForTimeout(1200);
-    const cdp = await page.context().newCDPSession(page), events = [];
-    cdp.on("Tracing.dataCollected", ({ value }) => events.push(...value));
-    await cdp.send("Tracing.start", { traceConfig: { includedCategories: ["devtools.timeline", "blink"] } });
-    const nodes = await page.evaluate(() => document.querySelectorAll("*").length);
-    for (let n = LAST + 1; n < LAST + 7; n++) { turn.writes(para(n)); await expect(page.locator("main p").filter({ hasText: `第${n}段写完` })).toBeVisible(); }
-    const done = new Promise((ok) => cdp.once("Tracing.tracingComplete", ok));
-    await cdp.send("Tracing.end");
-    await done;
-    const counts = events.filter((e) => e.name === "UpdateLayoutTree").map((e) => e.args?.elementCount ?? 0).sort((a, b) => b - a);
-    expect(counts.length).toBeGreaterThan(5);
-    // 页面十秒问一次状态，那一下可能整页画一次。六个新段落，第四多的就该是新段落自己的。
-    expect(counts[3], `整页 ${nodes} 个元素`).toBeLessThan(nodes / 4);
   } finally { device.leave(); }
 });

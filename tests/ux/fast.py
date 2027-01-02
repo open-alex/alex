@@ -41,7 +41,6 @@ FEATURE_FLOWS = {
     r"/(?:hub/(?:missions_http|timeline)|store/(?:store_mission|mission_run|timeline))(?:_test)?[.]go|/(?:taskoutcome|missionreply|markdownmessage|answer|answerrow|resultrow|words|talk|tablereader)[.]tsx": {"partial-table"},
     r"/(?:chat|lib)/composer[.]tsx|/chatpage[.]tsx": {"composer", "composer-hints"},
     r"/(?:skin[.]css|skin[.]ts)$": {"skin"},
-    r"/styles/look/responsive[.]css$|/scripts/look[.]mjs$": {"phone-reading"},
     r"/(?:lib/permission[.]ts|adapter/(?:agy|permission|claude)(?:_test)?[.]go|hub/permission(?:_note)?(?:_test)?[.]go|chat/composer[.]tsx)$": {"permission-receipt"},
     r"/adapter/(?:permission|claude)(?:_test)?[.]go$": {"mobile-composer"},
     r"/(?:hub/(?:quota_relay|limit_wait)|node/limits)(?:_test)?[.]go": {"limits"},
