@@ -19,6 +19,8 @@
   /* At the head of the side column his Alex stands as the prototype's mark does: dark on light, light on dark. */
   .look .app-name > span[data-alex-face] { border: 0 !important; background: var(--button) !important; color: var(--button-text) !important; }
   .look :is(.app-name) > span[data-alex-face=letter] > svg { width: 75%; height: 75%; transform: translateY(-3%); }
+  /* The button clips what is in it: with the corners of the mark, or it cuts into the mark. */
+  .look .app-name { border-radius: 6px !important; }
   .look .hm-hid { color: var(--secondary); }
   .look #hm-threads .hm-when[data-thread-state] {
     max-inline-size: 8em;

@@ -24,13 +24,13 @@ DARK = dict(
     name="dark", page="#0d1117", ink="#f1f4f8", ink2="#a3adb8", ink3="#76808c", line="#2c343e", hair="#212831",
     card="#131920", raised="#1a212a", chip="#212933", dot="#39434e", wire="#2b343e", shade="#000000",
     blue="#339cff", teal="#2ed3b7", violet="#a08cff", green="#4fd58a", amber="#f3b65b", sun="#f3b65b", red="#ff7d73",
-    claude="#e0825f", tile="#339cff", on="#ffffff", glow=0.20, tint=0.13, lift=0.0,
+    claude="#e0825f", glow=0.20, tint=0.13, lift=0.0,
 )
 LIGHT = dict(
     name="light", page="#ffffff", ink="#16191d", ink2="#59636e", ink3="#818b98", line="#d6dce3", hair="#e7ebef",
     card="#ffffff", raised="#ffffff", chip="#f0f3f6", dot="#c3cbd4", wire="#d9dfe6", shade="#1b2733",
     blue="#0285ff", teal="#0aa38b", violet="#6f55f2", green="#1c8f50", amber="#a86400", sun="#f2a31b", red="#d23b35",
-    claude="#d97757", tile="#0285ff", on="#ffffff", glow=0.13, tint=0.08, lift=1.0,
+    claude="#d97757", glow=0.13, tint=0.08, lift=1.0,
 )
 
 # ---------------------------------------------------------------- easing
@@ -213,7 +213,7 @@ ICONS = {
 }
 
 BRANDS = Path(__file__).resolve().parents[3] / "web/src/components/brand/assets"
-MARK = "M12 3.6 19.4 20h-3.5l-1.55-3.6H9.65L8.1 20H4.6L12 3.6Zm0 6.05L10.75 13.6h2.5L12 9.65Z"
+MARK = "M25.9 9h11.4l11.8 26.2H37l-5.6-12.4-14.3 32.7H5.2Z"  # on a field of 64, with the one point that is left for you
 
 # ---------------------------------------------------------------- one picture
 
@@ -409,11 +409,14 @@ class Scene:
         k = size / 24
         return f'<use href="#b-{name}" transform="translate({n(x - size / 2)} {n(y - size / 2)}) scale({n(k, 3)})"/>'
 
+    def mark(self, x, y, size=28.0, ink="#ffffff") -> str:
+        """Alex's own mark, without a ground."""
+        return (f'<g transform="translate({n(x - size / 2)} {n(y - size / 2)}) scale({n(size / 64, 4)})"><path d="{MARK}" fill="{ink}" stroke="{ink}" stroke-width="1.6" stroke-linejoin="round"/>'
+                + '<circle cx="52" cy="48.7" r="7.6" fill="#339cff"/></g>')
+
     def tile(self, x, y, size=28.0) -> str:
-        """Alex's own mark."""
-        k = size * 0.64 / 24
-        return (self.rect(x - size / 2, y - size / 2, size, size, size * 0.27, self.c["tile"])
-                + f'<path d="{MARK}" fill="{self.c["on"]}" transform="translate({n(x - 12 * k)} {n(y - 12 * k)}) scale({n(k, 3)})"/>')
+        """The mark as an icon: on a dark ground in both themes."""
+        return self.rect(x - size / 2, y - size / 2, size, size, size * 0.24, "#10151e", "#2f3845") + self.mark(x, y, size * 0.74)
 
     def chip(self, x, y, s, size=12.5, color=None, fill=None, line=None, mono=True, pad=8.0, h=22.0) -> tuple[str, float]:
         """A label with its left edge at x and its middle at y. Returns it with its width."""

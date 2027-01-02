@@ -60,8 +60,7 @@ def disc(S: Scene, x: float, y: float, k: float) -> None:
     S.add(f'<g transform="translate({x:g} {y:g}) scale({k:g})">', S.glow("far", 0, 0, 330, 250, HOT, 0.16), S.glow("cold", 0, 0, 400, 300, "#339cff", 0.10),
           f"<g {plane}>{haze}{back}</g>", S.g(halo, scale=beat), S.rect(-60, -60, 120, 120, 60, "#020305"),
           f'<g {plane}><g mask="url(#front)" opacity=".55">{haze}</g><g clip-path="url(#near)">{near}</g></g>')
-    m = 54 / 24
-    S.add(f'<path d="M12 3.6 19.4 20h-3.5l-1.55-3.6H9.65L8.1 20H4.6L12 3.6Zm0 6.05L10.75 13.6h2.5L12 9.65Z" fill="#fff" transform="translate({-12 * m:g} {-12 * m - 10:g}) scale({m:g})"/>', "</g>")
+    S.add(S.mark(0, -10, 50), "</g>")
 
 
 def stars(S: Scene, w: float, h: float, count: int) -> None:
@@ -159,9 +158,9 @@ def hero(theme: dict, lang: str, phone: bool = False) -> Scene:
 
     # the words
     if phone:
-        S.add(S.tile(w / 2 - 34, 30, 26), S.text(w / 2 - 14, 37.5, "Alex", 21, 700, track=-0.02), S.text(w / 2, 68, kind, 12.5, 600, "#93a0af", "middle"))
+        S.add(S.mark(w / 2 - 34, 30, 27), S.text(w / 2 - 14, 37.5, "Alex", 21, 700, track=-0.02), S.text(w / 2, 68, kind, 12.5, 600, "#93a0af", "middle"))
     else:
-        S.add(S.tile(tx + 16, 92, 32), S.text(tx + 42, 101, "Alex", 25, 700, track=-0.02), S.text(tx, 144, kind, 14, 600, "#93a0af"))
+        S.add(S.mark(tx + 15, 92, 35), S.text(tx + 42, 101, "Alex", 25, 700, track=-0.02), S.text(tx, 144, kind, 14, 600, "#93a0af"))
     for i, line in enumerate(head):
         S.add(S.text(tx, ty + i * big * 1.1, line, big, 700, anchor=anchor, track=-0.035 if lang == "en" else 0))
     y0 = ty + big * 1.1 + (34 if phone else 44)
