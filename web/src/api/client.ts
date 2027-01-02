@@ -1212,6 +1212,8 @@ export interface DeskMatter extends ReviewNote {
   quote?: string;
   version?: string;
   history?: { id: string; title: string; reply?: string }[];
+  /** What other conversations wait for and is settled together with this one. */
+  same?: DeskMatter[];
   classified?: boolean;
   released?: boolean;
   revision?: number;
@@ -2061,7 +2063,7 @@ export const api = {
   layout: () => reqJSON<PageLayout>("/api/v1/settings/layout", { headers: webHeaders }),
   /** 只写变了的那几样，别的不动。 */
   saveLayout: (change: PageLayout) => reqJSON<PageLayout>("/api/v1/settings/layout", { method: "PUT", headers: webHeaders, body: JSON.stringify(change) }),
-  changeThread: (id: string, change: { title?: string; archived?: boolean; settle?: "complete" | "shelve" | "split"; input?: string; remainder_id?: string; remainder_version?: string }) =>
+  changeThread: (id: string, change: { title?: string; archived?: boolean; settle?: "complete" | "shelve" | "split"; input?: string; remainder_id?: string; remainder_version?: string; same?: { thread_id: string; remainder_id: string; remainder_version: string }[] }) =>
     reqJSON<object>(`/api/v1/threads/${encodeURIComponent(id)}`, { method: "PATCH", headers: webHeaders, body: JSON.stringify(change) }),
   pinThread: (id: string, on: boolean) => reqJSON<{ pinned: boolean }>(`/api/v1/threads/${encodeURIComponent(id)}/pin`, { method: on ? "PUT" : "DELETE", headers: webHeaders }),
   /** 只改列在哪个项目下面，空的就是不归项目。 */

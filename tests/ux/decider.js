@@ -40,6 +40,10 @@ export async function decider(hears = {}, trialAnswer = tried, places = {}, earl
       }));
       return res.end(JSON.stringify({ answers }));
     }
+    if (questions.covers) { // 做完一条对话要的，另一条对话要的还剩不剩
+      const { done, other } = JSON.parse(state), choice = service.covers?.(done, other) ? "settled" : "open";
+      return res.end(JSON.stringify({ answers: { covers: { choice, confidence: 0.99, probabilities: { [choice]: 0.99 } } } }));
+    }
     if (questions.reported) return res.end(JSON.stringify({ answers: { reported: { choice: "fact", confidence: 0.99 } } }));
     if (questions.premise) {
       const [choice, confidence] = service.premise?.(JSON.parse(state)) ?? ["none", 1];

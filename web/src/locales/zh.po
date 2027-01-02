@@ -475,6 +475,11 @@ msgstr "{0} 条对话在这里做过，删掉后它们接不下去"
 msgid "{0} 条对话在这里做过，移走后它们接不下去"
 msgstr "{0} 条对话在这里做过，移走后它们接不下去"
 
+#. placeholder {0}: it.desk.same.length + 1
+#: src/lib/itemWords.ts
+msgid "{0} 条对话都在等这件事"
+msgstr "{0} 条对话都在等这件事"
+
 #. placeholder {0}: f.mute
 #: src/components/shell/filed.ts
 msgid "{0} 条没判断出来，留在原处"
@@ -8027,6 +8032,10 @@ msgctxt "事项状态"
 msgid "完成"
 msgstr "完成"
 
+#: src/components/home/DeskSources.tsx
+msgid "完成或放下，这几条对话里的一起了结"
+msgstr "完成或放下，这几条对话里的一起了结"
+
 #: src/components/items/GoalBar.tsx
 #: src/components/items/Tabs.tsx
 msgid "完成标准"
@@ -10475,6 +10484,7 @@ msgstr "打开在等它的对话"
 msgid "打开完整搜索目录"
 msgstr "打开完整搜索目录"
 
+#: src/components/home/DeskSources.tsx
 #: src/components/home/ReportRow.tsx
 #: src/components/items/Asks.tsx
 #: src/components/items/Next.tsx
@@ -10991,6 +11001,10 @@ msgstr "拆开"
 #: src/components/items/One.tsx
 msgid "拆开了，之前的说法各归各的"
 msgstr "拆开了，之前的说法各归各的"
+
+#: src/components/items/One.tsx
+msgid "拆开了，以后也各列各的"
+msgstr "拆开了，以后也各列各的"
 
 #: src/components/nodes/RepositoryView.tsx
 msgid "拉取最新"
@@ -20748,6 +20762,10 @@ msgstr "都只在本机判断"
 #: src/pages/settings/executors.tsx
 msgid "都在用"
 msgstr "都在用"
+
+#: src/components/items/Tabs.tsx
+msgid "都在等同一件事"
+msgstr "都在等同一件事"
 
 #: src/components/models/ExecSheet.tsx
 msgid "都在这里了"

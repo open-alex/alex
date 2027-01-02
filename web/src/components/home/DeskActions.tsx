@@ -10,7 +10,7 @@ export type Action = "complete" | "shelve" | "continue" | "split";
 /** What can be settled from a list. What waits for him or runs is answered where it says what it is about. */
 export const eligible = (it: DeskMatter) => !!it.remainder || !!it.classified || !["owner", "doing"].includes(it.state) && !!(it.revision || it.input || it.result_id);
 /** Exactly the version that was on the screen. */
-export const deskKey = (it: DeskMatter) => [it.id, it.version, it.input, it.revision, it.since].join("/");
+export const deskKey = (it: DeskMatter): string => [it.id, it.version, it.input, it.revision, it.since, ...it.same?.map(deskKey) ?? []].join("/");
 
 /** One of them, as it was on the screen: what changed in between is refused by the Hub. */
 export async function runDesk(work: Work, it: DeskMatter, action: Action) {
@@ -19,7 +19,7 @@ export async function runDesk(work: Work, it: DeskMatter, action: Action) {
     if (it.thread_id) return work.onGoOn(it.thread_id, it.remainder ? t`继续处理「${it.title}」` : undefined);
     if (id) await api.instructMission(id, { instruction: t`继续`, request_id: crypto.randomUUID(), resume: true });
   } else if (it.remainder && it.thread_id) {
-    await api.changeThread(it.thread_id, { settle: action, remainder_id: it.id, remainder_version: it.version });
+    await api.changeThread(it.thread_id, { settle: action, remainder_id: it.id, remainder_version: it.version, same: it.same?.map((one) => ({ thread_id: one.thread_id!, remainder_id: one.id, remainder_version: one.version! })) });
   } else if (action === "split") {
     return;
   } else if (id && it.revision) {
@@ -83,7 +83,8 @@ export function useDeskActions(work: Work, items: DeskMatter[]) {
         {t`选择`}
       </label> : <>
         {close([it])}
-        {!hasContinue && (it.thread_id || it.revision) && <button type="button" disabled={busy} onClick={() => void apply([it], "continue")}>{t`继续`}</button>}
+        {/* Which of several conversations is to go on, he says there. */}
+        {!hasContinue && !it.same && (it.thread_id || it.revision) && <button type="button" disabled={busy} onClick={() => void apply([it], "continue")}>{t`继续`}</button>}
       </>}
     </div>;
   }

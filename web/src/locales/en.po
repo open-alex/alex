@@ -475,6 +475,11 @@ msgstr "{0} conversations were held here and cannot go on once it is deleted"
 msgid "{0} 条对话在这里做过，移走后它们接不下去"
 msgstr "{0} conversations were held here and cannot go on once it is moved"
 
+#. placeholder {0}: it.desk.same.length + 1
+#: src/lib/itemWords.ts
+msgid "{0} 条对话都在等这件事"
+msgstr "{0} conversations are waiting for this"
+
 #. placeholder {0}: f.mute
 #: src/components/shell/filed.ts
 msgid "{0} 条没判断出来，留在原处"
@@ -8027,6 +8032,10 @@ msgctxt "事项状态"
 msgid "完成"
 msgstr "Done"
 
+#: src/components/home/DeskSources.tsx
+msgid "完成或放下，这几条对话里的一起了结"
+msgstr "Done or Set aside settles it in all of these conversations"
+
 #: src/components/items/GoalBar.tsx
 #: src/components/items/Tabs.tsx
 msgid "完成标准"
@@ -10475,6 +10484,7 @@ msgstr "Open the chat waiting for this"
 msgid "打开完整搜索目录"
 msgstr "Open full catalog search"
 
+#: src/components/home/DeskSources.tsx
 #: src/components/home/ReportRow.tsx
 #: src/components/items/Asks.tsx
 #: src/components/items/Next.tsx
@@ -10991,6 +11001,10 @@ msgstr "Split apart"
 #: src/components/items/One.tsx
 msgid "拆开了，之前的说法各归各的"
 msgstr "Split. Each earlier request stands on its own"
+
+#: src/components/items/One.tsx
+msgid "拆开了，以后也各列各的"
+msgstr "Taken apart, and they stay apart"
 
 #: src/components/nodes/RepositoryView.tsx
 msgid "拉取最新"
@@ -20748,6 +20762,10 @@ msgstr "All judged on this device only"
 #: src/pages/settings/executors.tsx
 msgid "都在用"
 msgstr "All in use"
+
+#: src/components/items/Tabs.tsx
+msgid "都在等同一件事"
+msgstr "All waiting for the same thing"
 
 #: src/components/models/ExecSheet.tsx
 msgid "都在这里了"
