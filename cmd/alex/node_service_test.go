@@ -370,3 +370,49 @@ func TestServiceFilesQuoteWhatTheyAreGiven(t *testing.T) {
 		t.Error(got)
 	}
 }
+
+// Only the service that runs this very process is started again. Any other answer leaves the
+// process as it is, to go on in place: a device nobody is near must not stay away.
+func TestStartedAnewByItsOwnServiceOnly(t *testing.T) {
+	dir := t.TempDir()
+	calls := filepath.Join(dir, "calls")
+	stand := `#!/bin/sh
+echo "$*" >> "` + calls + `"
+case $1 in print) echo "	pid = $FAKE_PID" ;; kickstart) exit "$FAKE_EXIT" ;; esac
+`
+	if err := testprog.WriteFile(filepath.Join(dir, "launchctl"), []byte(stand), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	was := serviceTool
+	serviceTool = func(name string) (string, error) { return filepath.Join(dir, name), nil }
+	t.Cleanup(func() { serviceTool = was })
+	me := strconv.Itoa(os.Getpid())
+	for _, tc := range []struct {
+		name, label, pid, exit, code string
+		want                         bool
+	}{
+		{"its own service", "my.alex.studio", me, "0", "", true},
+		{"a service above it", "my.terminal", "1", "0", "", false},
+		{"a terminal", "0", me, "0", "", false},
+		{"launchd refuses", "my.alex.studio", me, "1", "", false},
+		{"started with a code that is used up", "my.alex.studio", me, "0", "code", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			_ = os.Remove(calls)
+			for name, value := range map[string]string{serviceEnv: "", "SYSTEMD_EXEC_PID": "", "XPC_SERVICE_NAME": tc.label, "FAKE_PID": tc.pid, "FAKE_EXIT": tc.exit, "ALEX_PAIR_TOKEN": tc.code} {
+				t.Setenv(name, value)
+			}
+			if got := startedAnew(t.Context()); got != tc.want {
+				t.Errorf("started anew: %v", got)
+			}
+			raw, _ := os.ReadFile(calls)
+			asked := strings.Contains(string(raw), "kickstart -k "+launchDomain()+"/"+tc.label)
+			if asked != (tc.want || tc.exit == "1") {
+				t.Errorf("asked launchd: %q", raw)
+			}
+		})
+	}
+	if startsAt(t.Context(), filepath.Join(dir, "gone")) || !startsAt(t.Context(), "/usr/bin/true") {
+		t.Error("a program that does not run is taken for one that does")
+	}
+}

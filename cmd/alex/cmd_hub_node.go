@@ -572,11 +572,17 @@ func runNodeCmd(ctx context.Context, cfg appConfig, args []string) error {
 		if errors.Is(err, node.ErrProgramUpdated) {
 			stop()
 			closeNode()
+			if startsAt(ctx, exe) && startedAnew(ctx) {
+				return nil
+			}
 			return node.RestartUpdated(exe)
 		}
 		if errors.Is(err, node.ErrRestart) {
 			stop()
 			closeNode()
+			if startedAnew(ctx) {
+				return nil
+			}
 			return node.Restart(exe, filepath.Base(nodeDir), os.Args, os.Environ())
 		}
 		if errors.Is(err, context.Canceled) {

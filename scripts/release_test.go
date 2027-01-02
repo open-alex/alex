@@ -2219,7 +2219,8 @@ with tempfile.TemporaryDirectory() as tmp:
         release.place(source, current)
         os.utime(current, (i, i))
         release.remember_bases(site, [name], key(i))
-        assert base(i).samefile(current)
+        # A second name for a program that runs is what macOS may take it for.
+        assert not base(i).samefile(current) and base(i).read_text() == key(i)
     release.remember_bases(site, [name], key(latest))
     assert base(1).read_text() == key(1) and base(2).read_text() == key(2)
     assert not base(3).exists() and base(latest-1).exists()
@@ -2237,7 +2238,7 @@ with tempfile.TemporaryDirectory() as tmp:
     Path.unlink = unlink
     assert not base(98).exists() and base(1).read_text() == key(1)
     release.fetch = failed
-    release.os.link = failed
+    release.place = failed
     release.remember_bases(site, [name], key(99))
     assert not base(99).exists() and current.read_text() == key(latest)
 `).CombinedOutput()
