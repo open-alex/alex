@@ -33,12 +33,13 @@ export function useTimeline(topic = "") {
     }
     return all;
   }, [pages]);
+  const checks = useMemo(() => (pages ?? []).flatMap((page) => page.checks ?? []).sort((a, b) => Date.parse(a.at) - Date.parse(b.at)), [pages]);
   /** 回到最下面以后，翻出来的旧的就放掉，免得每来一句都把它们重读一遍。 */
   const trim = useCallback(() => {
     qc.setQueryData<Pages>(keyOf(topic), (d) =>
       d && d.pages.length > 2 ? { pages: d.pages.slice(0, 2), pageParams: d.pageParams.slice(0, 2) } : d);
   }, [qc, topic]);
-  return { query, rows, trim, newest: pages?.[0], of: of.current };
+  return { query, rows, checks, trim, newest: pages?.[0], of: of.current };
 }
 
 /** 全文和过程，点开才取。 */

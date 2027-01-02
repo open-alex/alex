@@ -270,6 +270,15 @@ func (h *Hub) finishTurn(ctx context.Context, ev protocol.NodeEventParams, th do
 		return err
 	}
 	nothingLeft(ctx, h, th.ID, how)
+	if how == "done" && command != "" {
+		quiet, err := h.store.FoundNothing(ctx, command, th.ID)
+		if err != nil { // then the page shows its answer
+			deviceLog.Printf("front desk: %v", err)
+		}
+		if quiet { // a page may have read between the end and this
+			h.bus.Publish("thread.updated", map[string]any{"thread_id": th.ID})
+		}
+	}
 	if st == domain.SessionCompleted && h.verifiedOwner(ctx, savedPrompt.ownerBinding) { // what was opened for the change goes by the same name
 		go nameThread(context.WithoutCancel(ctx), h, th.ID)
 		if how == "done" && command != "" {

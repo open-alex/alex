@@ -1731,6 +1731,25 @@ export interface TimelineRow {
   needs?: { id?: string; version?: string; title?: string }[];
   /** 不是直接答哪句话时，这件事他当时是怎么说的。 */
   asked?: { id: string; text: string };
+  /** Alex 叫醒总台的那一轮说的：为收件箱里的哪几件，和是哪一件事。不止一件就不写是哪件。 */
+  events?: string[];
+  matter?: TimelineMatter;
+  /** 正在核对，到现在都登记为没有新进展。 */
+  checking?: boolean;
+}
+
+/** id 是最早接手的那条对话，没有派出去的是收件箱里的那一件。 */
+export interface TimelineMatter { id: string; title: string; thread_id?: string }
+
+/** Alex 叫醒总台核对，没有新进展：首页只写什么时候核对过，id 是那一轮的回答，点开才看。 */
+export interface TimelineCheck {
+  id: string;
+  at: string;
+  event: string;
+  matter: TimelineMatter;
+  /** 这件事在哪几条对话里做。 */
+  about?: string[];
+  thread: TimelineRow["thread"];
 }
 
 export interface TimelineAway {
@@ -1752,6 +1771,7 @@ export interface TimelinePage {
   away?: TimelineAway;
   /** 没有分类器时，现在说的会接着哪条。 */
   goes_on?: TimelineRow["thread"];
+  checks?: TimelineCheck[];
 }
 
 /** 等到这时候还没有回音，就不再等了，断网、合过盖子的连接会一直挂着。 */

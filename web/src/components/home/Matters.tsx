@@ -2,7 +2,7 @@ import { t } from "@lingui/core/macro";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { memo, useState, type ReactNode } from "react";
 import { Link, useLocation } from "wouter";
-import { api, type TimelineRow } from "@/api/client";
+import { api, type TimelineCheck, type TimelineRow } from "@/api/client";
 import { plain } from "@/lib/plain";
 import { TurnOf, WrittenAt } from "@/components/chat/DeviceFile";
 import { MarkdownMessage } from "@/components/chat/MarkdownMessage";
@@ -27,7 +27,8 @@ import { MARKS } from "@/lib/items";
 import { locale } from "@/i18n";
 import { left } from "./left";
 import { hourOf } from "./SaidRow";
-import { standsOut, type Matter, type needsOf } from "./sections";
+import { useDeskTrace } from "./DeskControls";
+import { standsOut, type Checked, type Matter, type needsOf } from "./sections";
 import { useWhole } from "./useTimeline";
 import "./matters.css";
 
@@ -47,8 +48,19 @@ export function unfold(matter: Matter, id: string) {
   if (id !== matter.head.id) for (const r of matter.rows) opened.set("earlier " + r.id, true);
   opened.set("whole " + id, true);
 }
+/** 把这一次核对打开。它被后来的进展盖过去了，就连那一格一起打开。 */
+export function unfoldCheck(id: string, matter?: Matter) {
+  opened.set("check " + id, true);
+  opened.set("last check " + id, true);
+  if (matter && !current(matter)) for (const r of matter.rows) opened.set(r.id, true);
+}
+/** 最近一次核对比格子里写的新，才写在外面。 */
+const current = ({ checks, head }: Matter) => {
+  const last = checks.at(-1);
+  return last && Date.parse(last.at) > Date.parse(head.at) ? last : undefined;
+};
 /** 新来的一行还没有记过，格里别的行开着，它就也开着。 */
-function useOpened(of: string, rows: TimelineRow[]) {
+function useOpened(of: string, rows: { id: string }[]) {
   const [, again] = useState(0);
   const open = rows.some((r) => opened.get(of + r.id));
   return [open, () => {
@@ -67,6 +79,7 @@ interface Acts {
 }
 interface GroupProps extends Acts {
   matters: Matter[];
+  checked: Checked[];
   needs: ReturnType<typeof needsOf>;
   /** 上面写的是哪一天，别的日子要写明。 */
   day: string;
@@ -74,11 +87,12 @@ interface GroupProps extends Acts {
 }
 
 /** 两次对话之间别处的动静，合成一组。 */
-export function Matters({ matters, ...rest }: GroupProps) {
+export function Matters({ matters, checked, ...rest }: GroupProps) {
   return (
     <section className="companion-vrow hm-matters" aria-label={t`事项动态`} data-matters>
-      <div className="hm-matters-head">{t`事项动态`}<span data-count>{matters.length}</span></div>
+      <div className="hm-matters-head">{t`事项动态`}<span data-count>{matters.length + checked.length}</span></div>
       {matters.map((m) => <Cell key={m.key} matter={m} {...rest} />)}
+      {checked.map((c) => <CheckedLine key={c.key} of={c} day={rest.day} />)}
     </section>
   );
 }
@@ -89,8 +103,8 @@ const told = (r: TimelineRow) => r.kind === "news" ? r.id.startsWith("desk-left-
 const Label = ({ row }: { row: TimelineRow }) => <span className="hm-matter-state" data-state={row.stands ?? row.kind}>{told(row) ? <><Mark tone="calm" dashed />{told(row)}</> : <State of={row.stands ?? "progress"} />}</span>;
 
 /** 一件事一格。等他定的单独放，整句写出来，按钮就在这儿。 */
-export function Cell({ matter, needs, day, fresh, alone = false, ...acts }: Omit<GroupProps, "matters"> & { matter: Matter; alone?: boolean }) {
-  const { rows, head, earlier } = matter, { thread } = head;
+export function Cell({ matter, needs, day, fresh, alone = false, ...acts }: Omit<GroupProps, "matters" | "checked"> & { matter: Matter; alone?: boolean }) {
+  const { rows, head, earlier, name, checks } = matter, { thread } = head, last = current(matter);
   const [open, toggle] = useOpened("", rows);
   const [all, toggleAll] = useOpened("earlier ", earlier);
   useSeen(thread.id, false, 0, head.unread_reply ? head.id : undefined);
@@ -99,9 +113,10 @@ export function Cell({ matter, needs, day, fresh, alone = false, ...acts }: Omit
     <div className={(alone ? "companion-vrow is-alone " : "") + "hm-matter"} data-line={head.id} data-part={matter.key} data-answer={head.id} data-kind={head.kind} data-alex-news={head.kind === "news" ? "" : undefined} data-owner-receipt={head.kind === "receipt" ? "" : undefined}
       data-matter={thread.id} data-stands={head.stands ?? "progress"} data-alone={alone || undefined} data-open={open || undefined} data-fresh={fresh(head.id) || undefined}>
       <button type="button" className="hm-matter-hit" data-f="cell" aria-expanded={open} onClick={toggle}>
-        <span className="hm-matter-line"><Label row={head} /><span className="hm-matter-title ell" title={thread.title}>{thread.title}</span>{thread.topic && thread.topic.title !== thread.title && <span className="hm-matter-topic ell">{thread.topic.title}</span>}<time dateTime={head.at}>{timeOf(head.at, day)}</time><Icon name="chev" className="xs" /></span>
+        <span className="hm-matter-line"><Label row={head} /><span className="hm-matter-title ell" title={name}>{name}</span>{thread.topic && thread.topic.title !== name && <span className="hm-matter-topic ell">{thread.topic.title}</span>}<time dateTime={head.at}>{timeOf(head.at, day)}</time><Icon name="chev" className="xs" /></span>
         {!open && <span className="hm-matter-brief">{plain(head.brief || head.text)}</span>}
       </button>
+      {last && <Check of={last} day={day} all={checks} />}
       {open && <Entry row={head} onAsked={acts.onAsked} onQuote={acts.onQuote} />}
       <Stuck row={head} needs={needs(head)} {...acts} />
       {/* 收在里面就看不见了，没处理的留在外面。 */}
@@ -112,6 +127,47 @@ export function Cell({ matter, needs, day, fresh, alone = false, ...acts }: Omit
           {all && earlier.map((r) => <Earlier key={r.id} row={r} day={day} needs={needs(r)} {...acts} />)}
         </div>
       )}
+      {open && <Checks of={checks.filter((c) => c !== last)} day={day} />}
+    </div>
+  );
+}
+
+const Checks = ({ of, day }: { of: TimelineCheck[]; day: string }) => of.length > 0 && <div className="hm-earlier">{of.map((c) => <Check key={c.id} of={c} day={day} />)}</div>;
+
+/** 一次核对：只写时间，点开才是总台那一轮的全文。写着最近一次的给 all，开着时来了新的也不合上。 */
+function Check({ of, day, all }: { of: TimelineCheck; day: string; all?: TimelineCheck[] }) {
+  const [open, toggle] = useOpened(all ? "last check " : "check ", all ?? [of]);
+  return (
+    <div className="hm-check" data-check={of.id}>
+      <button type="button" className="hm-earlier-hit" data-f="check" aria-expanded={open} onClick={toggle}><Icon name="chev" className="xs" />{t`${timeOf(of.at, day)} 核对过，没有新进展`}</button>
+      {open && <CheckText of={of} />}
+    </div>
+  );
+}
+
+/** 线上没有这件事的格子，只写一行。 */
+function CheckedLine({ of: { name, checks }, day }: { of: Checked; day: string }) {
+  const last = checks.at(-1)!, [open, toggle] = useOpened("last check ", checks);
+  return (
+    <div className="hm-matter" data-line={"check " + last.id} data-check={last.id} data-checked>
+      <button type="button" className="hm-matter-hit" data-f="check" aria-expanded={open} onClick={toggle}>
+        <span className="hm-matter-line"><span className="hm-matter-state"><Mark tone="calm" dashed />{t`没有新进展`}</span><span className="hm-matter-title ell" title={name}>{name}</span><time dateTime={last.at}>{t`${timeOf(last.at, day)} 核对过`}</time><Icon name="chev" className="xs" /></span>
+      </button>
+      {open && <><CheckText of={last} /><Checks of={checks.slice(0, -1)} day={day} /></>}
+    </div>
+  );
+}
+
+function CheckText({ of }: { of: TimelineCheck }) {
+  const whole = useWhole(of.id, true), trace = useDeskTrace(of.thread.id);
+  return (
+    <div className="hm-matter-body">
+      {whole.data ? <WrittenAt value={of.at}><Conclusion whole={{ ...whole.data, session_id: whole.data.session_id }} /></WrittenAt>
+        : whole.isError ? <p role="alert" className="hm-note">{t`没读到`} <Button size="xs" onClick={() => void whole.refetch()}>{t`重试`}</Button></p> : <Spin />}
+      <Flex className="hm-foot">
+        {!!whole.data?.tool_runs?.length && trace && <button type="button" className="companion-msg-foot-btn" data-f="proc" onClick={() => trace(of.id)}>{t`过程 ${whole.data.tool_runs.length} 步`}<Icon name="chev" className="xs" /></button>}
+        {!of.thread.desk && <Link href={`/c/${of.thread.id}?reply=${encodeURIComponent(of.id)}`} className="companion-msg-foot-btn" data-f="thread">{t`打开对话`}<Icon name="chev" className="xs" /></Link>}
+      </Flex>
     </div>
   );
 }
@@ -141,13 +197,15 @@ function Stuck({ row, needs, times, onGoOn, onOwner }: Pick<Acts, "times" | "onG
 const Entry = memo(function Entry({ row, onAsked, onQuote }: Pick<Acts, "onAsked" | "onQuote"> & { row: TimelineRow }) {
   const [, navigate] = useLocation();
   const { thread } = row, failed = row.kind === "failed", id = failed ? row.wrote : row.id;
-  const inThread = `/c/${thread.id}?reply=${encodeURIComponent(row.id)}`;
+  // 总台的对话就是这一页：过程在旁边打开，对话去做这件事的那一条。
+  const trace = useDeskTrace(thread.id), there = trace ? row.matter?.thread_id && `/c/${row.matter.thread_id}` : `/c/${thread.id}?reply=${encodeURIComponent(row.id)}`;
   const whole = useWhole(id ?? "", !!id && !id.endsWith(":end"));
   const asked = row.to?.[0] ?? row.asked;
   const quoted = id?.endsWith(":end") ? undefined : id;
   const toSteps = () => {
+    if (trace) return trace(row.id);
     left.steps.set(row.turn ?? row.id, "all");
-    navigate(inThread);
+    navigate(there!);
   };
   return (
     <div className="hm-matter-body">
@@ -169,8 +227,8 @@ const Entry = memo(function Entry({ row, onAsked, onQuote }: Pick<Acts, "onAsked
           <>
             {whole.isLoading && !!id && <Spin />}
             {!!row.steps && <button type="button" className="companion-msg-foot-btn" data-f="proc" onClick={toSteps}>{t`过程 ${row.steps} 步`}<Icon name="chev" className="xs" /></button>}
-            {row.files && <Changed files={row.files} onOpen={() => navigate(inThread)} />}
-            <Link href={inThread} className="companion-msg-foot-btn" data-f="thread">{t`打开对话`}<Icon name="chev" className="xs" /></Link>
+            {row.files && <Changed files={row.files} onOpen={toSteps} />}
+            {there && <Link href={there} className="companion-msg-foot-btn" data-f="thread">{t`打开对话`}<Icon name="chev" className="xs" /></Link>}
             <TopicName of={thread} />
             {asked && (
               <button type="button" data-answers className="companion-msg-foot-btn hm-report-asked" title={t`回到这句话`} onClick={() => onAsked(asked.id) || navigate(`/c/${thread.id}?reply=${encodeURIComponent(asked.id)}`)}>
@@ -185,7 +243,7 @@ const Entry = memo(function Entry({ row, onAsked, onQuote }: Pick<Acts, "onAsked
             <TurnOf value={row.session_id ?? ""}><div className="md hm-c" data-turn-answer><MarkdownMessage content={row.brief || row.text} tableSource="preview" /></div></TurnOf>
           )}
         </WrittenAt>
-        {whole.data?.truncated && <Link href={inThread} className="hm-rest">{t`后面还有，打开对话看完`}</Link>}
+        {whole.data?.truncated && there && <Link href={there} className="hm-rest">{t`后面还有，打开对话看完`}</Link>}
       </Reply>
     </div>
   );

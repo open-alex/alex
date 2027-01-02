@@ -103,6 +103,7 @@ type timelineRow struct {
 	Decision string          `json:"decision,omitempty"`
 	Sending  bool            `json:"sending,omitempty"`
 	Auto     bool            `json:"auto,omitempty"`
+	Checking bool            `json:"checking,omitempty"` // Alex woke the desk, and so far it found nothing new
 	Route    *timelineRoute  `json:"route,omitempty"`
 	Quote    *quotedLine     `json:"quote,omitempty"`
 
@@ -125,6 +126,8 @@ type timelineRow struct {
 	Brief  string     `json:"brief,omitempty"`   // its conclusion, where the text is more than that
 	Needs  []needNote `json:"needs,omitempty"`   // what he has to do for it to go on
 	Asked  *saidShort `json:"asked,omitempty"`   // what he had said, where the row answers no sentence of its own
+	Events []string   `json:"events,omitempty"`  // what the desk was woken for, and what led to that
+	Matter *matterRef `json:"matter,omitempty"`  // which that is about, if it is one
 
 	Half  bool             `json:"half,omitempty"`
 	Stop  *stopping        `json:"stop,omitempty"`
@@ -133,11 +136,12 @@ type timelineRow struct {
 
 	Choice *choiceView `json:"choice,omitempty"` // what it asked him
 
-	line   store.TalkLine
-	step   *talkStep
-	said   []store.TalkLine   // what it is for
-	asked  *store.TalkLine    // what he had said there last by then
-	before []domain.MessageID // what the same turn had answered until then
+	line    store.TalkLine
+	command string // of a turn that Alex began at the desk and that goes on
+	step    *talkStep
+	said    []store.TalkLine   // what it is for
+	asked   *store.TalkLine    // what he had said there last by then
+	before  []domain.MessageID // what the same turn had answered until then
 }
 
 type timelinePageView struct {
@@ -147,6 +151,7 @@ type timelinePageView struct {
 	Seen      *timelineSeen       `json:"seen,omitempty"`
 	Away      *awayStretch        `json:"away,omitempty"`
 	GoesOn    *timelineThread     `json:"goes_on,omitempty"`
+	Checks    []timelineCheck     `json:"checks,omitempty"` // with a front desk only
 }
 
 // talkPart is what the owner said until Alex answered, and all that Alex did on
@@ -226,7 +231,10 @@ func partsOf(talk *store.Talk, desk bool) (parts []*talkPart, aside []store.Talk
 			step := at[input]
 			if step == nil {
 				step = &talkStep{input: input, from: l.At, told: l.Told, turns: turns[input]}
-				if desk && !l.Gone && (l.By == "hub-control" || l.Who == itself) {
+				// A desk wake never becomes a continuation of the preceding
+				// owner request, even once another conversation takes the seat.
+				wake := l.By == "hub-control" && strings.HasPrefix(l.Key, deskWake)
+				if (desk || wake) && !l.Gone && (l.By == "hub-control" || l.Who == itself) {
 					step.notice = &talk.Lines[i]
 				}
 				if n := len(step.turns); n > 0 {
@@ -235,9 +243,6 @@ func partsOf(talk *store.Talk, desk bool) (parts []*talkPart, aside []store.Talk
 				if ended.After(l.At) { // he said it while another turn went on
 					step.from = ended
 				}
-				// A desk wake never becomes a continuation of the preceding
-				// owner request, even once another conversation takes the seat.
-				wake := l.By == "hub-control" && strings.HasPrefix(l.Key, deskWake)
 				if own := !desk && !his && !wake && l.By != "trigger" && (l.By == "hub-control" || l.Who == itself) && l.By != sessionSend; !own || cur == nil {
 					cur = &talkPart{}
 					parts = append(parts, cur)
@@ -302,11 +307,13 @@ type timeline struct {
 	noMatter map[domain.ThreadID]bool
 	asked    map[string]*choiceView // by turn, the last of each
 	limits   map[domain.ThreadID]limitWait
+	since    time.Time                          // see store.DeskReportsSince
+	quiet    map[domain.ThreadID][]*timelineRow // what is left out because nothing was new
 }
 
 func newTimeline(ctx context.Context, h *Hub) (*timeline, error) {
 	b := &timeline{desk: readDesk(ctx, h), h: h, talks: map[domain.ThreadID]*store.Talk{}, rows: map[domain.ThreadID]map[domain.MessageID][]*timelineRow{},
-		live: map[string]livePlace{}, open: map[domain.MessageID]domain.MessageID{}, routes: map[domain.ThreadID]map[domain.MessageID]store.Route{}, topics: map[domain.ThreadID]*store.Topic{}, noMatter: map[domain.ThreadID]bool{}, asked: map[string]*choiceView{}}
+		live: map[string]livePlace{}, open: map[domain.MessageID]domain.MessageID{}, routes: map[domain.ThreadID]map[domain.MessageID]store.Route{}, topics: map[domain.ThreadID]*store.Topic{}, noMatter: map[domain.ThreadID]bool{}, asked: map[string]*choiceView{}, quiet: map[domain.ThreadID][]*timelineRow{}}
 	live, err := h.store.LiveTurns(ctx, "")
 	again, e := yetToBegin(ctx, h, "")
 	if err = cmp.Or(err, e); err != nil {
@@ -332,9 +339,10 @@ func newTimeline(ctx context.Context, h *Hub) (*timeline, error) {
 	failed, err := failedTurns(ctx, h)
 	ends, e := openEnds(ctx, h)
 	limits, e2 := limitWaits(ctx, h)
-	if b.limits = limits; cmp.Or(err, e, e2) != nil {
-		err = cmp.Or(err, e, e2)
-		return nil, err
+	b.limits = limits
+	var e3 error
+	if b.since, e3 = h.store.DeskReportsSince(ctx); cmp.Or(err, e, e2, e3) != nil {
+		return nil, cmp.Or(err, e, e2, e3)
 	}
 	for _, f := range failed {
 		if f.waits {
@@ -460,12 +468,13 @@ func (b *timeline) lay(talk *store.Talk, p *talkPart) {
 			step := p.steps[0]
 			if l := step.notice; l.By == "hub-control" && strings.HasPrefix(l.Key, deskWake) {
 				state, note := howItStands(b, step)
-				// Only the controls belong here. The inbox reply stays in the
-				// conversation, and the dispatched work has its own result.
 				if state == "running" || state == "owner" || state == "queued" {
-					b.put(l.ID, &timelineRow{ID: string(l.ID), Kind: "news", At: l.At, Turn: l.ID, State: state, Note: note, line: *l}, talk)
+					b.put(l.ID, &timelineRow{ID: string(l.ID), Kind: "news", At: l.At, Turn: l.ID, State: state, Note: note, line: *l, command: step.turnID()}, talk)
+					return
 				}
-				return
+				if l.At.Before(b.since) {
+					return
+				}
 			}
 			b.ends(talk, p.steps, nil)
 		}
@@ -491,6 +500,13 @@ func (b *timeline) lay(talk *store.Talk, p *talkPart) {
 	if !b.desk.On || talk.ID == b.desk.Thread || slices.ContainsFunc(p.said, func(l store.TalkLine) bool { return l.AtDesk }) {
 		b.ends(talk, own, nil)
 	}
+}
+
+func (s *talkStep) turnID() string {
+	if s.turn == nil {
+		return ""
+	}
+	return s.turn.ID
 }
 
 func (s *talkStep) deskWork() bool {
@@ -536,6 +552,11 @@ func (b *timeline) ends(talk *store.Talk, steps []*talkStep, said []store.TalkLi
 		}
 		if row.At = row.line.At; !strings.HasSuffix(row.ID, endOf) {
 			row.Session = row.line.Session
+		}
+		if state == "done" && step.turn != nil && step.turn.Quiet { // what it had to tell before still stands
+			row.Thread = b.thread(talk.Thread)
+			b.quiet[talk.ID] = append(b.quiet[talk.ID], row)
+			continue
 		}
 		b.put(row.line.ID, row, talk)
 		return
@@ -682,6 +703,9 @@ func (b *timeline) fill(ctx context.Context, rows []*timelineRow) error {
 		case "news":
 			if strings.HasPrefix(r.line.Key, deskWake) {
 				r.Text = say.T("正在跟进")
+				if r.Checking, err = b.h.store.SaysUnchanged(ctx, r.command); err != nil {
+					return err
+				}
 			} else {
 				fits(r, text)
 			}
@@ -1103,6 +1127,11 @@ func readTimeline(ctx context.Context, h *Hub, before int64, limit int, only []d
 	if next > 0 {
 		view.Before = strconv.FormatInt(next, 10)
 	}
+	if only == nil && readDesk(ctx, h).On {
+		if view.Checks, err = checksOn(ctx, h, next, before); err != nil {
+			return view, err
+		}
+	}
 	if before > 0 || only != nil {
 		return view, nil
 	}
@@ -1248,7 +1277,7 @@ func timelineWhole(ctx context.Context, h *Hub, id string) (timelineWholeView, e
 
 // row finds one by its number, or by that of what was written before it broke off.
 func (b *timeline) row(in domain.ThreadID, id string) *timelineRow {
-	for _, here := range b.rows[in] {
+	for _, here := range slices.Concat(slices.Collect(maps.Values(b.rows[in])), [][]*timelineRow{b.quiet[in]}) {
 		for _, r := range here {
 			if r.ID == id || r.Wrote != "" && string(r.Wrote) == id {
 				return r

@@ -832,7 +832,11 @@ const deskBrief = `[总台] 你是本人的总台，现在在接待位：本人�
 - 要给别的对话里在做的事补一句你自己的话，用 alex_session_send。
 - 本人让停哪件，用 ` + protocol.DeskStopTool + ` 摆按钮请他点一下，拿不准是哪件就把候选都列上，不要用话问。他点了 Alex 才停。
 - 收件箱里每一件都要在这一轮结束前用 ` + protocol.DeskSettleTool + ` 写处置（已经用 ` + protocol.DeskPassTool + ` 交出去的不用写），没写的会再送来，两次没写就直接摆给本人看。
+- ` + deskUnchanged + `
 - 手上的事做到一半要停，先用 ` + protocol.DeskNoteTool + ` 记下做到哪、下一步是什么。`
+
+// deskUnchanged is how a check that found nothing stays off his page.
+const deskUnchanged = `Alex 叫醒你、核对后没有新进展的，处置里带 unchanged: true。这一轮每件都带了，首页只更新核对时间，回答留在这条对话里。有结果、失败、新上线、要他定的，或者拿不准的，都不带，照常告诉他。`
 
 // deskHands is the rule a long conversation lets slip, so every turn hears it again.
 const deskHands = `这句若是别的对话手上那件事的补充，用 ` + protocol.DeskPassTool + ` 带 thread_id 原话交过去；若你手上那件还没完、这句不相干，用 ` + protocol.DeskPassTool + ` 不带 thread_id。否则自己做到交付，本地提交不算交付；他要你负责到底的，先立 goal 再动手或派。派出去的交了结果，只核对它给的结果和证据，不重做、不整套重跑；不合格就发回去改。派单里不自己加「不推送」「不上线」，本人这么说了才写。`
@@ -886,6 +890,9 @@ func deskBlock(ctx context.Context, h *Hub, open []store.DeskEvent, with []domai
 				b.WriteString("\n- " + plainLabel(t.Title, 60) + "（thread_id " + string(t.Thread) + "，为 " + t.Event + " 派的）")
 			}
 		}
+	}
+	if !anew && len(open) > 0 && !slices.ContainsFunc(open, func(e store.DeskEvent) bool { return e.Kind == store.DeskSaid && e.State == store.DeskOpen }) {
+		b.WriteString("\n" + deskUnchanged)
 	}
 	if len(open) > 1 { // what is said on the way is not kept
 		b.WriteString("\n本人过后只看得到你的最后一条回答，中途说的不留。把这一轮每一件的结果都写进最后一条，中途说过的也再写上。")

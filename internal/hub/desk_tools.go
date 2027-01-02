@@ -300,9 +300,10 @@ func deskIn(ctx context.Context, h *Hub, state store.DeskState) []store.DeskEven
 func deskSettle(ctx context.Context, h *Hub, sess domain.Session, th domain.Thread, raw json.RawMessage) (any, error) {
 	var in struct {
 		Items []struct {
-			Event string `json:"event_id"`
-			As    string `json:"as"`
-			Note  string `json:"note"`
+			Event     string `json:"event_id"`
+			As        string `json:"as"`
+			Note      string `json:"note"`
+			Unchanged bool   `json:"unchanged"`
 		} `json:"items"`
 	}
 	if err := json.Unmarshal(raw, &in); err != nil {
@@ -312,6 +313,7 @@ func deskSettle(ctx context.Context, h *Hub, sess domain.Session, th domain.Thre
 		return nil, say.Errorf("一次写 1 到 50 件")
 	}
 	states := map[string]store.DeskState{"done": store.DeskSettled, "todo": store.DeskTodo, "waiting": store.DeskWaiting, "dismissed": store.DeskDismissed}
+	turn, turnErr := h.store.SpokenTurn(ctx, sess.ID)
 	var rows []map[string]any
 	for _, it := range in.Items {
 		row := map[string]any{"event_id": it.Event, "as": it.As}
@@ -322,6 +324,8 @@ func deskSettle(ctx context.Context, h *Hub, sess domain.Session, th domain.Thre
 			row["error"] = "as 只能是 done、todo、waiting、dismissed"
 		case note == "" && to != store.DeskSettled:
 			row["error"] = "没有记：要写 note，说明做到哪、等本人做什么，或者为什么不用办"
+		case it.Unchanged && to == store.DeskWaiting:
+			row["error"] = "没有记：要等本人的不能写 unchanged，照常在回答里告诉他"
 		default:
 			moved, err := h.store.SettleDeskEvent(ctx, it.Event, to, shorten(note, 500))
 			if err != nil {
@@ -334,12 +338,17 @@ func deskSettle(ctx context.Context, h *Hub, sess domain.Session, th domain.Thre
 					row["note"] = "之前已经销账：" + string(e.State)
 				}
 			}
+			if turnErr == nil {
+				if _, err = h.store.PutUnchanged(ctx, turn.Command, it.Event, it.Unchanged); err != nil {
+					return nil, err
+				}
+			}
 		}
 		rows = append(rows, row)
 	}
 	out := map[string]any{"items": rows}
 	// Only what this turn was told of. The rest has a turn of its own.
-	if turn, err := h.store.SpokenTurn(ctx, sess.ID); err == nil {
+	if turnErr == nil {
 		var left []string
 		for _, e := range deskIn(ctx, h, store.DeskOpen) {
 			if e.Turn == turn.Command && !e.Quiet() {
