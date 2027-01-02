@@ -13,7 +13,7 @@ def notes(S: Scene) -> list[tuple[str, str]]:
     say = S.say
     return [
         (say("发版前的约定", "Before a release"), say("记忆", "memory")),
-        (say("提交说明用中文", "Commit notes in Chinese"), say("记忆", "memory")),
+        (say("提交说明用中文", "Commit style"), say("记忆", "memory")),
         (say("发版避开周五", "No releases on Friday"), say("记忆", "memory")),
         (say("发布手册", "Release runbook"), say("文档", "doc")),
         (say("回滚步骤", "Rollback steps"), say("文档", "doc")),

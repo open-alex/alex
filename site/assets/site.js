@@ -36,7 +36,7 @@
       f.start ||= time;
       const t = Math.min(1, (time - f.start) / TIME), r = (f.r * (1 - t ** 1.7)) / (1 + (f.lift - 1) * Math.min(1, t * 2.2)) + hole.r * 1.1 * t, a = f.a + 4.1 * t ** 1.5;
       const u = r * Math.cos(a), v = r * Math.sin(a) * FLAT, c = Math.cos(TILT), s = Math.sin(TILT);
-      put(f.el, Math.max(f.wall, hole.x + u * c - v * s), hole.y + u * s + v * c, Math.max(0.08, 1 - 0.92 * t ** 1.25), t > 0.76 ? Math.max(0, (0.97 - t) / 0.21) : 1);
+      put(f.el, Math.max(f.wall, hole.x + u * c - v * s), hole.y + u * s + v * c, Math.max(0.08, 1 - 0.92 * t ** 1.25), t > 0.6 ? Math.max(0, (0.86 - t) / 0.26) : 1);
       if (t < 1) return true;
       f.el.remove(); window.hole.pulse(); f.done(); return false;
     });
@@ -77,20 +77,19 @@
   // the load moves over as the page is scrolled
   const why = $("why"), shelves = $("shelves"), items = [...shelves.querySelectorAll("li")], loads = items.filter((li) => !li.classList.contains("code") && !li.classList.contains("mine"));
   const settle = () => {
-    const slim = innerWidth <= 720, top = why.getBoundingClientRect().top, room = why.offsetHeight - innerHeight;
-    const p = still ? 1 : Math.min(1, Math.max(0, -top / Math.max(1, room))), moved = Math.round(Math.min(1, Math.max(0, (p - 0.16) / 0.6)) * loads.length);
-    why.classList.toggle("light", moved > loads.length / 2);
-    const row = slim ? 42 : 50, left = [], right = [items[0]];
+    const slim = innerWidth <= 720, pin = shelves.parentElement, room = why.offsetHeight - pin.offsetHeight, gone = (parseFloat(getComputedStyle(pin).top) || 0) - why.getBoundingClientRect().top;
+    const p = still ? 1 : Math.min(1, Math.max(0, gone / Math.max(1, room))), moved = Math.round(Math.min(1, Math.max(0, (p - 0.14) / 0.62)) * loads.length);
+    why.classList.toggle("light", moved > 0); // the words change with the first one that leaves
+    const row = slim ? 42 : 50, mine = items[items.length - 1], left = [mine], right = [items[0]];
     loads.forEach((li, i) => (i < moved ? right : left).push(li));
-    const mine = items[items.length - 1]; mine.classList.toggle("on", moved === loads.length);
-    left.push(mine);
-    left.forEach((li, i) => { li.classList.remove("over"); li.style.setProperty("--y", `${-(i - (li === mine && moved < loads.length ? 0 : 0)) * row}px`); });
+    mine.classList.toggle("on", moved === loads.length);
+    left.forEach((li, i) => { li.classList.remove("over"); li.style.setProperty("--y", `${-i * row}px`); });
     right.forEach((li, i) => { li.classList.add("over"); li.style.setProperty("--y", `${-i * row}px`); });
   };
   addEventListener("scroll", settle, { passive: true }); addEventListener("resize", settle); settle();
 
   const rise = new IntersectionObserver((all) => all.forEach((e) => { if (e.isIntersecting) { e.target.classList.add("in"); rise.unobserve(e.target); } }), { rootMargin: "0px 0px -12% 0px" });
-  if (!still) document.querySelectorAll(".does article, .app, .arch > img, .arch dl > div, .channels, .kinds article, .table, .term").forEach((el) => { el.classList.add("rise"); rise.observe(el); });
+  if (!still) document.querySelectorAll(".does article, .app, .arch > picture, .arch dl > div, .channels, .kinds article, .table, .term").forEach((el) => { el.classList.add("rise"); rise.observe(el); });
 
   const copy = $("copy"), label = copy.textContent;
   copy.addEventListener("click", async () => {
