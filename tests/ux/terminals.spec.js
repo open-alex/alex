@@ -1,5 +1,7 @@
-import { readdir, readFile } from "node:fs/promises";
-import { join } from "node:path";
+import { spawn } from "node:child_process";
+import { once } from "node:events";
+import { mkdir, readdir, readFile, writeFile } from "node:fs/promises";
+import { join, resolve } from "node:path";
 import { test, expect as patient, capture } from "./fixture.js";
 import { connect } from "./device.js";
 import { more } from "./home.js";
@@ -238,4 +240,67 @@ test("Agent 的浏览器和别的程序开不了、看不到；写过的、画�
   if (/TYPED''WORDS|TYPEDWORDS-4242/.test(site.log())) found.push("Hub 的日志");
   expect(found).toEqual([]);
   await clean(request);
+});
+
+test("设备建不起独立的 scope：从页面重启，终端还是原来那个，中间写的不断；服务整个被拉起，写明它随服务停了", async ({ page, request, site, hubHome }) => {
+  const { token, node } = await (await request.post("/api/v1/nodes/pair", { data: { name: "studio" } })).json();
+  const home = join(hubHome, "studio"), dir = join(home, "nodes", node.ID), fake = join(home, "fake");
+  await mkdir(dir, { recursive: true });
+  await mkdir(fake);
+  for (const [name, text] of Object.entries({ token, node_id: node.ID, node_name: "studio", hub_url: site.hub })) await writeFile(join(dir, name), text, { mode: 0o600 });
+  await writeFile(join(fake, "systemd-run"), "#!/bin/sh\necho no bus here >&2\nexit 1\n", { mode: 0o700 });
+  let log = "", program;
+  const up = () => {
+    program = spawn(resolve(process.env.UX_BIN), ["node", "up", "--node-id", node.ID, "--harnesses", "fake"],
+      { cwd: home, env: { PATH: fake + ":" + process.env.PATH, HOME: home, ALEX_HOME: home, TMPDIR: process.env.TMPDIR ?? "/tmp", SHELL: "/bin/sh", ALEX_NODE_SERVICE: "systemd" } });
+    program.stderr.on("data", (part) => { log += part; });
+  };
+  const seen = async () => (await (await request.get("/api/v1/nodes")).json()).nodes.find((n) => n.Name === "studio");
+  const ticks = async () => [...(await screen(page).innerText()).matchAll(/tick-(\d+)\./g)].map((m) => Number(m[1]));
+  const on = async () => { const n = (await ticks()).at(-1); await expect.poll(async () => (await ticks()).at(-1)).toBeGreaterThan(n + 2); };
+  up();
+  let prog;
+  try {
+    await expect.poll(async () => (await seen()).Status).toBe("online");
+    await page.goto("/nodes/" + node.ID);
+    await page.getByRole("button", { name: "新开终端" }).click();
+    await type(page, "echo PROG''PID=$$.; i=0; while :; do i=$((i+1)); echo tick-$i.; sleep 0.3; done");
+    await expect(screen(page)).toContainText(/PROGPID=\d+\./);
+    prog = Number(/PROGPID=(\d+)\./.exec(await screen(page).innerText())[1]);
+    await on();
+    expect(log).toContain("has no scope of its own for a terminal");
+
+    const old = await seen(), pid = program.pid;
+    const asked = await request.post(`/api/v1/nodes/${node.ID}/restart`, { data: { action: "restart" } });
+    expect(asked.ok(), await asked.text()).toBeTruthy();
+    await expect.poll(async () => Date.parse((await seen()).StartedAt)).toBeGreaterThan(Date.parse(old.StartedAt));
+    expect([program.pid, program.exitCode], "原地换的程序").toEqual([pid, null]);
+    await expect(page.locator("[data-web-terminal=live]:visible")).toBeVisible();
+    await on();
+    const all = await ticks();
+    expect(all, "一行不少").toEqual(all.map((_, i) => all[0] + i));
+    expect(() => process.kill(prog, 0), "里面的程序没停过").not.toThrow();
+    await page.keyboard.press("Control+c");
+    await type(page, "echo SAME''PID=$$.");
+    await expect(screen(page)).toContainText(`SAMEPID=${prog}.`);
+
+    // systemd 重启服务时，单元里的进程一个不留。
+    const gone = once(program, "exit");
+    program.kill("SIGKILL");
+    process.kill(-prog, "SIGKILL");
+    spawn("pkill", ["-9", "-f", "node terminal --stay " + dir]);
+    await gone;
+    up();
+    const ended = page.locator("[data-web-terminal=ended]:visible");
+    await expect(ended).toContainText("这台设备上的 Alex 服务重启了，这个终端没能留下，里面的程序已经停了");
+    await capture(page, "lost-with-service");
+    await page.reload();
+    await expect(ended).toContainText("这台设备上的 Alex 服务重启了");
+    await ended.getByRole("button", { name: "关掉" }).click();
+    await expect(page.getByText("「studio」上没有开着的终端")).toBeVisible();
+  } finally {
+    program.kill("SIGTERM");
+    spawn("pkill", ["-f", "node terminal --stay " + dir]);
+    await test.info().attach("device.log", { body: log, contentType: "text/plain" });
+  }
 });
