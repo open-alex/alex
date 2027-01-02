@@ -1,6 +1,6 @@
 // Takes the screenshots of the README: the real Hub, devices and pages, with made-up work and a
 // stand-in for Claude, in a home of their own that is gone afterwards. Needs the packages of tests/ux.
-// Run: node docs/readme/src/shot.mjs bin/alex
+// Run: node docs/readme/src/shot.mjs bin/alex [DIR]   DIR: also the plain windows for screens/desk.mjs, as PNG
 import { execFileSync, spawn } from "node:child_process";
 import { createHash } from "node:crypto";
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
@@ -11,6 +11,7 @@ import { DatabaseSync } from "node:sqlite";
 
 const { chromium } = createRequire(new URL("../../../tests/ux/package.json", import.meta.url))("playwright");
 const binary = resolve(process.argv[2] ?? "bin/alex");
+const plain = process.argv[3] && resolve(process.argv[3]);
 const out = new URL("..", import.meta.url).pathname;
 const sleep = (ms) => new Promise((done) => setTimeout(done, ms));
 
@@ -121,13 +122,14 @@ async function shoot(lang, browser) {
       await sleep(2600);
     }
     // A picture for each theme on a wide screen, and one for phones, which has to do for both.
-    for (const [file, scheme, phone] of [[`app.${lang}.light`, "light"], [`app.${lang}.dark`, "dark"], [`app-phone.${lang}`, "dark", true]]) {
-      const context = await browser.newContext({ viewport: phone ? { width: 390, height: 760 } : { width: 1440, height: 900 }, deviceScaleFactor: 2, colorScheme: scheme, isMobile: !!phone, hasTouch: !!phone, locale: say("zh-CN", "en-GB") });
+    for (const [file, scheme, phone, desk] of [[`app.${lang}.light`, "light"], [`app.${lang}.dark`, "dark"], [`app-phone.${lang}`, "dark", true], ...(plain ? [[`app.${lang}.light`, "light", false, true], [`app.${lang}.dark`, "dark", false, true]] : [])]) {
+      const context = await browser.newContext({ viewport: desk ? { width: 1060, height: 690 } : phone ? { width: 390, height: 760 } : { width: 1440, height: 900 }, deviceScaleFactor: 2, colorScheme: scheme, isMobile: !!phone, hasTouch: !!phone, locale: say("zh-CN", "en-GB") });
       const page = await context.newPage();
       await page.addInitScript((to) => localStorage.setItem("alex-language", to), lang);
       await page.goto(url + "/");
       await page.waitForTimeout(2600);
-      writeFileSync(join(out, file + ".webp"), await framed(page, await page.screenshot(), phone ? 780 : 2000, phone ? 56 : 24, scheme === "dark" ? "#3d444d" : "#d1d9e0"));
+      if (desk) writeFileSync(join(plain, file + ".png"), await page.screenshot());
+      else writeFileSync(join(out, file + ".webp"), await framed(page, await page.screenshot(), phone ? 780 : 2000, phone ? 56 : 24, scheme === "dark" ? "#3d444d" : "#d1d9e0"));
       await context.close();
       console.log(file + ".webp");
     }

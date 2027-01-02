@@ -18,12 +18,12 @@ TONES = {
 
 @lru_cache(maxsize=None)
 def data(view: str, mode: str, lang: str, state: str, wide: int, box: tuple) -> str:
-    picture = Image.open(SHOTS / ("-".join(filter(None, (view, mode, lang, state))) + ".webp")).convert("RGB")
+    picture = Image.open(SHOTS / ("-".join(filter(None, (view, mode, lang, state))) + ".avif")).convert("RGB")
     w, h = picture.size
     picture = picture.crop((round(box[0] * w), round(box[1] * h), round(box[2] * w), round(box[3] * h)))
     picture = picture.resize((wide, round(wide * picture.height / picture.width)), Image.LANCZOS)
     out = io.BytesIO()
-    picture.save(out, "WEBP", quality=82, method=6)
+    picture.save(out, "WEBP", quality=88, method=6)
     return base64.b64encode(out.getvalue()).decode()
 
 
@@ -34,7 +34,7 @@ class Photo(Scene):
         self.add(f'<g {self.clip("frame", 0, 0, w, h, 14)}>', self.rect(0, 0, w, h, 0, self.c["page"]))
 
     def shot(self, x, y, w, view, state, lang="", box=(0, 0, 1, 1), fine=2.0, mask=None) -> str:
-        size = Image.open(SHOTS / ("-".join(filter(None, (view, self.mode, lang, state))) + ".webp")).size
+        size = Image.open(SHOTS / ("-".join(filter(None, (view, self.mode, lang, state))) + ".avif")).size
         h = w * (box[3] - box[1]) * size[1] / ((box[2] - box[0]) * size[0])
         held = f' mask="url(#{mask})"' if mask else ""
         return f'<image x="{n(x)}" y="{n(y)}" width="{n(w)}" height="{n(h)}"{held} href="data:image/webp;base64,{data(view, self.mode, lang, state, round(w * fine), box)}"/>'
@@ -71,13 +71,14 @@ def hero(theme: dict, lang: str, phone: bool = False) -> Scene:
         ("old", say("你说「每晚三点备份一次」", "You: “Back up every night at three”"), say("Alex 把它交给", "Alex gives it to the "), say("旧笔记本", "old laptop"), say("，反正它一直闲着。", ", which sits idle anyway.")),
         ("orb", say("你说「把账单导出做完」", "You: “Finish the invoice export”"), say("Alex 只回来问你一句：", "Alex comes back with one question: "), say("CSV，还是 Excel？", "CSV or Excel?"), ""),
     ]
-    view, x, y, size, end = ("tall", -14, 92, PHONE + 28, 545) if phone else ("wide", 0, -66, 960, 534)  # the last: where the picture ends
-    S.add(S.shot(x, y, size, view, "none", lang, fine=2.4 if phone else 1.6))
+    view, x, y, size, end = ("tall", -4, 82, PHONE + 8, 525) if phone else ("wide", 0, -66, 960, 534)  # the last: where the picture ends
+    look = dict(lang=lang, fine=2.4, box=(0, 0, 1, 1) if phone else (1 / 6, 0, 5 / 6, 1))  # of the long picture only the part where things stand
+    S.add(S.shot(x, y, size, view, "none", **look))
     for i, (state, *_) in enumerate(acts):
         a, b = i * EACH + 0.1, (i + 1) * EACH
         keys = [(a, 0, LIN), (a + 0.9, 1, SOFT), (b, 1, LIN), (b + 0.85, 0, SOFT)] if i < 3 else [(a, 0, LIN), (a + 0.9, 1, SOFT), (END - 0.9, 1, LIN), (END, 0, SOFT)]
-        S.add(S.g(S.shot(x, y, size, view, state, lang, fine=2.4 if phone else 1.6), opacity=keys))
-    S.add(S.veil("top", 0, 88 if phone else -2, w, 110, 1, 0), S.veil("low", 0, end - 110, w, 110.5, 0, 1))
+        S.add(S.g(S.shot(x, y, size, view, state, **look), opacity=keys))
+    S.add(S.veil("top", 0, 80 if phone else -2, w, 110, 1, 0), S.veil("low", 0, end - 110, w, 110.5, 0, 1))
     mid = w / 2
     if phone:
         for i, line in enumerate(say("事情交给它，|主意留给你。", "Hand it over.|You decide.").split("|")):
@@ -195,7 +196,7 @@ def way(theme: dict, lang: str, phone: bool = False) -> Scene:
         box, pw, top, step, x1, x2 = (0.2, 0.28, 0.84, 0.9), w, 232, 46, 20, 76
     else:
         box, pw, top, step, x1, x2 = (0, 0.27, 1, 0.92), w, 358, 34, 150, 224
-    sw, sh = Image.open(SHOTS / f"lamp-{S.mode}-mini.webp").size
+    sw, sh = Image.open(SHOTS / f"lamp-{S.mode}-mini.avif").size
     ph = pw * (box[3] - box[1]) * sh / ((box[2] - box[0]) * sw)
     S.add(S.shot(0, 0, pw, "lamp", "mini", box=box, fine=2.4 if phone else 1.7, mask=S.fade("out", 0, 0, pw, ph, (0, 1), (0.82, 1), (1, 0))))
     for i, (time, who, what, tone) in enumerate(rows):
