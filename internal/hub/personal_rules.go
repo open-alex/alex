@@ -1,6 +1,7 @@
 package hub
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"slices"
@@ -17,32 +18,29 @@ type rulePreview struct {
 	Pin             string
 	At              int64
 	Matches, Sample int
+	Writer          *draftWriter // who would be asked now, or nobody
 }
 
 type draftProfile struct{ ID, Name string }
 
 // Only the scope and style of a selected profile are used. Never attach its
 // tools, repositories, chat, private knowledge, or speaking identity.
-func ruleProfile(ctx context.Context, h *Hub, rule *store.PersonalRule, preview bool) (string, error) {
+func ruleProfile(ctx context.Context, h *Hub, rule *store.PersonalRule, preview bool) (string, domain.Profile, error) {
 	if rule.Profile == "" {
-		return "", nil
+		return "", domain.Profile{}, nil
 	}
 	p, e := h.store.GetProfile(ctx, rule.Profile)
 	if e != nil || !p.Enabled || !preview && p.Revision != rule.ProfileVersion {
-		return "", say.Errorf("所选档案已停用或变更，请重新预演")
+		return "", p, say.Errorf("所选档案已停用或变更，请重新预演")
 	}
-	if len(p.Devices) > 0 && !slices.ContainsFunc(p.Devices, func(d domain.ProfileItem) bool { return d.ID == string(rule.Executor) }) {
-		return "", say.Errorf("这个档案不能使用所选设备")
+	if rule.Executor != "" && !profileHas(p, rule.Executor) {
+		return "", p, say.Errorf("这个档案不能使用所选设备")
 	}
 	if len(p.Models) > 0 {
-		i := slices.IndexFunc(p.Models, func(m domain.ModelRef) bool { return m.Harness == string(rule.Harness) })
-		if i < 0 {
-			return "", say.Errorf("所选执行器不在此档案的模型范围内")
-		}
-		rule.Model = p.Models[i].Model
+		rule.Tier = "" // it has models of its own
 	}
 	rule.ProfileName, rule.ProfileVersion = p.Name, p.Revision
-	return "职责：" + p.Solves + "\n边界：" + p.NotFor + "\n表达：" + p.Style + "\n", nil
+	return "职责：" + p.Solves + "\n边界：" + p.NotFor + "\n表达：" + p.Style + "\n", p, nil
 }
 
 func overlap(a, b store.PersonalRule) bool {
@@ -65,18 +63,23 @@ func overlap(a, b store.PersonalRule) bool {
 func previewPersonalRule(ctx context.Context, h *Hub, s store.PersonalSource, q archiveRequest) (rulePreview, error) {
 	var preview rulePreview
 	now := h.now()
-	if !s.Enabled || !s.Agent || s.Gap || s.Resuming || s.Partial != "" || s.Problem != "" || s.Updated == 0 || q.Key == "" || q.Executor == "" || !archiveHarness(q.Harness) {
-		return preview, say.Errorf("先启用可用的个人来源和 Agent，选择消息与执行设备")
+	if !s.Enabled || !s.Agent || s.Gap || s.Resuming || s.Partial != "" || s.Problem != "" || s.Updated == 0 || q.Key == "" {
+		return preview, say.Errorf("先启用可用的个人来源和 Agent，再选一条消息")
 	}
-	if _, e := h.store.GetNode(ctx, q.Executor); e != nil {
-		return preview, e
+	if q.Rule.Executor != "" {
+		if _, e := h.store.GetNode(ctx, q.Rule.Executor); e != nil {
+			return preview, e
+		}
+	}
+	if q.Rule.Tier = cmp.Or(q.Rule.Tier, draftTier); !slices.Contains(validTierIDs, q.Rule.Tier) {
+		return preview, say.Errorf("没有这个档位")
 	}
 	seed, e := h.vault.PersonalExample(ctx, s, q.Key, now)
 	if e != nil || !seed.Incoming || seed.Metadata || seed.Sender == "" || seed.Sender == s.Binding.Account || seed.Kind != "message" || !s.Permits(seed.Record) {
 		return preview, say.Errorf("请从档案选择对方发来的有效消息")
 	}
 	cfg := q.Rule
-	r := store.PersonalRule{Chat: seed.Chat, Sender: seed.Sender, Profile: cfg.Profile, Executor: q.Executor, Harness: q.Harness, Label: strings.TrimSpace(cfg.Label), Instruction: strings.TrimSpace(cfg.Instruction), Hourly: cfg.Hourly, Once: cfg.Once, DelaySeconds: cfg.DelaySeconds}
+	r := store.PersonalRule{Chat: seed.Chat, Sender: seed.Sender, Profile: cfg.Profile, Tier: cfg.Tier, Executor: cfg.Executor, Label: strings.TrimSpace(cfg.Label), Instruction: strings.TrimSpace(cfg.Instruction), Hourly: cfg.Hourly, Once: cfg.Once, DelaySeconds: cfg.DelaySeconds}
 	if r.Instruction == "" || len(r.Instruction) > 2000 || len(r.Label) > 180 || r.DelaySeconds < 0 || r.DelaySeconds > 3600 || r.Hourly < 1 || r.Hourly > 20 || q.Hours < 1 || q.Hours > 168 || r.DelaySeconds >= q.Hours*3600 {
 		return preview, say.Errorf("请填写任务，期限 1 至 168 小时，每小时最多 1 至 20 次，等待须短于期限")
 	}
@@ -92,7 +95,8 @@ func previewPersonalRule(ctx context.Context, h *Hub, s store.PersonalSource, q 
 	default:
 		return preview, say.Errorf("请指定跟进范围")
 	}
-	if _, e := ruleProfile(ctx, h, &r, true); e != nil {
+	_, profile, e := ruleProfile(ctx, h, &r, true)
+	if e != nil {
 		return preview, e
 	}
 	active := 0
@@ -117,7 +121,7 @@ func previewPersonalRule(ctx context.Context, h *Hub, s store.PersonalSource, q 
 	}
 	r.Until = time.UnixMilli(at).Add(time.Duration(q.Hours) * time.Hour).UnixMilli()
 	raw, _ := json.Marshal(r)
-	preview.Rule, preview.At = r, at
+	preview.Rule, preview.At, preview.Writer = r, at, writerNow(ctx, h, r, profile)
 	preview.Pin = domain.ComputeHash("personal-rule-v1", s.ID, s.Epoch, s.RuleEpoch, s.Binding.Pin, q.Key, seed.Text, seed.Revision, string(raw))
 	if q.Action == "preview-rule" {
 		rows, e := h.vault.SearchPersonalChat(ctx, s, "", seed.Chat, now)

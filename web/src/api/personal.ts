@@ -30,7 +30,7 @@ export type Citation = {
   Source: string; Name: string; NoteID: string; Key: string; Content: string; Object: string;
   Kind: string; Chat: string; Sender: string; Revision: string; At: number; Excerpt: string;
 };
-export type View = { Trial?: Trial; Profiles?: Device[]; Notes?: Citation[]; Live?: Entry[]; Incomplete?: boolean; Names?: string[]; Sources: Source[]; Devices: Device[] | null; Preview?: Binding; Records?: Entry[] };
+export type View = { Trial?: Trial; Profiles?: Device[]; Notes?: Citation[]; Live?: Entry[]; Incomplete?: boolean; Names?: string[]; Sources: Source[]; Devices: Device[] | null; Writer?: Writer | null; Preview?: Binding; Records?: Entry[] };
 export type Input = { Action: string; [name: string]: unknown };
 export function request(data: Input) {
   return reqJSON<View>("/api/v1/channels/feishu/personal", {
@@ -38,9 +38,11 @@ export function request(data: Input) {
   });
 }
 export type Delegation = {
-  ID: string; Label: string; ProfileName: string; Model: string; Executor: string; Harness: string;
+  ID: string; Label: string; Profile?: string; ProfileName: string; Tier: string; /** The only device it may go to, or any */ Executor: string;
   Chat: string; Sender: string; Thread: string; Anchor: string; Instruction: string;
   DelaySeconds: number; Hourly: number; Until: number; Once: boolean;
 };
 export type Progress = { Waiting: number; Running: number; Drafts: number; Review: number; Calls: number; Next: number; Last: number };
-export type Trial = { Pin: string; At: number; Matches: number; Sample: number; Rule: Delegation };
+/** Who would be asked as things are now. */
+export type Writer = { Node: string; Harness: string; Model: string };
+export type Trial = { Writer?: Writer | null; Pin: string; At: number; Matches: number; Sample: number; Rule: Delegation };
