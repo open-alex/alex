@@ -18,7 +18,8 @@ func asNote(c store.Choice) store.DeskRemainder {
 
 // compareAsks finds what several conversations wait for him to do. A question with buttons is
 // answered where it is asked, whatever is like it elsewhere, so it is only compared with what
-// its own conversation put down for him as well. Without an answer, two things stay two.
+// its own conversation put down for him as well. One that he has answered is compared with what
+// the same turn put down, which may ask for no more than that. Without an answer, two things stay two.
 func compareAsks(ctx context.Context, h *Hub) {
 	defer meetTurn(h, "asks")()
 	c := readClassifier(ctx, h)
@@ -59,8 +60,22 @@ func compareAsks(ctx context.Context, h *Hub) {
 	for _, c := range open {
 		questions = append(questions, asNote(c))
 	}
+	still := len(questions)
+	for _, d := range asks {
+		if !d.Picked || slices.ContainsFunc(questions, func(q store.DeskRemainder) bool { return q.ID == d.Answer }) {
+			continue
+		}
+		c, err := h.store.GetChoice(ctx, d.Answer)
+		if err != nil {
+			return
+		}
+		questions = append(questions, asNote(c))
+	}
 	for i, wide := range slices.Concat(questions, asks) {
 		for _, narrow := range asks {
+			if i >= still && i < len(questions) && narrow.Answer != wide.ID {
+				continue
+			}
 			if _, known := covers.Of(wide, narrow); known || (wide.Thread == narrow.Thread) != (i < len(questions)) {
 				continue
 			}

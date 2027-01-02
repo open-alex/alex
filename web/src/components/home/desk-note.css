@@ -23,7 +23,7 @@
 .desk-note .ax-task-link > small { grid-column: 1 / -1; font-size: 12px; color: var(--ink-3); }
 .desk-note .ax-task-link > q { color: var(--ink-2); }
 /* The words in full are one click away: a long reply must not push the conversations out of sight. */
-.desk-note .ax-task-link > :is(q,small) { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; }
+.desk-note .ax-task-link > :is(span,q,small) { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; }
 .desk-note > details { width: 100%; padding: 2px 8px 5px; font-size: 12px; color: var(--ink-3); }
 .desk-note > details > :is(button,summary,a) { cursor: pointer; padding-block: 4px; }
 .desk-note > details > :is(button,a) { display: block; color: var(--ink-2); text-align: start; }
