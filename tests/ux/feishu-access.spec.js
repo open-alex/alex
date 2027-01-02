@@ -410,7 +410,11 @@ async function bindFixture(page, hubHome) {
     expect.poll(() => stat(join(dir, "lx.sock")).then(s => s.isSocket(), () => false)).toBe(true),
     once(proc, "exit").then(([code]) => { throw new Error(`LarkAgentX fixture exited before startup (${code})`); }),
   ]);
-  const ask = (data) => page.request.post("/api/v1/channels/feishu/personal", { data }).then(async (r) => { expect(r.ok(), await r.text()).toBeTruthy(); return r.json(); });
+  const ask = (data) => page.evaluate(async (body) => {
+    const r = await fetch("/api/v1/channels/feishu/personal", { method: "POST", headers: { "Content-Type": "application/json", "X-Alex-Web": "1" }, body: JSON.stringify(body) });
+    if (!r.ok) throw new Error(await r.text());
+    return r.json();
+  }, data);
   const { Preview } = await ask({ Action: "preview", Node: (await ask({ Action: "list" })).Devices[0].ID, Name: "LarkAgentX" });
   await ask({ Action: "bind", Node: (await ask({ Action: "list" })).Devices[0].ID, Name: "LarkAgentX", Pin: Preview.Pin, Days: 30 });
   let n = 100;

@@ -39,7 +39,7 @@ test.describe("域名入口", () => {
     await page.goto("/progress?show=owner");
     await expect(line(page, "事项")).toHaveAttribute("aria-current", "page");
     expect(await top(page)).toBe("项目 总台 事项 自动化");
-    expect(await rest(page)).toBe("知识库 设备 运行");
+    expect(await rest(page)).toBe("知识库 设备 飞书 运行");
     await expect(page.locator(".hm-pins [data-thread]")).toHaveAttribute("data-thread", "thr_book");
     await page.getByRole("button", { name: "外观和退出登录" }).click();
     await page.getByRole("menuitemradio", { name: "深色", exact: true }).click();
@@ -88,7 +88,7 @@ test.describe("域名入口", () => {
     expect(down, "从上到下：搜索、菜单、对话、用量").toEqual([...down].sort((a, b) => a - b));
 
     await drag(page, line(page, "项目"), await heightOf(page, line(page, "事项")) - 4);
-    await expect.poll(() => top(page), "别的当场让开").toBe("总台 项目 事项 知识库 设备");
+    await expect.poll(() => top(page), "别的当场让开").toBe("总台 项目 事项 飞书 知识库 设备");
     await capture(page, "dragging");
     await page.mouse.up();
     await page.waitForTimeout(300);
@@ -99,13 +99,13 @@ test.describe("域名入口", () => {
       await expect(async () => {
         await second.goto("/");
         await expect(line(second, "总台")).toBeVisible();
-        expect(await top(second)).toBe("总台 项目 事项 知识库 设备");
+        expect(await top(second)).toBe("总台 项目 事项 飞书 知识库 设备");
       }).toPass();
       // 那边收起一页，这边不用刷新就跟着。
       await line(second, "设备").click({ button: "right" });
       await second.getByRole("menuitem", { name: "收进更多" }).click();
       await expect.poll(() => rest(second)).toBe("设备 " + USUAL_REST);
-      await expect.poll(() => top(page), "开着的另一个浏览器跟着变").toBe("总台 项目 事项 知识库");
+      await expect.poll(() => top(page), "开着的另一个浏览器跟着变").toBe("总台 项目 事项 飞书 知识库");
       await capture(second, "other-browser");
     } finally { await other.close(); }
 
@@ -207,7 +207,7 @@ test("拖过更多它自己打开，放进去随后收起；Esc 放回去；总�
   await page.mouse.up();
   await expect(more(page)).toHaveAttribute("aria-expanded", "false");
   expect(await rest(page)).toBe("设备 " + USUAL_REST);
-  await expect.poll(saved).toBe("/ /c /missions /projects /knowledge");
+  await expect.poll(saved).toBe("/ /c /missions /feishu /projects /knowledge");
 
   await more(page).click();
   await drag(page, line(page, "设备"), await heightOf(page, line(page, "事项")) - 6);
@@ -234,7 +234,8 @@ test("键盘、右键和调整面板都能排，恢复默认能撤销", async ({
   await line(page, "项目").focus();
   await page.keyboard.press("Alt+ArrowUp");
   await expect(line(page, "项目"), "焦点跟着走").toBeFocused();
-  expect(await top(page)).toBe("总台 项目 事项 知识库 设备");
+  await page.keyboard.press("Alt+ArrowUp");
+  expect(await top(page)).toBe("总台 项目 事项 飞书 知识库 设备");
   await line(page, "事项").click({ button: "right" });
   await capture(page, "row-menu");
   await page.getByRole("menuitem", { name: "调整菜单" }).click();
@@ -251,12 +252,12 @@ test("键盘、右键和调整面板都能排，恢复默认能撤销", async ({
   await expect(panel(page).getByRole("button", { name: "项目 上移" }), "跳过不能关闭的总台开关").toBeFocused({ timeout: 1500 });
   await panel(page).getByRole("switch", { name: "自动化 留在菜单里" }).click();
   await expect(panel(page).getByRole("switch", { name: "自动化 留在菜单里" })).toBeChecked();
-  expect(await top(page), "旁边当场变").toBe("总台 项目 事项 知识库 设备 自动化");
+  expect(await top(page), "旁边当场变").toBe("总台 项目 事项 飞书 知识库 设备 自动化");
   const up = panel(page).getByRole("button", { name: "自动化 上移" });
   await up.click();
   await expect(up, "一直按下去，焦点还在这个按钮上").toBeFocused();
   await up.press("Enter");
-  expect(await top(page)).toBe("总台 项目 事项 自动化 知识库 设备");
+  expect(await top(page)).toBe("总台 项目 事项 飞书 自动化 知识库 设备");
   const row = (name) => panel(page).locator(".hm-ns-row").filter({ hasText: name });
   await drag(page, row("运行").locator(".hm-ns-grip"), await heightOf(page, row("事项")));
   await capture(page, "panel-drag");
@@ -280,7 +281,7 @@ test("键盘、右键和调整面板都能排，恢复默认能撤销", async ({
 
 test("全都留在菜单里就没有更多；正看着的页在更多里它自己打开；待处理数跟着事项", async ({ page }) => {
   // 存过的名单里还有并掉的那两页，一样排得出来。
-  const all = ["/", "/progress", "/c", "/missions", "/results", "/projects", "/automations", "/repositories", "/nodes", "/knowledge", "/health", "/settings", "/telemetry"];
+  const all = ["/", "/progress", "/c", "/missions", "/results", "/feishu", "/projects", "/automations", "/repositories", "/nodes", "/knowledge", "/health", "/settings", "/telemetry"];
   const { layout } = await sample(page, { layout: { menu: { order: all, more: [], open: false } } });
   await page.goto("/");
   await expect(line(page, "运行")).toBeVisible();
@@ -319,13 +320,13 @@ test("设置在电脑上只有左下角一处，在手机的更多里；电脑�
   await page.goto("/");
   const gear = page.locator("aside, .sb").getByRole("link", { name: "设置", exact: true });
   await expect(gear, "整条左栏只有一个设置").toHaveCount(1);
-  expect(await rest(page)).toBe("知识库 设备 项目 自动化 运行");
+  expect(await rest(page)).toBe("知识库 设备 项目 自动化 运行 飞书");
   await gear.click();
   await expect(page).toHaveURL("/settings");
   await expect(gear).toHaveAttribute("aria-current", "page");
   await line(page, "事项").focus();
   await page.keyboard.press("Alt+ArrowDown");
-  await expect.poll(() => saved.at(-1)?.menu).toEqual({ order: ["/", "/c"], more: ["/settings", "/missions", "/knowledge", "/nodes", "/projects", "/automations", "/health"], open: true });
+  await expect.poll(() => saved.at(-1)?.menu).toEqual({ order: ["/", "/c"], more: ["/settings", "/missions", "/knowledge", "/nodes", "/projects", "/automations", "/health", "/feishu"], open: true });
   await page.setViewportSize({ width: 390, height: 844 });
   await expect((await openMore(page)).getByRole("menuitem", { name: "设置", exact: true })).toHaveCount(1);
 });
@@ -369,7 +370,7 @@ for (const calm of [false, true])
     await expect(line(page, "事项")).toBeVisible();
     await still(page);
     await line(page, "项目").focus();
-    const slid = await frames(page, ".hm-nav [data-p='/missions']", "y", () => page.keyboard.press("Alt+ArrowUp"));
+    const slid = await frames(page, ".hm-nav [data-p='/feishu']", "y", () => page.keyboard.press("Alt+ArrowUp"));
     expect(slid.at(-1) - slid[0], "往下让了一行").toBeGreaterThan(24);
     if (calm) expect(slid, "一步到位").toHaveLength(2);
     else expect(slid.length, "中间有好几帧").toBeGreaterThan(3);
