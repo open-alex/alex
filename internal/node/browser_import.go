@@ -12,7 +12,7 @@ import (
 // browserReady is the same for every method here: only a device that has a browser open
 // takes part in an import.
 func (d *Daemon) browserReady() error {
-	if d.browserAccess() != protocol.BrowserOpen {
+	if d.browserAccess() != protocol.WayOpen {
 		return say.Errorf("这台设备没有开放浏览器")
 	}
 	return nil

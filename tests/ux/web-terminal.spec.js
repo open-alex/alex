@@ -167,16 +167,16 @@ test("只有本人的网页能开；票据只用一次；别的网站连不上",
   const opened = await request.post(path, { data });
   expect(opened.ok(), await opened.text()).toBeTruthy();
   const { id: term, ticket } = await opened.json();
-  const connect = (word) => page.evaluate(([term, word]) => new Promise((done) => {
-    const ws = new WebSocket(location.origin.replace(/^http/, "ws") + "/api/v1/terminals/" + term + "/stream", ["alex.terminal", "alex.ticket." + word]);
+  const connect = (word) => page.evaluate((word) => new Promise((done) => {
+    const ws = new WebSocket(location.origin.replace(/^http/, "ws") + "/api/v1/connect", ["alex.terminal", "alex.ticket." + word]);
     ws.onopen = () => { ws.close(); done("open"); };
     ws.onerror = () => done("refused");
-  }), [term, word]);
+  }), word);
   expect(await connect("t_wrong")).toBe("refused");
   expect(await connect(ticket)).toBe("open");
   expect(await connect(ticket)).toBe("refused");
   const { ticket: next } = await (await request.post(path, { data })).json();
-  const foreign = await fetch(site.hub + "/api/v1/terminals/" + term + "/stream", { headers: { Origin: "https://evil.example", "Sec-WebSocket-Protocol": "alex.terminal, alex.ticket." + next } });
+  const foreign = await fetch(site.hub + "/api/v1/connect", { headers: { Origin: "https://evil.example", "Sec-WebSocket-Protocol": "alex.terminal, alex.ticket." + next } });
   expect(foreign.status).toBe(403);
   expect((await request.post("/api/v1/terminals/" + term + "/end", { data: {} })).ok()).toBeTruthy();
   expect((await request.post(path, { data: { ...data, id: term } })).status()).toBe(410);

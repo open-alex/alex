@@ -15,13 +15,6 @@ const MethodBrowserFrame = "browser.frame"
 // for an agent drives it as well.
 const BrowserMark = "AlexBrowser/1"
 
-// What a device says of its browser when it registers. Older ones say nothing.
-const (
-	BrowserOpen   = "open"
-	BrowserClosed = "closed" // its grant holds the owner's work to some directories
-	BrowserNone   = "none"   // there is none that will do
-)
-
 // BrowserFrame belongs to one page that shows the browser of a conversation, the Viewer.
 type BrowserFrame struct {
 	Viewer string          `json:"viewer"`

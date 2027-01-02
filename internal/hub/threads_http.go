@@ -14,6 +14,7 @@ import (
 
 	"github.com/open-alex/alex/internal/domain"
 	"github.com/open-alex/alex/internal/feishu"
+	"github.com/open-alex/alex/internal/protocol"
 	"github.com/open-alex/alex/internal/say"
 	"github.com/open-alex/alex/internal/store"
 )
@@ -334,8 +335,8 @@ func threadHandlers(h *Hub, mux *http.ServeMux) {
 				}
 				payload["session"] = shown
 				if onHisPage(h, r) {
-					payload["terminal"] = map[string]any{"access": h.nodes.terminalAccess(shown.NodeID), "open": h.nodes.terminals.of(shown.NodeID, his)}
-					payload["browser"] = h.nodes.browserAccess(shown.NodeID)
+					payload["terminal"] = map[string]any{"access": h.nodes.way(shown.NodeID, protocol.WayTerminal), "open": h.nodes.terminals.of(shown.NodeID, his)}
+					payload["browser"] = h.nodes.way(shown.NodeID, protocol.WayBrowser)
 				}
 				runs := h.windowTools(r.Context(), *latestSess, window)
 				if r.URL.Query().Get("steps") == "brief" {
