@@ -34,6 +34,7 @@ type visit struct {
 	w, h    int // of the pictures
 	sent    []sent
 	number  uint32
+	since   int           // pictures since one that stood alone
 	echo    time.Duration // round trip
 	heard   time.Time     // when something last came back
 	began   time.Time
@@ -54,7 +55,7 @@ type sent struct {
 type tally struct {
 	pictures, bytes   int
 	capture, encoding time.Duration
-	timed             int
+	seen, made        int // of how many
 	since             time.Time
 }
 
@@ -195,8 +196,8 @@ func (v *visit) tend(now time.Time) {
 	ms := func(d time.Duration) float64 { return math.Round(float64(d)/float64(time.Millisecond)*10) / 10 }
 	s := map[string]any{"route": route, "rate": rate, "wait": ms(wait), "pictures": float64(t.pictures) / max(now.Sub(t.since).Seconds(), 0.1),
 		"bits": float64(t.bytes*8) / max(now.Sub(t.since).Seconds(), 0.1)}
-	if t.timed > 0 {
-		s["capture"], s["encode"] = ms(t.capture/time.Duration(t.timed)), ms(t.encoding/time.Duration(t.timed))
+	if t.made > 0 {
+		s["capture"], s["encode"] = ms(t.capture/time.Duration(max(t.seen, 1))), ms(t.encoding/time.Duration(t.made))
 	}
 	v.say(map[string]any{"how": s, "locked": v.m.locked(), "types": v.m.mayType()})
 }
@@ -435,6 +436,17 @@ func (v *visit) hasRoom() bool {
 	return len(v.sent) < most && float64(bytes*8) < float64(v.pace.rate)*(v.echo+told).Seconds()+600_000
 }
 
+// count has Safari begin anew in time. The chip that it leaves the pictures to is said to
+// stumble when the count within them starts over, every 1024. With v.mu held.
+func (v *visit) count(key bool) {
+	if v.since++; key {
+		v.since = 0
+	}
+	if v.gentle && v.since == 1000 && v.cam != nil {
+		v.cam.whole()
+	}
+}
+
 // picture is called for every one that was made, in order.
 func (v *visit) picture(p picture) {
 	now := time.Now()
@@ -445,13 +457,17 @@ func (v *visit) picture(p picture) {
 	}
 	v.number++
 	n, d := v.number, v.route
+	v.count(p.key)
 	v.sent = append(v.sent, sent{n: n, at: now, bytes: len(p.data), key: p.key})
 	v.tally.pictures++
 	v.tally.bytes += len(p.data)
-	if !p.captured.IsZero() {
-		v.tally.timed++
+	if !p.encodedFrom.IsZero() {
+		v.tally.made++
 		v.tally.encoding += p.encoded.Sub(p.encodedFrom)
-		v.tally.capture += p.encodedFrom.Sub(p.captured)
+		if !p.captured.IsZero() {
+			v.tally.seen++
+			v.tally.capture += p.encodedFrom.Sub(p.captured)
+		}
 	}
 	v.mu.Unlock()
 	if d != nil {

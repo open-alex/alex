@@ -10,7 +10,8 @@ type picture struct {
 	key  bool          // it stands alone
 	at   time.Duration // on the clock of the screen
 	// When it was on the screen, was given to the encoder and came out of it. The first is
-	// zero for one that was made again.
+	// zero for one that was made again, the second for the first of an encoder, which has to
+	// wake up before that and says nothing of the others.
 	captured, encodedFrom, encoded time.Time
 	w, h                           int
 }

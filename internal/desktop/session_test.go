@@ -334,3 +334,23 @@ func TestPicturesAreNoLargerThanOfUse(t *testing.T) {
 		}
 	}
 }
+
+type wholes struct {
+	camera
+	asked int
+}
+
+func (w *wholes) whole() { w.asked++ }
+
+func TestSafariStartsOverInTime(t *testing.T) {
+	for gentle, want := range map[bool]int{true: 2, false: 0} {
+		cam := &wholes{}
+		v := &visit{lock: &lock{}, gentle: gentle, cam: cam, pace: newPace(), stop: make(chan struct{}), route: &direct{}}
+		for range 2500 {
+			v.count(cam.asked > 0 && v.since >= 1000)
+		}
+		if cam.asked != want {
+			t.Errorf("gentle %v: asked %d times", gentle, cam.asked)
+		}
+	}
+}

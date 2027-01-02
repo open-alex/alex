@@ -24,6 +24,7 @@ type encoder struct {
 
 	mu   sync.Mutex
 	over bool
+	warm bool // it has made one
 }
 
 const h264 = 0x61766331 // avc1
@@ -144,7 +145,9 @@ func fromEncoder(ref, shot uintptr, status int32, _ uint32, sample uintptr) uint
 	t := mac.sampleTime(sample) // as encode gave it
 	p := picture{encoded: now, w: e.w, h: e.h, at: time.Duration(t.Value)}
 	if when, ok := captured.([2]time.Time); ok {
-		p.captured, p.encodedFrom = when[0], when[1]
+		if p.captured = when[0]; e.warm {
+			p.encodedFrom = when[1]
+		}
 	}
 	block := mac.sampleData(sample)
 	n := mac.dataLength(block)
@@ -169,6 +172,7 @@ func fromEncoder(ref, shot uintptr, status int32, _ uint32, sample uintptr) uint
 	if p.key {
 		p.data = append(headers(mac.sampleFormat(sample)), raw...)
 	}
+	e.warm = true // pictures come out one after the other
 	e.out(p)
 	made = true
 	return 0
