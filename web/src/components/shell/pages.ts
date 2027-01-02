@@ -23,6 +23,7 @@ export const PAGES: Page[] = [
   { path: HOME, name: t`总台`, icon: "home" },
   { path: TALKS, name: t`对话`, icon: "chat" },
   { path: "/missions", name: t`事项`, icon: "spec", words: [t`全部事项`, t`全部进度`, t`目标`, t`推进记录`, t`成果`, t`交付物`, t`正在做`, t`等你`, t`等条件`, t`需要我`, t`刚完成`] },
+  { path: "/feishu", name: "飞书", icon: "chat" },
   { path: "/projects", name: t`项目`, icon: "folder" },
   { path: "/knowledge", name: t`知识库`, icon: "context", words: [t`长期记忆`, t`文档`, t`归档`, t`回收区`] },
   { path: "/nodes", name: t({ message: "设备", context: "导航" }), icon: "monitor", words: [t`配对`, t`执行器`, t`并发`] },
