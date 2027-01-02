@@ -321,8 +321,10 @@ def plan(paths):
     # What looks at all sources comes on top of this selection. It says nothing
     # about the change itself, so it never stands in for the fallback.
     if any(path.startswith(("web/src/", "internal/")) for path in paths):
-        for source in (ROOT / "internal/archtest").glob("*_test.go"):
-            packages.setdefault("./internal/archtest", set()).update(tests_of(source))
+        # The second one: every sentence has its English, whichever file says it.
+        for place in ("internal/archtest", "internal/say"):
+            for source in (ROOT / place).glob("*_test.go"):
+                packages.setdefault("./" + place, set()).update(tests_of(source))
     styles = {"style-cost"} if any(re.match(r"web/(?:src/.*[.]css$|scripts/look)", path) for path in paths) else set()
     return (files or CI) | styles, packages
 
