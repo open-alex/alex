@@ -141,8 +141,8 @@ func fromEncoder(ref, shot uintptr, status int32, _ uint32, sample uintptr) uint
 	if status != 0 || sample == 0 { // it leaves one out now and then to keep to the rate
 		return 0
 	}
-	t := mac.sampleTime(sample)
-	p := picture{encoded: now, w: e.w, h: e.h, at: time.Duration(t.Value) * time.Second / time.Duration(max(t.Scale, 1))}
+	t := mac.sampleTime(sample) // as encode gave it
+	p := picture{encoded: now, w: e.w, h: e.h, at: time.Duration(t.Value)}
 	if when, ok := captured.([2]time.Time); ok {
 		p.captured, p.encodedFrom = when[0], when[1]
 	}
