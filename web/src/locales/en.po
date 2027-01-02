@@ -516,6 +516,16 @@ msgstr "Whether {0} reads or changes"
 msgid "{0} 样"
 msgstr "{0} items"
 
+#. placeholder {0}: timeOf(last.at, day)
+#: src/components/home/Matters.tsx
+msgid "{0} 核对过"
+msgstr "Checked {0}"
+
+#. placeholder {0}: timeOf(of.at, day)
+#: src/components/home/Matters.tsx
+msgid "{0} 核对过，没有新进展"
+msgstr "Checked {0}, nothing new"
+
 #. placeholder {0}: history.length
 #: src/components/items/Tabs.tsx
 msgid "{0} 次"
@@ -2445,6 +2455,10 @@ msgstr "Interrupted"
 #: src/pages/health/Use.tsx
 msgid "中断 {0}"
 msgstr "Interrupted {0}"
+
+#: src/pages/settings/personal.tsx
+msgid "中间可能漏了消息，委托先停了。把「收新消息」关掉再打开，就从那时重新开始，委托要再建一次。"
+msgstr "Some messages may have been missed, so the delegations are on hold. Turn “Receive new messages” off and on again to start afresh from then, and set the delegations up again."
 
 #: src/components/home/SaidRow.tsx
 msgid "为什么到这里"
@@ -14973,6 +14987,7 @@ msgstr "No files changed."
 msgid "没有新的话，只是进度更新过。"
 msgstr "Nothing new was said. Only its progress was updated."
 
+#: src/components/home/Matters.tsx
 #: src/components/items/Rounds.tsx
 msgid "没有新进展"
 msgstr "Nothing new"
@@ -19195,6 +19210,7 @@ msgstr "Steps, {0}"
 
 #. placeholder {0}: did.length
 #. placeholder {0}: row.steps
+#. placeholder {0}: whole.data.tool_runs.length
 #: src/components/chat/Process.tsx
 #: src/components/home/AnswerRow.tsx
 #: src/components/home/Matters.tsx

@@ -13,7 +13,7 @@ import { JUST_SAID } from "@/lib/liveTail";
 import { useDeskParts } from "./useDeskParts";
 import { DoingRow, DoingTurn } from "./DoingRow";
 import { left, type Kept } from "./left";
-import { Cell, Matters, unfold } from "./Matters";
+import { Cell, Matters, unfold, unfoldCheck } from "./Matters";
 import { needsOf, sectionsOf, type Matter } from "./sections";
 import { ReportRow } from "./ReportRow";
 import { ResultRow } from "./ResultRow";
@@ -68,7 +68,7 @@ export function Timeline({ line, keep, apart = false, onPutBack, onGoOn, onOwner
   blank: ReactNode;
   handle: Ref<TimelineHandle>;
 }) {
-  const { query, rows, trim, newest } = line;
+  const { query, rows, checks, trim, newest } = line;
   const target = new URLSearchParams(useSearch()).get("reply");
   const landed = useRef<string | null>(null);
   const seeking = keep === left && target && target !== landed.current;
@@ -91,7 +91,7 @@ export function Timeline({ line, keep, apart = false, onPutBack, onGoOn, onOwner
 
   const { first, last, settled, latest } = useMemo(() => pairUp(rows), [rows]);
   const needs = useMemo(() => needsOf(rows), [rows]);
-  const sections = useMemo(() => apart ? sectionsOf(rows, needs) : [{ talk: rows, matters: [], tail: [] }], [rows, needs, apart]);
+  const sections = useMemo(() => apart ? sectionsOf(rows, needs, checks) : [{ talk: rows, matters: [], checked: [], tail: [] }], [rows, needs, checks, apart]);
   /** 对话里的几行。别处的动静不在中间隔开一轮的步骤。 */
   const talk = useMemo(() => sections.flatMap((s) => [...s.talk, ...s.tail]), [sections]);
   const desk = useDeskParts(talk, settled, saying ? toldMore : undefined);
@@ -143,7 +143,12 @@ export function Timeline({ line, keep, apart = false, onPutBack, onGoOn, onOwner
       unfold(cell, at.id);
       redraw((n) => n + 1);
     }
-    const found = at && toLine(cell ? cell.head.id : at.id, "middle", true);
+    const check = at ? undefined : cells.current.flatMap((s) => [...s.matters.map((m) => ({ m, line: m.head.id, checks: m.checks })), ...s.checked.map((c) => ({ m: undefined, line: "check " + c.checks.at(-1)!.id, checks: c.checks }))]).find((c) => c.checks.some((one) => one.id === id));
+    if (check) {
+      unfoldCheck(id, check.m);
+      redraw((n) => n + 1);
+    }
+    const found = check ? toLine(check.line, "middle", true) : at && toLine(cell ? cell.head.id : at.id, "middle", true);
     if (!found) return false;
     found.classList.add("is-highlighted");
     window.setTimeout(() => found.classList.remove("is-highlighted"), 1700);
@@ -159,8 +164,8 @@ export function Timeline({ line, keep, apart = false, onPutBack, onGoOn, onOwner
   });
 
   const none = !!blank && !!query.data && !rows.length;
-  // 主会话最新的那条回复直接摊开全文：总台页就是他看它的地方。
-  const answered = [...rows].reverse().find((r) => r.thread.desk && r.kind === "answer")?.id;
+  // 主会话最新答他的那条直接摊开全文：总台页就是他看它的地方。它自己去核对说的收在格子里。
+  const answered = [...talk].reverse().find((r) => r.thread.desk && r.kind === "answer")?.id;
   // 同一条对话连着几次停在同一个原因上，最后那张卡写明第几次。
   const times = new Map<string, number>(), stood = new Map<string, { why: string; n: number }>();
   for (const r of rows) {
@@ -234,16 +239,16 @@ export function Timeline({ line, keep, apart = false, onPutBack, onGoOn, onOwner
         </div>
       )}
       {/* 平着排，各有各的 key：他补了一句，正在写的那一行换到下面，还是原来那一行。 */}
-      {sections.flatMap(({ talk: here, matters, tail }, n): ReactNode[] => {
-        const end = n === sections.length - 1, groups = matters.filter((m) => !apartOf(m)), day = matters.at(-1)?.head.at;
+      {sections.flatMap(({ talk: here, matters, checked, tail }, n): ReactNode[] => {
+        const end = n === sections.length - 1, groups = matters.filter((m) => !apartOf(m)), day = matters.at(-1)?.head.at ?? checked[0]?.checks.at(-1)!.at;
         // 总台自己去跟进的那一轮写在最后，答他的那一轮接着他的话写。
         const late = desk.running?.kind === "news" || !here.length;
         return [
           ...here.flatMap(lay),
           ...(end && !late && doing || []).flat(),
-          day && <Day key={"day " + matters[0]!.key} at={day} before={here.at(-1)?.at} />,
+          day && <Day key={"day " + (matters[0] ?? checked[0])!.key} at={day} before={here.at(-1)?.at} />,
           matters.some((m) => m.rows.some((r) => r.id === awayAt)) && awayLine,
-          groups.length > 0 && <Matters key={"matters " + (here[0]?.id ?? n)} matters={groups} day={day!} {...cell} />,
+          groups.length + checked.length > 0 && <Matters key={"matters " + (here[0]?.id ?? n)} matters={groups} checked={checked} day={day!} {...cell} />,
           ...matters.filter(apartOf).map((m) => <Cell key={m.key} matter={m} day={day!} alone {...cell} />),
           ...tail.flatMap(lay),
           ...(end && late && doing || []).flat(),

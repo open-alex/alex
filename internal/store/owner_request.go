@@ -346,6 +346,13 @@ func (s *Store) LastWait(ctx context.Context, mid domain.MissionID) (tr domain.T
 	return tr, tr.RunCount > 0 && !replaced[tr.ID], err
 }
 
+// IsWait tells whether a mission's goal is only what a wait of it was to do. Later waits
+// there say something else, and the goal is still no more than the first one.
+func (s *Store) IsWait(ctx context.Context, mid domain.MissionID, goal string) (yes bool, err error) {
+	err = s.reader.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM triggers WHERE mission_id=? AND kind='condition' AND prompt=?)`, string(mid), goal).Scan(&yes)
+	return yes, err
+}
+
 // StoppedInItsTurn tells whether what a mission waited for has come, and he has stopped what
 // began then and nothing has been answered in the conversation since.
 func (s *Store) StoppedInItsTurn(ctx context.Context, mid domain.MissionID, tid domain.ThreadID, but string) (yes bool, err error) {

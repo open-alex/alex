@@ -496,7 +496,7 @@ export function RunsWith({ session, nodes }: { session: SessionInfo; nodes: Node
 }
 
 /** 正在跑的这一轮：做过的一行行摊开着，后面是正写的字，最下面是现在在做什么、多久了，能停下。 */
-export function Doing({ turn, watched, session, source, since, steps, live, from, atWork, held, asking, stopNote, onStop, onAgain, onOpenDiff }: {
+export function Doing({ turn, watched, session, source, since, steps, live, from, hush, atWork, held, asking, stopNote, onStop, onAgain, onOpenDiff }: {
   turn: string;
   watched: Set<string>;
   session: string;
@@ -507,6 +507,8 @@ export function Doing({ turn, watched, session, source, since, steps, live, from
   live: LiveTail;
   /** 正在写的那段话从第几个字起写在这里，前面的在他插的那句话上面。 */
   from?: number;
+  /** 正写的字不露出来：核对下来没有新进展，写完也不留在这里。 */
+  hush?: boolean;
   atWork: boolean;
   /** 没有在动，在等什么。 */
   held: string;
@@ -520,7 +522,7 @@ export function Doing({ turn, watched, session, source, since, steps, live, from
   useEffect(() => void watched.add(turn), [watched, turn]);
   const { open, pick } = useWorkOpen(turn, { going: true });
   const { doing, took, still } = useAtWork({ since, steps, answer: liveDraft, activity });
-  const worked = hasProcess(steps), { final } = turnParts(steps, liveDraft, atWork), writing = !!final.trim();
+  const worked = hasProcess(steps), { final } = turnParts(steps, liveDraft, atWork), writing = !hush && !!final.trim();
   // 正在跑的命令就在上面那一行，这里不再写一遍。
   const above = worked && open && activity.kind !== "background" && !!stepNow(steps);
   const told = stopNote || (asking ? t`等你批准` : held);

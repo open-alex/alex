@@ -76,6 +76,7 @@ type ProgressItem struct {
 	staged       bool             // verified in the rehearsal environment only
 	integrated   bool             // committed without a production receipt
 	uncommitted  bool             // the checkout may have no file list on older devices
+	quiet        bool             // the desk checked it last, and there was nothing new
 	told         string           // the detail, as long as it is only what it was told to do
 }
 
@@ -509,6 +510,11 @@ func progressSince(ctx context.Context, h *Hub, since time.Time) (Progress, erro
 			// mission and its handover without claiming verified delivery.
 			r.Phase, r.Generation = "replied", ""
 			r.Detail = say.T("已收到回复，未核实独立交付。")
+			if current != nil {
+				if r.quiet, e = h.store.WasQuiet(ctx, current.ID); e != nil {
+					return p, e
+				}
+			}
 			if w, ok := latestWait[m.ID]; ok && current != nil && w.matches(current) {
 				r.WaitID = w.ID
 				if w.State == "met" && w.Kind != "git" {

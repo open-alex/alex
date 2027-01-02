@@ -31,3 +31,23 @@ test("直接说给别的对话：紧接着的回答算对话，动手做的和�
   assert.deepEqual(shape([said("问", "甲"), said("再问", "乙"), answer("答", "甲", "问")]), [[["问"], [], []], [["再问"], [["答", [], false]], []]]);
   assert.deepEqual(shape([said("问", "总台"), row("跟进", "news", "总台", { turn: "跟进", state: "running" })]), [[["问"], [], ["跟进"]]]);
 });
+
+test("总台回报的算在那件事里；核对过没有新进展的只写到那一格上，没有格子的只占一行", () => {
+  const matter = { id: "手册对话", title: "写手册", thread_id: "手册对话" };
+  const check = (id, event, more = {}) => ({ id, event, at: new Date(Date.UTC(2027, 0, 2, 1, clock++)).toISOString(), matter: { id: event, title: event }, thread: { id: "总台", title: "总台", desk: true }, ...more });
+  const seen = (rows, checks) => sectionsOf(rows, needsOf(rows), checks).map((s) => [s.matters.map((m) => [m.name, m.rows.map((r) => r.id), m.checks.map((c) => c.id)]), s.checked.map((c) => [c.name, c.checks.map((one) => one.id)])]);
+  const rows = [
+    said("问", "总台"), answer("答", "总台", "问", { at_desk: true }),
+    answer("手册好了", "总台", "叫醒一", { matter, events: ["件一", "原话"] }), answer("账单好了", "总台", "叫醒二", { matter: { id: "账单对话", title: "对账单" }, events: ["件二", "原话二"] }),
+  ];
+  const cells = (on) => [["写手册", ["手册好了"], on], ["对账单", ["账单好了"], []]];
+  // 收件箱里的那一件、派出去的那条对话，都认得出是同一格。
+  const one = check("核一", "原话"), two = check("核二", "别的", { about: ["手册对话"] }), other = check("核三", "看构建"), again = check("核四", "看构建");
+  assert.deepEqual(seen(rows, [one]), [[cells(["核一"]), []]]);
+  assert.deepEqual(seen([...rows, answer("手册自己说的", "手册对话", "他写的")], [two])[0][0][1], ["手册对话", ["手册好了", "手册自己说的"], ["核二"]]);
+  assert.deepEqual(seen(rows, [one, other, again]), [[cells(["核一"]), [["看构建", ["核三", "核四"]]]]]);
+  // 他又说了话，同一件再核对一次也还是一行。
+  const later = [...rows, said("问二", "总台"), answer("答二", "总台", "问二", { at_desk: true })];
+  assert.deepEqual(seen(later, [other, check("核五", "看构建")]), [[cells([]), []], [[], [["看构建", ["核三", "核五"]]]]]);
+  assert.deepEqual(seen([said("问", "总台")], [check("核六", "看构建")]), [[[], [["看构建", ["核六"]]]]]);
+});

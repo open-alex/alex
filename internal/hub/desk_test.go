@@ -261,16 +261,16 @@ func TestDeskHearsOfSeveralAtOnce(t *testing.T) {
 	r.settles(next, "done", "", eventAbout(t, next, "手册好了"), eventAbout(t, next, "账单好了"))
 	r.ends(next, "都好了")
 	r.quiet(2)
-	// The wake and its answer remain in the conversation, not on the
-	// owner's timeline. This must still hold after the desk changes hands.
+	// What was handed out has no row of its own there, so what the desk says of it is the
+	// only place where he reads how it went. This still holds after the desk changes hands.
 	if !strings.Contains(openThread(t, r.h, r.desk).said(), "都好了") {
 		t.Fatal("lost the inbox reply in the original conversation")
 	}
 	check := func() {
 		t.Helper()
 		rows := timelineOf(t, r.h, "").Rows
-		if len(rows) != 2 || rows[0].Text != "手册和账单都弄一下" || rows[1].Text != "派了" {
-			t.Fatalf("inbox wake on the timeline: %s", reads(rows))
+		if len(rows) != 3 || rows[0].Text != "手册和账单都弄一下" || rows[1].Text != "派了" || rows[2].Text != "都好了" || rows[2].AtDesk || rows[2].Matter != nil {
+			t.Fatalf("what the desk said of the work: %s", reads(rows))
 		}
 	}
 	check()

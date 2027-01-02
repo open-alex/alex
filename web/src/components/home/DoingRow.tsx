@@ -83,12 +83,12 @@ export function DoingTurn({ row, onOwner, live, rest = live }: {
   return (
     <>
       {main ? <>
-        {rest.wrote.map(({ message, steps }) => (
+        {!row.checking && rest.wrote.map(({ message, steps }) => (
           <WrittenAt key={message.ID} value={message.CreatedAt}>
             <Answer id={message.ID} ended={message.CreatedAt} text={message.Content} steps={steps} active={atWork} going session={message.SessionID} onOpenDiff={openDiff} />
           </WrittenAt>
         ))}
-        <Doing turn={turn} watched={seen} session={session?.ID ?? ""} since={since ?? row.at} steps={rest.tail} live={live.stream} from={rest.from} atWork={atWork} held={held} asking={waits} stopNote={stopNote}
+        <Doing turn={turn} watched={seen} session={session?.ID ?? ""} since={since ?? row.at} steps={rest.tail} live={live.stream} from={rest.from} hush={row.checking} atWork={atWork} held={held} asking={waits} stopNote={stopNote}
           source={source}
           onStop={atWork ? () => stop.mutate() : undefined} onOpenDiff={openDiff} />
       </> : <>

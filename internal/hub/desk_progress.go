@@ -433,6 +433,9 @@ func showDesk(ctx context.Context, h *Hub, d frontDesk, p *Progress) error {
 				if state == undelivered {
 					detail = outstandingDetail(it)
 				}
+				if it.quiet && state == "replied" { // a check that found nothing is no result for him to look at
+					state = "answer_only"
+				}
 			case resultIdle:
 				if deskHasChanges(it) {
 					state, detail = undelivered, outstandingDetail(it)
