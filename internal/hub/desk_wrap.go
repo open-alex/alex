@@ -35,7 +35,13 @@ func wrapTurn(ctx context.Context, h *Hub, th domain.Thread, sess domain.Session
 	if err != nil {
 		return turn, err
 	}
-	if formerAccounts(ctx, h, turn) || turn.Entry == "" && worksFor(ctx, h, sess).Name != itself {
+	if formerAccounts(ctx, h, turn) {
+		return turn, errNotOwner
+	}
+	// Where another conversation got a word in while it worked for him, nothing may be done in his
+	// name, but how things stand can still be told. That does nothing and closes nothing. Refused,
+	// it left him with notes of what was over.
+	if by := worksFor(ctx, h, sess); turn.Entry == "" && by.Name != itself && by.unsure != wordsAreMixed {
 		return turn, errNotOwner
 	}
 	return turn, nil
