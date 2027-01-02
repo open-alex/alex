@@ -14,5 +14,6 @@
       "service": "org.example.alex.node.laptop"
     }
   ],
+  "signing": "~/path/to/private-signing",
   "wait_seconds": 75
 }
