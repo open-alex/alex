@@ -23,6 +23,7 @@ type restartPlan struct {
 	// the order) or "running" (an upgrade or a restart is under way).
 	State     string        `json:"state"`
 	Interrupt *interruption `json:"interrupt,omitempty"`
+	deviceWorks
 }
 
 func planRestart(ctx context.Context, h *Hub, id domain.NodeID) (restartPlan, *nodeConn) {
@@ -32,7 +33,7 @@ func planRestart(ctx context.Context, h *Hub, id domain.NodeID) (restartPlan, *n
 		h.nodes.mu.RUnlock()
 		return restartPlan{State: "offline"}, nil
 	}
-	inHub, restarts, transferring, reported := c.inHub, c.restarts, c.transferring, c.reportedActive
+	inHub, restarts, transferring, reported := c.inHub, c.restarts, c.transferring, c.turnsAt()
 	h.nodes.mu.RUnlock()
 	switch {
 	case inHub:
@@ -41,10 +42,13 @@ func planRestart(ctx context.Context, h *Hub, id domain.NodeID) (restartPlan, *n
 		return restartPlan{State: "running"}, c
 	case !restarts:
 		return restartPlan{State: "old"}, c
-	case len(reported) == 0 && !h.upgradeBusy(ctx, id):
-		return restartPlan{State: "ready"}, c
 	}
-	plan := restartPlan{State: "busy"}
+	plan := restartPlan{State: "busy", deviceWorks: worksAt(ctx, h, c, id)}
+	plan.Waits = true
+	if len(reported) == 0 && !plan.holds() && !h.upgradeBusy(ctx, id) {
+		plan.State = "ready"
+		return plan, c
+	}
 	if cut, err := interrupts(ctx, h, id, reported); err == nil {
 		cut.Offer = !cut.blocked()
 		plan.Interrupt = &cut
@@ -63,7 +67,7 @@ func deviceRestart(h *Hub) http.HandlerFunc {
 		var req restartRequest
 		dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096))
 		dec.DisallowUnknownFields()
-		if dec.Decode(&req) != nil || dec.Decode(&struct{}{}) != io.EOF || req.Action != "plan" && req.Action != "restart" {
+		if dec.Decode(&req) != nil || dec.Decode(&struct{}{}) != io.EOF || req.Action != "plan" && req.Action != "restart" && req.Action != "wait" {
 			http.Error(w, "invalid restart request", http.StatusBadRequest)
 			return
 		}
@@ -72,13 +76,28 @@ func deviceRestart(h *Hub) http.HandlerFunc {
 			writeJSON(w, http.StatusOK, plan)
 			return
 		}
+		if req.Action == "wait" {
+			if !plan.Waits {
+				writeJSON(w, http.StatusConflict, plan)
+				return
+			}
+			if err = waitFor(r.Context(), h, n.ID, c, true); err != nil {
+				http.Error(w, "not saved", http.StatusInternalServerError)
+				return
+			}
+			writeJSON(w, http.StatusAccepted, plan)
+			return
+		}
 		if plan.State == "ready" {
 			req.Interrupt = nil // it has become idle, and is to be so until the end
 		}
 		agreed := plan.Interrupt != nil && plan.Interrupt.agreedTo(req.Interrupt)
-		if plan.State != "ready" && !agreed || !startRestart(r.Context(), h, n.ID, c, req.Interrupt) {
+		if plan.State != "ready" && !agreed || !startRestart(r.Context(), h, n.ID, c, req.Interrupt, false) {
 			writeJSON(w, http.StatusConflict, plan)
 			return
+		}
+		if keepOf(h, n.ID).Wait != nil { // he has it now
+			_ = changeKeep(r.Context(), h, n.ID, func(k *upkeep) { k.Wait = nil })
 		}
 		plan.State = "running"
 		writeJSON(w, http.StatusAccepted, plan)
@@ -86,11 +105,11 @@ func deviceRestart(h *Hub) http.HandlerFunc {
 }
 
 // startRestart returns at once, and the page follows it on the device like an upgrade.
-func startRestart(ctx context.Context, h *Hub, id domain.NodeID, c *nodeConn, agreed map[string]bool) bool {
+func startRestart(ctx context.Context, h *Hub, id domain.NodeID, c *nodeConn, agreed map[string]bool, kept bool) bool {
 	h.nodes.mu.RLock()
 	since := c.started
 	h.nodes.mu.RUnlock()
-	run := &upgradeRun{old: c, since: since, view: domain.NodeUpgrade{Restart: true, Interrupts: agreed != nil}}
+	run := &upgradeRun{old: c, kept: kept, since: since, view: domain.NodeUpgrade{Restart: true, Interrupts: agreed != nil}}
 	return run.begin(ctx, h, id, func(ctx context.Context) error {
 		return endProgram(ctx, h, id, c, run, agreed, lastOrder{
 			method: protocol.MethodRestart,

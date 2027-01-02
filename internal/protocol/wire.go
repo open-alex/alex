@@ -252,6 +252,8 @@ type NodeRegisterParams struct {
 	Harnesses        []domain.NodeHarness `json:"harnesses"`
 	LastNodeEventSeq int64                `json:"last_node_event_seq"`
 	ActiveSessionIDs []domain.SessionID   `json:"active_session_ids,omitempty"`
+	TellsActivity    bool                 `json:"tells_activity,omitempty"` // sends MethodNodeActivity, and takes a program while it is at work
+	Activities       []Activity           `json:"activities,omitempty"`
 	StartedAt        time.Time            `json:"started_at,omitzero"` // when this program was started
 	BootedAt         time.Time            `json:"booted_at,omitzero"`  // when the computer was, if that can be told
 }
@@ -285,6 +287,7 @@ type NodeHeartbeatParams struct {
 	LastNodeEventSeq int64              `json:"last_node_event_seq"`
 	ActiveSessions   int                `json:"active_sessions"`
 	ActiveSessionIDs []domain.SessionID `json:"active_session_ids,omitempty"`
+	Activities       []Activity         `json:"activities,omitempty"`
 	Load             float64            `json:"load,omitempty"` // of its processors over the last minute, 1 is all of them
 }
 

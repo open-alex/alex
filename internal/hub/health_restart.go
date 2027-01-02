@@ -47,7 +47,7 @@ func restartedByOrder(h *Hub, id domain.NodeID, before, started time.Time) bool 
 	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	return r.view.Restart && r.view.Step != domain.UpgradeDownload && r.since.Equal(before)
+	return r.view.Restart && !carrying(r.view.Step) && r.since.Equal(before)
 }
 
 // forgive takes back what was counted for them. It belongs to watchHealth, like past. A

@@ -146,7 +146,11 @@ func (d *Daemon) startOrPollJob(ctx context.Context, q protocol.ProjectJob) prot
 	if q.Step == "check" { // a commit is not cut short
 		d.checks[q.ID] = stop
 	}
-	d.jobs.Go(func() {
+	class := protocol.WorkFinishes
+	if q.Step == "check" {
+		class = protocol.WorkAgain
+	}
+	d.jobs.start(protocol.Activity{Kind: protocol.MethodProjectJob, Class: class}, func() {
 		report := d.executeProjectJob(job, q)
 		if q.Step == "check" && job.Err() != nil && report.Status != "passed" {
 			report = protocol.ProjectResult{Status: "interrupted", Summary: say.T("独立检查进程已停止")}

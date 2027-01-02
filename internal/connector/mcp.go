@@ -26,7 +26,7 @@ import (
 	"github.com/pelletier/go-toml/v2"
 )
 
-const Method = "node.connector"
+const Method = protocol.MethodConnector
 
 // Leave time at each hop for a final receipt, especially after writes.
 const (

@@ -335,12 +335,6 @@ msgstr "{0} 会话"
 msgid "{0} 再试"
 msgstr "{0} 再试"
 
-#. placeholder {0}: Math.floor(seconds / 60)
-#. placeholder {1}: seconds % 60
-#: src/components/nodes/NodeUpgrade.tsx
-msgid "{0} 分 {1} 秒"
-msgstr "{0} 分 {1} 秒"
-
 #. placeholder {0}: c.wait_minutes
 #: src/pages/settings/bot.tsx
 msgid "{0} 分钟"
@@ -789,6 +783,11 @@ msgstr "{0}。等有了结果再确认做完。"
 msgid "{0}。算做完以后它们留在设备上不动，不会检查也不会提交。"
 msgstr "{0}。算做完以后它们留在设备上不动，不会检查也不会提交。"
 
+#. placeholder {0}: it.name
+#: src/components/nodes/NodeUpgrade.tsx
+msgid "{0}（{count} 件）"
+msgstr "{0}（{count} 件）"
+
 #. placeholder {0}: info.target
 #: src/components/home/Steps.tsx
 msgid "{0}（点击查看 Diff）"
@@ -1057,6 +1056,10 @@ msgstr "{hours} 小时"
 msgid "{hours} 小时 {0} 分钟"
 msgstr "{hours} 小时 {0} 分钟"
 
+#: src/components/nodes/NodeUpgrade.tsx
+msgid "{hours} 小时 {minutes} 分"
+msgstr "{hours} 小时 {minutes} 分"
+
 #: src/pages/health/Use.tsx
 msgid "{hours} 小时额度"
 msgstr "{hours} 小时额度"
@@ -1090,6 +1093,11 @@ msgstr "{min} 分钟前"
 #: src/components/shell/twigs.ts
 msgid "{minutes} 分"
 msgstr "{minutes} 分"
+
+#. placeholder {0}: seconds % 60
+#: src/components/nodes/NodeUpgrade.tsx
+msgid "{minutes} 分 {0} 秒"
+msgstr "{minutes} 分 {0} 秒"
 
 #: src/lib/workStatus.ts
 #: src/pages/health/Daily.tsx
@@ -2148,6 +2156,10 @@ msgstr "上次检查 {0} · 新增 {1} 个"
 msgid "上次检查没有通过"
 msgstr "上次检查没有通过"
 
+#: src/components/nodes/NodeUpgrade.tsx
+msgid "上次没传完，会自己再试。"
+msgstr "上次没传完，会自己再试。"
+
 #. placeholder {0}: map.ScanProblem
 #: src/components/nodes/RepositoryWork.tsx
 msgid "上次没扫成：{0}"
@@ -2419,6 +2431,10 @@ msgstr "不归项目"
 #: src/pages/settings/executors.tsx
 msgid "不想用的从这里移除，所有设备都不再用它接新任务"
 msgstr "不想用的从这里移除，所有设备都不再用它接新任务"
+
+#: src/components/nodes/NodeUpgrade.tsx
+msgid "不打断在跑的。你在这台上的对话照常做，任务和定时的先排着。"
+msgstr "不打断在跑的。你在这台上的对话照常做，任务和定时的先排着。"
 
 #: src/components/TriggerDrawer.tsx
 msgid "不指定"
@@ -4155,6 +4171,10 @@ msgstr "做完怎么交"
 #: src/lib/items.ts
 msgid "做完或者答复了，有空再看，不看也行"
 msgstr "做完或者答复了，有空再看，不看也行"
+
+#: src/components/nodes/NodeUpgrade.tsx
+msgid "做完才会升级或重启"
+msgstr "做完才会升级或重启"
 
 #: src/pages/knowledge/records.ts
 #: src/pages/knowledge/Sources.tsx
@@ -5930,12 +5950,20 @@ msgid "升级会短暂断开这台设备。原配对和设置保留，旧程序�
 msgstr "升级会短暂断开这台设备。原配对和设置保留，旧程序会在原处备份为 .previous。"
 
 #: src/components/nodes/NodeBatchUpgrade.tsx
-msgid "升级到 {target}。所选设备会短暂断开并重启，忙碌设备会跳过。"
-msgstr "升级到 {target}。所选设备会短暂断开并重启，忙碌设备会跳过。"
+msgid "升级到 {target}。空闲的马上升，会短暂断开并重启。在忙的等它做完再升，不打断。"
+msgstr "升级到 {target}。空闲的马上升，会短暂断开并重启。在忙的等它做完再升，不打断。"
+
+#: src/components/nodes/NodeUpgrade.tsx
+msgid "升级在等你批准其中一步。"
+msgstr "升级在等你批准其中一步。"
 
 #: src/components/nodes/NodeUpgrade.tsx
 msgid "升级失败，设备仍是原来的版本"
 msgstr "升级失败，设备仍是原来的版本"
+
+#: src/components/nodes/NodeUpgrade.tsx
+msgid "升级或重启时停下，之后重做"
+msgstr "升级或重启时停下，之后重做"
 
 #: src/components/nodes/NodeUpgrade.tsx
 msgid "升级设备上的 Alex"
@@ -6298,6 +6326,10 @@ msgstr "参考各工具会话的工作目录"
 msgid "又来了 {came} 件"
 msgstr "又来了 {came} 件"
 
+#: src/components/nodes/DeviceDetail.tsx
+msgid "发了新版，空闲两分钟后自己升级，不打断任何事。要先允许远程升级。"
+msgstr "发了新版，空闲两分钟后自己升级，不打断任何事。要先允许远程升级。"
+
 #. placeholder {0}: new URL(c.endpoint).hostname
 #: src/pages/settings/judge.tsx
 msgid "发到 {0}"
@@ -6448,6 +6480,11 @@ msgstr "取消"
 msgid "取消 {0} 的升级"
 msgstr "取消 {0} 的升级"
 
+#. placeholder {0}: node.Name
+#: src/components/nodes/NodeUpgrade.tsx
+msgid "取消 {0} 的重启"
+msgstr "取消 {0} 的重启"
+
 #: src/components/home/DeskActions.tsx
 msgid "取消全选"
 msgstr "取消全选"
@@ -6498,6 +6535,10 @@ msgstr "取消这次切换"
 #: src/components/nodes/RepositoryView.tsx
 msgid "取消选择"
 msgstr "取消选择"
+
+#: src/components/nodes/NodeUpgrade.tsx
+msgid "取消重启"
+msgstr "取消重启"
 
 #: src/pages/settings/skills.tsx
 msgid "受管的 Claude 和 Pi 会收到下列资源的完整文本。总计最多 128 KiB，含脚本的技能只按文件读取。"
@@ -7317,6 +7358,10 @@ msgstr "名称和说明"
 msgid "名称里不能有等号和逗号"
 msgstr "名称里不能有等号和逗号"
 
+#: src/components/nodes/NodeVersion.tsx
+msgid "后台在忙"
+msgstr "后台在忙"
+
 #: src/components/home/Steps.tsx
 msgid "后台运行"
 msgstr "后台运行"
@@ -7959,6 +8004,10 @@ msgstr "在对话里说一声就行，比如「提醒我明天早上 9 点交周
 #: src/pages/settings/look.tsx
 msgid "在左栏里直接拖，或选中一项按 Alt+上下方向键，也能排。"
 msgstr "在左栏里直接拖，或选中一项按 Alt+上下方向键，也能排。"
+
+#: src/components/nodes/NodeBatchUpgrade.tsx
+msgid "在忙，等做完再升"
+msgstr "在忙，等做完再升"
 
 #: src/pages/settings/feishu.tsx
 msgid "在手机上派活、审批、看进展"
@@ -9777,7 +9826,9 @@ msgid "已移除 {off} 项"
 msgstr "已移除 {off} 项"
 
 #. placeholder {0}: elapsed(a.CreatedAt, Date.now())
+#. placeholder {0}: spent(run.elapsed_ms)
 #: src/components/home/Need.tsx
+#: src/components/nodes/NodeUpgrade.tsx
 msgid "已等 {0}"
 msgstr "已等 {0}"
 
@@ -10276,6 +10327,14 @@ msgstr "开始运行「{0}」"
 #: src/pages/settings/groups.tsx
 msgid "开着"
 msgstr "开着"
+
+#: src/components/nodes/NodeUpgrade.tsx
+msgid "开着 {terminals} 个终端，升级后还在。"
+msgstr "开着 {terminals} 个终端，升级后还在。"
+
+#: src/components/nodes/NodeUpgrade.tsx
+msgid "开着 {terminals} 个终端，重启后还在。"
+msgstr "开着 {terminals} 个终端，重启后还在。"
 
 #: src/components/terminal/Deck.tsx
 msgid "开着的终端"
@@ -11251,6 +11310,10 @@ msgid "打断 {name} 上在跑的任务，现在重启？"
 msgstr "打断 {name} 上在跑的任务，现在重启？"
 
 #: src/components/nodes/NodeUpgrade.tsx
+msgid "打断后，回来会自己接着做"
+msgstr "打断后，回来会自己接着做"
+
+#: src/components/nodes/NodeUpgrade.tsx
 msgid "打断并升级"
 msgstr "打断并升级"
 
@@ -12169,6 +12232,10 @@ msgstr "提交"
 #: src/components/WaitContext.tsx
 msgid "提交 {0} ·"
 msgstr "提交 {0} ·"
+
+#: src/components/nodes/NodeUpgrade.tsx
+msgid "提交、撤回这类事不能打断，做完马上继续。新来的排在后面，现在还能取消。"
+msgstr "提交、撤回这类事不能打断，做完马上继续。新来的排在后面，现在还能取消。"
 
 #: src/components/chat/ChangesView.tsx
 msgid "提交仍保留在分支 {saved} 上。"
@@ -13806,6 +13873,10 @@ msgstr "有新情况才告诉你"
 msgid "有新消息，没整理出来，请看原话"
 msgstr "有新消息，没整理出来，请看原话"
 
+#: src/components/nodes/NodeUpgrade.tsx
+msgid "有新版，正在自动升级"
+msgstr "有新版，正在自动升级"
+
 #: src/components/shell/twigs.ts
 msgid "有新结果"
 msgstr "有新结果"
@@ -14798,6 +14869,7 @@ msgstr "正在保存…"
 #: src/components/items/Rounds.tsx
 #: src/components/nodes/DeviceDetail.tsx
 #: src/components/nodes/NodeCapacity.tsx
+#: src/components/nodes/NodeUpgrade.tsx
 #: src/components/shell/pages.ts
 #: src/lib/workStatus.ts
 #: src/shell/CommandPalette.tsx
@@ -15097,6 +15169,10 @@ msgstr "正在等"
 #: src/components/nodes/NodeUpgrade.tsx
 msgid "正在等你批准「{0}」。这次请求会作废，不会当成同意，接着做到这一步会重新问你。"
 msgstr "正在等你批准「{0}」。这次请求会作废，不会当成同意，接着做到这一步会重新问你。"
+
+#: src/components/nodes/NodeUpgrade.tsx
+msgid "正在等手上的事收尾"
+msgstr "正在等手上的事收尾"
 
 #: src/components/nodes/NodeUpgrade.tsx
 msgid "正在等设备重启后重新连上"
@@ -15781,6 +15857,10 @@ msgstr "没有在线的设备，现在建不了目录。可以先选「先不定
 #: src/components/shell/Tree.tsx
 msgid "没有失败的对话"
 msgstr "没有失败的对话"
+
+#: src/components/nodes/NodeUpgrade.tsx
+msgid "没有存上，请再试一次。"
+msgstr "没有存上，请再试一次。"
 
 #: src/components/nodes/PairNodeDialog.tsx
 msgid "没有安装包"
@@ -16780,6 +16860,15 @@ msgid "现在不用它"
 msgstr "现在不用它"
 
 #: src/components/nodes/NodeUpgrade.tsx
+msgid "现在升级"
+msgstr "现在升级"
+
+#. placeholder {0}: node.Name
+#: src/components/nodes/NodeUpgrade.tsx
+msgid "现在升级 {0}"
+msgstr "现在升级 {0}"
+
+#: src/components/nodes/NodeUpgrade.tsx
 msgid "现在升级（打断后自动接着做）"
 msgstr "现在升级（打断后自动接着做）"
 
@@ -16885,6 +16974,16 @@ msgstr "现在跑一次"
 #: src/pages/settings/bot.tsx
 msgid "现在这版"
 msgstr "现在这版"
+
+#: src/components/nodes/NodeRestart.tsx
+#: src/components/nodes/NodeUpgrade.tsx
+msgid "现在重启"
+msgstr "现在重启"
+
+#. placeholder {0}: node.Name
+#: src/components/nodes/NodeUpgrade.tsx
+msgid "现在重启 {0}"
+msgstr "现在重启 {0}"
 
 #: src/components/nodes/NodeRestart.tsx
 msgid "现在重启（打断后自动接着做）"
@@ -18091,6 +18190,14 @@ msgstr "第二件"
 msgid "第二步，配对并连上："
 msgstr "第二步，配对并连上："
 
+#: src/components/nodes/NodeUpgrade.tsx
+msgid "等 {left} 件做完后升级"
+msgstr "等 {left} 件做完后升级"
+
+#: src/components/nodes/NodeUpgrade.tsx
+msgid "等 {left} 件做完后重启"
+msgstr "等 {left} 件做完后重启"
+
 #: src/components/home/Matters.tsx
 msgid "等上线"
 msgstr "等上线"
@@ -18166,6 +18273,7 @@ msgstr "等你回"
 #: src/components/chat/TalkTop.tsx
 #: src/components/home/DoingRow.tsx
 #: src/components/home/Steps.tsx
+#: src/components/nodes/NodeUpgrade.tsx
 msgid "等你批准"
 msgstr "等你批准"
 
@@ -18204,6 +18312,22 @@ msgstr "等你说一声"
 #: src/components/home/Ways.tsx
 msgid "等你选：{0}"
 msgstr "等你选：{0}"
+
+#: src/components/nodes/NodeUpgrade.tsx
+msgid "等做完再升级"
+msgstr "等做完再升级"
+
+#: src/components/nodes/NodeRestart.tsx
+msgid "等做完再重启"
+msgstr "等做完再重启"
+
+#: src/components/nodes/NodeVersion.tsx
+msgid "等做完升级"
+msgstr "等做完升级"
+
+#: src/components/nodes/NodeVersion.tsx
+msgid "等做完重启"
+msgstr "等做完重启"
 
 #: src/components/items/Tabs.tsx
 msgid "等到条件后自动接着做"
@@ -18298,6 +18422,10 @@ msgstr "等待重试"
 msgid "等我"
 msgstr "等我"
 
+#: src/components/nodes/NodeUpgrade.tsx
+msgid "等收尾"
+msgstr "等收尾"
+
 #: src/lib/items.ts
 msgid "等时间、等别的事，或者先停着"
 msgstr "等时间、等别的事，或者先停着"
@@ -18333,6 +18461,14 @@ msgstr "等着删除"
 #: src/components/MeetPortrait.tsx
 msgid "等着开始"
 msgstr "等着开始"
+
+#: src/components/nodes/NodeUpgrade.tsx
+msgid "等空闲后升级"
+msgstr "等空闲后升级"
+
+#: src/components/nodes/NodeUpgrade.tsx
+msgid "等空闲后重启"
+msgstr "等空闲后重启"
 
 #: src/components/chat/threadActivity.ts
 msgid "等额度"
@@ -19097,6 +19233,10 @@ msgstr "自动模式拦下了 <0>{what}</0>"
 msgid "自动模式拦下了 <0>{what}</0>：{why}"
 msgstr "自动模式拦下了 <0>{what}</0>：{why}"
 
+#: src/components/nodes/DeviceDetail.tsx
+msgid "自动跟上新版"
+msgstr "自动跟上新版"
+
 #: src/components/models/TierSheet.tsx
 msgid "自动选择设备"
 msgstr "自动选择设备"
@@ -19496,6 +19636,14 @@ msgstr "设备 ID 会是 {previewId}"
 msgid "设备：{effectiveNode} · 执行器：{0}"
 msgstr "设备：{effectiveNode} · 执行器：{0}"
 
+#: src/components/nodes/NodeUpgrade.tsx
+msgid "设备一直在做停不得的事，没有换程序，在跑的任务也没有打断。等它做完再试。"
+msgstr "设备一直在做停不得的事，没有换程序，在跑的任务也没有打断。等它做完再试。"
+
+#: src/components/nodes/NodeUpgrade.tsx
+msgid "设备一直在做停不得的事，没有重启，在跑的任务也没有打断。等它做完再试。"
+msgstr "设备一直在做停不得的事，没有重启，在跑的任务也没有打断。等它做完再试。"
+
 #: src/components/nodes/HubDialog.tsx
 msgid "设备上的 alex 命令"
 msgstr "设备上的 alex 命令"
@@ -19542,10 +19690,6 @@ msgstr "设备已登记的检查名"
 msgid "设备已解绑。清除提示后，设备上的文件仍需手动删除。继续吗？"
 msgstr "设备已解绑。清除提示后，设备上的文件仍需手动删除。继续吗？"
 
-#: src/components/nodes/NodeBatchUpgrade.tsx
-msgid "设备忙，已跳过"
-msgstr "设备忙，已跳过"
-
 #: src/components/desktop/DesktopPanel.tsx
 msgid "设备截屏和压缩"
 msgstr "设备截屏和压缩"
@@ -19577,14 +19721,6 @@ msgstr "设备未能删除插件文件，请检查设备后重试"
 #: src/components/nodes/NodeUpgrade.tsx
 msgid "设备未连接。可以先下载程序，重启设备上的 Alex 后再核对版本。"
 msgstr "设备未连接。可以先下载程序，重启设备上的 Alex 后再核对版本。"
-
-#: src/components/nodes/NodeUpgrade.tsx
-msgid "设备正在做停不得的事（项目检查或提交、撤回改动，或者替别人回答），没有换程序，在跑的任务也没有打断。等它做完再试。"
-msgstr "设备正在做停不得的事（项目检查或提交、撤回改动，或者替别人回答），没有换程序，在跑的任务也没有打断。等它做完再试。"
-
-#: src/components/nodes/NodeUpgrade.tsx
-msgid "设备正在做停不得的事（项目检查或提交、撤回改动，或者替别人回答），没有重启，在跑的任务也没有打断。等它做完再试。"
-msgstr "设备正在做停不得的事（项目检查或提交、撤回改动，或者替别人回答），没有重启，在跑的任务也没有打断。等它做完再试。"
 
 #: src/components/nodes/NodeUpgrade.tsx
 msgid "设备没有在限定时间内回应。"
@@ -21388,6 +21524,11 @@ msgstr "这台设备上的仓库"
 msgid "这台设备上的代码"
 msgstr "这台设备上的代码"
 
+#: src/components/nodes/DeviceDetail.tsx
+#: src/components/nodes/NodeUpgrade.tsx
+msgid "这台设备上的程序较旧，后台在做的可能没列全。"
+msgstr "这台设备上的程序较旧，后台在做的可能没列全。"
+
 #: src/components/items/Dialogs.tsx
 msgid "这台设备不在线"
 msgstr "这台设备不在线"
@@ -21406,20 +21547,28 @@ msgid "这台设备与总台共用程序，请随总台一起更新。"
 msgstr "这台设备与总台共用程序，请随总台一起更新。"
 
 #: src/components/nodes/NodeUpgrade.tsx
-msgid "这台设备刚有了任务，没有重启。看过现在的情况再来一次。"
-msgstr "这台设备刚有了任务，没有重启。看过现在的情况再来一次。"
+msgid "这台设备刚有了任务，没有重启。可以选「等做完再重启」。"
+msgstr "这台设备刚有了任务，没有重启。可以选「等做完再重启」。"
 
 #: src/components/nodes/NodeRestart.tsx
 msgid "这台设备和总台是同一个进程，要重启就重启总台。"
 msgstr "这台设备和总台是同一个进程，要重启就重启总台。"
+
+#: src/components/nodes/NodeUpgrade.tsx
+msgid "这台设备手上的事不能打断。现在升级会先传程序，等它收尾后再换。"
+msgstr "这台设备手上的事不能打断。现在升级会先传程序，等它收尾后再换。"
+
+#: src/components/nodes/NodeRestart.tsx
+msgid "这台设备手上的事不能打断。现在重启会先等它收尾。"
+msgstr "这台设备手上的事不能打断。现在重启会先等它收尾。"
 
 #: src/components/chat/Composer.tsx
 msgid "这台设备无法使用所选执行器，发送时需先选设备。"
 msgstr "这台设备无法使用所选执行器，发送时需先选设备。"
 
 #: src/components/nodes/NodeUpgrade.tsx
-msgid "这台设备有任务要做，没有换程序。等它空闲后再升级。"
-msgstr "这台设备有任务要做，没有换程序。等它空闲后再升级。"
+msgid "这台设备有任务要做，没有换程序。可以选「等做完再升级」。"
+msgstr "这台设备有任务要做，没有换程序。可以选「等做完再升级」。"
 
 #: src/components/nodes/NodeRestart.tsx
 msgid "这台设备正在升级或重启，进度写在它的最上面。"
@@ -21450,20 +21599,28 @@ msgid "这台设备要更新"
 msgstr "这台设备要更新"
 
 #: src/components/nodes/NodeUpgrade.tsx
-msgid "这台设备还在干活。可以等它空闲，也可以现在就升级：打断在跑的，重启后在原会话里自动接着做。"
-msgstr "这台设备还在干活。可以等它空闲，也可以现在就升级：打断在跑的，重启后在原会话里自动接着做。"
+msgid "这台设备还在干活。可以等它做完再升级，也可以现在就升级：打断在跑的，重启后在原会话里自动接着做。"
+msgstr "这台设备还在干活。可以等它做完再升级，也可以现在就升级：打断在跑的，重启后在原会话里自动接着做。"
 
 #: src/components/nodes/NodeRestart.tsx
-msgid "这台设备还在干活。可以等它空闲，也可以现在就重启：打断在跑的，重启后在原会话里自动接着做。"
-msgstr "这台设备还在干活。可以等它空闲，也可以现在就重启：打断在跑的，重启后在原会话里自动接着做。"
+msgid "这台设备还在干活。可以等它做完再重启，也可以现在就重启：打断在跑的，重启后在原会话里自动接着做。"
+msgstr "这台设备还在干活。可以等它做完再重启，也可以现在就重启：打断在跑的，重启后在原会话里自动接着做。"
 
 #: src/components/nodes/NodeUpgrade.tsx
-msgid "这台设备还有任务、排队或审批，等它空闲后再升级。"
-msgstr "这台设备还有任务、排队或审批，等它空闲后再升级。"
+msgid "这台设备还有任务或审批，等它空闲后再升级。"
+msgstr "这台设备还有任务或审批，等它空闲后再升级。"
 
 #: src/components/nodes/NodeRestart.tsx
-msgid "这台设备还有任务、排队或审批，等它空闲后再重启。"
-msgstr "这台设备还有任务、排队或审批，等它空闲后再重启。"
+msgid "这台设备还有任务或审批，等它空闲后再重启。"
+msgstr "这台设备还有任务或审批，等它空闲后再重启。"
+
+#: src/components/nodes/NodeUpgrade.tsx
+msgid "这台设备还有任务或审批。选「等做完再升级」，等它空闲后再升级，不用守着。"
+msgstr "这台设备还有任务或审批。选「等做完再升级」，等它空闲后再升级，不用守着。"
+
+#: src/components/nodes/NodeRestart.tsx
+msgid "这台设备还有任务或审批。选「等做完再重启」，等它空闲后再重启，不用守着。"
+msgstr "这台设备还有任务或审批。选「等做完再重启」，等它空闲后再重启，不用守着。"
 
 #: src/pages/settings/personal.tsx
 msgid "这台设备还没有只读来源。请在设备程序目录的 feishu-sources.json 登记 LarkAgentX 只读插件，凭据只保存在设备上。"
@@ -22344,6 +22501,10 @@ msgstr "重启后自动接着做（{goes}）"
 #: src/components/nodes/NodeVersion.tsx
 msgid "重启后还没连回来"
 msgstr "重启后还没连回来"
+
+#: src/components/nodes/NodeUpgrade.tsx
+msgid "重启在等你批准其中一步。"
+msgstr "重启在等你批准其中一步。"
 
 #: src/components/nodes/DeviceDetail.tsx
 #: src/components/nodes/NodeRestart.tsx

@@ -48,11 +48,11 @@ func (m *meteredConn) Write(b []byte) (int, error) {
 	return n, err
 }
 
-func updateReply(reply json.RawMessage, err error, cuts bool) error {
+func updateReply(reply json.RawMessage, err error) error {
 	if err != nil {
 		var refused *protocol.WireError
 		if errors.As(err, &refused) {
-			if cuts && refused.Code == protocol.CodeInUse {
+			if refused.Code == protocol.CodeInUse {
 				return errUpdateJobs
 			}
 			if refused.Code == protocol.CodeBusy && !strings.HasPrefix(refused.Message, protocol.UpdateRejected) {
@@ -74,7 +74,7 @@ const programWindow = 4
 
 // Write in order, release the socket between frames, and count progress
 // only through the oldest acknowledged frame. Never pipeline the commit.
-func (nh *NodeHub) programFrames(ctx context.Context, c *nodeConn, mode string, window int, start, end int64, send func(string, int64, int64) error, progress func(int64), cuts bool) (err error) {
+func (nh *NodeHub) programFrames(ctx context.Context, c *nodeConn, mode string, window int, start, end int64, send func(string, int64, int64) error, progress func(int64)) (err error) {
 	type frame struct {
 		call *rpcCall
 		end  int64
@@ -121,7 +121,7 @@ func (nh *NodeHub) programFrames(ctx context.Context, c *nodeConn, mode string, 
 		reply, e := f.call.wait(ctx, programBlockWait)
 		wait += time.Since(at)
 		pending = pending[1:]
-		if e = updateReply(reply, e, cuts); e != nil {
+		if e = updateReply(reply, e); e != nil {
 			return e
 		}
 		acked = f.end
@@ -144,8 +144,8 @@ func (nh *NodeHub) legacyProgram(ctx context.Context, c *nodeConn, req *protocol
 	// Start conservatively on old devices. A refusal at the first block
 	// costs no extra frames and the two rates can be compared on one link.
 	first := min(req.Target.SizeBytes, 4*programBlock)
-	if err := nh.programFrames(ctx, c, "json", 1, 0, first, send, progress, req.Interrupt); err != nil || first == req.Target.SizeBytes {
+	if err := nh.programFrames(ctx, c, "json", 1, 0, first, send, progress); err != nil || first == req.Target.SizeBytes {
 		return err
 	}
-	return nh.programFrames(ctx, c, "json", programWindow, first, req.Target.SizeBytes, send, progress, req.Interrupt)
+	return nh.programFrames(ctx, c, "json", programWindow, first, req.Target.SizeBytes, send, progress)
 }

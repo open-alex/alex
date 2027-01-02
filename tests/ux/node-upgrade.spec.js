@@ -399,9 +399,10 @@ test.describe("设备忙时升级", () => {
       await expect(dialog).toHaveCount(0);
       const row = page.locator('[data-node-upgrade="studio"]:visible');
       await expect(row).toHaveAttribute("data-state", "failed");
-      await expect(row).toContainText("设备正在做停不得的事");
+      await expect(row).toContainText("设备一直在做停不得的事", { timeout: 15_000 });
       await capture(page, "interrupt-refused");
-      expect(parts.filter((part) => !part.cancel).map((part) => [part.offset, part.interrupt])).toEqual([[0, true]]);
+      const tried = parts.filter((part) => !part.cancel).map((part) => [part.offset, part.interrupt]); // 旧程序不说在做什么，隔一会儿再试几次
+      expect(tried).toEqual(tried.map(() => [0, true]));
 
       // 传到一半取消：设备没收到换程序的那一帧，任务照常。
       const again = async () => {
@@ -441,7 +442,7 @@ test.describe("设备忙时升级", () => {
 });
 
 for (const width of [390, 1440]) {
-  test(width + "px 批量升级只提交选中的空闲设备，单台变忙不影响其他设备，重新核对不重复提交", async ({ page, request, site }) => {
+  test(width + "px 批量升级马上升空闲的，在忙的等做完再升，单台变忙不影响其他设备，重新核对不重复提交", async ({ page, request, site }) => {
     test.setTimeout(60_000);
     await page.setViewportSize({ width, height: 860 });
     const alex = (await (await request.get("/api/v1/status")).json()).version;
@@ -460,7 +461,7 @@ for (const width of [390, 1440]) {
       const studio = await pair("studio", old);
       const laptop = await pair("laptop", old);
       await pair("spare", old);
-      await pair("working", busy);
+      const working = await pair("working", busy);
       await pair("manual", { ...old, update_platform: undefined, program_platform: platform });
       await pair("away");
       await pair("current", { ...old, version: alex.version, commit: alex.commit });
@@ -484,7 +485,6 @@ for (const width of [390, 1440]) {
       const dialog = page.getByRole("dialog", { name: "批量升级" });
       const box = (name) => dialog.getByRole("checkbox", { name, exact: true });
       const submit = (n) => dialog.getByRole("button", { name: "升级 " + n + " 台", exact: true });
-      await expect(box("working")).toBeDisabled();
       await expect(box("manual")).toBeDisabled();
       await expect(box("away")).toHaveCount(0);
       await expect(box("current")).toHaveCount(0);
@@ -494,12 +494,14 @@ for (const width of [390, 1440]) {
       }
       await expect(box("studio")).toBeChecked();
       await expect(box("laptop")).toBeChecked();
-      await expect(submit(3)).toBeEnabled();
+      await expect(box("working"), "在忙的也在内，等它做完").toBeChecked();
+      await expect(dialog).toContainText("在忙，等做完再升");
+      await expect(submit(4)).toBeEnabled();
       await dialog.getByRole("button", { name: "取消", exact: true }).click();
       await expect(dialog).toHaveCount(0);
       expect(installs).toEqual([]);
       await open.click();
-      await expect(submit(3)).toBeEnabled();
+      await expect(submit(4)).toBeEnabled();
       await box("全选").uncheck();
       await expect(submit(0)).toBeDisabled();
       await box("全选").check();
@@ -511,7 +513,7 @@ for (const width of [390, 1440]) {
 
       // 核对之后才接到任务，不能替用户同意打断。另一台仍按原计划升级。
       await connect(laptop, busy);
-      await submit(2).click();
+      await submit(3).click();
       await expect(dialog.getByRole("alert")).toContainText("laptop");
       await expect(box("studio")).toBeDisabled();
       expect(installs).toHaveLength(2);
@@ -532,7 +534,15 @@ for (const width of [390, 1440]) {
         await expect(row).toContainText("已升级到 " + alex.version);
         await closeDeviceSheet(page);
       }
-      expect([...received].sort()).toEqual(["laptop", "studio"]);
+      expect([...received].sort(), "在忙的那台还没动").toEqual(["laptop", "studio"]);
+      await inspectDevice(page, "working");
+      const later = page.locator('[data-node-upgrade="working"]:visible');
+      await expect(later).toContainText("等");
+      await expect(later).toHaveAttribute("data-state", "waiting");
+      await capture(page, "batch-waiting");
+      await connect(working, old);
+      await expect(later, "空下来就自己开始").toContainText("正在等设备重启后重新连上", { timeout: 30_000 });
+      expect([...received].sort()).toEqual(["laptop", "studio", "working"]);
     } finally {
       for (const end of close) end();
     }

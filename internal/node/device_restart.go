@@ -17,13 +17,14 @@ import (
 var ErrRestart = errors.New("restart as the owner asked")
 
 // mayEnd tells whether this program may end now, to be replaced or restarted. interrupt is
-// the owner's consent to cut off turns. Nobody goes on with any other work. Callers hold mu.
+// the owner's consent to cut off turns. What is done again needs none, and what has to be
+// finished is not cut off with it either. Callers hold mu.
 func (d *Daemon) mayEnd(interrupt bool) error {
 	switch {
-	case interrupt && d.jobs.others() > 0:
-		return errJobsRunning
-	case d.closed || !interrupt && (len(d.access) > 0 || len(d.activeCommands) > 0 || d.jobs.active.Load() > 0):
+	case d.closed || !interrupt && len(d.access)+len(d.activeCommands) > 0:
 		return errBusyUpdating
+	case d.jobs.finishing():
+		return errJobsRunning
 	}
 	return nil
 }
@@ -45,9 +46,7 @@ func (d *Daemon) receiveRestart(ctx context.Context, c *websocket.Conn, msg prot
 	if msg.ID == "" || json.Unmarshal(msg.Params, &q) != nil {
 		return d.report(ctx, c, msg.ID, errors.New("invalid restart"))
 	}
-	if q.Interrupt {
-		d.jobs.settle(ctx)
-	}
+	d.jobs.settle(ctx)
 	d.mu.Lock()
 	err := d.mayEnd(q.Interrupt)
 	if d.cfg.InHub || d.conn != c || d.nodeID == "" {

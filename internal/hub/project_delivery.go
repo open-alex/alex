@@ -200,7 +200,7 @@ const commitPatience = 3 * time.Second
 // jobDue tells whether the next step can be taken now, or why it never can.
 func jobDue(ctx context.Context, h *Hub, mid domain.MissionID, c store.MissionControl) (r protocol.ProjectResult, ok bool) {
 	u := c.Uncommitted
-	if !u.Open() || u.Hold != "" || u.Look || c.Job == nil || (c.Phase != "checking" && c.Phase != "closing") || !h.nodes.IsOnline(u.Node) {
+	if !u.Open() || u.Hold != "" || u.Look || c.Job == nil || (c.Phase != "checking" && c.Phase != "closing") || !h.nodes.IsOnline(u.Node) || h.slots.leaving(u.Node) {
 		return r, false
 	}
 	if paused, _ := h.IsBudgetPaused(ctx); paused {

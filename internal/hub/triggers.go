@@ -214,6 +214,7 @@ func (h *Hub) StartBackground(ctx context.Context) {
 		fmt.Fprintf(os.Stderr, "alex: could not move which devices may have a repository: %v\n", err)
 	}
 	go watchSpares(ctx, h)
+	go watchUpkeep(ctx, h)
 	go (&ownerNotices{hub: h}).run(ctx)
 	go settleAway(ctx, h)
 	go watchHandover(ctx, h)

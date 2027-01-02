@@ -9,10 +9,10 @@ import { Dialog } from "@/components/kit/dialog";
 import { CheckField } from "@/components/kit/form";
 import { Stack, Text } from "@/components/kit/layout";
 import { Code } from "@/components/kit/parts";
-import { Blocked, InterruptDialog, reread, type Interrupt } from "./NodeUpgrade";
+import { Blocked, InterruptDialog, Ongoing, reread, type AtWork, type Interrupt } from "./NodeUpgrade";
 import { serviceCommand } from "./pairing";
 
-type Plan = { state: "ready" | "busy" | "offline" | "local" | "old" | "running"; interrupt?: Interrupt };
+type Plan = AtWork & { state: "ready" | "busy" | "offline" | "local" | "old" | "running"; interrupt?: Interrupt };
 
 /** 远程升级给了总台什么，勾之前要看得见。 */
 export function AllowUpdate({ checked, onChange, plainHttp = false }: { checked: boolean; onChange: (on: boolean) => void; plainHttp?: boolean }) {
@@ -23,7 +23,7 @@ export function AllowUpdate({ checked, onChange, plainHttp = false }: { checked:
     </>} />;
 }
 
-async function ask(id: string, action: "plan" | "restart", interrupt?: Record<string, boolean>): Promise<Plan> {
+async function ask(id: string, action: "plan" | "restart" | "wait", interrupt?: Record<string, boolean>): Promise<Plan> {
   const response = await hubRequest(`/api/v1/nodes/${encodeURIComponent(id)}/restart`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
@@ -36,12 +36,14 @@ async function ask(id: string, action: "plan" | "restart", interrupt?: Record<st
   throw new Error(t`没能重启，请再试一次。`);
 }
 
-function explain({ state, interrupt }: Plan) {
+function explain({ state, interrupt, waits }: Plan) {
   switch (state) {
     case "ready": return t`只换进程，通常几秒内重新连上。配对、设置和版本都不变。`;
     case "busy": return interrupt?.offer
-      ? t`这台设备还在干活。可以等它空闲，也可以现在就重启：打断在跑的，重启后在原会话里自动接着做。`
-      : t`这台设备还有任务、排队或审批，等它空闲后再重启。`;
+      ? !interrupt.turns.length ? t`这台设备手上的事不能打断。现在重启会先等它收尾。`
+      : t`这台设备还在干活。可以等它做完再重启，也可以现在就重启：打断在跑的，重启后在原会话里自动接着做。`
+      : waits ? t`这台设备还有任务或审批。选「等做完再重启」，等它空闲后再重启，不用守着。`
+      : t`这台设备还有任务或审批，等它空闲后再重启。`;
     case "local": return t`这台设备和总台是同一个进程，要重启就重启总台。`;
     case "old": return t`这台设备上的 Alex 太旧，不认重启指令。要先升级它，升级本身也会重启。`;
     case "running": return t`这台设备正在升级或重启，进度写在它的最上面。`;
@@ -58,28 +60,37 @@ export function RestartDialog({ node, close }: { node: NodeInfo; close: () => vo
     onSuccess: async () => { await reread(qc, node.ID); close(); },
     onError: () => { void plan.refetch(); },
   });
+  const wait = useMutation({
+    mutationFn: () => ask(node.ID, "wait"),
+    onSuccess: async () => { await reread(qc, node.ID); close(); },
+    onError: () => { void plan.refetch(); },
+  });
   useEffect(() => { void plan.refetch(); }, [node.Status]);
   const data = plan.data;
   const cut = data?.state === "busy" ? data.interrupt : undefined;
   const blocks = cut?.turns.filter((turn) => turn.blocks) ?? [];
-  const error = plan.error || restart.error;
-  const idle = !restart.isPending && !plan.isFetching && !plan.error;
+  const error = plan.error || restart.error || wait.error, pending = restart.isPending || wait.isPending;
+  const idle = !pending && !plan.isFetching && !plan.error;
   const look = async () => {
     restart.reset();
     const now = (await plan.refetch()).data;
-    if (now?.interrupt?.offer) setAsking(now.interrupt);
+    if (!now?.interrupt?.offer) return;
+    if (now.interrupt.turns.length) setAsking(now.interrupt);
+    else restart.mutate(now.interrupt);
   };
   return <>
-    <Dialog open onOpenChange={(open) => { if (!open && !restart.isPending) close(); }} title={t`重启服务`} note={node.Name}
+    <Dialog open onOpenChange={(open) => { if (!open && !pending) close(); }} title={t`重启服务`} note={node.Name}
       foot={<>
-        <Button variant="ghost" disabled={restart.isPending} onClick={close}>{t`关闭`}</Button>
-        <Button icon={<RefreshCw />} disabled={restart.isPending} loading={plan.isFetching} onClick={() => { restart.reset(); void plan.refetch(); }}>{t`重新核对`}</Button>
+        <Button variant="ghost" disabled={pending} onClick={close}>{t`关闭`}</Button>
+        <Button icon={<RefreshCw />} disabled={pending} loading={plan.isFetching} onClick={() => { restart.reset(); void plan.refetch(); }}>{t`重新核对`}</Button>
         {data?.state === "ready" && <Button variant="primary" loading={restart.isPending} disabled={!idle} onClick={() => restart.mutate(undefined)}>{t`确认重启`}</Button>}
-        {cut?.offer && <Button variant="primary" loading={restart.isPending} disabled={!idle} onClick={() => void look()}>{t`现在重启（打断后自动接着做）`}</Button>}
+        {cut?.offer && <Button loading={restart.isPending} disabled={!idle} onClick={() => void look()}>{cut.turns.length ? t`现在重启（打断后自动接着做）` : t`现在重启`}</Button>}
+        {cut && data?.waits && <Button variant="primary" loading={wait.isPending} disabled={!idle} onClick={() => wait.mutate()}>{t`等做完再重启`}</Button>}
       </>}>
       <Stack className="gap-3 empty:hidden" data-restart-state={data?.state}>
         {plan.isLoading && <Spinner label={t`正在核对设备…`} />}
         {data && <Text block role="status" className="leading-6">{explain(data)}</Text>}
+        {data && <Ongoing restart of={data} turns={cut?.turns.filter((turn) => !turn.blocks)} />}
         <Blocked of={blocks} />
         {data?.state === "offline" && <><Code label={t`启动命令`}>{serviceCommand(node.ID)}</Code><Text block size="xs" tone="soft">{t`允不允许远程升级，沿用它原来的设置。`}</Text></>}
         {error && <Text block role="alert" tone="bad">{error.message}</Text>}

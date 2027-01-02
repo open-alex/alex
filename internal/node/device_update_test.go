@@ -5,8 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"net/http"
-	"net/http/httptest"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -15,7 +13,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/coder/websocket"
 	"github.com/open-alex/alex/internal/domain"
 	"github.com/open-alex/alex/internal/protocol"
 	"github.com/open-alex/alex/internal/testprog"
@@ -205,55 +202,45 @@ func TestDeviceUpdateRejectsUntrustedPaths(t *testing.T) {
 	check(path, false)
 }
 
-// A turn can be cut off if the owner agreed, and goes on afterwards. Nobody goes on with
-// anything else, so that keeps the program where it is.
-func TestDeviceUpdateCutsOffTurnsOnly(t *testing.T) {
+// A turn can be cut off if the owner agreed, and goes on afterwards. What is done again
+// stops without a word, and what has to be finished is waited for, whatever he agreed to.
+func TestDeviceUpdateCutsOffWhatCanBe(t *testing.T) {
 	was := version.Current()
 	version.Version, version.Commit = "3.0.9", strings.Repeat("a", 40)
 	defer func() { version.Version, version.Commit = was.Version, was.Commit }()
-	replies := make(chan protocol.WireMessage, 1)
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		c, err := websocket.Accept(w, r, nil)
-		if err != nil {
-			return
-		}
-		for {
-			_, raw, err := c.Read(r.Context())
-			if err != nil {
-				return
-			}
-			var msg protocol.WireMessage
-			_ = json.Unmarshal(raw, &msg)
-			replies <- msg
-		}
-	}))
-	defer srv.Close()
-	c, resp, err := websocket.Dial(t.Context(), "ws"+strings.TrimPrefix(srv.URL, "http"), nil)
-	if resp != nil && resp.Body != nil {
-		_ = resp.Body.Close()
-	}
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer func() { _ = c.CloseNow() }()
+	c, replies := hearsWire(t)
+	refused := protocol.UpdateRejected + ": invalid release" // past the gate, it is no program this device takes
 	for _, tc := range []struct {
-		name              string
-		interrupt, checks bool
-		want              string
+		name            string
+		turn, interrupt bool
+		class, want     string
 	}{
-		{"he has not agreed", false, false, errBusyUpdating.Error()},
-		{"he has agreed", true, false, protocol.UpdateRejected + ": invalid release"},
-		{"a check runs as well", true, true, errJobsRunning.Error()},
+		{"he has not agreed", true, false, "", errBusyUpdating.Error()},
+		{"he has agreed", true, true, "", refused},
+		{"nothing runs", false, false, "", refused},
+		{"only what is done again", false, false, protocol.WorkAgain, refused},
+		{"a commit runs", false, false, protocol.WorkFinishes, errJobsRunning.Error()},
+		{"a commit runs next to a turn", true, true, protocol.WorkFinishes, errJobsRunning.Error()},
 	} {
 		d := &Daemon{cfg: DaemonConfig{AllowUpdate: true, HubWSURL: "ws://127.0.0.1/ws/node"}, conn: c, nodeID: "nod_mac",
-			access: map[domain.SessionID]sessionAccess{"ses_one": {}}, activeCommands: map[domain.SessionID]string{"ses_one": "cmd_one"}}
+			access: map[domain.SessionID]sessionAccess{}, activeCommands: map[domain.SessionID]string{}}
 		over := make(chan struct{})
-		d.jobs.begin(func() { <-over })
-		if tc.checks {
-			d.jobs.Go(func() { <-over })
+		if tc.turn {
+			d.access["ses_one"], d.activeCommands["ses_one"] = sessionAccess{}, "cmd_one"
+			d.jobs.start(protocol.Activity{Kind: protocol.KindTurn, Class: protocol.WorkGoesOn}, func() { <-over })
 		}
-		// Getting past the gate it is still no program that this device would take.
+		if tc.class != "" {
+			d.jobs.start(protocol.Activity{Kind: "x", Class: tc.class}, func() { <-over })
+		}
+		// The blocks come in while it works. Only the last one asks it to end.
 		params, _ := json.Marshal(protocol.DeviceUpdate{Interrupt: tc.interrupt, Block: []byte("x")})
+		if err := d.receiveProgram(t.Context(), c, protocol.WireMessage{ID: "block", Params: params}); err != nil {
+			t.Fatal(err)
+		}
+		if msg := <-replies; msg.Error == nil || msg.Error.Message != refused {
+			t.Errorf("%s, a block: %+v", tc.name, msg.Error)
+		}
+		params, _ = json.Marshal(protocol.DeviceUpdate{Interrupt: tc.interrupt})
 		if err := d.receiveProgram(t.Context(), c, protocol.WireMessage{ID: "one", Params: params}); err != nil {
 			t.Fatal(err)
 		}
@@ -262,7 +249,7 @@ func TestDeviceUpdateCutsOffTurnsOnly(t *testing.T) {
 		}
 		// A restart from the page has to get past the same gate.
 		params, _ = json.Marshal(protocol.DeviceRestart{Interrupt: tc.interrupt})
-		ends, may := d.receiveRestart(t.Context(), c, protocol.WireMessage{ID: "two", Params: params}), tc.interrupt && !tc.checks
+		ends, may := d.receiveRestart(t.Context(), c, protocol.WireMessage{ID: "two", Params: params}), tc.want == refused
 		if msg := <-replies; may != errors.Is(ends, ErrRestart) || may != (msg.Error == nil) || d.closed != may || !may && msg.Error.Message != tc.want {
 			t.Errorf("restart, %s: %v, and the Hub hears %+v", tc.name, ends, msg.Error)
 		}

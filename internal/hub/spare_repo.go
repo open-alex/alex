@@ -594,7 +594,7 @@ func watchSpares(ctx context.Context, h *Hub) {
 			for _, s := range allSpares(ctx, h) {
 				s.refresh(ctx, h)
 			}
-			for _, w := range spareWorks(ctx, h, func(w spareWork) bool { return h.nodes.IsOnline(w.Node) }) {
+			for _, w := range spareWorks(ctx, h, func(w spareWork) bool { return h.nodes.IsOnline(w.Node) && !h.slots.leaving(w.Node) }) {
 				tend(ctx, h, w)
 			}
 			next.Reset(5 * time.Minute)
@@ -604,7 +604,7 @@ func watchSpares(ctx context.Context, h *Hub) {
 
 func (s spareRepo) refresh(ctx context.Context, h *Hub) {
 	for _, n := range s.Nodes {
-		if n == s.Home || !h.nodes.IsOnline(n) {
+		if n == s.Home || !h.nodes.IsOnline(n) || h.slots.leaving(n) {
 			continue
 		}
 		st, err := s.update(ctx, h, n)

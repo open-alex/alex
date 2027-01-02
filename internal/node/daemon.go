@@ -22,12 +22,8 @@ import (
 
 	"github.com/open-alex/alex/internal/adapter"
 	"github.com/open-alex/alex/internal/browser"
-	"github.com/open-alex/alex/internal/capability"
 	"github.com/open-alex/alex/internal/connector"
 	"github.com/open-alex/alex/internal/domain"
-	"github.com/open-alex/alex/internal/extension"
-	"github.com/open-alex/alex/internal/larkarchive"
-	"github.com/open-alex/alex/internal/market"
 	"github.com/open-alex/alex/internal/protocol"
 	"github.com/open-alex/alex/internal/say"
 
@@ -68,14 +64,15 @@ type Daemon struct {
 	spares         spares
 	indexing       sync.Mutex // one look through the records of the coding tools at a time
 	rootsMu        sync.Mutex // held while project-roots.json is changed
-	jobs           nodeJobs
+	jobs           works
 	stage          programStage
 	update         programTransfer // current WS reader only
 	lines          sync.Map        // a lock for each kind of request to a session
 	moving         sync.Map        // a lock for each session's changes
 	cfg            DaemonConfig
 	journal        *Journal
-	pump           pump // what turns have to tell, in order
+	telling        sync.Mutex // one list of what it is at goes out at a time, the newest last
+	pump           pump       // what turns have to tell, in order
 	closed         bool
 	watchdog       *Watchdog
 	beat, silence  time.Duration
@@ -311,6 +308,7 @@ func (d *Daemon) Run(ctx context.Context) error {
 		go d.pumpAdapterEvents(ctx, ad)
 	}
 	go d.watchStarts(ctx)
+	go d.tellWorks(ctx)
 	d.findTerminals(ctx)
 	go dropOldPictures(ctx, d.cfg.NodeDir)
 
@@ -481,6 +479,8 @@ func (d *Daemon) connectOnce(ctx context.Context) error {
 		Harnesses:        d.availableHarnesses(harnesses),
 		LastNodeEventSeq: lastSeq,
 		ActiveSessionIDs: activeAtRegister,
+		TellsActivity:    true,
+		Activities:       d.activities(),
 		StartedAt:        programStarted,
 		BootedAt:         bootedAt(),
 		Sample:           d.sample(ctx, activeAtRegister),
@@ -512,6 +512,7 @@ func (d *Daemon) connectOnce(ctx context.Context) error {
 					continue
 				}
 				seq, _ := d.journal.LastSeq(hbCtx)
+				d.telling.Lock()
 				activeIDs := d.snapshotActiveSessions()
 				hp, _ := json.Marshal(protocol.NodeHeartbeatParams{
 					Resources:        d.sample(hbCtx, activeIDs),
@@ -519,6 +520,7 @@ func (d *Daemon) connectOnce(ctx context.Context) error {
 					LastNodeEventSeq: seq,
 					ActiveSessions:   len(activeIDs),
 					ActiveSessionIDs: activeIDs,
+					Activities:       d.activities(),
 					Load:             loadAverage() * 1000 / float64(max(1000, resources().CPUMillis)),
 				})
 				// The Hub answers whatever has an ID, and so shows that it is still there.
@@ -527,6 +529,7 @@ func (d *Daemon) connectOnce(ctx context.Context) error {
 					Method: protocol.MethodNodeHeartbeat,
 					Params: hp,
 				})
+				d.telling.Unlock()
 			}
 		}
 	}()
@@ -690,140 +693,23 @@ func (d *Daemon) handleWire(ctx context.Context, c *websocket.Conn, msg protocol
 			_ = d.journal.MarkHubAcked(ctx, p.UpToSeq)
 		}
 
-	case extension.Method:
-		d.finishes(func() { d.serveExtension(ctx, c, msg) })
-	case protocol.MethodTurnChanges, protocol.MethodTurnUndo, protocol.MethodPutBack, protocol.MethodDropCopy:
-		d.finishes(func() { d.serveChanges(ctx, c, msg) }) // it is at the owner's files
-	case capability.Method:
-		go func() {
-			var q capability.Query
-			reply := protocol.WireMessage{ID: msg.ID}
-			if json.Unmarshal(msg.Params, &q) != nil {
-				reply.Error = &protocol.WireError{Code: -32602, Message: "invalid scan"}
-			} else {
-				reply.Result, _ = json.Marshal(capability.Discover(q))
-			}
-			_ = d.writeWire(ctx, c, reply)
-		}()
-	case market.Method:
-		go answer(ctx, d, c, msg, func(q market.Query) (any, error) { return market.Device(ctx, d.alexHome(), q), nil })
-	case market.RunMethod:
-		go answer(ctx, d, c, msg, func(q market.Launch) (any, error) { return market.Run(ctx, d.alexHome(), q), nil })
-	case larkarchive.LookupMethod:
-		go answer(ctx, d, c, msg, func(q larkarchive.Lookup) (any, error) { return d.onlineLookup(ctx, q) })
-	case larkarchive.Method:
-		go answer(ctx, d, c, msg, func(q larkarchive.Request) (any, error) { return d.personalPage(ctx, q) })
-	case connector.Method:
-		go func() {
-			var q connector.Request
-			reply := protocol.WireMessage{ID: msg.ID}
-			if json.Unmarshal(msg.Params, &q) != nil {
-				reply.Error = &protocol.WireError{Code: -32001, Message: "invalid connector request"}
-			} else {
-				reply.Result, _ = json.Marshal(connector.Run(ctx, d.cfg.NodeDir, q))
-			}
-			_ = d.writeWire(ctx, c, reply)
-		}()
-	case protocol.MethodSkillSource:
-		go d.serveSkillSources(ctx, c, msg)
-	case protocol.MethodProjectJob:
-		d.finishes(func() { d.serveJob(ctx, c, msg) })
-	case protocol.MethodProjectProbe:
-		go d.serveProbe(ctx, c, msg)
-	case protocol.MethodFindCommit:
-		go answer(ctx, d, c, msg, d.findCommit(ctx))
-	case protocol.MethodCommitFacts:
-		go answer(ctx, d, c, msg, d.commitFacts(ctx))
-	case protocol.MethodFindCI:
-		go answer(ctx, d, c, msg, d.findCI(ctx))
-	case protocol.MethodTurnFile:
-		go d.serveTurnFile(ctx, c, msg)
-	case protocol.MethodNodeFSRead:
-		go answer(ctx, d, c, msg, d.readFile)
-	case protocol.MethodNodeFSWrite:
-		d.finishes(func() { answer(ctx, d, c, msg, d.writeFile) })
-	case protocol.MethodNodeWorkdirInfo:
-		go answer(ctx, d, c, msg, lookAtDir(ctx))
-	case protocol.MethodLeaveSession:
-		go answer(ctx, d, c, msg, d.leaveSession(ctx))
-	case protocol.MethodTerminalOpen:
-		d.finishes(func() { answer(ctx, d, c, msg, d.openTerminal(context.WithoutCancel(ctx))) })
 	case protocol.MethodTerminalFrame: // in the order it was typed
 		d.toTerminal(context.WithoutCancel(ctx), msg.Params)
 	case protocol.MethodBrowserFrame:
 		d.toBrowser(context.WithoutCancel(ctx), msg.Params)
 	case protocol.MethodDesktopFrame:
 		d.toDesktop(context.WithoutCancel(ctx), msg.Params)
-	case protocol.MethodDesktopSet:
-		go answer(ctx, d, c, msg, d.setDesktop(context.WithoutCancel(ctx)))
-	case protocol.MethodConsents:
-		go answer(ctx, d, c, msg, d.consents(context.WithoutCancel(ctx)))
-	case protocol.MethodBrowserSources:
-		go answer(ctx, d, c, msg, d.browserSources)
-	case protocol.MethodBrowserSites:
-		go answer(ctx, d, c, msg, d.browserSites(context.WithoutCancel(ctx)))
-	case protocol.MethodBrowserKey:
-		go answer(ctx, d, c, msg, d.browserKey)
-	case protocol.MethodBrowserTake:
-		d.finishes(func() { answer(ctx, d, c, msg, d.browserTake(context.WithoutCancel(ctx))) })
-	case protocol.MethodBrowserBring:
-		d.finishes(func() { answer(ctx, d, c, msg, d.browserBring(context.WithoutCancel(ctx))) })
-	case protocol.MethodAskOnce:
-		d.finishes(func() { d.serveAskOnce(ctx, c, msg) }) // it has an executor of its own
-	case protocol.MethodAnswerOutsider:
-		d.finishes(func() { answer(ctx, d, c, msg, d.answerOutsider) })
-	case protocol.MethodLeaveOutsider:
-		go answer(ctx, d, c, msg, d.leaveOutsider)
-	case protocol.MethodHisLogins:
-		go answer(ctx, d, c, msg, d.hisLogins(ctx))
-	case protocol.MethodDeviceSessions:
-		go answer(ctx, d, c, msg, d.deviceSessions(ctx))
-	case protocol.MethodSessionWords:
-		go answer(ctx, d, c, msg, sessionWords(ctx))
-	case protocol.MethodSpareRepo:
-		go d.serveSpareRepo(ctx, c, msg)
-	case protocol.MethodRepositoryChange:
-		d.finishes(func() { answer(ctx, d, c, msg, d.changeRepository(context.WithoutCancel(ctx))) })
-	case protocol.MethodProjectDir, protocol.MethodRepoScan, protocol.MethodRepositoryMap:
-		select {
-		case d.dirSlots <- struct{}{}:
-			switch msg.Method {
-			case protocol.MethodRepositoryMap:
-				go d.serveRepositoryMap(ctx, c, msg)
-			case protocol.MethodRepoScan:
-				go d.serveRepoScan(ctx, c, msg)
-			default:
-				go d.serveProjectDir(ctx, c, msg)
-			}
-		default:
-			return d.writeWire(ctx, c, protocol.WireMessage{ID: msg.ID, Error: wireError(-32003, say.Errorf("目录查询繁忙，请稍后重试"))})
-		}
-	case protocol.MethodNodeRefreshCatalog:
-		go func() { // a CLI that does not answer takes its time
-			d.refreshHarnesses(ctx)
-			d.mu.Lock()
-			hs := d.cfg.Harnesses
-			d.mu.Unlock()
-			resBytes, _ := json.Marshal(protocol.RefreshCatalogResult{Harnesses: d.availableHarnesses(hs)})
-			_ = d.writeWire(ctx, c, protocol.WireMessage{ID: msg.ID, Result: resBytes})
-		}()
 
 	default:
+		if do := requests[msg.Method]; do != nil {
+			return d.take(ctx, c, msg, do)
+		}
 		// Without an answer the Hub waits until its timeout.
 		if msg.ID != "" {
 			return d.writeWire(ctx, c, protocol.WireMessage{ID: msg.ID, Error: wireError(protocol.CodeUnknownRequest, say.Errorf("这台设备的版本不支持"))})
 		}
 	}
 	return nil
-}
-
-// finishes does what must not be left halfway when this program ends: Close waits for it.
-func (d *Daemon) finishes(do func()) {
-	d.mu.Lock()
-	defer d.mu.Unlock()
-	if !d.closed {
-		d.jobs.Go(do)
-	}
 }
 
 var errNotRunning = say.Errorf("这轮任务没有在这台设备上运行")
@@ -1492,6 +1378,7 @@ func (d *Daemon) record(ctx context.Context, sessionID domain.SessionID, eventTy
 	}
 	d.mu.Unlock()
 	if over {
+		d.jobs.note()
 		d.leaves(ctx, sessionID)
 	}
 	if id != "" {

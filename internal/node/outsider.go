@@ -70,7 +70,7 @@ func (d *Daemon) answerOutsider(q protocol.OutsiderParams) (any, error) {
 		ctx, stop := context.WithTimeout(device, limit)
 		turn = &outsiderTurn{question: id, stop: stop, over: make(chan struct{})}
 		d.outsiders[thread] = turn
-		d.jobs.Go(func() {
+		d.jobs.start(protocol.Activity{Kind: protocol.MethodAnswerOutsider, Class: protocol.WorkAgain}, func() {
 			defer stop()
 			out := d.inRoom(ctx, q)
 			d.mu.Lock()

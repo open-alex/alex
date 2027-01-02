@@ -71,6 +71,7 @@
   "navigation-project.spec.js": 11,
   "next-executor.spec.js": 13,
   "no-device.spec.js": 26,
+  "device-works.spec.js": 1,
   "node-upgrade.spec.js": 3,
   "node-version.spec.js": 3,
   "one-count.spec.js": 3,

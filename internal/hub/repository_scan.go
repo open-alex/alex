@@ -160,7 +160,7 @@ func (h *Hub) refreshRepositories(ctx context.Context) {
 		return
 	}
 	for node, old := range watches {
-		if ctx.Err() != nil || h.now().Before(old.Last.Add(time.Hour)) {
+		if ctx.Err() != nil || h.now().Before(old.Last.Add(time.Hour)) || h.slots.leaving(node) {
 			continue
 		}
 		scan, err := h.scanRepos(ctx, node, old.Root)

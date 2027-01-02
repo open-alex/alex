@@ -24,7 +24,7 @@ import (
 	"github.com/pelletier/go-toml/v2"
 )
 
-const Method = "node.discover_capabilities"
+const Method = protocol.MethodCapability
 
 type Query struct{ Kind, Pick string }
 type Entry struct{ ID, Name, Source, File, Kind, Reason string }

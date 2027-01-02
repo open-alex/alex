@@ -141,7 +141,7 @@ func (nh *NodeHub) streamProgram(ctx context.Context, c *nodeConn, q *protocol.D
 
 func (nh *NodeHub) sendStream(ctx context.Context, c *nodeConn, q protocol.StageProgram, data []byte, mode string, run *upgradeRun) error {
 	reply, err := nh.callOn(ctx, c.nodeID, c, protocol.MethodStageProgram, q, programBlockWait)
-	if err = updateReply(reply, err, q.Interrupt); err != nil {
+	if err = updateReply(reply, err); err != nil {
 		return err
 	}
 	var ack protocol.StageReply
@@ -166,5 +166,5 @@ func (nh *NodeHub) sendStream(ctx context.Context, c *nodeConn, q protocol.Stage
 		}
 		return nil
 	}
-	return nh.programFrames(ctx, c, mode, programWindow, ack.Offset, q.Size, send, run.sent, q.Interrupt)
+	return nh.programFrames(ctx, c, mode, programWindow, ack.Offset, q.Size, send, run.sent)
 }

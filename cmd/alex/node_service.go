@@ -303,7 +303,7 @@ func idle(ctx context.Context, login nodeLogin, now bool) error {
 		if now, ok := running(login.dir); ok && now.Pid == p.pid { // it may have restarted itself in the same process
 			since = now.Started
 		}
-		n, err := node.Working(ctx, login.dir, since)
+		n, err := node.Working(ctx, login.dir, p.pid, since)
 		if err != nil {
 			return say.Errorf("看不出「%s」现在有没有在跑任务，没有动它：%w。确定要继续就加上 --now", login.name, err)
 		}

@@ -16,11 +16,12 @@ import (
 )
 
 const (
-	watchPurpose  = domain.SessionID("feishu-watch")
-	watchPatience = 90 * time.Second
-	watchTries    = 3
-	watchHourly   = 120 // questions. What is over that waits
-	noticeMessage = "message"
+	archivePurpose = domain.SessionID("feishu-archive")
+	watchPurpose   = domain.SessionID("feishu-watch")
+	watchPatience  = 90 * time.Second
+	watchTries     = 3
+	watchHourly    = 120 // questions. What is over that waits
+	noticeMessage  = "message"
 )
 
 // readWatched has a model read one conversation that waits, and keeps what it

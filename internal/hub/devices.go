@@ -5,6 +5,7 @@ import (
 	"context"
 	"fmt"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/open-alex/alex/internal/domain"
@@ -14,7 +15,7 @@ import (
 const devicesNote = "alex 是 Alex 自己：现在的版本、提交、这一版什么时候换上的（in_use_since）、这次什么时候启动的（started）。问 Alex 的版本和状态就照它答，" +
 	"不要去读工作目录里的源码，也不要凭记忆：那些可能是另一版。" +
 	"时间都是本人所在时区。program_started 是那台设备上 Alex 程序这次启动的时间，computer_started 是机器开机的时间，两个分开说。" +
-	"不在线的设备，版本和启动时间是它上次连上时报的。没有上报的照实说，不要用命令去查：命令只看得到你自己那台。"
+	"不在线的设备，版本和启动时间是它上次连上时报的。background 是对话之外在做的活。没有上报的照实说，不要用命令去查：命令只看得到你自己那台。"
 
 // deviceList describes Alex itself and every device to the executor that asks about them.
 func deviceList(ctx context.Context, h *Hub, asking domain.Session) (map[string]any, error) {
@@ -91,6 +92,19 @@ func deviceList(ctx context.Context, h *Hub, asking domain.Session) (map[string]
 			doing = append(doing, plainLabel(feishu.CleanThreadTitle(th.Title), 40))
 		}
 		row["doing"], row["doing_count"], row["waiting_count"] = doing[:min(len(doing), 8)], len(doing), waiting
+		background := []string{}
+		for _, w := range n.Doing {
+			background = append(background, strings.Trim(w.Name+"："+w.Detail, "："))
+		}
+		if row["background"] = background; n.Partial {
+			row["background_note"] = "这台的程序较旧，后台在做的可能没报全"
+		}
+		if n.Upgrade != nil && n.Upgrade.State == domain.UpgradeWaiting {
+			row["upkeep"] = "等手上的做完后自动升级"
+			if n.Upgrade.Restart {
+				row["upkeep"] = "等手上的做完后自动重启"
+			}
+		}
 		rows = append(rows, row)
 	}
 	return map[string]any{"now": dayAndTime(now), "alex": aboutAlex(ctx, h, now), "devices": rows, "note": devicesNote}, nil

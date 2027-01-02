@@ -59,7 +59,8 @@ FEATURE_FLOWS = {
     r"/approvals?-?(?:card|content|request|answer)[.]tsx?$": {"approval-card", "claude-approval"},
     r"/terminal/|/terminal[.]go|/node_terminal[.]go|/hub/detach[.]go|/chat/(?:webterminal|takeover|talktop)[.]tsx": {"web-terminal", "takeover"},
     r"/browser(?:_test)?[.]go|/internal/browser/|/components/browser/|/cmd_browser[.]go": {"browser"},
-    r"nodeupgrade|nodeversion|device_update": {"node-upgrade", "node-version"},
+    r"nodeupgrade|nodeversion|device_update": {"device-works", "node-upgrade", "node-version"},
+    r"device_(?:upkeep|doing)|node/works|protocol/activity": {"device-works"},
     r"nodecapacity|node_resources|/resources_(?:linux|darwin)|/cgroup|/slots[._]|node_slots": {"slots", "stop", "takeover"},
 }
 AREAS = {

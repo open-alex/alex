@@ -317,6 +317,11 @@ def stop_all(site, folder, record, names):
     note(folder, record, stopping={})
 
 
+def at_work(node):
+    """设备上打断不得的有几件：对话和任务，加上提交、撤回这类要等它收尾的。整理知识这类停了会重做，不算。"""
+    return node["ActiveSlots"] + sum(one["count"] for one in node.get("Doing") or [] if one.get("holds"))
+
+
 def look(site):
     status = fetch(site.url, "/api/v1/status")
     nodes = fetch(site.url, "/api/v1/nodes")["nodes"] or []
@@ -327,7 +332,7 @@ def look(site):
     return SimpleNamespace(
         commit=status["version"]["commit"],
         # 三处说的是同一批事，相加会重复算。
-        busy=max(slots["active"] + slots["waiting_approval"] + slots["queued"], asking, sum(node["ActiveSlots"] for node in nodes)),
+        busy=max(slots["active"] + slots["waiting_approval"] + slots["queued"], asking, sum(map(at_work, nodes))),
         online=sorted(node["Name"] for node in nodes if node["Status"] == "online"),
         programs={node["Name"]: node.get("Commit", "") for node in nodes if node["Status"] == "online"},
         feishu=bool(feishu["running"] and not feishu.get("last_error")),
@@ -823,7 +828,7 @@ def update_device(site, device, program, commit, interrupt):
     require(node, "Alex 不认识这台设备，先核对登记文件")
     if node["Status"] == "online" and node.get("Commit") == commit:
         return False
-    require(interrupt or not node["ActiveSlots"], "上面还有事在跑，等它结束再跑一次 apply")
+    require(interrupt or not at_work(node), "上面还有事在跑，等它结束再跑一次 apply")
 
     def over(command, *rest, seconds):
         # 对方合上盖子时连接不会断，只是再也没有回音。
@@ -863,7 +868,7 @@ def update_devices(site, program, commit, interrupt, quick, keep_tasks):
         try:
             if keep_tasks and not interrupt:
                 node = next((node for node in fetch(site.url, "/api/v1/nodes")["nodes"] or [] if node["Name"] == device["name"]), None)
-                if node and node["ActiveSlots"] and node.get("Commit") != commit:
+                if node and at_work(node) and node.get("Commit") != commit:
                     say(f"{device['name']}：上面有事在跑，这次不换，空闲后再运行一次 apply。")
                     continue
             changed = update_device(site, device, program, commit, interrupt)

@@ -64,7 +64,7 @@ func (r *upgradeRig) start() bool {
 	c.updatePlatform = "linux/arm64"
 	r.h.nodes.mu.Unlock()
 	return r.h.startUpgrade(r.t.Context(), r.mac.id, c, domain.BootstrapTarget{Version: "3.0.2", Commit: upgradeNew, GOOS: "linux", GOARCH: "arm64", SizeBytes: size},
-		upgradeOld, io.NopCloser(strings.NewReader(strings.Repeat("x", int(size)))), r.agreed)
+		upgradeOld, io.NopCloser(strings.NewReader(strings.Repeat("x", int(size)))), r.agreed, upgradeKept{})
 }
 
 func (r *upgradeRig) waits() string {
@@ -231,7 +231,7 @@ func TestUpgradeWindowCancelsWithOutstandingReceipts(t *testing.T) {
 	c.updatePlatform = "linux/arm64"
 	r.h.nodes.mu.Unlock()
 	size := int64(10 * programBlock)
-	if !r.h.startUpgrade(t.Context(), r.mac.id, c, domain.BootstrapTarget{Version: "3.0.2", Commit: upgradeNew, GOOS: "linux", GOARCH: "arm64", SizeBytes: size}, upgradeOld, io.NopCloser(strings.NewReader(strings.Repeat("x", int(size)))), nil) {
+	if !r.h.startUpgrade(t.Context(), r.mac.id, c, domain.BootstrapTarget{Version: "3.0.2", Commit: upgradeNew, GOOS: "linux", GOARCH: "arm64", SizeBytes: size}, upgradeOld, io.NopCloser(strings.NewReader(strings.Repeat("x", int(size)))), nil, upgradeKept{}) {
 		t.Fatal("start")
 	}
 	accept := func(id string) { r.mac.send(protocol.WireMessage{ID: id, Result: json.RawMessage(`{"ok":true}`)}, nil) }

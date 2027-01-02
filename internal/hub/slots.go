@@ -44,6 +44,7 @@ const turnsPerDevice, maxTurnsPerDevice = 4, 20
 type deviceSlots struct {
 	retiring        *nodeConn // reserve the final program switch until the next registration
 	downloading     bool      // of retiring: he can still cancel, so what has begun goes on as ever
+	waits           bool      // for the turns there to end, to be upgraded or restarted: no step of a mission begins
 	resources       domain.NodeResources
 	active          map[domain.SessionID]struct{}
 	waitingApproval map[domain.SessionID]struct{}
@@ -119,21 +120,8 @@ func (m *SlotManager) describe(n *domain.Node) {
 	}
 }
 
-// beginSwitch atomically fences all slot admission (including promotions
-// caused by a higher limit). Do not hold the slot lock during transfer.
-func (m *SlotManager) beginSwitch(node domain.NodeID, conn *nodeConn) bool {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	d := m.on(node)
-	if conn == nil || d.retiring != nil || len(d.active)+len(d.waitingApproval)+len(d.queue) != 0 {
-		return false
-	}
-	d.retiring = conn
-	return true
-}
-
-// fence comes before seal on a device whose turns are to be cut off. What runs goes on,
-// also after an approval, and nothing else starts.
+// fence keeps the device that is about to get a program for what runs there already. That
+// goes on, also after an approval, and nothing else starts.
 func (m *SlotManager) fence(node domain.NodeID, conn *nodeConn) bool {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -145,7 +133,7 @@ func (m *SlotManager) fence(node domain.NodeID, conn *nodeConn) bool {
 	return true
 }
 
-// seal is beginSwitch for such a device: from here on nothing goes to the old program.
+// seal comes after it: from here on nothing goes to the old program.
 func (m *SlotManager) seal(node domain.NodeID, conn *nodeConn) bool {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -154,6 +142,18 @@ func (m *SlotManager) seal(node domain.NodeID, conn *nodeConn) bool {
 		return false
 	}
 	d.downloading = false
+	return true
+}
+
+// unseal goes back to before the last order, which the device did not take yet.
+func (m *SlotManager) unseal(node domain.NodeID, conn *nodeConn) bool {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	d := m.on(node)
+	if conn == nil || d.retiring != conn {
+		return false
+	}
+	d.downloading = true
 	return true
 }
 
@@ -176,6 +176,35 @@ func (m *SlotManager) cancelSwitch(node domain.NodeID, conn *nodeConn) bool {
 	}
 	d.retiring, d.downloading = nil, false
 	return true
+}
+
+// setWaits has the steps of missions wait until after an upgrade or a restart. He goes on
+// with his conversations there as ever.
+func (m *SlotManager) setWaits(node domain.NodeID, waits bool) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.on(node).waits = waits
+}
+
+// givesWay tells whether another device is to be chosen before this one, and leaving
+// whether its program is being replaced right now.
+func (m *SlotManager) givesWay(node domain.NodeID) bool {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.on(node).waits || m.on(node).retiring != nil
+}
+
+func (m *SlotManager) leaving(node domain.NodeID) bool {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.on(node).retiring != nil
+}
+
+// wanted tells whether somebody waits there for an answer that has not begun.
+func (m *SlotManager) wanted(node domain.NodeID) bool {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return slices.ContainsFunc(m.on(node).queue, func(turn QueuedTurn) bool { return !turn.Background })
 }
 
 func (m *SlotManager) registered(node domain.NodeID, conn *nodeConn) {
@@ -308,7 +337,7 @@ func (m *SlotManager) Withdraw(node domain.NodeID, id string) (turn QueuedTurn, 
 func (m *SlotManager) spare(node domain.NodeID) bool {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	return len(m.on(node).queue) == 0 && m.hasRoom(node, true)
+	return len(m.on(node).queue) == 0 && !m.on(node).waits && m.hasRoom(node, true)
 }
 
 func (m *SlotManager) Status(node domain.NodeID) SlotStatus {
@@ -327,7 +356,8 @@ func (m *SlotManager) place(node domain.NodeID, sid domain.SessionID) (n int, he
 	if i < 0 {
 		return 0, false
 	}
-	return i + 1, m.hasRoom(node, m.on(node).queue[i].Background)
+	turn := m.on(node).queue[i]
+	return i + 1, !m.heldBack(turn) && m.hasRoom(node, turn.Background)
 }
 
 // taken tells whether a turn that wants a directory to itself would wait for another.
@@ -363,10 +393,16 @@ func (m *SlotManager) behind(node domain.NodeID, sid domain.SessionID) (n int) {
 	return n
 }
 
+// heldBack tells whether a turn has to wait until the device was upgraded or restarted. One
+// that has his answer has begun already, and the device waits for its end.
+func (m *SlotManager) heldBack(turn QueuedTurn) bool {
+	return turn.Background && turn.Approval == nil && m.on(turn.NodeID).waits
+}
+
 // Reserve a directory and an execution slot together. Approval frees only
 // the slot; another writer must not modify the directory while approval waits.
 func (m *SlotManager) canStart(turn QueuedTurn) bool {
-	if !m.hasRoom(turn.NodeID, turn.Background) {
+	if m.heldBack(turn) || !m.hasRoom(turn.NodeID, turn.Background) {
 		return false
 	}
 	if turn.ExclusiveKey != "" {

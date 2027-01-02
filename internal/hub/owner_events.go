@@ -18,7 +18,10 @@ import (
 // advance a goal, run a trigger or call a model. Leave the result, files,
 // checks and conversation history on the authenticated page.
 func ownerEvents(ctx context.Context, h *Hub, since time.Time, cfg domain.FeishuConfig) ([]notice, error) {
-	var out []notice
+	out, err := longWaits(ctx, h, since)
+	if err != nil {
+		return nil, err
+	}
 	again := cfg.NoticePreferences != nil && cfg.NoticePreferences.RemindAgain
 	if again {
 		list, err := h.store.ListSchedules(ctx)

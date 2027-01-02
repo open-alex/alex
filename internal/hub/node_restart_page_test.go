@@ -24,7 +24,7 @@ func TestARestartFromThePage(t *testing.T) {
 	r := newUpgradeRig(t, "")
 	inSettings(t, r.h, "bypass")
 	start := time.Now().Add(-time.Hour).UTC()
-	answers := make(chan any, 4)
+	answers := make(chan any, blindTries+1)
 	r.mac.answer = func(msg protocol.WireMessage) any {
 		if msg.Method != protocol.MethodRestart {
 			return nil
@@ -53,7 +53,9 @@ func TestARestartFromThePage(t *testing.T) {
 	agreed := map[string]bool{cmd.CommandID: true}
 
 	// A check or an undo is under way there.
-	answers <- &protocol.WireError{Code: protocol.CodeInUse}
+	for range blindTries + 1 {
+		answers <- &protocol.WireError{Code: protocol.CodeInUse}
+	}
 	if code, _ := restartCall(t, r.h, r.mac, "restart", agreed, viaLocal); code != http.StatusAccepted {
 		t.Fatal(code)
 	}

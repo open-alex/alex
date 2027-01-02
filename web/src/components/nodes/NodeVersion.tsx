@@ -5,7 +5,7 @@ import type { Tone } from "@/components/kit/parts";
 import { HARNESS_DISPLAY } from "@/components/brand/ProductLogo";
 import { healthBadgeMeta } from "@/components/models/modelUtils";
 import { language, locale } from "@/i18n";
-import { upgrading } from "./NodeUpgrade";
+import { upgrading, waiting } from "./NodeUpgrade";
 
 export const cannotConnect = (node: NodeInfo) => Boolean(node.Refused && !node.Refused.Stranger);
 export const busy = (n: NodeInfo) => n.Status === "online" && (n.ActiveSlots ?? 0) > 0;
@@ -17,7 +17,9 @@ export function nodeState(n: NodeInfo): { tone: Tone; name: string } {
   if (upgrading(n)) return { tone: "live", name: n.Upgrade?.restart ? t`正在重启` : t`正在升级` };
   if (cannotConnect(n)) return { tone: "warn", name: t`连不上` };
   if (n.Status !== "online") return { tone: "faint", name: t`离线` };
+  if (waiting(n)) return { tone: "live", name: n.Upgrade?.restart ? t`等做完重启` : t`等做完升级` };
   if (busy(n)) return { tone: "live", name: t`运行中` };
+  if (n.Doing?.length) return { tone: "live", name: t`后台在忙` };
   return { tone: "good", name: n.ActiveSlots === 0 ? t`空闲` : t`在线` };
 }
 
@@ -48,7 +50,7 @@ export function buildHint(version: string, commit: string | undefined, alex: { v
 }
 
 /** 从这一页就能把它换成 Alex 这一版：连着，不是随总台跑的，也没有比 Alex 新。 */
-export const behind = (n: NodeInfo, alex?: VersionInfo) => !!alex && n.Status === "online" && !n.InHub && !upgrading(n)
+export const behind = (n: NodeInfo, alex?: VersionInfo) => !!alex && n.Status === "online" && !n.InHub && !upgrading(n) && !waiting(n)
   && (n.Version !== alex.version || n.Commit !== alex.commit) && (n.Version ?? "").localeCompare(alex.version, "en", { numeric: true }) <= 0;
 
 function versionHint(node: NodeInfo, alex?: VersionInfo): string {

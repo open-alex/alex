@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 
 	"github.com/open-alex/alex/internal/domain"
+	"github.com/open-alex/alex/internal/protocol"
 	"github.com/open-alex/alex/internal/say"
 
 	"go.starlark.net/starlark"
@@ -19,7 +20,7 @@ import (
 	"time"
 )
 
-const Method = "node.extension"
+const Method = protocol.MethodExtension
 
 type Spec struct{ Name, Event, Script string }
 type Job struct {

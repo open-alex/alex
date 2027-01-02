@@ -46,7 +46,7 @@ func (d *Daemon) accept(ctx context.Context, p protocol.DispatchCommandParams) (
 	}
 	d.activeCommands[p.SessionID] = p.CommandID
 	d.access[p.SessionID] = sessionAccess{harness: p.Harness, opened: opened, begun: begun, giveUp: giveUp, marks: turnMarks{time.Now(), map[string]time.Time{}}}
-	d.jobs.begin(func() {
+	d.jobs.start(protocol.Activity{Kind: protocol.KindTurn, Class: protocol.WorkGoesOn, For: p.SessionID}, func() {
 		defer giveUp()
 		defer d.hasBegun(ctx, p.SessionID, begun)
 		open := sync.OnceFunc(func() { close(opened) })

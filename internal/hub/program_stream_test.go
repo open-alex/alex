@@ -92,7 +92,7 @@ func TestUpgradeBinaryReconnect(t *testing.T) {
 		t.Fatal(err)
 	}
 	target := domain.BootstrapTarget{GOOS: "linux", GOARCH: "amd64", Version: "3.0.2", Commit: upgradeNew, SizeBytes: int64(len(data)), SHA256: streamDigest(data)}
-	if !h.startUpgrade(ctx, id, h.nodes.conn(id), target, upgradeOld, f, nil) {
+	if !h.startUpgrade(ctx, id, h.nodes.conn(id), target, upgradeOld, f, nil, upgradeKept{}) {
 		t.Fatal("start")
 	}
 	var received []byte

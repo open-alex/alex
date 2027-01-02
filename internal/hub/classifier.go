@@ -540,7 +540,7 @@ func askExecutor(ctx context.Context, h *Hub, node domain.NodeID, c ClassifierCa
 	if patience > titlePatience { // it gives up before the wait here ends
 		seconds = int((patience - 5*time.Second).Seconds())
 	}
-	raw, err := h.nodes.callRPC(ctx, node, protocol.MethodAskOnce, protocol.AskOnceParams{Harness: c.Harness, Model: c.Model, Effort: effortOn(on, c.Harness, c.Model, c.Effort), Prompt: prompt, Seconds: seconds}, patience)
+	raw, err := h.nodes.callRPC(ctx, node, protocol.MethodAskOnce, protocol.AskOnceParams{Harness: c.Harness, Model: c.Model, Effort: effortOn(on, c.Harness, c.Model, c.Effort), Prompt: prompt, Seconds: seconds, For: purpose}, patience)
 	if err != nil && !errors.Is(err, errNoReply) && ctx.Err() == nil {
 		var said *protocol.WireError
 		if errors.As(err, &said) {
@@ -595,7 +595,7 @@ func (from choices) questionDevice(h *Hub, c domain.ModelCandidate, title bool) 
 		return title && (support[n.ID] == unsupported || notThere(n, c.Harness, domain.PermPlan) != nil || slices.Contains(from.refused.of(n.ID, c.Harness), c.Model))
 	})
 	for i := range nodes {
-		if first != "" && (nodes[i].Name == first || string(nodes[i].ID) == first) {
+		if first != "" && !nodes[i].GivesWay && (nodes[i].Name == first || string(nodes[i].ID) == first) {
 			nodes[i].ActiveSlots = -1
 		}
 	}

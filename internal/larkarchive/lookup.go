@@ -6,9 +6,11 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/open-alex/alex/internal/protocol"
 )
 
-const LookupMethod = "node.openlarkLookup"
+const LookupMethod = protocol.MethodLarkArchiveLookup
 
 // Deliberately distinct from the archive paging RPC. Old devices cannot
 // interpret a lookup as a subscription. No endpoint or executable in the RPC.

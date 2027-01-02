@@ -281,6 +281,10 @@ type Node struct {
 	InHub           bool              `json:",omitempty"` // runs inside the Hub's process; this and the next two while it is connected
 	Restarts        bool              `json:",omitempty"` // its program can be restarted from the page
 	Service         string            `json:",omitempty"` // what keeps its program running, see protocol.ServiceNone
+	Doing           []NodeWork        `json:",omitempty"` // what it is at apart from turns
+	Partial         bool              `json:",omitempty"` // its program is too old to tell all of that
+	Follow          bool              `json:",omitempty"` // it takes each new release by itself once it is idle
+	GivesWay        bool              `json:"-"`          // it waits to be upgraded or restarted, so others are chosen before it
 	Ways            map[string]string `json:",omitempty"` // how the owner can connect to it, see protocol.WayOpen; likewise
 	LastSeenAt      time.Time
 	LastHubEventSeq int64
@@ -297,9 +301,20 @@ type Node struct {
 	CreatedAt       time.Time
 }
 
+// NodeWork is one kind of work that a device does aside from its turns.
+type NodeWork struct {
+	Kind   string    `json:"kind"`
+	Name   string    `json:"name"`
+	Detail string    `json:"detail,omitempty"`
+	Holds  bool      `json:"holds,omitempty"` // it is waited for. Any other is cut off and done again
+	Count  int       `json:"count"`
+	Since  time.Time `json:"since"` // the one of them that began first
+}
+
 // How an upgrade started from the page is going. Cancelled means that the device
-// still has the program it had.
+// still has the program it had. Waiting is one that begins when the device is idle.
 const (
+	UpgradeWaiting   = "waiting"
 	UpgradeRunning   = "running"
 	UpgradeDone      = "done"
 	UpgradeFailed    = "failed"
@@ -311,6 +326,7 @@ const (
 // on a single frame, and nothing can come between them.
 const (
 	UpgradeDownload  = "download"
+	UpgradeSettle    = "settle" // what must not be cut off comes to its end
 	UpgradeInstall   = "install"
 	UpgradeRestart   = "restart"
 	UpgradeReconnect = "reconnect"
@@ -326,6 +342,9 @@ type NodeUpgrade struct {
 	Size          int64  `json:"size"`
 	Restart       bool   `json:"restart,omitempty"`    // the same program is only started again
 	Interrupts    bool   `json:"interrupts,omitempty"` // he agreed to have the turns there cut off by it
+	Auto          bool   `json:"auto,omitempty"`       // the device follows each release, nobody asked for this one
+	Left          int    `json:"left,omitempty"`       // while it waits: what has to end first
+	Asks          bool   `json:"asks,omitempty"`       // while it waits: one of these waits for his approval
 	ElapsedMillis int64  `json:"elapsed_ms"`           // by the Hub's clock, up to the end if it has ended
 }
 

@@ -458,6 +458,9 @@ func noticeCard(card noticeGroup, link func(c notice, label string) string) map[
 		if c.kind == noticeMessage {
 			return link(c, say.T("看原话和建议回复"))
 		}
+		if strings.HasPrefix(c.destination, "/nodes/") {
+			return link(c, say.T("打开设备页"))
+		}
 		if c.destination != "" {
 			return link(c, say.T("查看进度"))
 		}
@@ -474,7 +477,9 @@ func noticeCard(card noticeGroup, link func(c notice, label string) string) map[
 		}
 	} else if card.id == c.id {
 		page := say.T("在 Alex 里打开这条对话")
-		if c.destination != "" {
+		if strings.HasPrefix(c.destination, "/nodes/") {
+			page = say.T("在设备页")
+		} else if c.destination != "" {
 			page = say.T("在进度页")
 		} else if c.thread == "" {
 			page = say.T("在「自动化」页")
