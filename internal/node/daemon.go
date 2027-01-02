@@ -460,6 +460,7 @@ func (d *Daemon) connectOnce(ctx context.Context) error {
 		Terminals:        d.liveTerminals(),
 		Browser:          d.browserAccess(),
 		Desktop:          d.desktopWay(ctx),
+		Consents:         consentsHere(),
 		Desk:             true,
 		Wraps:            true,
 		SteerFiles:       true,
@@ -753,6 +754,8 @@ func (d *Daemon) handleWire(ctx context.Context, c *websocket.Conn, msg protocol
 		d.toDesktop(context.WithoutCancel(ctx), msg.Params)
 	case protocol.MethodDesktopSet:
 		go answer(ctx, d, c, msg, d.setDesktop(context.WithoutCancel(ctx)))
+	case protocol.MethodConsents:
+		go answer(ctx, d, c, msg, d.consents(context.WithoutCancel(ctx)))
 	case protocol.MethodBrowserSources:
 		go answer(ctx, d, c, msg, d.browserSources)
 	case protocol.MethodBrowserSites:

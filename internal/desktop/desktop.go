@@ -29,8 +29,16 @@ var Log = func(format string, args ...any) {}
 // Standing is how a device stands with showing its screen.
 type Standing struct {
 	State    string    `json:"state"`
+	Sees     bool      `json:"sees,omitempty"`  // its system lets this program see the screen
 	Types    bool      `json:"types,omitempty"` // its mouse and keyboard may be worked
 	Displays []Display `json:"displays,omitempty"`
+}
+
+// Allowance is what a Mac lets the program of the device do itself, apart from the one for
+// the screen.
+type Allowance struct {
+	Files   string `json:"files"` // a word of protocol.ConsentGiven and its like
+	Control bool   `json:"control,omitempty"`
 }
 
 // How a device can stand.

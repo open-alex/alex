@@ -62,7 +62,7 @@ export function ImportSignIns({ at, here, open, onOpenChange, onDone }: { /** �
       {blocked && (
         <div className="flex flex-col gap-2 rounded-md bg-fill p-3 text-sm">
           <p className="flex items-center gap-2 font-medium"><ShieldAlert className="size-4 text-bad" />{t`系统没让 Alex 读这个浏览器`}</p>
-          <p className="text-faint">{t`在那台 Mac 上打开「系统设置 → 隐私与安全性 → 完全磁盘访问权限」，打开 alex，再点重试。开着的时候，那台 Mac 上的 Agent 能读到你的所有文件，导完就关掉，已经导入的登录不受影响。`}</p>
+          <p className="text-faint">{t`在那台 Mac 上打开「系统设置 → 隐私与安全性 → 完全磁盘访问权限」，打开 alex，再点重试。开着的时候，那台 Mac 上的 Agent 能读到你的所有文件。不想一直开着，导完可以关掉，已经导入的登录不受影响。`}</p>
           <Button size="sm" variant="secondary" loading={sourcesQ.isFetching} onClick={() => sourcesQ.refetch()}>{t`重试`}</Button>
         </div>
       )}
