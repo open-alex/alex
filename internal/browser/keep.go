@@ -69,6 +69,7 @@ type talk struct {
 	asks   string    // what it wants him to do here
 	held   bool      // he has taken it over
 	hand   time.Time // when he last did something
+	moved  time.Time // when anybody last did
 	owed   bool      // the agent was turned away meanwhile
 	freed  chan struct{}
 	cursor *cursor
@@ -104,8 +105,11 @@ type tab struct {
 	w, h        int
 
 	casting bool
+	rough   bool // smaller pictures, for the way to him is slow
 	unacked int
 	acked   time.Time
+	ack     func() // asks for the next one, when it is time for it
+	later   *time.Timer
 	frame   []byte
 	seq     int
 }
@@ -208,7 +212,7 @@ func (k *keeper) routesOf(ctx context.Context) http.Handler {
 		defer k.mu.Unlock()
 		busy := false
 		for _, t := range k.talks {
-			busy = busy || t.step != nil || t.held || len(t.viewers) > 0 || time.Since(t.used) < time.Minute
+			busy = busy || t.step != nil || t.held || len(t.agents) > 0 || time.Since(t.moved) < time.Minute // one who only looks gets the pages again
 		}
 		_ = json.NewEncoder(w).Encode(about{Build: build(), Busy: busy})
 	})
@@ -250,7 +254,7 @@ func (k *keeper) step(ctx context.Context, id string, s Step) (held bool) {
 	t := k.talk(id)
 	t.used = time.Now()
 	if s.Name == "" {
-		t.step = nil
+		t.step, t.moved = nil, time.Now()
 		k.touch(t)
 		k.mu.Unlock()
 		return false
@@ -273,6 +277,7 @@ func (k *keeper) step(ctx context.Context, id string, s Step) (held bool) {
 		k.mu.Lock()
 	}
 	t.step, t.last, t.asks, t.owed = &s, &s, "", false
+	t.stir()
 	k.touch(t)
 	k.mu.Unlock()
 	return false

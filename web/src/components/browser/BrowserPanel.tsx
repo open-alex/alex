@@ -14,6 +14,7 @@ import "./browser.css";
 /** 它上一步做完这么久还没有下一步，就当它在想，页面让人直接用。 */
 const PAUSE = 15_000;
 const ZOOMS = [0.5, 0.67, 0.8, 0.9, 1, 1.1, 1.25, 1.5];
+const zoomBy = (now: number, by: number) => ZOOMS[Math.min(Math.max(ZOOMS.indexOf(now) + by, 0), ZOOMS.length - 1)]!;
 const BUTTONS = ["left", "middle", "right"];
 
 const doing = (step: Step) => {
@@ -216,9 +217,24 @@ export function BrowserPanel({ thread, busy, full, onFull, onClose, onGiven, giv
 
   // 点这一条上的按钮，键盘先别收：一收它就挪走了，点不中。
   const stay = (e: MouseEvent) => e.preventDefault();
+  // 人在浏览器里的时候，这几个键管的是它，不是外面这一页。
+  const shortcut = (e: KeyboardEvent) => {
+    if (!(e.metaKey || e.ctrlKey) || e.altKey || e.nativeEvent.isComposing) return;
+    const act = ({
+      l: () => root.current?.querySelector<HTMLInputElement>(".bw-bar > input")?.focus(),
+      r: () => !drives && say({ do: "reload" }),
+      "[": () => !drives && say({ do: "back" }),
+      "]": () => !drives && say({ do: "ahead" }),
+      "=": () => setZoom(zoomBy(zoom, 1)), "+": () => setZoom(zoomBy(zoom, 1)), "-": () => setZoom(zoomBy(zoom, -1)), 0: () => setZoom(1),
+    } as Record<string, () => unknown>)[e.key];
+    if (!act) return;
+    e.preventDefault();
+    e.stopPropagation();
+    act();
+  };
   const words = link.at === "opening" ? t`正在打开浏览器` : link.at === "away" ? t`连接断了，正在接回。页面还在` : "";
   return (
-    <section ref={root} className="bw" aria-label={t`浏览器`} data-browser={link.at} data-drives={drives || undefined} data-held={held || undefined}>
+    <section ref={root} className="bw" onKeyDownCapture={shortcut} aria-label={t`浏览器`} data-browser={link.at} data-drives={drives || undefined} data-held={held || undefined}>
       <Tabs tabs={seen?.tabs ?? []} at={seen?.at} say={say} tools={<>
         {onFull && <IconButton label={full ? t`和对话并排` : t`占满`} icon={full ? <Minimize2 /> : <Maximize2 />} onClick={onFull} />}
         <IconButton label={t`收起浏览器`} icon={<X />} onClick={onClose} />
@@ -297,7 +313,7 @@ function Bar({ tab, locked, say, zoom, onZoom, onDone, keys }: { tab?: Tab; lock
   useEffect(() => {
     if (blank && !locked) field.current?.focus({ preventScroll: true });
   }, [blank, locked]);
-  const to = (by: number) => onZoom(ZOOMS[Math.min(Math.max(ZOOMS.indexOf(zoom) + by, 0), ZOOMS.length - 1)]!);
+  const to = (by: number) => onZoom(zoomBy(zoom, by));
   return (
     <form className="bw-bar" onSubmit={(e) => {
       e.preventDefault();

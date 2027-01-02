@@ -12,8 +12,11 @@ import (
 )
 
 const (
-	flying = 2                     // pictures on their way that a page has not drawn yet
-	beat   = 40 * time.Millisecond // between two pictures
+	flying = 2                      // pictures on their way that a page has not drawn yet
+	beat   = 40 * time.Millisecond  // between two pictures
+	calm   = 300 * time.Millisecond // the same while nobody does anything and the page moves by itself
+	after  = 2 * time.Second        // what somebody did may move the page for so long
+	late   = 180 * time.Millisecond // a picture that takes longer to arrive is too big for the way there
 )
 
 // viewer is one page of the owner that shows the browser of a conversation.
@@ -24,7 +27,8 @@ type viewer struct {
 	of   *tab // the picture it got last
 	seq  int
 	fly  int
-	said []any // for it alone
+	sent [flying]time.Time // when the last ones went out, the older one first
+	said []any             // for it alone
 }
 
 func (v *viewer) wake() {
@@ -145,8 +149,12 @@ func (k *keeper) names(ctx context.Context, t *talk) {
 		case <-time.After(time.Second):
 		}
 		k.mu.Lock()
-		if t.at != nil {
-			k.name(t.at)
+		if b := t.at; b != nil {
+			k.name(b)
+			if b.rough && !t.lively() {
+				b.rough = false
+				k.recast(b) // it stands still, so he gets to see it sharp
+			}
 		}
 		k.mu.Unlock()
 	}
@@ -172,6 +180,8 @@ func (k *keeper) toViewer(ctx context.Context, ws *websocket.Conn, v *viewer) {
 		if b := v.talk.at; b != nil && b.frame != nil && (v.of != b || v.seq != b.seq) && v.fly < flying {
 			v.of, v.seq = b, b.seq
 			v.fly++
+			copy(v.sent[:], v.sent[1:])
+			v.sent[flying-1] = time.Now()
 			picture = make([]byte, 4, 4+len(b.frame))
 			binary.BigEndian.PutUint16(picture, uint16(min(b.w, math.MaxUint16)))
 			binary.BigEndian.PutUint16(picture[2:], uint16(min(b.h, math.MaxUint16)))
@@ -219,16 +229,36 @@ func (k *keeper) goOn(b *tab) {
 	}
 	n := b.unacked
 	b.unacked = 0
-	ack := func() {
+	b.ack = func() {
+		b.ack = nil
+		b.later.Stop()
+		b.acked = time.Now()
 		k.chrome.send(b.session, "Page.screencastFrameAck", map[string]any{"sessionId": n}, nil)
 	}
-	wait := beat - time.Since(b.acked)
-	b.acked = time.Now().Add(max(wait, 0))
-	if wait > 0 {
-		time.AfterFunc(wait, ack)
-		return
+	pace := calm
+	if b.talk.lively() {
+		pace = beat
 	}
-	ack()
+	var mine *time.Timer
+	mine = time.AfterFunc(max(pace-time.Since(b.acked), 0), func() {
+		k.mu.Lock()
+		defer k.mu.Unlock()
+		if b.ack != nil && b.later == mine {
+			b.ack()
+		}
+	})
+	b.later = mine
+}
+
+// lively is a conversation in whose browser somebody does something. With k.mu held.
+func (t *talk) lively() bool { return t.step != nil || time.Since(t.moved) < after }
+
+// stir has the next picture come at once. With k.mu held.
+func (t *talk) stir() {
+	t.moved = time.Now()
+	if b := t.at; b != nil && b.ack != nil && time.Since(b.acked) > beat {
+		b.ack()
+	}
 }
 
 // cast has the browser draw the page that is looked at, and no other. With k.mu held.
@@ -240,11 +270,15 @@ func (k *keeper) cast(t *talk) {
 		}
 		b.casting = on
 		if !on {
-			b.frame, b.unacked = nil, 0
+			b.frame, b.unacked, b.ack = nil, 0, nil
 			k.chrome.send(b.session, "Page.stopScreencast", nil, nil)
 			continue
 		}
-		k.chrome.send(b.session, "Page.startScreencast", map[string]any{"format": "jpeg", "quality": 80,
+		quality := 80
+		if b.rough {
+			quality = 40
+		}
+		k.chrome.send(b.session, "Page.startScreencast", map[string]any{"format": "jpeg", "quality": quality,
 			"maxWidth": int(float64(b.w) * t.dpr), "maxHeight": int(float64(b.h) * t.dpr), "everyNthFrame": 1}, nil)
 	}
 }
@@ -253,7 +287,7 @@ func (k *keeper) cast(t *talk) {
 func (k *keeper) recast(b *tab) {
 	if b.casting {
 		k.chrome.send(b.session, "Page.stopScreencast", nil, nil)
-		b.casting, b.unacked = false, 0
+		b.casting, b.unacked, b.ack = false, 0, nil
 		k.cast(b.talk)
 	}
 }
@@ -270,7 +304,13 @@ func (k *keeper) fromViewer(v *viewer, s said) {
 	t.used = time.Now()
 	switch s.Do {
 	case "drawn":
-		v.fly = max(v.fly-1, 0)
+		if v.fly > 0 {
+			if b != nil && !b.rough && t.lively() && time.Since(v.sent[flying-v.fly]) > late {
+				b.rough = true
+				k.recast(b)
+			}
+			v.fly--
+		}
 		v.wake()
 		if b != nil {
 			k.goOn(b)
@@ -331,6 +371,7 @@ func (k *keeper) fromViewer(v *viewer, s said) {
 		return
 	}
 	t.hand = time.Now()
+	t.stir()
 	switch s.Do {
 	case "go":
 		if webAddress(s.URL) {

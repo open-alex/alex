@@ -198,6 +198,12 @@ test("自己打开网页：地址栏、新标签、后退、占满，刷新后�
   await expect(tab(page, "订单")).toBeVisible();
   await panel(page).getByRole("button", { name: "后退" }).click();
   await expect(panel(page).getByRole("button", { name: "前进" })).toBeEnabled();
+  await press(page, 300, 300);
+  await page.keyboard.press("ControlOrMeta+]");
+  await expect(tab(page, "订单")).toBeVisible();
+  await expect(panel(page).getByRole("button", { name: "后退" })).toBeEnabled();
+  await page.keyboard.press("ControlOrMeta+l");
+  await expect(address).toBeFocused();
   await panel(page).getByRole("button", { name: "打开新标签页" }).click();
   await expect(panel(page).getByRole("tab")).toHaveCount(2);
   await panel(page).getByRole("button", { name: "占满" }).click();
