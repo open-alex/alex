@@ -1,4 +1,5 @@
 import { test, expect, settledPanel, capture, visit } from "./fixture.js";
+import { laptop } from "./device.js";
 import { inspectRepository, leaveRepository } from "./node-list.js";
 import { execFileSync } from "node:child_process";
 import { existsSync } from "node:fs";
@@ -101,7 +102,7 @@ test.describe("在网页上管各设备的仓库", () => {
       await expect(confirm).toContainText("整个目录移进这台设备的废纸篓");
       await confirm.getByRole("button", { name: "删除", exact: true }).click();
       await expect(confirm).toHaveCount(0);
-      expect(existsSync(moved)).toBe(false);
+      await expect.poll(() => existsSync(moved)).toBe(false);
       await expect(row("renamed")).toHaveCount(0);
       await expect(page.getByText(/3 个仓库 · 6 个工作目录/)).toBeVisible();
       await page.reload();
@@ -136,8 +137,9 @@ test.describe("在网页上管各设备的仓库", () => {
       await dialog.getByRole("button", { name: "删除 2 个" }).click();
       await expect(confirm).toContainText("都是干净的");
       await click("确认删除");
-      await expect(dialog.locator("[data-tidy]")).toHaveCount(1);
-      await click("完成");
+      await expect(dialog, "交给后台，窗口不留着").toHaveCount(0);
+      await expect(page.getByText("已删除 2 个目录")).toBeVisible();
+      await expect(page.locator('[data-copy*="/trees/"]')).toHaveCount(1);
       for (const name of ["tidy-one", "tidy-two"]) {
         expect(existsSync(join(hubHome, "trees", name))).toBe(false);
         expect(git(app, "branch", "--list", name), "分支留下").toContain(name);
@@ -154,6 +156,57 @@ test.describe("在网页上管各设备的仓库", () => {
       await expect(page.locator(`[data-copy="${draft}"]`)).toHaveCount(0);
       const said = await page.getByText(/已移进废纸篓：/).textContent();
       expect(await readFile(join(said.split("：")[1].split("，")[0].trim(), "notes"), "utf8")).toBe("还没写完");
+    });
+
+    test(width + "px 删除交给后台：能去别的页面，回来看得到进度和没删成的原因", async ({ page, request, site }) => {
+      await page.setViewportSize({ width, height: 900 });
+      const slow = Promise.withResolvers(), deleted = [];
+      const tree = (name) => ({ Path: "/wt/" + name, Main: "/work/app", Branch: name });
+      const far = await laptop(request, site, { answers: {
+        "hub.repository_map": () => ({ Roots: 1, Copies: [{ Path: "/work/app", Main: "/work/app", Branch: "main" }, tree("one"), tree("two"), tree("three")] }),
+        "hub.repository_change": async ({ Do, Path }) => {
+          if (Do === "delete") { deleted.push(Path); await slow.promise; }
+          if (Do === "delete" && Path === "/wt/two") return undefined; // 设备做不了
+          return { Path, Main: "/work/app", Branch: "main", Seen: "x" };
+        },
+      } });
+      try {
+        const click = (name) => page.getByRole("button", { name, exact: true }).click(), dialog = page.getByRole("dialog");
+        await page.goto("/nodes?view=repo");
+        await click("扫描仓库");
+        await click("扫描并更新清单");
+        const row = page.locator("[data-repository-row]").filter({ has: page.getByText("app", { exact: true }) });
+        await inspectRepository(page, row);
+        const fold = page.getByRole("button", { name: /^附加工作树/ });
+        if (await fold.getAttribute("aria-expanded") !== "true") await fold.click();
+        await click("清理工作树");
+        await click("选中干净的 3 个");
+        await dialog.getByRole("button", { name: "删除 3 个" }).click();
+        await click("确认删除");
+        await expect(dialog).toHaveCount(0);
+        await expect(page.getByText("正在后台删除，还剩 3 个")).toBeVisible();
+        await expect(page.locator('[data-copy="/wt/one"]')).toContainText("正在删除…");
+        await expect(page.locator('[data-copy="/wt/two"]')).toContainText("等着删除");
+        await capture(page, "removal-in-background");
+        await page.goto("/projects");
+        await page.goto("/nodes?view=repo");
+        await expect(page.getByText("正在删除，做完 0 / 3")).toBeVisible();
+        await capture(page, "removal-progress");
+        expect(deleted).toEqual(["/wt/one"]);
+        await page.goto("/projects");
+        slow.resolve();
+        await expect.poll(() => deleted.length, "离开以后接着删").toBe(3);
+        await page.goto("/nodes?view=repo");
+        await click("1 个目录没删成");
+        await expect(dialog).toContainText("/wt/two");
+        await expect(dialog).toContainText(/版本/);
+        await settledPanel(dialog);
+        await capture(page, "removal-failed");
+        await click("知道了");
+        await expect(page.getByRole("button", { name: "1 个目录没删成" })).toHaveCount(0);
+        await inspectRepository(page, row);
+        await expect(page.locator("[data-copy]")).toHaveCount(2);
+      } finally { slow.resolve(); far.leave(); }
     });
   }
 });

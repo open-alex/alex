@@ -318,7 +318,7 @@ func keepWords(ctx context.Context, h *Hub, req SendRequest, last domain.Session
 	urgent := req.Urgent && req.ownerBinding == webOwner && isDesk(ctx, h, th.ID) && ordinary(f, req)
 	control := len(waiting) == 0 && (req.Channel == sessionSend && req.by.Helps || req.chose || req.answers)
 	canJoin := req.notification == nil && cur.Notification == nil && (urgent || control) && f.Past == "" && cur.ID != "" && last.Status == domain.SessionRunning &&
-		hearsMidTurn(last.Harness) && len(req.AssetIDs) == 0 && !req.ForceNewSession &&
+		hearsMidTurn(last.Harness) && (len(req.AssetIDs) == 0 || h.nodes.steersFiles(last.NodeID)) && !req.ForceNewSession &&
 		req.onlyTool == "" && !heldToOne(h, last.ID) && joins(ctx, h, req, last)
 	if f.Instead || canJoin {
 		f.Turn = cur.ID
@@ -424,6 +424,9 @@ func stoppedToNarrow(ctx context.Context, h *Hub, tid domain.ThreadID, turn stri
 // errNextTurn is for words the running turn cannot take in. They wait.
 var errNextTurn = errors.New("for the next turn")
 
+// errFilesStay is for words that wait because their files did not get to the device.
+var errFilesStay = say.Errorf("附件没有传到设备上，这句仍会按原顺序发")
+
 // addToTurn hands words to the running turn and waits for the device to say
 // whether it took them in.
 func addToTurn(ctx context.Context, h *Hub, req SendRequest, chat domain.ChatID, sess domain.Session, owner ownerContext) (SendResult, error) {
@@ -454,8 +457,8 @@ func addToTurn(ctx context.Context, h *Hub, req SendRequest, chat domain.ChatID,
 	if ok, err := h.store.MoveFollowup(ctx, f, store.FollowupHeld); err != nil || !ok {
 		return SendResult{}, cmp.Or(err, errNextTurn)
 	}
-	if f = handOverWords(ctx, h, f, sess.ID, sess.NodeID, words); f.Status != store.FollowupSent {
-		return SendResult{}, errNextTurn
+	if f, err = handOverWords(ctx, h, f, sess.ID, sess.NodeID, words); f.Status != store.FollowupSent {
+		return SendResult{}, cmp.Or(err, errNextTurn)
 	}
 	return SendResult{ChatID: chat, ThreadID: sess.ThreadID, SessionID: sess.ID, NodeID: sess.NodeID, NodeName: nameOfDevice(ctx, h, sess.NodeID), Tier: sess.Tier,
 		Harness: sess.Harness, Model: sess.Model, Effort: sess.Effort, Steered: true, WorktreeMode: "none", PrefixHash: sess.PrefixHash}, nil
@@ -463,19 +466,26 @@ func addToTurn(ctx context.Context, h *Hub, req SendRequest, chat domain.ChatID,
 
 // handOverWords returns the sentence as it stands after the device was asked.
 // Without an answer it stays "sending". Asked again under the same number, the
-// device says what became of it and does not take it in twice.
-func handOverWords(ctx context.Context, h *Hub, f store.Followup, sid domain.SessionID, node domain.NodeID, words string) store.Followup {
+// device says what became of it and does not take it in twice. The error is there
+// if its files are why it still waits.
+func handOverWords(ctx context.Context, h *Hub, f store.Followup, sid domain.SessionID, node domain.NodeID, words string) (store.Followup, error) {
 	asked := time.Now().UTC() // the answer may be here before the device says that it took them in
 	desk, event := intoDesk(ctx, h, f)
 	words += desk
-	err := h.nodes.SendSteer(ctx, node, protocol.SteerTurnParams{CommandID: f.ID, SessionID: sid, Prompt: words})
+	req := unpack(f)
+	var why error
+	shown, files, err := attachments(ctx, h, req.AssetIDs)
+	if err != nil { // the file is gone, and its next turn says so
+		err = feishu.RefusalError(err.Error())
+	} else {
+		err = h.nodes.SendSteer(ctx, node, protocol.SteerTurnParams{CommandID: f.ID, SessionID: sid, Prompt: words, Attachments: files})
+	}
 	var refused *protocol.WireError
 	switch {
 	case err == nil:
-		req := unpack(f)
 		th, e := h.store.GetThread(ctx, f.ThreadID)
-		if _, e2 := sayWords(ctx, h, req, asNotice(domain.Message{ChatID: th.ChatID, ThreadID: f.ThreadID, SenderType: "user", SenderID: req.Channel, Direction: "inbound", Content: f.Text, ExternalMsgID: f.Key, CreatedAt: asked}, req)); cmp.Or(e, e2) != nil {
-			return f // asked about again
+		if _, e2 := sayWords(ctx, h, req, asNotice(domain.Message{ChatID: th.ChatID, ThreadID: f.ThreadID, SenderType: "user", SenderID: req.Channel, Direction: "inbound", Content: f.Text, Attachments: shown, ExternalMsgID: f.Key, CreatedAt: asked}, req)); cmp.Or(e, e2) != nil {
+			return f, nil // asked about again
 		}
 		f.Status = store.FollowupSent
 		if event != "" {
@@ -488,18 +498,19 @@ func handOverWords(ctx context.Context, h *Hub, f store.Followup, sid domain.Ses
 		if inTime {
 			turn.text += "\n\n" + req.Prompt
 			turn.modelPrompt += "\n\n" + req.modelPrompt
+			turn.assets = slices.Concat(turn.assets, req.AssetIDs)
 			h.turnPrompt[sid] = turn
 		}
 		h.mu.Unlock()
 		if !inTime {
 			if recorded(ctx, h, f.ThreadID); isEnding(h, f.ThreadID) {
-				return f // asked about again
+				return f, nil // asked about again
 			}
 			switch missed, acted := tookOverWithout(ctx, h, f, sid); {
 			case missed && acted:
 				giveBack(ctx, h, f, say.Later("换成别的执行器了，不确定之前那个有没有照做"))
 				f.Status = store.FollowupUnsent
-				return f
+				return f, nil
 			case missed:
 				f.Status, f.Turn, f.Instead = store.FollowupHeld, "", false
 			}
@@ -509,11 +520,14 @@ func handOverWords(ctx context.Context, h *Hub, f store.Followup, sid domain.Ses
 		}
 	case errors.As(err, &refused) || errors.As(err, new(feishu.RefusalError)) || errors.Is(err, errNodeOffline) || errors.Is(err, errOldDevice):
 		f.Status, f.Turn, f.Instead = store.FollowupHeld, "", false
+		if refused != nil && refused.Code == protocol.CodeNoFiles {
+			why = errFilesStay
+		}
 	default:
-		return f
+		return f, nil
 	}
 	_, _ = h.store.MoveFollowup(ctx, f, store.FollowupSending)
-	return f
+	return f, why
 }
 
 // tookOverWithout tells whether somebody took a turn over without the words that
@@ -560,7 +574,7 @@ func sendHeld(ctx context.Context, h *Hub, tid domain.ThreadID, tried ...string)
 			continue
 		}
 		if f.Turn == last.Item.ID && h.nodes.IsOnline(last.Item.NodeID) && !gone {
-			list[i] = handOverWords(ctx, h, f, last.Item.SessionID, last.Item.NodeID, unpack(f).modelPrompt)
+			list[i], _ = handOverWords(ctx, h, f, last.Item.SessionID, last.Item.NodeID, unpack(f).modelPrompt)
 		}
 		if list[i].Status == store.FollowupSending && !slices.ContainsFunc(turns, func(d store.Delivery) bool { return d.Item.ID == f.Turn }) {
 			giveBack(ctx, h, f, say.Later("不确定设备有没有收到"))

@@ -59,6 +59,32 @@ func TestCodexKeepsItsAnswerWhenItRefusesMoreWords(t *testing.T) {
 	expectNoMore(t, a)
 }
 
+// Codex looks at a picture by itself, and is told where any other file is.
+func TestCodexHearsWordsWithTheirFiles(t *testing.T) {
+	t.Parallel()
+	log := filepath.Join(t.TempDir(), "heard")
+	a := steerable(t, `printf '%s\n' "$line" >"`+log+`"; echo '{"id":'$id',"result":{"turnId":"tu"}}'`)
+	if err := a.Steer(t.Context(), "ses", "照这张图改",
+		protocol.StagedAttachment{Name: "image.png", ContentType: "image/png", LocalPath: "/stage/image.png"},
+		protocol.StagedAttachment{Name: "a.txt", ContentType: "text/plain", LocalPath: "/stage/a.txt"}); err != nil {
+		t.Fatal(err)
+	}
+	raw, err := os.ReadFile(log)
+	var sent struct {
+		Params struct {
+			ExpectedTurnID string `json:"expectedTurnId"`
+			Input          []struct{ Type, Text, Path string }
+		}
+	}
+	if err = errors.Join(err, json.Unmarshal(raw, &sent)); err != nil {
+		t.Fatal(err)
+	}
+	in := sent.Params.Input
+	if sent.Params.ExpectedTurnID != "tu" || len(in) != 2 || !strings.HasPrefix(in[0].Text, "照这张图改") || !strings.Contains(in[0].Text, "/stage/a.txt") || in[1].Type != "localImage" || in[1].Path != "/stage/image.png" {
+		t.Fatalf("heard %s", raw)
+	}
+}
+
 // Only an answer from Codex tells whether it took the words in.
 func TestCodexWordsCountOnceItHasAnswered(t *testing.T) {
 	t.Parallel()

@@ -47,23 +47,25 @@ type Config struct {
 // Hub coordinates routing, slot scheduling, sessions, approvals, mission revisions,
 // MCPGateway enforcement, and WSS control plane for registered Nodes.
 type Hub struct {
-	health     healthMonitor
-	classifier classifierState
-	filings    filings
-	lines      sync.Map // a lock for each conversation and each scheduled task, see hold and inLine
-	importing  sync.Map // devices whose conversations are being fetched, see importWords
-	placing    sync.Map // sentences being placed right now, see holdRoute
-	scanMu     sync.Mutex
-	scanning   atomic.Bool // the owner had his devices scanned for repositories and that is not over
-	store      *store.Store
-	vault      *store.Vault
-	slots      *SlotManager
-	gateway    *MCPGateway
-	nodes      *NodeHub
-	circuit    *CircuitBreaker
-	spent      spentModels
-	bus        *EventBus
-	cfg        Config
+	health      healthMonitor
+	classifier  classifierState
+	filings     filings
+	lines       sync.Map // a lock for each conversation and each scheduled task, see hold and inLine
+	importing   sync.Map // devices whose conversations are being fetched, see importWords
+	placing     sync.Map // sentences being placed right now, see holdRoute
+	scanMu      sync.Mutex
+	scanning    atomic.Bool            // the owner had his devices scanned for repositories and that is not over
+	scanProblem atomic.Pointer[string] // why the last scan he asked for came to nothing
+	removals    removals               // working directories he let go of, see repository_remove.go
+	store       *store.Store
+	vault       *store.Vault
+	slots       *SlotManager
+	gateway     *MCPGateway
+	nodes       *NodeHub
+	circuit     *CircuitBreaker
+	spent       spentModels
+	bus         *EventBus
+	cfg         Config
 
 	mu                   sync.Mutex
 	settingsMu           sync.Mutex
@@ -1896,6 +1898,7 @@ func routes(h *Hub) *http.ServeMux {
 	mux.HandleFunc("/api/v1/projects/spares", projectSpares(h))
 	mux.HandleFunc("/api/v1/projects/map", h.repositoryMapHandler)
 	mux.HandleFunc("/api/v1/projects/map/change", h.changeRepository)
+	mux.HandleFunc("/api/v1/projects/map/remove", h.removeRepositories)
 	mux.HandleFunc("/api/v1/projects/repositories", h.repositoryHandler)
 	mux.HandleFunc("/api/v1/projects/browse", h.browseProject)
 	missionHandlers(h, mux)

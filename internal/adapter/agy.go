@@ -342,7 +342,7 @@ func agyTool(sid domain.SessionID, su map[string]any) *protocol.AdapterEvent {
 	return ev
 }
 
-func (a *AgyAdapter) Steer(_ context.Context, sessionID domain.SessionID, prompt string) error {
+func (a *AgyAdapter) Steer(_ context.Context, sessionID domain.SessionID, prompt string, _ ...protocol.StagedAttachment) error {
 	return fmt.Errorf("agy -p mid-turn steer queued for next turn (%s: %s)", sessionID, prompt)
 }
 

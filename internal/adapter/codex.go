@@ -892,7 +892,7 @@ func (c *CodexAdapter) Leave(ctx context.Context, sessionID domain.SessionID) er
 	}
 }
 
-func (c *CodexAdapter) Steer(ctx context.Context, sessionID domain.SessionID, prompt string) error {
+func (c *CodexAdapter) Steer(ctx context.Context, sessionID domain.SessionID, prompt string, files ...protocol.StagedAttachment) error {
 	id, answer := c.seq.Add(1), make(chan error, 1)
 	c.mu.Lock()
 	cs := c.sessions[sessionID]
@@ -910,7 +910,7 @@ func (c *CodexAdapter) Steer(ctx context.Context, sessionID domain.SessionID, pr
 		"params": map[string]any{
 			"threadId":       thread,
 			"expectedTurnId": turn,
-			"input":          []map[string]any{{"type": "text", "text": prompt}},
+			"input":          buildCodexTurnInput(prompt, files),
 		},
 	}); err != nil {
 		return err

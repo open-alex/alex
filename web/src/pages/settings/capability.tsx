@@ -60,7 +60,9 @@ export function Capabilities({ kind, rows, busy, pick, name, note, acts }: { kin
       }));
       return { items: each.flatMap((r) => r.items), issues: each.flatMap((r) => r.issues), total: each.length };
     },
-    onSuccess: () => { setOpen(false); clear(); },
+    // 不占着窗口等，扫到的列在下面。
+    onMutate: () => setOpen(false),
+    onSuccess: clear,
   });
   const unknown = (scan.data?.items ?? []).filter((x) => !rows.some((r) => r.id === x.ID && r.location === x.location));
   const match = (where: From, mode: string, value: string) => (!origin || origin === where) && (!status || status === mode) && value.toLowerCase().includes(words.toLowerCase().trim());

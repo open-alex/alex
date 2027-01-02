@@ -3,6 +3,7 @@ package hub
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"path/filepath"
 	"slices"
@@ -79,56 +80,56 @@ func (h *Hub) changeRepository(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	// What was begun on the device is finished, also when he closes the page.
-	ctx := context.WithoutCancel(r.Context())
-	refuse := func(text string) { http.Error(w, text, http.StatusConflict) }
+	now, use, status, err := h.applyRepositoryChange(context.WithoutCancel(r.Context()), in)
+	if err != nil {
+		http.Error(w, err.Error(), status)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"Standing": now, "Use": use})
+}
+
+// applyRepositoryChange asks again right before it is done whether it may be. The
+// error is in words for him, and the status says whose fault it is.
+func (h *Hub) applyRepositoryChange(ctx context.Context, in repositoryChange) (now protocol.RepositoryStanding, use repositoryUse, status int, err error) {
 	s, err := h.repoState(ctx)
 	if err != nil {
-		http.Error(w, say.T("无法读取仓库清单"), http.StatusInternalServerError)
-		return
+		return now, use, http.StatusInternalServerError, say.Errorf("无法读取仓库清单")
 	}
 	if !slices.ContainsFunc(s.Nodes, func(n repositoryNode) bool {
 		return n.Node == in.Node && slices.ContainsFunc(n.Data.Copies, func(c protocol.RepositoryIdentity) bool { return c.Path == in.Path && !c.DiscoveryOnly })
 	}) {
-		refuse(say.T("清单里没有这个目录，或者设备没有放开它，请重新扫描"))
-		return
+		return now, use, http.StatusConflict, say.Errorf("清单里没有这个目录，或者设备没有放开它，请重新扫描")
 	}
 	if !h.nodes.IsOnline(in.Node) {
-		refuse(say.T("设备离线"))
-		return
+		return now, use, http.StatusConflict, say.Errorf("设备离线")
 	}
-	use, err := h.repositoryUse(ctx, in.Node, in.Path)
+	use, err = h.repositoryUse(ctx, in.Node, in.Path)
 	if err != nil {
-		http.Error(w, say.T("无法读取项目和对话"), http.StatusInternalServerError)
-		return
+		return now, use, http.StatusInternalServerError, say.Errorf("无法读取项目和对话")
 	}
 	looks := in.Do == protocol.RepositoryLook || in.Do == protocol.RepositoryBranches
 	takesAway := in.Do == protocol.RepositoryDelete || in.Do == protocol.RepositoryMove
 	switch {
 	case looks:
 	case use.Busy:
-		refuse(say.T("有对话正在这里做事，等它做完或先停下它"))
-		return
+		return now, use, http.StatusConflict, say.Errorf("有对话正在这里做事，等它做完或先停下它")
 	case takesAway && len(use.Projects) > 0:
-		refuse(say.T("项目「%s」在用这个目录，先从项目里移除它", strings.Join(use.Projects, say.T("、"))))
-		return
+		return now, use, http.StatusConflict, say.Errorf("项目「%s」在用这个目录，先从项目里移除它", strings.Join(use.Projects, say.T("、")))
 	}
 	raw, err := h.nodes.callRPC(ctx, in.Node, protocol.MethodRepositoryChange, in.RepositoryChange, 90*time.Second)
-	var now protocol.RepositoryStanding
 	if err == nil {
 		err = json.Unmarshal(raw, &now)
 	}
 	if err != nil {
-		refuse(failureReason(ctx, h, err))
-		return
+		return now, use, http.StatusConflict, errors.New(failureReason(ctx, h, err))
 	}
 	if !looks {
 		if err = h.noteRepository(ctx, in, now.RepositoryIdentity); err != nil {
-			http.Error(w, say.T("设备上已经做完，但清单没能更新，请重新扫描"), http.StatusInternalServerError)
-			return
+			return now, use, http.StatusInternalServerError, say.Errorf("设备上已经做完，但清单没能更新，请重新扫描")
 		}
 	}
 	now.Manifests = nil
-	writeJSON(w, http.StatusOK, map[string]any{"Standing": now, "Use": use})
+	return now, use, http.StatusOK, nil
 }
 
 // noteRepository brings the last list up to what was just done, so that he need not scan again.

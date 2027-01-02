@@ -23,6 +23,8 @@ const (
 	// A Feishu button must be answered within three seconds.
 	stopReply  = 2 * time.Second
 	steerReply = 5 * time.Second
+	// The device gets the files first, and gives up on them before this is over.
+	steerFilesReply = 30 * time.Second
 )
 
 // InterruptThread stops whatever the conversation has queued or running, on

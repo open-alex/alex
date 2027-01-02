@@ -504,7 +504,10 @@ func (f *FakeAdapter) halfAnswer(ctx context.Context, st *fakeSessionState, sid 
 	}
 }
 
-func (f *FakeAdapter) Steer(_ context.Context, sessionID domain.SessionID, prompt string) error {
+func (f *FakeAdapter) Steer(_ context.Context, sessionID domain.SessionID, prompt string, files ...protocol.StagedAttachment) error {
+	for _, file := range files {
+		prompt += "\n[" + file.Name + "]"
+	}
 	f.mu.Lock()
 	var told chan string
 	if st := f.sessions[sessionID]; st != nil {

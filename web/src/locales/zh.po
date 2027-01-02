@@ -24,7 +24,7 @@ msgstr "---\n"
 "先核对验收记录。"
 
 #: src/components/home/AwayLine.tsx
-#: src/components/nodes/RepositoryChange.tsx
+#: src/components/nodes/RepositoryWork.tsx
 #: src/components/shell/filed.ts
 #: src/components/shell/Tree.tsx
 #: src/pages/settings/assistant.tsx
@@ -217,7 +217,7 @@ msgstr "{0} 个会话"
 msgid "{0} 个子任务未完成"
 msgstr "{0} 个子任务未完成"
 
-#. placeholder {0}: left.length
+#. placeholder {0}: list.length
 #. placeholder {1}: clean.length
 #: src/components/nodes/RepositoryChange.tsx
 msgid "{0} 个工作树，{1} 个干净"
@@ -922,6 +922,10 @@ msgstr "{elsewhere} 件在「事项」里"
 msgid "{events} 次 · {threads} 条对话"
 msgstr "{events} 次 · {threads} 条对话"
 
+#: src/components/nodes/RepositoryWork.tsx
+msgid "{failed} 个没删成"
+msgstr "{failed} 个没删成"
+
 #: src/pages/NodesPage.tsx
 msgid "{failed} 台没刷新成，其余的都刷新了"
 msgstr "{failed} 台没刷新成，其余的都刷新了"
@@ -1030,6 +1034,10 @@ msgstr "{n} 个服务等你同意"
 #: src/pages/settings/executors.tsx
 msgid "{n} 个模型"
 msgstr "{n} 个模型"
+
+#: src/components/nodes/RepositoryWork.tsx
+msgid "{n} 个目录没删成"
+msgstr "{n} 个目录没删成"
 
 #: src/pages/settings/skills.tsx
 msgid "{n} 个资源文件"
@@ -1412,6 +1420,18 @@ msgstr "「{0}」并进「{1}」了"
 #: src/components/nodes/DeviceSessions.tsx
 msgid "「{0}」归到哪个项目"
 msgstr "「{0}」归到哪个项目"
+
+#. placeholder {0}: dirOf(place.Path)
+#. placeholder {1}: reason(err)
+#: src/components/nodes/RepositoryChange.tsx
+msgid "「{0}」没切成：{1}"
+msgstr "「{0}」没切成：{1}"
+
+#. placeholder {0}: dirOf(place.Path)
+#. placeholder {1}: reason(err)
+#: src/components/nodes/RepositoryChange.tsx
+msgid "「{0}」没移成：{1}"
+msgstr "「{0}」没移成：{1}"
 
 #. placeholder {0}: g.name
 #: src/components/shell/Tree.tsx
@@ -1977,6 +1997,11 @@ msgstr "上次检查 {0} · 新增 {1} 个"
 #: src/components/items/Tabs.tsx
 msgid "上次检查没有通过"
 msgstr "上次检查没有通过"
+
+#. placeholder {0}: map.ScanProblem
+#: src/components/nodes/RepositoryWork.tsx
+msgid "上次没扫成：{0}"
+msgstr "上次没扫成：{0}"
 
 #: src/components/nodes/NodeVersion.tsx
 msgid "上次没有重启成"
@@ -7934,6 +7959,10 @@ msgstr "存成事项"
 msgid "它一直不接话，多半是应用收不到没有 @ 的消息：到飞书开放平台给这个应用开通「获取群组中所有消息」（im:message.group_msg），再发布一个版本。"
 msgstr "它一直不接话，多半是应用收不到没有 @ 的消息：到飞书开放平台给这个应用开通「获取群组中所有消息」（im:message.group_msg），再发布一个版本。"
 
+#: src/components/nodes/RepositoryWork.tsx
+msgid "它们都还在原处。处理好原因以后，到仓库里再删一次。"
+msgstr "它们都还在原处。处理好原因以后，到仓库里再删一次。"
+
 #: src/components/OwnerAsk.tsx
 msgid "它会接着做。还有话就等它再问你，或者到对话里说。"
 msgstr "它会接着做。还有话就等它再问你，或者到对话里说。"
@@ -8051,7 +8080,6 @@ msgstr "完全放开时，执行器可直接运行命令、读写账号能访问
 #: src/components/items/Next.tsx
 #: src/components/nodes/Devices.tsx
 #: src/components/nodes/PairNodeDialog.tsx
-#: src/components/nodes/RepositoryChange.tsx
 #: src/lib/items.ts
 #: src/pages/ItemsPage.tsx
 #: src/pages/settings/feishuSetup.tsx
@@ -8668,7 +8696,15 @@ msgstr "已创建定时任务"
 msgid "已删掉「{0}」"
 msgstr "已删掉「{0}」"
 
-#: src/components/nodes/RepositoryChange.tsx
+#: src/components/nodes/RepositoryWork.tsx
+msgid "已删除 {n} 个，{failed} 个没删成"
+msgstr "已删除 {n} 个，{failed} 个没删成"
+
+#: src/components/nodes/RepositoryWork.tsx
+msgid "已删除 {n} 个目录"
+msgstr "已删除 {n} 个目录"
+
+#: src/components/nodes/RepositoryWork.tsx
 msgid "已删除工作树"
 msgstr "已删除工作树"
 
@@ -9205,8 +9241,8 @@ msgstr "已移出项目"
 msgid "已移到 {0}"
 msgstr "已移到 {0}"
 
-#. placeholder {0}: s.Trash
-#: src/components/nodes/RepositoryChange.tsx
+#. placeholder {0}: gone[0].Trash
+#: src/components/nodes/RepositoryWork.tsx
 msgid "已移进废纸篓：{0}"
 msgstr "已移进废纸篓：{0}"
 
@@ -10824,6 +10860,11 @@ msgstr "扫描发现"
 msgid "扫描哪些设备"
 msgstr "扫描哪些设备"
 
+#. placeholder {0}: all - over
+#: src/components/nodes/RepositoryWork.tsx
+msgid "扫描完接着删除 {0} 个目录"
+msgstr "扫描完接着删除 {0} 个目录"
+
 #: src/components/chat/chatUtils.ts
 msgid "扫描已授权仓库"
 msgstr "扫描已授权仓库"
@@ -10871,10 +10912,6 @@ msgstr "扫描设备上的 Git 仓库，同一远端的副本会合并显示。"
 #: src/components/nodes/DeviceSessions.tsx
 msgid "扫描过了，没有发现会话。"
 msgstr "扫描过了，没有发现会话。"
-
-#: src/components/nodes/RepositoryScanDialog.tsx
-msgid "扫描还在进行，完成后清单自动更新。"
-msgstr "扫描还在进行，完成后清单自动更新。"
 
 #: src/pages/settings/feishu.tsx
 msgid "扫码就能建好机器人，权限一起配好。不需要公网域名，也不用另装软件。"
@@ -11525,8 +11562,8 @@ msgstr "提交回复"
 msgid "提交图"
 msgstr "提交图"
 
-#. placeholder {0}: s.Kept
-#: src/components/nodes/RepositoryChange.tsx
+#. placeholder {0}: gone[0].Kept
+#: src/components/nodes/RepositoryWork.tsx
 msgid "提交留在分支 {0}"
 msgstr "提交留在分支 {0}"
 
@@ -12140,6 +12177,10 @@ msgstr "放下"
 #: src/components/chat/HandoverCard.tsx
 msgid "放了很久的这些，还做不做"
 msgstr "放了很久的这些，还做不做"
+
+#: src/components/nodes/RepositoryChange.tsx
+msgid "放到后台"
+msgstr "放到后台"
 
 #: src/components/shell/Nav.tsx
 msgid "放到菜单里"
@@ -13740,7 +13781,7 @@ msgstr "标题写成不看上下文也能懂的结论。只有你看得到，别
 msgid "校验并安装"
 msgstr "校验并安装"
 
-#. placeholder {0}: left.length
+#. placeholder {0}: list.length
 #: src/components/nodes/RepositoryChange.tsx
 msgid "核对了 {seen} / {0}"
 msgstr "核对了 {seen} / {0}"
@@ -14022,10 +14063,13 @@ msgstr "正在准备代码…"
 msgid "正在切换…"
 msgstr "正在切换…"
 
-#. placeholder {0}: picked.length
-#: src/components/nodes/RepositoryChange.tsx
-msgid "正在删除，还剩 {0} 个"
-msgstr "正在删除，还剩 {0} 个"
+#: src/components/nodes/RepositoryWork.tsx
+msgid "正在删除，做完 {over} / {all}"
+msgstr "正在删除，做完 {over} / {all}"
+
+#: src/components/nodes/RepositoryView.tsx
+msgid "正在删除…"
+msgstr "正在删除…"
 
 #: src/components/chat/ChangesView.tsx
 #: src/components/chat/TalkInfo.tsx
@@ -14055,6 +14099,19 @@ msgstr "正在取二维码…"
 #: src/components/home/Timeline.tsx
 msgid "正在取更早的"
 msgstr "正在取更早的"
+
+#: src/components/nodes/RepositoryChange.tsx
+msgid "正在后台删除，可以先做别的"
+msgstr "正在后台删除，可以先做别的"
+
+#. placeholder {0}: waiting.length
+#: src/components/nodes/RepositoryView.tsx
+msgid "正在后台删除，还剩 {0} 个"
+msgstr "正在后台删除，还剩 {0} 个"
+
+#: src/components/nodes/RepositoryView.tsx
+msgid "正在后台扫描，可以先做别的"
+msgstr "正在后台扫描，可以先做别的"
 
 #: src/components/chat/threadActivity.ts
 msgid "正在启动"
@@ -14104,7 +14161,7 @@ msgstr "正在打开终端"
 msgid "正在执行 {step}"
 msgstr "正在执行 {step}"
 
-#: src/components/nodes/RepositoryView.tsx
+#: src/components/nodes/RepositoryWork.tsx
 msgid "正在扫描，完成后清单自动更新"
 msgstr "正在扫描，完成后清单自动更新"
 
@@ -14561,6 +14618,15 @@ msgstr "没做完：{why}"
 msgid "没做成：{0}"
 msgstr "没做成：{0}"
 
+#. placeholder {0}: going.Why
+#: src/components/nodes/RepositoryView.tsx
+msgid "没删成：{0}"
+msgstr "没删成：{0}"
+
+#: src/components/nodes/RepositoryWork.tsx
+msgid "没删成的目录"
+msgstr "没删成的目录"
+
 #. placeholder {0}: (e as Error).message
 #: src/pages/AutomationsPage.tsx
 msgid "没删掉：{0}"
@@ -14628,6 +14694,11 @@ msgstr "没复制成，请手动选择"
 #: src/pages/projects/Work.tsx
 msgid "没归项目"
 msgstr "没归项目"
+
+#. placeholder {0}: map.ScanProblem
+#: src/components/nodes/RepositoryWork.tsx
+msgid "没扫成：{0}"
+msgstr "没扫成：{0}"
 
 #: src/pages/ItemsPage.tsx
 msgid "没找到这件事"
@@ -15515,7 +15586,7 @@ msgstr "清单中没有插件"
 msgid "清单刚变过，这一下没算，请再按一次"
 msgstr "清单刚变过，这一下没算，请再按一次"
 
-#: src/components/nodes/RepositoryView.tsx
+#: src/components/nodes/RepositoryWork.tsx
 msgid "清单已更新，项目关联保持不变。"
 msgstr "清单已更新，项目关联保持不变。"
 
@@ -16553,6 +16624,7 @@ msgstr "知识"
 msgid "知识库"
 msgstr "知识库"
 
+#: src/components/nodes/RepositoryWork.tsx
 #: src/components/topics/TopicNotes.tsx
 #: src/pages/health/Patrol.tsx
 #: src/pages/NodesPage.tsx
@@ -17254,6 +17326,10 @@ msgstr "等条件再开始"
 #: src/pages/knowledge/Sources.tsx
 msgid "等着写的"
 msgstr "等着写的"
+
+#: src/components/nodes/RepositoryView.tsx
+msgid "等着删除"
+msgstr "等着删除"
 
 #: src/components/MeetPortrait.tsx
 msgid "等着开始"
@@ -20870,10 +20946,6 @@ msgstr "都已结束"
 #: src/components/nodes/RepositoryChange.tsx
 msgid "都是干净的，直接删掉，不进废纸篓。没交给 Git 的依赖、构建产物和 .env 一起删。"
 msgstr "都是干净的，直接删掉，不进废纸篓。没交给 Git 的依赖、构建产物和 .env 一起删。"
-
-#: src/components/nodes/RepositoryChange.tsx
-msgid "都清理完了"
-msgstr "都清理完了"
 
 #: src/components/home/DeskActions.tsx
 msgid "都看过了"
