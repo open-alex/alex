@@ -330,6 +330,11 @@ func TestContinueReachesTheSameNativeSession(t *testing.T) {
 			s.restart()
 		}},
 		{"设备重启", "busy", func(s *resumeSite, tid domain.ThreadID) {
+			// It goes on by itself only if its device has told that it may.
+			waitForCondition(s.T, 15*time.Second, func() bool {
+				open, err := s.hub.Load().store.OpenDeliveries(s.Context())
+				return err == nil && slices.ContainsFunc(open, func(d store.Delivery) bool { return d.Item.ThreadID == tid && d.Reversible })
+			}, "the device to say that the turn can go on")
 			s.leave()
 			s.mood("fine")
 			s.arrive()
