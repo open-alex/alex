@@ -91,8 +91,11 @@ function Archive({ s, writer, devices, profiles, refresh, ...shown }: Shown & { 
       <SwitchField name={t`允许网页对话里的 Agent 检索`} note={t`只有你自己在网页上的对话能用。关掉后委托也停。`} checked={s.Agent} disabled={busy} onChange={(on) => send(on ? "allow" : "deny")} />
       <Trouble of={change.error} />
 
+      {s.Agent && <Sec bare name={t`提炼和拟稿`}>
+        <Row title={t`由谁来写`} opens={t`换谁来提炼和拟稿`} to="/settings?section=tiers" note={`${writerNow(writer, devices)}${t`。只有你点了提炼或建了委托的消息才会交给它，可能产生费用。`}`} value={tierName(LIGHT)} />
+      </Sec>}
+
       {s.Agent && <Sec name={t`场景委托`} note={t`替你盯着某个人或话题，写好草稿等你看`}>
-        <Row title={t`谁来提炼和拟稿`} opens={t`换谁来提炼和拟稿`} to="/settings?section=tiers" note={`${writerNow(writer, devices)}${t`。只有你点了提炼或建了委托的消息才会交给它，可能产生费用。`}`} value={tierName(LIGHT)} />
         {s.Rules?.map((r) => <Rule key={r.ID} s={s} r={r} devices={devices} busy={busy} onStop={() => send("stop", { RuleID: r.ID })} />)}
         {!s.Rules?.length && <Row title={<Text tone="soft">{t`还没有委托。在下面找到那个人的一条消息，从它开始。`}</Text>} />}
       </Sec>}

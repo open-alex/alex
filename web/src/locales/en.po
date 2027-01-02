@@ -11848,6 +11848,10 @@ msgid "提取记录"
 msgstr "Everything found"
 
 #: src/pages/settings/personal.tsx
+msgid "提炼和拟稿"
+msgstr "Extracting and drafting"
+
+#: src/pages/settings/personal.tsx
 msgid "提炼这条记录"
 msgstr "Extract a note"
 
@@ -16545,6 +16549,10 @@ msgstr "Send to the group as a bot"
 msgid "由档位里排好的顺序决定"
 msgstr "The order in the tier decides"
 
+#: src/pages/settings/personal.tsx
+msgid "由谁来写"
+msgstr "Who writes"
+
 #: src/pages/knowledge/records.ts
 msgid "画像候选"
 msgstr "Profile candidates"
@@ -19445,10 +19453,6 @@ msgstr "Who does it"
 #: src/pages/settings/personal.tsx
 msgid "谁来写"
 msgstr "Written by"
-
-#: src/pages/settings/personal.tsx
-msgid "谁来提炼和拟稿"
-msgstr "Who extracts and drafts"
 
 #: src/pages/knowledge/Library.tsx
 #: src/pages/knowledge/Wishes.tsx

@@ -11848,6 +11848,10 @@ msgid "提取记录"
 msgstr "提取记录"
 
 #: src/pages/settings/personal.tsx
+msgid "提炼和拟稿"
+msgstr "提炼和拟稿"
+
+#: src/pages/settings/personal.tsx
 msgid "提炼这条记录"
 msgstr "提炼这条记录"
 
@@ -16545,6 +16549,10 @@ msgstr "由机器人发到群里"
 msgid "由档位里排好的顺序决定"
 msgstr "由档位里排好的顺序决定"
 
+#: src/pages/settings/personal.tsx
+msgid "由谁来写"
+msgstr "由谁来写"
+
 #: src/pages/knowledge/records.ts
 msgid "画像候选"
 msgstr "画像候选"
@@ -19445,10 +19453,6 @@ msgstr "谁来做"
 #: src/pages/settings/personal.tsx
 msgid "谁来写"
 msgstr "谁来写"
-
-#: src/pages/settings/personal.tsx
-msgid "谁来提炼和拟稿"
-msgstr "谁来提炼和拟稿"
 
 #: src/pages/knowledge/Library.tsx
 #: src/pages/knowledge/Wishes.tsx
