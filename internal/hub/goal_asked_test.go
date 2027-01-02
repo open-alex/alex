@@ -86,6 +86,19 @@ func TestWaitsAreNoGoal(t *testing.T) {
 		}
 	}
 	none()
+	// Nobody can have it gone on with, and where that was done before it comes to rest.
+	mid := mustThread(t, r.h, r.desk).MissionID
+	if err := resumePursuit(t.Context(), r.h, mid, r.desk, true); err == nil {
+		t.Fatal("a wait is pursued like a goal")
+	}
+	old := &pursuit{ID: "prs_old", Mission: mid, Thread: r.desk, Revision: 1, Tier: domain.PermDefault, Since: r.h.now(), Until: r.h.now().Add(pursuitLasts), Round: 1, Limit: 20, Every: 20, State: goalUnderWay}
+	if !old.save(t.Context(), r.h) {
+		t.Fatal("not saved")
+	}
+	carryOn(t.Context(), r.h)
+	if got := pursuitOf(t.Context(), r.h, mid); got.active() || len(r.turns(r.desk)) != 2 {
+		t.Fatalf("it goes on: %+v", got)
+	}
 	tell(t, r.h, r.desk, "负责到底：把构建修好", nil)
 	cmd := r.turn(3)
 	r.mac.begins(cmd)
