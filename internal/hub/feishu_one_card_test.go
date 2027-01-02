@@ -136,6 +136,10 @@ func (d *refusedDesk) reads(id, mark, words string) {
 		if d.mock.mark(id) == mark && strings.Contains(d.mock.under(id), words) {
 			return
 		}
+		// An answer that missed its card waits in its row for the worker, which a test has not.
+		if _, err := d.h.DrainOutboxOnce(d.Context()); err != nil {
+			d.Fatal(err)
+		}
 		time.Sleep(50 * time.Millisecond)
 	}
 	d.Fatalf("%s is marked %q and reads:\n%s", id, d.mock.mark(id), d.mock.under(id))

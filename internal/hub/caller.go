@@ -1,6 +1,7 @@
 package hub
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -35,10 +36,27 @@ func madeByExecutor(r *http.Request) (yes, known bool) {
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 15*time.Second)
 	defer cancel()
+	// On a busy Linux the lookup fails now and then, and what the owner had just pressed
+	// was refused. Another look finds it.
+	for range 3 {
+		if yes, err = executorAt(ctx, host, port); err == nil {
+			return yes, true
+		}
+	}
+	var ended *exec.ExitError
+	if errors.As(err, &ended) {
+		err = fmt.Errorf("%w: %s", err, bytes.TrimSpace(ended.Stderr))
+	}
+	deviceLog.Printf("cannot tell who made %s %q: %v", r.Method, r.URL.Path, err)
+	return yes, false
+}
+
+// executorAt tells whether an executor holds that end of a connection to this Hub.
+func executorAt(ctx context.Context, host, port string) (bool, error) {
 	ps := exec.CommandContext(ctx, "ps", "-axo", "pid=,ppid=,args=")
 	list, err := ps.Output()
 	if err != nil {
-		return false, false
+		return false, err
 	}
 	all, theirs := processes(string(list)), []string{}
 	for pid := range all {
@@ -47,14 +65,14 @@ func madeByExecutor(r *http.Request) (yes, known bool) {
 		}
 	}
 	if len(theirs) == 0 {
-		return false, true
+		return false, nil
 	}
 	addr := net.JoinHostPort(host, port)
 	if runtime.GOOS == "linux" { // where most computers come without lsof
 		v4, err := os.ReadFile("/proc/net/tcp")
 		v6, _ := os.ReadFile("/proc/net/tcp6")
 		ends := socketsFrom(string(v4)+string(v6), addr)
-		return slices.ContainsFunc(theirs, func(pid string) bool { return holdsOne(pid, ends) }), err == nil
+		return slices.ContainsFunc(theirs, func(pid string) bool { return holdsOne(pid, ends) }), err
 	}
 	lsof := "lsof"
 	if _, err := exec.LookPath(lsof); err != nil {
@@ -62,7 +80,10 @@ func madeByExecutor(r *http.Request) (yes, known bool) {
 	}
 	open, err := exec.CommandContext(ctx, lsof, "-w", "-nP", "-a", "-p", strings.Join(theirs, ","), "-iTCP:"+port, "-Fn").Output()
 	var ended *exec.ExitError // with 1 it also says that it found nothing
-	return atFarEnd(string(open), addr), err == nil || errors.As(err, &ended) && ended.ExitCode() == 1 && len(ended.Stderr) == 0
+	if errors.As(err, &ended) && ended.ExitCode() == 1 && len(ended.Stderr) == 0 {
+		err = nil
+	}
+	return atFarEnd(string(open), addr), err
 }
 
 // atFarEnd tells from what lsof says whether one of them is at the far end of a connection.

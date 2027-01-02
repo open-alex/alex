@@ -2,6 +2,7 @@ package hub
 
 import (
 	"testing"
+	"time"
 
 	"github.com/coder/websocket"
 
@@ -33,8 +34,7 @@ func TestHangingExecutorGetsNoWorkUntilItAnswers(t *testing.T) {
 		if ev := <-changes; ev.Type != "node.updated" {
 			t.Fatalf("the pages were told %q", ev.Type)
 		}
-		if err := pick(); (err == nil) != tc.takes {
-			t.Fatalf("%s: picking a device for Claude: %v", tc.status, err)
-		}
+		// What was told may still be that the device is here.
+		waitForCondition(t, 3*time.Second, func() bool { return (pick() == nil) == tc.takes }, tc.status+" to count when a device is picked")
 	}
 }

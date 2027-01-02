@@ -684,9 +684,9 @@ func TestWorkflowOnGitHub(t *testing.T) {
 	}
 	if strings.Count(flow, "go test -race -c ") != 1 || strings.Count(flow, "hub-race-${{ github.sha }}") != 2 ||
 		!strings.Contains(flow, `go-tests.sh ${{ matrix.part }} "$RUNNER_TEMP/hub"`) ||
-		!strings.Contains(flow, "part: [hub 1/4, hub 2/4, hub 3/4, hub 4/4]") ||
-		!strings.Contains(flow, "go-tests.sh rest |") || !strings.Contains(gates, "go-names.py merge parts 4 ") {
-		t.Fatal("expected one Hub build, four consumers and an independent rest lane")
+		!strings.Contains(flow, "part: [hub 1/6, hub 2/6, hub 3/6, hub 4/6, hub 5/6, hub 6/6]") ||
+		!strings.Contains(flow, "go-tests.sh rest |") || !strings.Contains(gates, "go-names.py merge parts 6 ") || !strings.Contains(flow, "ALEX_HUB_PROCESSES: 3") {
+		t.Fatal("expected one Hub build, six consumers and an independent rest lane")
 	}
 	if strings.Count(flow, "uses: actions/upload-artifact@v4\n        if: always()") != 3 ||
 		strings.Count(flow, "-${{ github.run_attempt }}") != 2 || strings.Count(flow, "name: failed-") != 2 ||
