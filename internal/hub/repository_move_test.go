@@ -234,6 +234,125 @@ func TestOnlyTheOwnersWordsGoToAnotherDevice(t *testing.T) {
 	}
 }
 
+// A wait makes a mission of a conversation, which does not tie it to its device.
+// What it has not finished there does. What it still waits for comes along.
+func TestAWaitLetsTheConversationGo(t *testing.T) {
+	type rig struct {
+		h        *Hub
+		mac, far *stopDevice
+		mid      domain.MissionID
+		tid      domain.ThreadID
+	}
+	begin := func(t *testing.T, called bool) (r rig, cmd protocol.DispatchCommandParams) {
+		r.h, r.mac, r.far = twoDevices(t)
+		onRecord(t, r.h, map[*stopDevice][]protocol.RepositoryIdentity{r.far: {checkout("/work/far", "")}})
+		r.tid = chat(t, r.h, "两小时后看看构建", nil).ThreadID
+		first := r.mac.dispatched(1)
+		asks(t, r.h, first, map[string]any{"action": "wait", "until": "time", "seconds": 7200, "then": "看看构建"})
+		r.mac.answers(first, "好")
+		if r.mid = mustThread(t, r.h, r.tid).MissionID; r.mid == "" {
+			t.Fatal("no mission came of the wait")
+		}
+		chat(t, r.h, "不等了，去 far 看看", map[string]string{"thread_id": string(r.tid)})
+		cmd = r.mac.dispatched(2)
+		if called {
+			asks(t, r.h, cmd, map[string]any{"action": "cancel_wait"})
+		}
+		return r, cmd
+	}
+	refused := func(t *testing.T, r rig, cmd protocol.DispatchCommandParams, want string) {
+		t.Helper()
+		if _, why := calls(t, r.h, cmd, goToRepositoryTool, map[string]any{"name": "far"}); !strings.Contains(why, want) {
+			t.Fatalf("%q lacks %q", why, want)
+		}
+		r.mac.answers(cmd, "先不换")
+		r.far.none(t)
+	}
+	t.Run("goes", func(t *testing.T) {
+		r, cmd := begin(t, true)
+		goesTo(t, r.h, cmd, "far")
+		r.mac.answers(cmd, "换过去接着做。")
+		next := r.far.dispatched(1)
+		if next.ThreadID != r.tid || next.CWD != "/work/far" || next.UserPrompt != cmd.UserPrompt {
+			t.Fatalf("%+v", next)
+		}
+		control := func(when string) {
+			t.Helper()
+			c, err := r.h.store.Control(t.Context(), r.mid)
+			if err != nil || mustThread(t, r.h, r.tid).MissionID != r.mid || c.Node != r.far.id || c.Leftover() != "" {
+				t.Fatalf("%s: %+v %v", when, c, err)
+			}
+		}
+		control("under way")
+		r.far.answers(next, "构建是好的")
+		control("answered")
+		chat(t, r.h, "再看一眼", map[string]string{"thread_id": string(r.tid)})
+		r.far.dispatched(2)
+		if n := r.mac.count(protocol.MethodDispatchCommand); n != 2 {
+			t.Fatalf("mac got %d turns", n)
+		}
+	})
+	t.Run("still waits", func(t *testing.T) {
+		r, cmd := begin(t, false)
+		goesTo(t, r.h, cmd, "far")
+		r.mac.answers(cmd, "换过去接着做。")
+		r.far.answers(r.far.dispatched(1), "看过了")
+		setTestNow(r.h, r.h.now().Add(3*time.Hour))
+		r.h.tickControls(t.Context())
+		if wake := r.far.dispatched(2); wake.ThreadID != r.tid || !strings.Contains(wake.UserPrompt, "看看构建") {
+			t.Fatalf("%+v", wake)
+		}
+		if n := r.mac.count(protocol.MethodDispatchCommand); n != 2 {
+			t.Fatalf("mac got %d turns", n)
+		}
+	})
+	t.Run("waits in a project", func(t *testing.T) {
+		r, cmd := begin(t, false)
+		c, err := r.h.store.Control(t.Context(), r.mid)
+		if err != nil {
+			t.Fatal(err)
+		}
+		c.Node = r.mac.id
+		if _, err = r.h.store.ChangeControl(t.Context(), r.mid, store.ControlChange{State: c, Now: r.h.now()}); err != nil {
+			t.Fatal(err)
+		}
+		refused(t, r, cmd, "还在等一件事，等到了要在 mac 上接着做")
+	})
+	t.Run("files left", func(t *testing.T) {
+		r, cmd := begin(t, true)
+		c, err := r.h.store.Control(t.Context(), r.mid)
+		if err != nil {
+			t.Fatal(err)
+		}
+		c.Uncommitted = &store.Uncommitted{Node: r.mac.id, Files: []string{"app.go"}}
+		if _, err = r.h.store.ChangeControl(t.Context(), r.mid, store.ControlChange{State: c, Now: r.h.now()}); err != nil {
+			t.Fatal(err)
+		}
+		refused(t, r, cmd, "在 mac 上还有 1 个文件改了没提交：app.go。先收好尾")
+	})
+	t.Run("turn unseen", func(t *testing.T) {
+		r, cmd := begin(t, true)
+		c, err := r.h.store.Control(t.Context(), r.mid)
+		if err != nil {
+			t.Fatal(err)
+		}
+		c.Unseen = []domain.SessionID{cmd.SessionID}
+		if _, err = r.h.store.ChangeControl(t.Context(), r.mid, store.ControlChange{State: c, Now: r.h.now()}); err != nil {
+			t.Fatal(err)
+		}
+		refused(t, r, cmd, "还不知道它改了哪些文件")
+	})
+	t.Run("changed since", func(t *testing.T) {
+		r, cmd := begin(t, true)
+		goesTo(t, r.h, cmd, "far")
+		r.mac.altered(cmd, "换过去接着做。", protocol.TurnFile{Path: "app.go", Added: 1})
+		if said := openThread(t, r.h, r.tid).said(); !strings.Contains(said, "没有换到 macbook-pro 上：这一轮在 mac 上又改了文件，还没有提交") {
+			t.Fatal(said)
+		}
+		r.far.none(t)
+	})
+}
+
 // A turn that does not get done is not to be done again elsewhere, and what it
 // had arranged is no business of the next one.
 func TestTurnThatIsNotDoneGoesNowhere(t *testing.T) {

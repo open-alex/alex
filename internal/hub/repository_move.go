@@ -87,8 +87,8 @@ func goToRepository(ctx context.Context, h *Hub, sess domain.Session, th domain.
 	if err != nil {
 		return nil, err
 	}
-	if th.MissionID != "" {
-		return nil, say.Errorf("「%s」在 %s 上，不过这个对话在做一件事项，不能换设备。告诉本人到那台设备上另开一个对话", name, deviceNames(at))
+	if err := goalLetsGo(ctx, h, sess, th, name, deviceNames(at)); err != nil {
+		return nil, err
 	}
 	brought, err := bringAlong(ctx, h, sess)
 	if err != nil {
@@ -112,6 +112,48 @@ func goToRepository(ctx context.Context, h *Hub, sess domain.Session, th domain.
 		return nil, errors.Join(err, h.store.ReleaseOwnerRequest(ctx, turn.Message, goToRepositoryTool))
 	}
 	return map[string]string{"device": to.Node, "note": "你这一轮一结束，Alex 就在 " + to.Node + " 上接着做本人这句话，说过的都带过去。现在只用一句话告诉本人换到了哪台，然后结束，不要在这里回答，也不要让他授权。"}, nil
+}
+
+// goalLetsGo tells why a conversation cannot leave its device. What a goal has
+// made is checked and committed where it lies, so it stays there. A mission that
+// only came about because something was put off holds nothing back by itself.
+func goalLetsGo(ctx context.Context, h *Hub, sess domain.Session, th domain.Thread, name, at string) error {
+	if th.MissionID == "" {
+		return nil
+	}
+	_, revs, err := h.store.GetMission(ctx, th.MissionID)
+	if err != nil {
+		return err
+	}
+	c, err := h.store.Control(ctx, th.MissionID)
+	if err != nil {
+		return err
+	}
+	h.mu.Lock()
+	_, step := h.missionInFlight[sess.ID]
+	h.mu.Unlock()
+	if step || len(revs) == 0 || !onlyPutOff(ctx, h, c, th.MissionID, revs[len(revs)-1].Goal) {
+		return say.Errorf("「%s」在 %s 上，不过这个对话在做一件事项，不能换设备。告诉本人到那台设备上另开一个对话", name, at)
+	}
+	if left := c.Leftover(); left != "" {
+		there := sess.NodeID
+		if c.Uncommitted.Open() {
+			there = c.Uncommitted.Node
+		}
+		return say.Errorf("「%s」在 %s 上，不过这个对话在 %s 上%s。先收好尾，再换设备", name, at, nameOfDevice(ctx, h, there), left)
+	}
+	if c.Job != nil && !allDone(c) {
+		return say.Errorf("「%s」在 %s 上，不过这个对话的改动还在检查。等它查完，再换设备", name, at)
+	}
+	// What it waits for goes on wherever the conversation is by then, except in a
+	// project that is bound to its folder.
+	switch wait, err := toCome(ctx, h, th.MissionID, c); {
+	case err != nil:
+		return err
+	case wait != "" && c.Node != "":
+		return say.Errorf("「%s」在 %s 上，不过这个对话还在等一件事，等到了要在 %s 上接着做。等到了，或者本人取消了等待，再换设备", name, at, nameOfDevice(ctx, h, c.Node))
+	}
+	return nil
 }
 
 // whereTo finds the places a turn may go on at, what the owner calls them, and
@@ -347,6 +389,8 @@ func goesElsewhere(ctx context.Context, h *Hub, ev protocol.NodeEventParams, th 
 	}
 	if to.Copy != nil && (json.Unmarshal(ev.Payload, &changed) != nil || len(changed.Files) > 0) {
 		err = say.Errorf(copyTooLate)
+	} else if th.MissionID != "" && leftChanges(ev.Payload) {
+		err = say.Errorf("这一轮在 %s 上又改了文件，还没有提交。先收好尾，再换设备", nameOfDevice(ctx, h, sess.NodeID))
 	} else if input.text != "" {
 		if to.Check != "" {
 			input.modelPrompt += "\n" + to.Check
@@ -367,6 +411,22 @@ func goesElsewhere(ctx context.Context, h *Hub, ev protocol.NodeEventParams, th 
 		h.feishuLive.addReceipt(sess.ID, text)
 	}
 	return false
+}
+
+// leftChanges tells whether a turn has changed files and not committed them. Where
+// the device does not say what is committed, every file it changed counts.
+func leftChanges(raw json.RawMessage) bool {
+	var did struct {
+		protocol.ProjectReport
+		Changed []protocol.TurnFile `json:"files"`
+	}
+	if json.Unmarshal(raw, &did) != nil {
+		return true
+	}
+	if did.Files != nil {
+		return len(did.Files.Made) > 0
+	}
+	return len(did.Changed) > 0
 }
 
 // devicesFor tells an executor which device is which in a list that has only
