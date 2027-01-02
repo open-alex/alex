@@ -79,11 +79,11 @@ func (k *upkeeps) load(ctx context.Context, h *Hub) error {
 	return nil
 }
 
-func keepOf(h *Hub, id domain.NodeID) upkeep {
+func keepOf(ctx context.Context, h *Hub, id domain.NodeID) upkeep {
 	k := &h.upgrades.keep
 	k.mu.Lock()
 	defer k.mu.Unlock()
-	_ = k.load(context.Background(), h)
+	_ = k.load(context.WithoutCancel(ctx), h)
 	return k.on[id]
 }
 
@@ -126,7 +126,7 @@ func changeKeep(ctx context.Context, h *Hub, id domain.NodeID, how func(*upkeep)
 }
 
 func watchUpkeep(ctx context.Context, h *Hub) {
-	keepOf(h, "")
+	keepOf(ctx, h, "")
 	tick := time.NewTicker(upkeepTick)
 	defer tick.Stop()
 	for {
@@ -298,7 +298,7 @@ func (k *upkeeps) forget(id domain.NodeID) {
 // callOffUpgrade ends the wait and what may have begun of it. It tells whether there was anything,
 // and that it could still be stopped.
 func callOffUpgrade(ctx context.Context, h *Hub, id domain.NodeID) bool {
-	waits := keepOf(h, id).Wait != nil
+	waits := keepOf(ctx, h, id).Wait != nil
 	if run := h.upgrades.of(id); run != nil && run.state() == domain.UpgradeRunning {
 		if !h.cancelUpgrade(ctx, id) {
 			return false
@@ -315,8 +315,8 @@ func callOffUpgrade(ctx context.Context, h *Hub, id domain.NodeID) bool {
 }
 
 // waitingUpgrade is what the page shows of it.
-func waitingUpgrade(h *Hub, id domain.NodeID, last *domain.NodeUpgrade) *domain.NodeUpgrade {
-	k := keepOf(h, id)
+func waitingUpgrade(ctx context.Context, h *Hub, id domain.NodeID, last *domain.NodeUpgrade) *domain.NodeUpgrade {
+	k := keepOf(ctx, h, id)
 	if k.Wait == nil || last != nil && (last.State == domain.UpgradeRunning || last.State == domain.UpgradeTimeout) {
 		return last
 	}
@@ -342,7 +342,7 @@ func longWaits(ctx context.Context, h *Hub, since time.Time) (out []notice, err 
 		return nil, err
 	}
 	for _, n := range nodes {
-		w := keepOf(h, n.ID).Wait
+		w := keepOf(ctx, h, n.ID).Wait
 		if w == nil || h.now().Sub(w.Since) < waitTold || w.Since.Add(waitTold).Before(since) {
 			continue
 		}

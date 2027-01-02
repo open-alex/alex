@@ -273,8 +273,8 @@ func (h *Hub) cancelUpgrade(ctx context.Context, id domain.NodeID) bool {
 }
 
 // upgradeOf is what the page shows of it: one that waits for its turn, or the last one.
-func (h *Hub) upgradeOf(id domain.NodeID) *domain.NodeUpgrade {
-	return waitingUpgrade(h, id, lastUpgrade(h, id))
+func (h *Hub) upgradeOf(ctx context.Context, id domain.NodeID) *domain.NodeUpgrade {
+	return waitingUpgrade(ctx, h, id, lastUpgrade(h, id))
 }
 
 // lastUpgrade is how far the last upgrade of a device has come. Only a program that

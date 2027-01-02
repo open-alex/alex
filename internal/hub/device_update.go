@@ -331,7 +331,7 @@ func (h *Hub) deviceUpgrade(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusConflict, plan)
 		return
 	}
-	if keepOf(h, n.ID).Wait != nil { // he has it now
+	if keepOf(ctx, h, n.ID).Wait != nil { // he has it now
 		_ = changeKeep(ctx, h, n.ID, func(k *upkeep) { k.Wait = nil })
 	}
 	writeJSON(w, http.StatusAccepted, plan)

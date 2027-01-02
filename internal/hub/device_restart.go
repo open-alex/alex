@@ -96,7 +96,7 @@ func deviceRestart(h *Hub) http.HandlerFunc {
 			writeJSON(w, http.StatusConflict, plan)
 			return
 		}
-		if keepOf(h, n.ID).Wait != nil { // he has it now
+		if keepOf(r.Context(), h, n.ID).Wait != nil { // he has it now
 			_ = changeKeep(r.Context(), h, n.ID, func(k *upkeep) { k.Wait = nil })
 		}
 		plan.State = "running"

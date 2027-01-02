@@ -458,7 +458,7 @@ func (h *Hub) enrichNode(ctx context.Context, n *domain.Node) {
 		n.Status = domain.NodeOffline
 	}
 	n.Refused = h.nodes.whyRefused(n.ID)
-	n.Upgrade, n.Follow = h.upgradeOf(n.ID), keepOf(h, n.ID).Follow
+	n.Upgrade, n.Follow = h.upgradeOf(ctx, n.ID), keepOf(ctx, h, n.ID).Follow
 	h.nodes.describe(n)
 	tellMore(ctx, h, n.Doing)
 	h.slots.describe(n)

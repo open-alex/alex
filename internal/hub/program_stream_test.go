@@ -147,7 +147,7 @@ func TestUpgradeBinaryReconnect(t *testing.T) {
 	if err != nil || !bytes.Equal(plain, data) || streamDigest(received) != offer.SHA256 {
 		t.Fatal("stream changed", err)
 	}
-	if got := h.upgradeOf(id); got.Step != domain.UpgradeRestart || got.Sent != offer.Size || got.Size != offer.Size {
+	if got := h.upgradeOf(t.Context(), id); got.Step != domain.UpgradeRestart || got.Sent != offer.Size || got.Size != offer.Size {
 		t.Fatal(got)
 	}
 }

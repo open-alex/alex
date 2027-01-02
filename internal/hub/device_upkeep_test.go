@@ -165,7 +165,7 @@ func TestUpgradeGoesAheadOfWhatIsDoneAgain(t *testing.T) {
 		d.updated()
 		d.becomes("done reconnect")
 		tendUpkeep(t.Context(), d.h)
-		if keepOf(d.h, d.mac.id).Wait != nil {
+		if keepOf(t.Context(), d.h, d.mac.id).Wait != nil {
 			t.Error("it still waits after the upgrade")
 		}
 	}
@@ -203,7 +203,7 @@ func TestUpgradeWaitsForWhatRuns(t *testing.T) {
 	d.h.upgrades.keep.loaded, d.h.upgrades.keep.on = false, nil
 	d.h.upgrades.keep.mu.Unlock()
 	m.setWaits(d.mac.id, false)
-	if keepOf(d.h, d.mac.id).Wait == nil || !m.givesWay(d.mac.id) {
+	if keepOf(t.Context(), d.h, d.mac.id).Wait == nil || !m.givesWay(d.mac.id) {
 		t.Fatal("it is forgotten")
 	}
 	// It gets idle as far as he is concerned, and the commit that follows is waited for too.
@@ -218,7 +218,7 @@ func TestUpgradeWaitsForWhatRuns(t *testing.T) {
 	d.updated()
 	d.becomes("done reconnect")
 	tendUpkeep(t.Context(), d.h)
-	if m.givesWay(d.mac.id) || keepOf(d.h, d.mac.id) != (upkeep{}) {
+	if m.givesWay(d.mac.id) || keepOf(t.Context(), d.h, d.mac.id) != (upkeep{}) {
 		t.Error("the device is left aside after the upgrade")
 	}
 }
@@ -333,7 +333,7 @@ func TestDeviceFollowsReleases(t *testing.T) {
 	if sent() != was {
 		t.Fatal("it takes the one he called off")
 	}
-	if k := keepOf(d.h, d.mac.id); k.Skip != version.Commit || !k.Follow {
+	if k := keepOf(t.Context(), d.h, d.mac.id); k.Skip != version.Commit || !k.Follow {
 		t.Fatalf("%+v", k)
 	}
 	if err := changeKeep(t.Context(), d.h, d.mac.id, func(k *upkeep) { k.Skip = upgradeOld }); err != nil {
@@ -383,7 +383,9 @@ func TestOlderDeviceIsNotAskedWhileItAnswers(t *testing.T) {
 	if d.mac.count(protocol.MethodDeviceUpdate) != 0 {
 		t.Error("the program is sent into a refusal")
 	}
-	<-asked
+	if err := <-asked; err == nil {
+		t.Error("nobody has answered it")
+	}
 	d.updated()
 }
 

@@ -148,7 +148,7 @@ func New(st *store.Store, vault *store.Vault, cfg Config) *Hub {
 	h.nodes.SetOnNodeChange(func(ctx context.Context, nodeID domain.NodeID, online bool) {
 		if online {
 			h.circuit.Reconnected(nodeID)
-			h.upgradeOf(nodeID) // it counts as back even if no page is open
+			h.upgradeOf(ctx, nodeID) // it counts as back even if no page is open
 			go importWords(context.WithoutCancel(ctx), h, nodeID)
 		} else {
 			h.health.disconnected(nodeID, h.now())

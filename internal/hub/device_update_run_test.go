@@ -157,7 +157,7 @@ func TestUpgradeCancelledBeforeReplacing(t *testing.T) {
 	r.returns("3.0.2", upgradeNew)
 	r.shows(domain.UpgradeDone, domain.UpgradeReconnect, "")
 	r.later(upgradeNews + time.Minute)
-	if got := r.h.upgradeOf(r.mac.id); got != nil {
+	if got := r.h.upgradeOf(t.Context(), r.mac.id); got != nil {
 		t.Fatalf("still news: %+v", got)
 	}
 }
@@ -208,7 +208,7 @@ func TestUpgradeBrokenOffByTheDevice(t *testing.T) {
 	r.mac.drop()
 	r.shows(domain.UpgradeFailed, domain.UpgradeDownload, "offline")
 	r.returns("3.0.2", upgradeNew) // updated by hand
-	if got := r.h.upgradeOf(r.mac.id); got != nil {
+	if got := r.h.upgradeOf(t.Context(), r.mac.id); got != nil {
 		t.Fatalf("%+v", got)
 	}
 }
