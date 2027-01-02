@@ -20,6 +20,7 @@ type encoder struct {
 	rate    int
 	fps     int
 	out     func(picture)
+	idle    func(made bool) // after each picture, and when it left one out
 
 	mu   sync.Mutex
 	over bool
@@ -35,11 +36,11 @@ var (
 	shotID    atomic.Uintptr
 )
 
-func newEncoder(w, h, fps, rate int, out func(picture)) (*encoder, error) {
+func newEncoder(w, h, fps, rate int, out func(picture), idle func(made bool)) (*encoder, error) {
 	if err := load(); err != nil {
 		return nil, err
 	}
-	e := &encoder{w: w, h: h, out: out, rate: rate, fps: fps}
+	e := &encoder{w: w, h: h, out: out, idle: idle, rate: rate, fps: fps}
 	n := encoderID.Add(1)
 	var status int32
 	pooled(func() {
@@ -132,10 +133,14 @@ func fromEncoder(ref, shot uintptr, status int32, _ uint32, sample uintptr) uint
 	now := time.Now()
 	captured, _ := shots.LoadAndDelete(shot)
 	of, ok := encoders.Load(ref)
-	if !ok || status != 0 || sample == 0 {
+	if !ok {
 		return 0
 	}
-	e := of.(*encoder)
+	e, made := of.(*encoder), false
+	defer func() { e.idle(made) }()
+	if status != 0 || sample == 0 { // it leaves one out now and then to keep to the rate
+		return 0
+	}
 	t := mac.sampleTime(sample)
 	p := picture{encoded: now, w: e.w, h: e.h, at: time.Duration(t.Value) * time.Second / time.Duration(max(t.Scale, 1))}
 	if when, ok := captured.([2]time.Time); ok {
@@ -165,6 +170,7 @@ func fromEncoder(ref, shot uintptr, status int32, _ uint32, sample uintptr) uint
 		p.data = append(headers(mac.sampleFormat(sample)), raw...)
 	}
 	e.out(p)
+	made = true
 	return 0
 }
 

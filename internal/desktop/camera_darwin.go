@@ -32,6 +32,8 @@ type lens struct {
 	mu    sync.Mutex
 	last  shot // the newest picture of the screen
 	fresh bool // and it has not been sent
+	busy  bool // the encoder has one. The next waits here, where a newer one can take its place
+	sole  bool // and that one is to stand alone
 	key   bool
 	rate  int
 }
@@ -88,6 +90,20 @@ func (l *lens) end() {
 	})
 }
 
+// idle is when the encoder is done with a picture. One that it left out is made again.
+func (l *lens) idle(made bool) {
+	l.mu.Lock()
+	l.busy = false
+	if !made {
+		l.fresh, l.key = true, l.key || l.sole
+	}
+	l.mu.Unlock()
+	if !made {
+		time.Sleep(4 * time.Millisecond)
+	}
+	l.look()
+}
+
 func (l *lens) run() {
 	var e *encoder
 	var w, h, rest int
@@ -121,19 +137,23 @@ func (l *lens) run() {
 		}
 		l.mu.Lock()
 		s, fresh, key, rate := l.last, l.fresh, l.key, l.rate
-		if s.image == 0 || !fresh && !key && !due {
+		busy := l.busy
+		if s.image == 0 || busy || !fresh && !key && !due {
 			l.mu.Unlock()
+			if busy && due {
+				timer.Reset(3 * time.Millisecond)
+			}
 			continue
 		}
 		mac.retain(s.image)
-		l.fresh, l.key = false, false
+		l.fresh, l.key, l.busy, l.sole = false, false, true, key
 		l.mu.Unlock()
 		if e == nil || s.w != w || s.h != h {
 			if e != nil {
 				e.end()
 			}
 			w, h = s.w, s.h
-			made, err := newEncoder(w, h, fps, rate, l.out)
+			made, err := newEncoder(w, h, fps, rate, l.out, l.idle)
 			if err != nil {
 				s.free()
 				e = nil
@@ -156,6 +176,7 @@ func (l *lens) run() {
 			e.end()
 			e = nil
 			l.whole()
+			l.idle(false)
 			time.Sleep(50 * time.Millisecond)
 			continue
 		}
