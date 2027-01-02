@@ -281,6 +281,22 @@ for (const width of [1440, 390]) {
   });
 }
 
+test("左栏等你：标题自己说清了要做什么，就不把回答里的同一句再说一遍，也不把他的原话当成之前的说法", async ({ page, request }) => {
+  const send = await replay(request);
+  const title = "在这台设备已打开的窗口里登录一次，登好后回这条对话说一声，我再按电脑和手机两种宽度看真实首页，看完把结果写在这里，顺便核对有没有多出未读，再把两张截图放进来";
+  const tid = await send("怎么登录页一直转 [FAKE:PUSH] [FAKE:SAY:在查。]");
+  await send(wrap("接着看", "还要您做一步：" + title, { need_owner: [title] }), tid);
+  await page.goto("/");
+  await only(page, "等你");
+  const row = page.locator(".hm-tree-list [data-remainder=need_owner]"), name = row.getByText(title, { exact: true });
+  await settledPanel(row);
+  await capture(page, "left-long");
+  expect(await name.evaluate((el) => Math.round(el.clientHeight / parseFloat(getComputedStyle(el).lineHeight)))).toBe(3);
+  await expect(name, "全文停一下就能看到").toHaveAttribute("title", title);
+  await expect(row.locator("q")).toHaveCount(0);
+  await expect(row).not.toContainText("之前的说法");
+});
+
 for (const width of [1440, 390]) {
   test("按编号办完后，首页和事项页的等你都只留未答的事 " + width, async ({ page, request }) => {
     await page.setViewportSize({ width, height: 900 });

@@ -2,7 +2,7 @@ import { t } from "@lingui/core/macro";
 import type { UsageWork } from "@/api/client";
 
 export type Value = number | null | undefined;
-export type Point = { Minute: number; Online: Value; Active: Value; Load?: Record<string, number>; Drops?: Record<string, number>; Latency: Value[]; Slow?: string };
+export type Point = { Minute: number; Online: Value; Active: Value; Load?: Record<string, number>; Turns?: Record<string, number>; Drops?: Record<string, number>; Latency: Value[]; Slow?: string };
 export type Device = {
   ID: string;
   Name: string;
@@ -36,6 +36,8 @@ export type Report = {
   History: Point[];
   HistoryGap: boolean;
   Devices: Device[] | null;
+  /** 每台设备每分钟新分到几条会话。同一条对话在原设备上重开的不算 */
+  Assigned: Record<string, Record<number, number>> | null;
   HubVersion: string;
   DB: boolean;
   RSS: Value;

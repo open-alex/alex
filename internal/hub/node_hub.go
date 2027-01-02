@@ -52,6 +52,7 @@ type nodeConn struct {
 	browser         string // see protocol.BrowserOpen
 	desk            bool
 	wraps           bool
+	steerFiles      bool
 	version         string
 	commit          string
 	updateStream    bool
@@ -306,7 +307,7 @@ func (nh *NodeHub) finishRegistration(ctx context.Context, nc *nodeConn, p proto
 	nc.terminal, nc.browser = p.Terminal, p.Browser
 	nh.terminals.registered(nodeID, p.Terminals)
 	nc.desk = p.Desk
-	nc.wraps = p.Wraps
+	nc.wraps, nc.steerFiles = p.Wraps, p.SteerFiles
 	nc.version = p.Version
 	nc.commit, nc.updatePlatform, nc.updateStream = p.Commit, p.UpdatePlatform, p.UpdateStream
 	nc.inHub, nc.programPlatform, nc.interrupts = p.InHub, p.ProgramPlatform, p.UpdateInterrupts
@@ -701,6 +702,14 @@ func (nh *NodeHub) canWrap(id domain.NodeID, kind domain.HarnessKind) bool {
 	return c != nil && c.registered && c.wraps
 }
 
+// steersFiles tells whether a running turn there can be given files, too.
+func (nh *NodeHub) steersFiles(id domain.NodeID) bool {
+	nh.mu.RLock()
+	defer nh.mu.RUnlock()
+	c := nh.conns[id]
+	return c != nil && c.registered && c.steerFiles
+}
+
 // noteFullAccess runs under NodeHub.mu. Older managed programs neither
 // isolate individual turns nor report an opt-in for each executor.
 func (nc *nodeConn) noteFullAccess(list []domain.NodeHarness) {
@@ -769,7 +778,11 @@ func (nh *NodeHub) SendSteer(ctx context.Context, nodeID domain.NodeID, p protoc
 	if ctx.Value(nodeReadLoopKey{}) == nodeID { // the reply arrives on this very loop
 		return nh.sendMethod(ctx, nodeID, domain.NewID("rpc"), protocol.MethodSteerTurn, p)
 	}
-	_, err := nh.callRPC(ctx, nodeID, protocol.MethodSteerTurn, p, steerReply)
+	wait := steerReply
+	if len(p.Attachments) != 0 {
+		wait = steerFilesReply
+	}
+	_, err := nh.callRPC(ctx, nodeID, protocol.MethodSteerTurn, p, wait)
 	return err
 }
 

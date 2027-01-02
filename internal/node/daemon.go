@@ -456,6 +456,7 @@ func (d *Daemon) connectOnce(ctx context.Context) error {
 		Browser:          d.browserAccess(),
 		Desk:             true,
 		Wraps:            true,
+		SteerFiles:       true,
 		WorkdirProbe:     true,
 		CommittedCopies:  true,
 		TurnRights:       true,
@@ -642,7 +643,7 @@ func (d *Daemon) handleWire(ctx context.Context, c *websocket.Conn, msg protocol
 				if ad == nil {
 					return errNotRunning
 				}
-				return ad.Steer(ctx, p.SessionID, p.Prompt)
+				return d.steer(ctx, ad, p)
 			}))
 		})
 
@@ -816,6 +817,8 @@ func (d *Daemon) report(ctx context.Context, c *websocket.Conn, id string, err e
 		code := -32003
 		if errors.Is(err, errNotRunning) {
 			code = protocol.CodeNotRunning
+		} else if errors.Is(err, errNoFiles) {
+			code = protocol.CodeNoFiles
 		}
 		reply = protocol.WireMessage{ID: id, Error: wireError(code, err)}
 	}

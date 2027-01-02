@@ -287,6 +287,11 @@ msgstr "{0} 件"
 msgid "{0} 份暂存（stash）"
 msgstr "{0} 份暂存（stash）"
 
+#. placeholder {0}: d.Name
+#: src/pages/health/Board.tsx
+msgid "{0} 会话"
+msgstr "{0} 会话"
+
 #. placeholder {0}: new Date(left).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })
 #: src/components/models/ExecSheet.tsx
 msgid "{0} 再试"
@@ -844,6 +849,10 @@ msgstr "{auto} 件"
 #: src/components/chat/Process.tsx
 msgid "{bad} 次失败"
 msgstr "{bad} 次失败"
+
+#: src/pages/health/Board.tsx
+msgid "{barOf} 分钟里新分配 {n}，执行与排队 {on}"
+msgstr "{barOf} 分钟里新分配 {n}，执行与排队 {on}"
 
 #: src/components/chat/Composer.tsx
 msgid "{beforeDir} 的副本"
@@ -3286,6 +3295,10 @@ msgstr "估算消耗"
 msgid "估算花费"
 msgstr "估算花费"
 
+#: src/pages/settings/personal.tsx
+msgid "位置"
+msgstr "位置"
+
 #: src/components/models/modelUtils.ts
 msgid "低"
 msgstr "低"
@@ -4458,6 +4471,11 @@ msgstr "六"
 #: src/components/chat/HandoverCard.tsx
 msgid "共"
 msgstr "共"
+
+#. placeholder {0}: s.sum
+#: src/pages/health/Board.tsx
+msgid "共 {0}"
+msgstr "共 {0}"
 
 #. placeholder {0}: data.total
 #: src/components/ProjectDirectoryBrowser.tsx
@@ -5755,6 +5773,10 @@ msgstr "占满"
 msgid "占用订阅额度"
 msgstr "占用订阅额度"
 
+#: src/pages/settings/personal.tsx
+msgid "卡片"
+msgstr "卡片"
+
 #: src/components/nodes/PendingPairLine.tsx
 msgid "即将失效"
 msgstr "即将失效"
@@ -6105,6 +6127,10 @@ msgstr "发起审批请求"
 msgid "发送"
 msgstr "发送"
 
+#: src/pages/settings/personal.tsx
+msgid "发送人"
+msgstr "发送人"
+
 #: src/components/chat/EditSaid.tsx
 msgid "发送会先停下正在做的。这句之后的对话作废，改过的文件不还原。"
 msgstr "发送会先停下正在做的。这句之后的对话作废，改过的文件不还原。"
@@ -6376,6 +6402,10 @@ msgstr "只填写可以发给群成员的内容"
 #: src/pages/settings/personal.tsx
 msgid "只处理一次"
 msgstr "只处理一次"
+
+#: src/pages/settings/personal.tsx
+msgid "只存下了前面一部分，全文请在飞书里看。"
+msgstr "只存下了前面一部分，全文请在飞书里看。"
 
 #: src/pages/settings/assistant.tsx
 msgid "只对你在网页和飞书私聊里说的话生效"
@@ -6859,6 +6889,10 @@ msgstr "合并到别的项目"
 msgid "合并到别的项目…"
 msgstr "合并到别的项目…"
 
+#: src/pages/settings/personal.tsx
+msgid "合并转发"
+msgstr "合并转发"
+
 #. placeholder {0}: project.name
 #: src/components/MergeProject.tsx
 msgid "合并项目「{0}」"
@@ -6983,6 +7017,10 @@ msgstr "名字"
 #: src/pages/SettingsPage.tsx
 msgid "名字和身份"
 msgstr "名字和身份"
+
+#: src/pages/settings/personal.tsx
+msgid "名片"
+msgstr "名片"
 
 #: src/components/nodes/NodeForms.tsx
 #: src/components/TriggerDrawer.tsx
@@ -7195,6 +7233,11 @@ msgstr "命令未成功 {0} 次"
 #: src/pages/settings/tiers.tsx
 msgid "命令行"
 msgstr "命令行"
+
+#. placeholder {0}: r.ChatName
+#: src/pages/settings/personal.tsx
+msgid "和 {0} 的私聊"
+msgstr "和 {0} 的私聊"
 
 #. placeholder {0}: twin + 1
 #: src/components/models/TierSheet.tsx
@@ -7462,6 +7505,7 @@ msgstr "图案 {i}"
 #: src/components/chat/MarkdownMessage.tsx
 #: src/components/items/kinds.ts
 #: src/pages/ItemsPage.tsx
+#: src/pages/settings/personal.tsx
 msgid "图片"
 msgstr "图片"
 
@@ -10462,6 +10506,7 @@ msgstr "成果类型"
 msgid "成果里是这么写的"
 msgstr "成果里是这么写的"
 
+#: src/pages/settings/personal.tsx
 #: src/shell/CommandPalette.tsx
 msgid "我"
 msgstr "我"
@@ -10771,6 +10816,10 @@ msgstr "托管项目不会自动检查和交付，可以在对话里让它检查
 #: src/pages/projects/Ship.tsx
 msgid "扣住了"
 msgstr "扣住了"
+
+#: src/pages/health/Board.tsx
+msgid "执行与排队"
+msgstr "执行与排队"
 
 #: src/components/chat/threadActivity.ts
 #: src/lib/workStatus.ts
@@ -12441,6 +12490,7 @@ msgstr "整理这件事…"
 
 #: src/components/items/kinds.ts
 #: src/pages/ItemsPage.tsx
+#: src/pages/settings/personal.tsx
 #: src/pages/settings/skills.tsx
 msgid "文件"
 msgstr "文件"
@@ -12526,6 +12576,14 @@ msgstr "新事"
 msgid "新分支"
 msgstr "新分支"
 
+#: src/pages/health/Board.tsx
+msgid "新分配 {n}，执行与排队 {on}"
+msgstr "新分配 {n}，执行与排队 {on}"
+
+#: src/pages/health/Board.tsx
+msgid "新分配会话"
+msgstr "新分配会话"
+
 #: src/pages/health/Daily.tsx
 msgid "新原话"
 msgstr "新原话"
@@ -12543,6 +12601,10 @@ msgstr "新对话"
 #: src/components/items/Dialogs.tsx
 msgid "新对话 · 默认档位"
 msgstr "新对话 · 默认档位"
+
+#: src/pages/health/Board.tsx
+msgid "新对话和换了设备的对话，包括你指定设备的。同一条对话在原设备上重开的不算。"
+msgstr "新对话和换了设备的对话，包括你指定设备的。同一条对话在原设备上重开的不算。"
 
 #: src/pages/settings/tiers.tsx
 msgid "新对话和新任务都用它"
@@ -13421,6 +13483,16 @@ msgstr "未满足"
 #: src/pages/health/model.ts
 msgid "未登录"
 msgstr "未登录"
+
+#. placeholder {0}: tail(r.Chat)
+#: src/pages/settings/personal.tsx
+msgid "未知会话（尾号 {0}）"
+msgstr "未知会话（尾号 {0}）"
+
+#. placeholder {0}: tail(r.Sender)
+#: src/pages/settings/personal.tsx
+msgid "未知发送人（尾号 {0}）"
+msgstr "未知发送人（尾号 {0}）"
 
 #: src/lib/permission.ts
 msgid "未确认"
@@ -14304,6 +14376,10 @@ msgstr "正在打开终端"
 msgid "正在执行 {step}"
 msgstr "正在执行 {step}"
 
+#: src/pages/health/Board.tsx
+msgid "正在执行和排队的会话，调度按它和负载挑设备。每分钟采样，缺测时曲线断开。"
+msgstr "正在执行和排队的会话，调度按它和负载挑设备。每分钟采样，缺测时曲线断开。"
+
 #: src/components/nodes/RepositoryWork.tsx
 msgid "正在扫描，完成后清单自动更新"
 msgstr "正在扫描，完成后清单自动更新"
@@ -14522,8 +14598,8 @@ msgid "正常"
 msgstr "正常"
 
 #: src/pages/settings/personal.tsx
-msgid "正文、会话或发送人编号，留空查最近记录"
-msgstr "正文、会话或发送人编号，留空查最近记录"
+msgid "正文、群名、人名或 oc_ 编号，留空查最近记录"
+msgstr "正文、群名、人名或 oc_ 编号，留空查最近记录"
 
 #. placeholder {0}: page.imported
 #: src/components/nodes/DeviceSessions.tsx
@@ -15639,6 +15715,10 @@ msgstr "浏览市场"
 msgid "浏览设备目录"
 msgstr "浏览设备目录"
 
+#: src/pages/settings/personal.tsx
+msgid "消息"
+msgstr "消息"
+
 #: src/pages/health/model.ts
 msgid "消息可能无法收发"
 msgstr "消息可能无法收发"
@@ -16567,7 +16647,7 @@ msgstr "看 Alex 打开的网页，也可以自己操作"
 msgid "看「{0}」"
 msgstr "看「{0}」"
 
-#. placeholder {0}: r.Label || r.Sender
+#. placeholder {0}: r.Label || who || r.Sender
 #: src/pages/settings/personal.tsx
 msgid "看「{0}」的处理记录"
 msgstr "看「{0}」的处理记录"
@@ -16978,8 +17058,13 @@ msgid "示例"
 msgstr "示例"
 
 #: src/components/items/kinds.ts
+#: src/pages/settings/personal.tsx
 msgid "视频"
 msgstr "视频"
+
+#: src/pages/settings/personal.tsx
+msgid "视频会议"
+msgstr "视频会议"
 
 #: src/components/browser/BrowserPanel.tsx
 msgid "离开这个网页？没保存的会丢"
@@ -17024,6 +17109,10 @@ msgstr "私有草稿"
 #: src/review/main.tsx
 msgid "私有评论"
 msgstr "私有评论"
+
+#: src/pages/settings/personal.tsx
+msgid "私聊"
+msgstr "私聊"
 
 #: src/pages/settings/feishu.tsx
 msgid "私聊、指令和卡片按钮只听这个账号的"
@@ -17614,6 +17703,10 @@ msgstr "系统、芯片和装了哪些工具，连上以后自己会认出来。
 msgid "系统上下文"
 msgstr "系统上下文"
 
+#: src/pages/settings/personal.tsx
+msgid "系统消息"
+msgstr "系统消息"
+
 #: src/pages/settings/capability.tsx
 msgid "系统管理"
 msgstr "系统管理"
@@ -17639,6 +17732,10 @@ msgstr "纠正以前"
 #: src/pages/knowledge/dialogs.tsx
 msgid "纠正内容和范围"
 msgstr "纠正内容和范围"
+
+#: src/pages/settings/personal.tsx
+msgid "红包"
+msgstr "红包"
 
 #: src/components/shell/dots.ts
 msgid "红色"
@@ -17848,6 +17945,7 @@ msgid "缓存读取"
 msgstr "缓存读取"
 
 #: src/components/items/Tabs.tsx
+#: src/pages/settings/personal.tsx
 msgid "编号"
 msgstr "编号"
 
@@ -18010,6 +18108,10 @@ msgstr "置顶「{title}」"
 #: src/components/shell/twigs.ts
 msgid "群「{0}」"
 msgstr "群「{0}」"
+
+#: src/pages/settings/personal.tsx
+msgid "群分享"
+msgstr "群分享"
 
 #: src/pages/settings/groups.tsx
 msgid "群编号"
@@ -18343,6 +18445,10 @@ msgstr "补权限的二维码"
 #: src/components/home/Steps.tsx
 msgid "补话"
 msgstr "补话"
+
+#: src/pages/settings/personal.tsx
+msgid "表情包"
+msgstr "表情包"
 
 #: src/components/chat/TableReader.tsx
 msgid "表格内容"
@@ -18853,6 +18959,10 @@ msgstr "该设备没有可导入的技能。"
 #: src/components/chat/Talk.tsx
 msgid "该飞书消息已撤回 · 正文已隐藏"
 msgstr "该飞书消息已撤回 · 正文已隐藏"
+
+#: src/pages/settings/personal.tsx
+msgid "语音"
+msgstr "语音"
 
 #: src/pages/OverviewPage.tsx
 msgid "说一件事，或者问问进度"
@@ -20495,6 +20605,10 @@ msgstr "这台设备限定了目录，目录里的文件会直接改，不会先
 msgid "这台设备限定了目录，目录里的文件会直接改，不会先问。Claude 只改 {edits} 里的，别处只能读；不能运行命令。"
 msgstr "这台设备限定了目录，目录里的文件会直接改，不会先问。Claude 只改 {edits} 里的，别处只能读；不能运行命令。"
 
+#: src/pages/settings/personal.tsx
+msgid "这张卡片读不出内容，请在飞书里看。"
+msgstr "这张卡片读不出内容，请在飞书里看。"
+
 #: src/components/chat/DeviceFile.tsx
 msgid "这张图后来改过，这是现在的样子。"
 msgstr "这张图后来改过，这是现在的样子。"
@@ -21132,6 +21246,10 @@ msgstr "那台设备上要有 git 和 Go 1.27 以上。"
 #: src/pages/settings/assistant.tsx
 msgid "那条对话"
 msgstr "那条对话"
+
+#: src/pages/settings/personal.tsx
+msgid "邮件"
+msgstr "邮件"
 
 #: src/pages/settings/capability.tsx
 msgid "部分启用"

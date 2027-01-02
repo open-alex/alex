@@ -34,7 +34,7 @@ func (s *Store) migratePersonal(ctx context.Context) error {
  BEGIN DELETE FROM personal_terms WHERE source=old.source AND object=old.object; END;
  CREATE INDEX IF NOT EXISTS personal_recent ON personal_records(source,at DESC);
  CREATE INDEX IF NOT EXISTS personal_tasks ON personal_records(source,task,at);
- `+personalKnowledgeSQL+personalWorkSQL)
+ `+personalKnowledgeSQL+personalWorkSQL+personalNamesSQL)
 	return err
 }
 
@@ -42,6 +42,7 @@ type PersonalSource struct {
 	RuleEpoch     string
 	Rules         []PersonalRule
 	Progress      map[string]RuleProgress `json:",omitempty"`
+	Called        map[string]string       `json:",omitempty"` // only for the page, like Progress
 	DeniedChats   map[string]bool
 	Online        bool
 	Coverage      larkarchive.Coverage
@@ -75,6 +76,12 @@ type PersonalRecord struct {
 	Transfer       PersonalTransfer
 	larkarchive.Record
 	Key, Task, Draft string
+	// Filled in when it is read, never sealed with the message.
+	ChatName, ChatOpen, SenderName string `json:",omitempty"`
+	Direct                         bool   `json:",omitempty"`
+	// The message as words, and what it is when it is more than that.
+	Look, Shown string `json:",omitempty"`
+	Cut         bool   `json:",omitempty"`
 }
 
 func (v *Vault) personalCipher(id string) (cipher.AEAD, error) {
@@ -150,7 +157,7 @@ func (v *Vault) SavePersonal(ctx context.Context, s PersonalSource, records []la
 	}
 	defer func() { _ = tx.Rollback() }()
 	s.LoadRules()
-	s.Progress = nil
+	s.Progress, s.Called = nil, nil
 	s.Version++
 	data, e := sealPersonal(a, "source", s)
 	if e != nil {
@@ -241,6 +248,9 @@ func (v *Vault) SavePersonal(ctx context.Context, s PersonalSource, records []la
 		if ok && e == nil {
 			e = v.indexPersonal(ctx, tx, s.ID, key, PersonalRecord{Record: r})
 		}
+		if ok && e == nil && s.Binding.LiveOnly {
+			e = wantNames(ctx, tx, a, s.ID, unnamed(r))
+		}
 		if e != nil {
 			return e
 		}
@@ -272,7 +282,13 @@ func (v *Vault) searchPersonal(ctx context.Context, s PersonalSource, query, cha
  WHERE s.locked=0 AND s.version=? AND source=? AND r.data IS NOT NULL AND at>=?`
 	query = strings.ToLower(strings.TrimSpace(query))
 	args := []any{s.Version, s.ID, now.AddDate(0, 0, -s.Days).UnixMilli()}
-	if q := []rune(query); len(q) >= 2 {
+	book := nameBook{}
+	if !pending {
+		if book, e = v.nameBook(ctx, s); e != nil {
+			return nil, e
+		}
+	}
+	if q := []rune(query); len(q) >= 2 && !book.mention(query) {
 		terms := v.terms(s.ID, string(q[:2]))
 		sqlText += " AND object IN (SELECT object FROM personal_terms WHERE source=? AND term IN (?, 'scan'))"
 		args = append(args, s.ID, terms[0])
@@ -311,11 +327,14 @@ func (v *Vault) searchPersonal(ctx context.Context, s PersonalSource, query, cha
 		if e = openPersonal(a, key, d, &r); e != nil {
 			return nil, e
 		}
-		if rule != "" && rule != r.RuleID || chat != "" && chat != r.Chat || !s.Permits(r.Record) || !strings.Contains(strings.ToLower(r.Text+" "+r.Chat+" "+r.Sender+" "+r.Draft), query) {
+		book.onto(&r)
+		words := strings.Join([]string{r.Text, r.Chat, r.Sender, r.Draft, r.ChatName, r.ChatOpen, r.SenderName}, " ")
+		if rule != "" && rule != r.RuleID || chat != "" && chat != r.Chat && chat != r.ChatOpen || !s.Permits(r.Record) || !strings.Contains(strings.ToLower(words), query) {
 			continue
 		}
 		r.Task, r.NoteID = task, note
 		r.Review = r.ReviewVersion()
+		book.read(&r)
 		out = append(out, r)
 		if len(out) >= 50 {
 			break
@@ -331,6 +350,8 @@ func (v *Vault) PersonalTask(ctx context.Context, s PersonalSource, r PersonalRe
 }
 func (v *Vault) PersonalTaskAt(ctx context.Context, s PersonalSource, r PersonalRecord, from, to string, now time.Time) error {
 	r.NoteID, r.Review = "", ""
+	r.ChatName, r.ChatOpen, r.SenderName, r.Direct = "", "", "", false
+	r.Look, r.Shown, r.Cut = "", "", false
 	a, e := v.personalCipher(s.ID)
 	if e != nil {
 		return e

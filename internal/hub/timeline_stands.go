@@ -40,7 +40,7 @@ type matterRecords struct {
 	made     map[domain.ThreadID][]store.Product
 	missions map[domain.MissionID]domain.Mission
 	boards   []publishingBoard
-	seats    []domain.ThreadID
+	covers   store.DeskCovers
 	waiting  map[domain.ThreadID]bool // for whatever it is
 }
 
@@ -113,7 +113,7 @@ func (b *timeline) stand(ctx context.Context, rows []*timelineRow) error {
 
 func (b *timeline) matterRecords(ctx context.Context, turns []string, threads []domain.ThreadID, missions []domain.MissionID) (s matterRecords, err error) {
 	s = matterRecords{open: map[domain.ThreadID][]store.DeskRemainder{}, waits: map[domain.ThreadID][]store.ThreadWait{}, missions: map[domain.MissionID]domain.Mission{},
-		boards: readBoards(b.h.cfg.HomeDir), seats: append(seats(ctx, b.h), b.desk.Thread), waiting: map[domain.ThreadID]bool{}}
+		boards: readBoards(b.h.cfg.HomeDir), waiting: map[domain.ThreadID]bool{}}
 	if s.notes, err = b.h.store.NotesOf(ctx, turns); err != nil {
 		return s, err
 	}
@@ -123,6 +123,9 @@ func (b *timeline) matterRecords(ctx context.Context, turns []string, threads []
 	}
 	for _, n := range open {
 		s.open[n.Thread] = append(s.open[n.Thread], n)
+	}
+	if s.covers, err = b.h.store.DeskCovers(ctx); err != nil {
+		return s, err
 	}
 	waits, err := b.h.store.ThreadWaits(ctx, threads)
 	if err != nil {
@@ -153,7 +156,7 @@ func (b *timeline) needs(s matterRecords, r *timelineRow, last bool) (out []need
 		if n.Kind != "need_owner" || !last && !slices.ContainsFunc(r.step.turns, func(t *store.TalkTurn) bool { return t.ID == n.Turn }) {
 			continue
 		}
-		if answeredThere(b.goesOn(id) != "" || s.waiting[id], !slices.Contains(s.seats, id) && said.After(n.Last)) {
+		if answeredThere(n, s.covers, b.goesOn(id) != "" || s.waiting[id], id != b.desk.Thread && said.After(n.Last)) {
 			continue
 		}
 		out = append(out, needNote{ID: n.ID, Version: n.Version, Title: n.Title})

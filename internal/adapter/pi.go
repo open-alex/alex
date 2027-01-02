@@ -82,7 +82,7 @@ func (p *PiAdapter) ResolveApproval(_ context.Context, _ domain.SessionID, _ dom
 	return nil
 }
 
-func (p *PiAdapter) Steer(_ context.Context, sessionID domain.SessionID, prompt string) error {
+func (p *PiAdapter) Steer(_ context.Context, sessionID domain.SessionID, prompt string, _ ...protocol.StagedAttachment) error {
 	return fmt.Errorf("pi mid-turn steer queued for next turn (%s: %s)", sessionID, prompt)
 }
 

@@ -33,7 +33,9 @@ export function CopyNotice({ copy, now, busy, onLook }: {
   const waiting = copy.waits && !attention && !saved ? t`另一条对话结束后自动应用到原目录` : "";
   if (!diff && !unseen && !waiting) return null;
   if (now && waiting) return <Text data-copy-notice="now" role="status" size="xs" tone="soft" block>{waiting}</Text>;
-  if (now && !attention && !saved && (busy || !pending)) return null;
+  // 正做到一半，还没到提交的时候，放不回去也不用他管：原目录随时会被别的改动推着走，做完再看。
+  if (now && busy && !saved && !diff?.read_only) return null;
+  if (now && !attention && !saved && !pending) return null;
 
   const commits = onlyCommits(diff) && diff!.ahead_count;
   const title = unseen ? t`暂时无法核对副本`
@@ -45,7 +47,7 @@ export function CopyNotice({ copy, now, busy, onLook }: {
   return (
     <Stack className="kit pb-2">
       <Panel tone={attention ? "warn" : "calm"} hooks={{ "data-copy-notice": now ? "now" : "before" }} title={<span role="status">{title}</span>}
-        note={<>{!(now && busy) && pending && files > 0 && <>{t`${files} 个文件`} · </>}{!now && <>{t`设备 ${copy.node_name}`} · </>}{t`原目录`} <span className="font-mono text-[.92em]">{diff?.repo_root || copy.cwd}</span></>}
+        note={<>{pending && files > 0 && <>{t`${files} 个文件`} · </>}{!now && <>{t`设备 ${copy.node_name}`} · </>}{t`原目录`} <span className="font-mono text-[.92em]">{diff?.repo_root || copy.cwd}</span></>}
         foot={(diff || unseen) && <>
           {unseen && <Button loading={isFetching} onClick={() => void refetch()}>{t`再读一次`}</Button>}
           {diff && <Button variant={unseen ? "secondary" : "primary"} onClick={() => onLook(null)}>{t`查看差异`}</Button>}

@@ -22,8 +22,10 @@ func (*scripted) Kind() domain.HarnessKind { return domain.HarnessFake }
 func (*scripted) StartOrResume(context.Context, protocol.AdapterStartRequest) error {
 	return nil
 }
-func (*scripted) Steer(context.Context, domain.SessionID, string) error { return nil }
-func (*scripted) Interrupt(context.Context, domain.SessionID) error     { return nil }
+func (*scripted) Steer(context.Context, domain.SessionID, string, ...protocol.StagedAttachment) error {
+	return nil
+}
+func (*scripted) Interrupt(context.Context, domain.SessionID) error { return nil }
 func (*scripted) ResolveApproval(context.Context, domain.SessionID, domain.ApprovalID, bool) error {
 	return nil
 }
