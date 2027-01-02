@@ -14,6 +14,7 @@ import sys
 
 PROTOCOL = "alex.larkagentx.messages.v1"
 LEASE = 15
+NAMES_MOST = 40
 
 
 def chatter(client, uid):
@@ -45,6 +46,7 @@ class Feed:
         self.manifest = dict(Protocol=PROTOCOL, Name=config["Name"], Account=owner,
                              Tenant=tenant, Chats=self.chats, Exclude=self.exclude)
         self.serial = asyncio.Lock()
+        self.naming = asyncio.Lock()
         self.task = None
         self.lease = None
         self.epoch = None
@@ -172,6 +174,34 @@ class Feed:
                 self.gap = True
             return dict(Epoch=self.epoch, Start=start, Head=self.head, Items=batch, Gap=self.gap)
 
+    def names(self, chats, people):
+        """What Feishu shows for these conversations and people. Only looked up, nothing is marked read."""
+        chats = [c for c in chats if c not in self.exclude and (not self.chats or c in self.chats)]
+        found, peers = {}, {}
+        if chats:
+            got = self.client.api("chats.PullChatsByIdsRequest", {"chatIds": chats}) or {}
+            got = {str(k): v for k, v in (got.get("chats") or {}).items()}
+            try:
+                opened = self.client.translate_open_chat_ids(chats)
+            except Exception:
+                opened = {}
+            for cid in chats:
+                chat = got.get(cid) or {}
+                direct = chat.get("type") in (1, "P2P")
+                if direct:  # It has no name of its own, only the two who are in it.
+                    pair = [u for u in str(chat.get("key") or "").split(":") if u]
+                    peers[cid] = next((u for u in pair if u != self.owner), self.owner if pair else "")
+                found[cid] = dict(Name=str(chat.get("name") or "")[:200], Open=str(opened.get(cid) or ""), Direct=direct)
+        called = {}
+        wanted = list(dict.fromkeys(u for u in (*people, *peers.values()) if u))
+        if wanted:
+            got = self.client.api("chatters.PullChattersByIdsRequest", {"chatterIds": wanted}) or {}
+            for uid, who in (got.get("chatters") or {}).items():
+                called[str(uid)] = str(who.get("alias") or who.get("name") or "")[:200]
+        for cid, uid in peers.items():
+            found[cid]["Name"] = called.get(uid, "")
+        return dict(Chats=found, People={u: called[u] for u in people if called.get(u)})
+
     async def handle(self, reader, writer):
         async def send(obj):
             writer.write(json.dumps(obj, ensure_ascii=False).encode() + b"\n")
@@ -189,6 +219,17 @@ class Feed:
                 if (isinstance(req, dict) and set(req) == {"Op", "Cursor"}
                         and req["Op"] == "events_next" and isinstance(req["Cursor"], str)):
                     await send(await self.events(req["Cursor"]))
+                elif isinstance(req, dict) and set(req) == {"Op", "Chats", "People"} and req["Op"] == "names":
+                    chats, people = req["Chats"], req["People"]
+                    if (not isinstance(chats, list) or not isinstance(people, list) or not 0 < len(chats) + len(people) <= NAMES_MOST
+                            or any(not isinstance(v, str) or not v for v in (*chats, *people))):
+                        return
+                    async with self.naming:
+                        try:
+                            named = await asyncio.to_thread(self.names, chats, people)
+                        except Exception:
+                            return  # Never expose upstream exception text, URLs or account data.
+                    await send(named)
         except (ValueError, OSError, TimeoutError):
             pass
         finally:

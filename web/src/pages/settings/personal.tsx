@@ -15,6 +15,7 @@ import { Reading } from "@/components/Unread";
 import { Trouble } from "./capability";
 
 const date = (ms: number) => new Date(ms).toLocaleString();
+const accountOf = (s: Source) => s.Called?.[s.Binding.Account] || `${s.Binding.Tenant} / ${s.Binding.Account}`;
 type Shown = { open: boolean; onOpenChange: (open: boolean) => void };
 
 /** The owner's own messages, kept to be found again. Read only, and apart from what the bots may see. */
@@ -29,7 +30,7 @@ export function Personal() {
         <Sec name={t`个人飞书档案`} note={t`把你自己收到的消息存下来，以后好找`} acts={<Button onClick={() => setAdding((was) => ({ n: was.n + 1, open: true }))}>{t`加一个来源`}</Button>}>
           {list.map((s) => {
             const [tone, word] = state(s);
-            return <Row key={s.ID} title={s.Binding.Name} opens={t`打开 ${s.Binding.Name}`} onOpen={() => { setSeen(s.ID); setOpen(true); }} note={[devices.find((d) => d.ID === s.Node)?.Name, `${s.Binding.Tenant} / ${s.Binding.Account}`, t`保留 ${s.Days} 天`, !!s.Rules?.length && t`${s.Rules.length} 项委托`].filter(Boolean).join(" · ")} value={<Tag tone={tone}>{word}</Tag>} />;
+            return <Row key={s.ID} title={s.Binding.Name} opens={t`打开 ${s.Binding.Name}`} onOpen={() => { setSeen(s.ID); setOpen(true); }} note={[devices.find((d) => d.ID === s.Node)?.Name, accountOf(s), t`保留 ${s.Days} 天`, !!s.Rules?.length && t`${s.Rules.length} 项委托`].filter(Boolean).join(" · ")} value={<Tag tone={tone}>{word}</Tag>} />;
           })}
           {!list.length && <Row title={<Text tone="soft">{t`还没有来源。选一台已经登记好只读来源的设备，核对账号后开始。`}</Text>} />}
         </Sec>
@@ -77,7 +78,7 @@ function Archive({ s, devices, profiles, refresh, ...shown }: Shown & { s: Sourc
   });
   const send = (Action: string, args = {}) => change.mutate({ Action, ...args }), busy = change.isPending, calm = s.Enabled && !s.Resuming && !s.Problem && !s.Partial && !s.Gap;
   return (
-    <Drawer wide {...shown} title={s.Binding.Name} note={`${s.Binding.Provider} · ${s.Binding.Tenant} / ${s.Binding.Account} · ${t`保留 ${s.Days} 天`}`}>
+    <Drawer wide {...shown} title={s.Binding.Name} note={`${s.Binding.Provider} · ${accountOf(s)} · ${t`保留 ${s.Days} 天`}`}>
       <Health s={s} />
       <SwitchField name={t`收新消息`} note={t`关掉后历史仍然能查，委托也停。`} checked={s.Enabled} disabled={busy} onChange={(on) => send(on ? "resume" : "pause")} />
       <SwitchField name={t`允许网页对话里的 Agent 检索`} note={t`只有你自己在网页上的对话能用。关掉后委托也停。`} checked={s.Agent} disabled={busy} onChange={(on) => send(on ? "allow" : "deny")} />
@@ -91,7 +92,7 @@ function Archive({ s, devices, profiles, refresh, ...shown }: Shown & { s: Sourc
       <Sec bare name={t`查档案`}>
         {s.Agent && <Stack className="gap-3 pb-1"><Flex wrap className="*:flex-1 *:basis-52"><PickField name={t`执行设备`} placeholder={t`选一台设备`} value={executor || undefined} onChange={setExecutor} of={devices.map((d) => ({ value: d.ID, label: d.Name }))} /><ChipsField name={t`执行器`} value={harness} onChange={setHarness} of={[{ value: "codex", label: "Codex" }, { value: "cc", label: "Claude Code" }]} /></Flex>
           <Text block size="xs" tone="soft" className="leading-5">{t`提炼和委托会把选中的消息交给这台设备上的模型，可能产生费用。只写私有草稿，不调用工具，也不发消息。`}</Text></Stack>}
-        <Stack as="form" onSubmit={(e) => { e.preventDefault(); search.mutate(text); }}><Flex><Find grow hint={t`搜索个人档案`} placeholder={t`正文、会话或发送人编号，留空查最近记录`} value={text} onChange={setText} /><Button type="submit" loading={search.isPending}>{t`查档案`}</Button></Flex></Stack>
+        <Stack as="form" onSubmit={(e) => { e.preventDefault(); search.mutate(text); }}><Flex><Find grow hint={t`搜索个人档案`} placeholder={t`正文、群名、人名或 oc_ 编号，留空查最近记录`} value={text} onChange={setText} /><Button type="submit" loading={search.isPending}>{t`查档案`}</Button></Flex></Stack>
         <Trouble of={search.error} />
         {rows?.length === 0 && <Text block size="xs" tone="soft" className="pt-1">{t`已同步的范围内没有匹配记录。`}</Text>}
         {rows?.map((r) => <Record key={r.Key} r={r} s={s} busy={busy} calm={calm} executor={executor} send={(op, args) => send(op, { ...args, Key: r.Key })} query={search.variables ?? ""} harness={harness} onFollow={() => { setPicked(r); setAsking(true); }} />)}
@@ -125,9 +126,14 @@ function Health({ s }: { s: Source }) {
 
 /** One kept message, and what was made of it. */
 function Record({ r, s, busy, calm, executor, harness, query, send, onFollow }: { r: Entry; s: Source; busy: boolean; calm: boolean; executor: string; harness: string; query: string; send: (action: string, args?: object) => void; onFollow: () => void }) {
+  const [ids, setIds] = useState(false);
   return (
     <Stack as="article" className="gap-2 border-t py-3">
-      <Text size="xs" tone="soft" className="[overflow-wrap:anywhere]">{[date(r.At), r.Chat || r.Kind, r.Sender, r.ID, r.Metadata && t`仅元信息`].filter(Boolean).join(" · ")}</Text>
+      <Flex wrap className="items-baseline justify-between gap-x-3 gap-y-0">
+        <Text size="xs" tone="soft" className="min-w-0 flex-1 basis-48 [overflow-wrap:anywhere]">{[date(r.At), r.ChatName || r.Chat || r.Kind, r.SenderName || r.Sender, r.Metadata && t`仅元信息`].filter(Boolean).join(" · ")}</Text>
+        <Button variant="ghost" aria-expanded={ids} onClick={() => setIds(!ids)}>{t`编号`}</Button>
+      </Flex>
+      {ids && <Facts wide of={[[t`会话`, r.ChatOpen || r.Chat], [t`发送人`, r.Sender], [t`消息`, r.ID]]} />}
       <Text block className="max-h-48 overflow-auto leading-6 whitespace-pre-wrap [overflow-wrap:anywhere]">{r.Text}</Text>
       {r.Draft && <Stack className="gap-1 rounded-md bg-fill px-3 py-2"><Text size="xs" tone="soft">{t`私有草稿`}</Text><Text block className="leading-6 whitespace-pre-wrap [overflow-wrap:anywhere]">{r.Draft}</Text></Stack>}
       {["running", "extracting", "pending", "review"].includes(r.Task) && <Text size="xs" tone="soft">{r.Task === "review" ? t`请本人核对` : t`等待处理结果，请稍后重新查询`}</Text>}
@@ -188,18 +194,18 @@ function Online({ s, change, busy }: { s: Source; change: (action: string) => vo
 }
 
 const rangeOf = (r: Delegation) => r.Anchor ? t`只跟进对消息 ${r.Anchor} 的直接回复` : r.Thread ? t`只跟进话题 ${r.Thread}` : t`该人在此会话的全部新消息`;
-const Terms = ({ r, devices }: { r: Delegation; devices: Device[] }) => <Facts wide of={[
-  [t`跟进谁`, `${r.Chat} · ${r.Sender}`], [t`范围`, rangeOf(r)], [t`谁来写`, `${r.ProfileName || t`个人拟稿助理`} · ${devices.find((d) => d.ID === r.Executor)?.Name || r.Executor} · ${[harnessDisplayName(r.Harness), r.Model].filter(Boolean).join(" ")}`],
+const Terms = ({ r, devices, chat, sender }: { r: Delegation; devices: Device[]; chat?: string; sender?: string }) => <Facts wide of={[
+  [t`跟进谁`, `${chat || r.Chat} · ${sender || r.Sender}`], [t`范围`, rangeOf(r)], [t`谁来写`, `${r.ProfileName || t`个人拟稿助理`} · ${devices.find((d) => d.ID === r.Executor)?.Name || r.Executor} · ${[harnessDisplayName(r.Harness), r.Model].filter(Boolean).join(" ")}`],
   [t`多少次`, [r.Once ? t`只处理一次` : r.Hourly ? t`每小时最多 ${r.Hourly} 次` : t`沿用原委托`, r.DelaySeconds > 0 && t`等待 ${r.DelaySeconds} 秒`, r.Until > 0 && t`截至 ${date(r.Until)}`].filter(Boolean).join(" · ")], [t`要求`, r.Instruction]]} />;
 
 function Rule({ s, r, devices, busy, onStop }: { s: Source; r: Delegation; devices: Device[]; busy: boolean; onStop: () => void }) {
-  const [open, setOpen] = useState(false), p = s.Progress?.[r.ID], log = useQuery({ queryKey: ["personal-work", s.ID, r.ID], queryFn: () => request({ Action: "work", ID: s.ID, RuleID: r.ID }), enabled: open, retry: false, gcTime: 0, refetchInterval: open ? 15_000 : false });
+  const [open, setOpen] = useState(false), who = s.Called?.[r.Sender], p = s.Progress?.[r.ID], log = useQuery({ queryKey: ["personal-work", s.ID, r.ID], queryFn: () => request({ Action: "work", ID: s.ID, RuleID: r.ID }), enabled: open, retry: false, gcTime: 0, refetchInterval: open ? 15_000 : false });
   const state = r.Until && r.Until <= Date.now() ? t`已到期` : s.Gap || s.Problem || s.Resuming || s.Partial ? t`暂停处理` : p?.Running ? t`正在拟稿` : r.Once && p?.Calls ? t`一次委托已使用` : p?.Waiting ? t`等待处理` : t`等待新消息`;
   return (
     <>
-      <Row title={r.Label || r.Sender} opens={t`看「${r.Label || r.Sender}」的处理记录`} onOpen={() => setOpen(true)} note={[rangeOf(r), p && t`已调用 ${p.Calls} 次，${p.Drafts} 条草稿，${p.Review} 条待核对`, !!p?.Next && t`下次最早 ${date(p.Next)}`].filter(Boolean).join(" · ")} value={state} control={[<Button key="stop" disabled={busy} onClick={onStop}>{t`接手并停止`}</Button>]} />
-      <Dialog open={open} onOpenChange={setOpen} title={r.Label || r.Sender} note={t`只写草稿给你看，不替你发。`}>
-        <Terms r={r} devices={devices} />
+      <Row title={r.Label || who || r.Sender} opens={t`看「${r.Label || who || r.Sender}」的处理记录`} onOpen={() => setOpen(true)} note={[rangeOf(r), p && t`已调用 ${p.Calls} 次，${p.Drafts} 条草稿，${p.Review} 条待核对`, !!p?.Next && t`下次最早 ${date(p.Next)}`].filter(Boolean).join(" · ")} value={state} control={[<Button key="stop" disabled={busy} onClick={onStop}>{t`接手并停止`}</Button>]} />
+      <Dialog open={open} onOpenChange={setOpen} title={r.Label || who || r.Sender} note={t`只写草稿给你看，不替你发。`}>
+        <Terms r={r} devices={devices} chat={s.Called?.[r.Chat]} sender={who} />
         {!log.data ? log.error ? <Trouble of={log.error} /> : <Reading of={log} /> : !log.data.Records?.length ? <Text size="xs" tone="soft">{t`还没有匹配的新消息。`}</Text> : log.data.Records.map((it) => (
           <Stack key={it.Key} className="gap-1 border-t pt-3">
             <Text size="xs" tone="soft">{date(it.At)} · {it.ID}</Text><Text block className="leading-6 whitespace-pre-wrap">{it.Text}</Text>
@@ -232,7 +238,7 @@ function Delegate({ s, seed, executor, harness, devices, profiles, refresh, ...s
       </Flex>
       {!executor && <Text size="xs" tone="warn">{t`先关上这里，在「查档案」上面选执行设备。`}</Text>}
       <Trouble of={trial.error ?? enable.error} />
-      {seen && <Stack className="gap-3 border-t pt-3"><Text block className="leading-6">{t`最近 ${seen.Sample} 条里有 ${seen.Matches} 条符合范围。预演不调用模型，历史不会触发。`}</Text><Terms r={seen.Rule} devices={devices} /></Stack>}
+      {seen && <Stack className="gap-3 border-t pt-3"><Text block className="leading-6">{t`最近 ${seen.Sample} 条里有 ${seen.Matches} 条符合范围。预演不调用模型，历史不会触发。`}</Text><Terms r={seen.Rule} devices={devices} chat={seed.ChatName} sender={seed.SenderName} /></Stack>}
     </Dialog>
   );
 }

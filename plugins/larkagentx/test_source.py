@@ -15,11 +15,18 @@ class FakeClient:
     calls = 0
 
     def api(self, method, args):
+        if method == "chats.PullChatsByIdsRequest":
+            known = {"room": {"type": 2, "name": "彩排群"}, "pair": {"type": 1, "key": "user:me"}}
+            return {"chats": {c: known[c] for c in args["chatIds"] if c in known}}
         assert method == "chatters.PullChattersByIdsRequest"
-        uid, = args["chatterIds"]
-        if uid == "missing":
+        if args["chatterIds"] == ["missing"]:
             raise ConnectionError()
-        return {"chatters": {uid: {"tenantId": "tenant", "type": 2 if uid == "bot" else 1}}}
+        called = {"me": {"name": "本人"}, "user": {"name": "周一", "alias": "小周"}, "bot": {"name": "值班助手"}}
+        return {"chatters": {uid: {"tenantId": "tenant", "type": 2 if uid == "bot" else 1, **called.get(uid, {})}
+                             for uid in args["chatterIds"] if uid != "missing"}}
+
+    def translate_open_chat_ids(self, chats):
+        return {c: "oc_" + c for c in chats}
 
     async def connect_websocket(self, callback, on_connected):
         self.calls += 1
@@ -77,6 +84,18 @@ class SourceTest(unittest.IsolatedAsyncioTestCase):
                 await asyncio.gather(feed.task, return_exceptions=True)
             self.assertIsNone(feed.pending)
             self.assertFalse(feed.items)
+
+    def test_names(self):
+        client = FakeClient()
+        feed = Feed(client, *identity(client), {"Name": "test", "Exclude": ["other"]})
+        got = feed.names(["room", "pair", "other", "gone"], ["user", "missing"])
+        self.assertEqual(got["Chats"], {
+            "room": dict(Name="彩排群", Open="oc_room", Direct=False),
+            "pair": dict(Name="小周", Open="oc_pair", Direct=True),
+            "gone": dict(Name="", Open="oc_gone", Direct=False),
+        })
+        self.assertEqual(got["People"], {"user": "小周"})
+        self.assertEqual(client.calls, 0)
 
     def test_wrong_identity(self):
         client = FakeClient()

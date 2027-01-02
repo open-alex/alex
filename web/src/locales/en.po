@@ -6023,6 +6023,10 @@ msgstr "Request approval"
 msgid "发送"
 msgstr "Send"
 
+#: src/pages/settings/personal.tsx
+msgid "发送人"
+msgstr "Sender"
+
 #: src/components/chat/EditSaid.tsx
 msgid "发送会先停下正在做的。这句之后的对话作废，改过的文件不还原。"
 msgstr "Sending stops the work in progress first. Everything after this message is discarded; changed files are not reverted."
@@ -14322,8 +14326,8 @@ msgid "正常"
 msgstr "healthy"
 
 #: src/pages/settings/personal.tsx
-msgid "正文、会话或发送人编号，留空查最近记录"
-msgstr "Text, chat or sender ID. Leave blank for recent records."
+msgid "正文、群名、人名或 oc_ 编号，留空查最近记录"
+msgstr "Text, group, person or oc_ number. Leave blank for the latest."
 
 #. placeholder {0}: page.imported
 #: src/components/nodes/DeviceSessions.tsx
@@ -15416,6 +15420,10 @@ msgstr "Browse marketplace"
 msgid "浏览设备目录"
 msgstr "Browse device directories"
 
+#: src/pages/settings/personal.tsx
+msgid "消息"
+msgstr "Message"
+
 #: src/pages/health/model.ts
 msgid "消息可能无法收发"
 msgstr "Messages may not reach their recipients"
@@ -16336,7 +16344,7 @@ msgstr "Details of {0}"
 msgid "看「{0}」"
 msgstr "Look at “{0}”"
 
-#. placeholder {0}: r.Label || r.Sender
+#. placeholder {0}: r.Label || who || r.Sender
 #: src/pages/settings/personal.tsx
 msgid "看「{0}」的处理记录"
 msgstr "See what was done for “{0}”"
@@ -17592,6 +17600,7 @@ msgid "缓存读取"
 msgstr "Cache reads"
 
 #: src/components/items/Tabs.tsx
+#: src/pages/settings/personal.tsx
 msgid "编号"
 msgstr "Number"
 

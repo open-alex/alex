@@ -106,6 +106,10 @@ func (v *Vault) PersonalNotes(ctx context.Context, s PersonalSource, query, id s
 		return nil, e
 	}
 	defer func() { _ = rows.Close() }()
+	book, e := v.nameBook(ctx, s)
+	if e != nil {
+		return nil, e
+	}
 	query = strings.ToLower(strings.TrimSpace(query))
 	out := []PersonalRecord{}
 	for rows.Next() {
@@ -122,6 +126,7 @@ func (v *Vault) PersonalNotes(ctx context.Context, s PersonalSource, query, id s
 			continue
 		}
 		r.NoteID, r.Task = note, task
+		book.onto(&r)
 		out = append(out, r)
 		if len(out) >= limit {
 			break

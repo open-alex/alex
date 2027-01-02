@@ -520,6 +520,23 @@ test("LarkAgentX 核对后才归档，重复消息只保留一条，未授权不
     // Feishu hands over the week before too. He agreed only to what comes after he turned it on.
     await expect(page.getByText("fixture-me", { exact: true })).toHaveCount(1);
     await expect(page.getByText("fixture-old")).toHaveCount(0);
+
+    // He knows conversations and people by what Feishu shows him, never by its inner numbers.
+    const find = async (words) => {
+      await page.getByLabel("搜索个人档案").fill(words);
+      await page.getByRole("button", { name: "查档案", exact: true }).click();
+    };
+    await expect(async () => {
+      await find("小周");
+      await expect(page.getByText(/ · 彩排群 · 小周$/)).toHaveCount(1, { timeout: 500 });
+      await expect(page.getByText("fixture-me", { exact: true })).toHaveCount(0, { timeout: 500 });
+    }).toPass({ timeout: 15000 });
+    await capture(page, "lark-names");
+    await page.getByRole("button", { name: "编号", exact: true }).click();
+    await expect(page.getByText("oc_room", { exact: true })).toBeVisible();
+    await find("oc_room");
+    await expect(page.getByText("fixture-me", { exact: true })).toHaveCount(1);
+    await expect(page.getByText(/ · 彩排群 · 值班助手$/)).toHaveCount(1);
     await expect(page.getByText("提炼这条记录")).toHaveCount(0);
     await page.getByRole("switch", { name: "收新消息" }).click();
     await expect(page.getByText(/采集已暂停/)).toBeVisible();
