@@ -5,6 +5,7 @@ import { Terminal } from "@xterm/xterm";
 import "@xterm/xterm/css/xterm.css";
 import { useEffect, useRef, useState } from "react";
 import { api } from "@/api/client";
+import { connect, type Link } from "@/api/connect";
 import { HubError } from "@/api/webAccess";
 import { useKeyboard } from "@/components/chat/useKeyboard";
 import { Spin } from "@/components/look/Fold";
@@ -20,7 +21,7 @@ const colors = {
   brightBlack: "#7d8290", brightRed: "#ff8b92", brightGreen: "#a5e396", brightYellow: "#f5dc8a", brightBlue: "#9cc0ff", brightMagenta: "#ddb0f7", brightCyan: "#8cdbe8", brightWhite: "#ffffff",
 };
 
-type Now = { at: "opening" | "stopping" | "live" | "away" | "taken" } | { at: "failed"; why: string } | { at: "ended"; code: number; cut: boolean };
+type Now = Link | { at: "stopping" } | { at: "ended"; code: number; cut: boolean };
 
 /** 手机键盘上没有的几个键。 */
 const KEYS: [string, string][] = [["Esc", "\x1b"], ["Tab", "\t"], ["↑", "\x1b[A"], ["↓", "\x1b[B"], ["←", "\x1b[D"], ["→", "\x1b[C"], ["⏎", "\r"]];
@@ -59,94 +60,71 @@ export function WebTerminal({ thread, shell, id, onOpened, onEnded, onLeave }: {
     term.loadAddon(new WebLinksAddon());
     term.open(box.current!);
     fit.fit();
-    let socket: WebSocket | undefined, timer = 0, tries = 0, gone = false, over = false;
+    let gone = false, over = false;
     /** 重放以前的画面时，里面的询问会让终端自己答话，那些不能发过去。 */
     let replaying = 0, drawn = 0;
-    const tell = (what: object) => socket?.readyState === WebSocket.OPEN && socket.send(JSON.stringify(what));
-    const type = (text: string) => {
-      if (replaying > 0 || socket?.readyState !== WebSocket.OPEN) return;
-      socket.send(typed.encode(text));
+    const end = (code: number, cut: boolean) => {
+      over = true;
+      setNow({ at: "ended", code, cut });
+      calls.current.onEnded(code === 0 && !cut);
     };
-    const later = (ms: number) => {
-      window.clearTimeout(timer);
-      if (!gone) timer = window.setTimeout(connect, ms);
-    };
-    const away = () => {
-      setNow({ at: "away" });
-      later(Math.min(1000 * 2 ** tries++, 10_000));
-    };
-    // 以前的画面补完了才收打的字。
-    const ready = () => {
-      if (gone || over) return;
-      setNow({ at: "live" });
-      if (!phone) term.focus();
-    };
-    async function connect() {
-      const opens = !known.current;
-      let got: Awaited<ReturnType<typeof api.openTerminal>>;
-      try {
-        got = await api.openTerminal(thread, { id: known.current, shell, cols: term.cols, rows: term.rows });
-      } catch (e) {
-        if (gone) return;
-        const status = e instanceof HubError ? e.status : 0;
-        if (status === 410) {
-          over = true;
-          setNow({ at: "ended", code: 0, cut: true });
-          return calls.current.onEnded(false);
+    const line = connect({
+      way: "terminal",
+      ticket: async () => {
+        const opens = !known.current;
+        let got: Awaited<ReturnType<typeof api.openTerminal>>;
+        try {
+          got = await api.openTerminal(thread, { id: known.current, shell, cols: term.cols, rows: term.rows });
+        } catch (e) {
+          if (gone) return null;
+          if (e instanceof HubError && e.status === 410) return end(0, true), null;
+          // 开没开成不知道，不能自己再开一个。
+          if (opens) return setNow({ at: "failed", why: (e as Error).message }), null;
+          throw e;
         }
-        if (!opens && (status === 0 || status >= 500)) return away();
-        return setNow({ at: "failed", why: (e as Error).message });
-      }
-      if (gone) return;
-      if (got.stopping) {
-        setNow({ at: "stopping" });
-        return later(700);
-      }
-      known.current = got.id;
-      if (opens) calls.current.onOpened();
-      const ws = new WebSocket(`${location.origin.replace(/^http/, "ws")}/api/v1/terminals/${encodeURIComponent(got.id!)}/stream`, ["alex.terminal", "alex.ticket." + got.ticket]);
-      socket = ws;
-      ws.binaryType = "arraybuffer";
-      ws.onopen = () => tell({ cols: term.cols, rows: term.rows });
-      ws.onmessage = ({ data }) => {
+        if (gone) return null;
+        if (got.stopping) return setNow({ at: "stopping" }), undefined;
+        known.current = got.id;
+        if (opens) calls.current.onOpened();
+        return got.ticket;
+      },
+      open: (send) => send(JSON.stringify({ cols: term.cols, rows: term.rows })),
+      link: (now) => !over && setNow(now),
+      hear: (data, live) => {
+        // 以前的画面补完了才收打的字。
+        const ready = () => {
+          if (gone || over) return;
+          live();
+          if (!phone) term.focus();
+        };
         if (typeof data === "string") {
           const said = JSON.parse(data) as { replay?: number | null; ended?: { code: number; cut?: boolean } | null };
           if (typeof said.replay === "number") {
             term.reset();
             replaying = said.replay;
-            drawn = tries = 0;
+            drawn = 0;
             if (replaying <= 0) ready();
           }
           if (said.ended) {
-            over = true;
-            const { code, cut = false } = said.ended;
             term.options.cursorBlink = false;
-            setNow({ at: "ended", code, cut });
-            calls.current.onEnded(code === 0 && !cut);
+            end(said.ended.code, said.ended.cut ?? false);
+            line.close();
           }
           return;
         }
-        const part = new Uint8Array(data as ArrayBuffer);
+        const part = new Uint8Array(data);
         term.write(part, () => {
           if (replaying > 0 && (replaying -= part.length) <= 0) ready();
           drawn += part.length;
           if (drawn < DRAWN && replaying > 0) return;
-          tell({ ack: drawn });
+          line.send(JSON.stringify({ ack: drawn }));
           drawn = 0;
         });
-      };
-      ws.onclose = ({ code, reason }) => {
-        if (gone || over || socket !== ws) return;
-        if (code === 4000 && reason === "taken") setNow({ at: "taken" });
-        else away();
-      };
-    }
+      },
+    });
+    const type = (text: string) => void (replaying <= 0 && line.send(typed.encode(text)));
     send.current = type;
-    again.current = () => {
-      tries = 0;
-      setNow({ at: "opening" });
-      later(0);
-    };
+    again.current = line.again;
     term.onData((text) => {
       if (held.current && text.length === 1) {
         setCtrl(false);
@@ -155,21 +133,19 @@ export function WebTerminal({ thread, shell, id, onOpened, onEnded, onLeave }: {
       type(text);
     });
     term.onBinary((bytes) => {
-      if (replaying <= 0 && socket?.readyState === WebSocket.OPEN) socket.send(Uint8Array.from(bytes, (c) => c.charCodeAt(0)));
+      if (replaying <= 0) line.send(Uint8Array.from(bytes, (c) => c.charCodeAt(0)));
     });
-    term.onResize(({ cols, rows }) => tell({ cols, rows }));
+    term.onResize(({ cols, rows }) => line.send(JSON.stringify({ cols, rows })));
     const seen = new ResizeObserver(() => box.current?.offsetWidth && fit.fit());
     seen.observe(box.current!);
     // 在终端里打的键归终端，页面自己的快捷键只留带 ⌘ 的。
     const host = box.current!, own = (e: KeyboardEvent) => e.metaKey || e.stopPropagation();
     host.addEventListener("keydown", own);
-    void connect();
     return () => {
       gone = true;
-      window.clearTimeout(timer);
       host.removeEventListener("keydown", own);
       seen.disconnect();
-      socket?.close();
+      line.close();
       term.dispose();
     };
     // 终端只跟着哪条对话、哪一种走，别的换了不重开。

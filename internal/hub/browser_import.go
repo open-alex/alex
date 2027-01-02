@@ -22,13 +22,8 @@ const (
 // onDevice runs a method on a device that has a browser, and says plainly when it is old,
 // offline or closed rather than letting a raw error through.
 func (h *Hub) onDevice(r *http.Request, node domain.NodeID, method string, params, into any, patience time.Duration) error {
-	switch h.nodes.browserAccess(node) {
-	case "away":
-		return say.Errorf("这台设备现在不在线，连上后再试")
-	case "old":
-		return errOldDevice
-	case protocol.BrowserClosed, protocol.BrowserNone:
-		return say.Errorf("这台设备没有开放浏览器")
+	if err := h.nodes.reach(node, protocol.WayBrowser); err != nil {
+		return err
 	}
 	raw, err := h.nodes.callRPC(r.Context(), node, method, params, patience)
 	if err != nil {
@@ -43,7 +38,7 @@ func (h *Hub) onDevice(r *http.Request, node domain.NodeID, method string, param
 // httpImportError turns what a device said into a page the owner can read.
 func httpImportError(w http.ResponseWriter, err error) {
 	code := http.StatusBadGateway
-	if errors.Is(err, errOldDevice) || errors.Is(err, errNodeOffline) {
+	if errors.Is(err, errOldDevice) || errors.Is(err, errNodeOffline) || errors.Is(err, errDeviceAway) {
 		code = http.StatusConflict
 	}
 	http.Error(w, err.Error(), code)
