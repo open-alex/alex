@@ -12,6 +12,7 @@ const earlier = "我先核对当前分支。";
 const later = "两个节点的提交一致。";
 const before = "git status";
 const after = "git log";
+const pixel = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==", "base64");
 const edit = { id: "change", kind: "file", tool: "file_change", target: "version.txt" };
 
 async function onlyTitle(page, link, title, words) {
@@ -24,11 +25,11 @@ async function onlyTitle(page, link, title, words) {
 }
 
 // Use the device protocol so we can put two otherwise adjacent commands on opposite sides of a send.
-async function begin(page, request, site, desk, width, { home = desk, work = true } = {}) {
-  const steers = [], active = [];
+async function begin(page, request, site, desk, width, { home = desk, work = true, ...program } = {}) {
+  const steers = [], files = [], active = [];
   const device = await connect(site.hub, "laptop", await pair(request, "laptop"), {
-    desk: true, active_session_ids: active,
-    answers: { "hub.steer_turn": (v) => { steers.push(v.prompt); return {}; } },
+    desk: true, active_session_ids: active, ...program,
+    answers: { "hub.steer_turn": (v) => { steers.push(v.prompt); files.push(v.attachments); return {}; } },
   });
   const say = async (text, pinDesk = desk && home && active.length > 0) => {
     // 总台忙着时首页的话默认交给新接待；要排进正在做的这条，就指定「主会话」。
@@ -99,7 +100,7 @@ async function begin(page, request, site, desk, width, { home = desk, work = tru
     if (home) await expect(page.locator("[data-task-card]")).toContainText("1 步");
     else await expect(page.locator("main [data-steps]").first()).toContainText(before);
   }
-  return { device, first, say, start, end, tool, report, steers };
+  return { device, first, say, start, end, tool, report, steers, files };
 }
 
 test("总台查分支时原地回答，开始改文件即离座，下一条接待新问题", async ({ page, request, site }) => {
@@ -220,6 +221,37 @@ for (const [width, draft] of [[390, false], [1440, false], [1440, true]]) for (c
       } while (cursor);
       expect(pages.filter((row) => row.kind === "said" || row.kind === "answer").map((row) => row.text))
         .toEqual(desk ? [question, later] : [question, extra, later, reply]);
+    } finally { device.leave(); }
+  });
+}
+
+for (const takes of [true, false]) {
+  test(takes ? "带截图的话也能插进正在做的这一轮，图留在原处" : "设备太旧时，带截图的话插不进去会说明原因，仍按顺序发出", async ({ page, request, site }) => {
+    const { device, first, say, start, end, steers, files } = await begin(page, request, site, false, takes ? 1440 : 390, { steer_files: takes });
+    try {
+      await page.locator("main input[type=file]").setInputFiles({ name: "截图.png", mimeType: "image/png", buffer: pixel });
+      await expect(button(page, "移除 截图.png")).toBeVisible();
+      await say(extra);
+      const waiting = page.locator("main [data-waiting]");
+      await button(waiting, "插话").click();
+      if (takes) {
+        await expect(waiting).toHaveCount(0);
+        expect(steers).toEqual([expect.stringContaining(extra)]);
+        expect(files).toEqual([[expect.objectContaining({ name: "截图.png", content_type: "image/png" })]]);
+      } else {
+        await expect(page.getByRole("alert").filter({ hasText: "带附件的话插不进去，更新后再试。这句仍会按原顺序发" })).toBeVisible();
+        await expect(waiting).toHaveCount(1);
+        expect(steers).toEqual([]);
+        await capture(page, "picture-refused");
+        await end(first, later);
+        const next = await start();
+        expect(next.user_prompt).toContain(extra);
+        expect(next.attachments).toEqual([expect.objectContaining({ name: "截图.png" })]);
+      }
+      await page.reload();
+      await expect(page.locator("main [data-user-message]").filter({ hasText: extra })).toHaveCount(1);
+      await expect(page.locator("main [data-message-attachments]").getByAltText("截图.png")).toBeVisible();
+      if (takes) await capture(page, "picture-heard");
     } finally { device.leave(); }
   });
 }

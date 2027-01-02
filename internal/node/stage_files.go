@@ -2,6 +2,8 @@ package node
 
 import (
 	"context"
+	"errors"
+	"fmt"
 	"slices"
 	"strings"
 	"time"
@@ -13,6 +15,34 @@ import (
 // earlierFilesWait is how long a sentence waits for files that came with the
 // ones before it, all of them together.
 const earlierFilesWait = 30 * time.Second
+
+// steerFilesWait has to be over before the Hub gives up on an answer, see its
+// steerFilesReply. Then it knows that the words are still to be sent.
+const steerFilesWait = 20 * time.Second
+
+var errNoFiles = errors.New("files not fetched")
+
+// steer hands words to the running turn together with the files that came with
+// them. Words without their files would be about something nobody can see.
+func (d *Daemon) steer(ctx context.Context, ad protocol.HarnessAdapter, p protocol.SteerTurnParams) error {
+	if len(p.Attachments) == 0 {
+		return ad.Steer(ctx, p.SessionID, p.Prompt)
+	}
+	fetching, cancel := context.WithTimeout(ctx, steerFilesWait)
+	defer cancel()
+	with := protocol.DispatchCommandParams{SessionID: p.SessionID, Attachments: p.Attachments}
+	files, dir, err := d.stageFiles(fetching, &with, steerFilesWait)
+	if err != nil {
+		return fmt.Errorf("%w: %w", errNoFiles, err)
+	}
+	d.mu.Lock()
+	if a, ok := d.access[p.SessionID]; ok && dir != "" {
+		a.roots = appendUniquePath(slices.Clone(a.roots), dir)
+		d.access[p.SessionID] = a
+	}
+	d.mu.Unlock()
+	return ad.Steer(ctx, p.SessionID, p.Prompt+with.LedgerBlock, files...)
+}
 
 // stageFiles brings the files of a turn here. Without one that came with this
 // very sentence there is nothing to begin with. Of the earlier ones it takes

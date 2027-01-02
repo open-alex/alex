@@ -165,7 +165,9 @@ type CutShort struct {
 type HarnessAdapter interface {
 	Kind() domain.HarnessKind
 	StartOrResume(ctx context.Context, req AdapterStartRequest) error
-	Steer(ctx context.Context, sessionID domain.SessionID, prompt string) error
+	// Steer hands words and the files that came with them to the running turn. It
+	// fails if the turn does not take in all of it.
+	Steer(ctx context.Context, sessionID domain.SessionID, prompt string, files ...StagedAttachment) error
 	Interrupt(ctx context.Context, sessionID domain.SessionID) error
 	ResolveApproval(ctx context.Context, sessionID domain.SessionID, approvalID domain.ApprovalID, approved bool) error
 	Events() <-chan AdapterEvent

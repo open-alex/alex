@@ -344,7 +344,7 @@ func (l *listens) StartOrResume(ctx context.Context, req protocol.AdapterStartRe
 	return l.HarnessAdapter.StartOrResume(ctx, req)
 }
 
-func (l *listens) Steer(context.Context, domain.SessionID, string) error {
+func (l *listens) Steer(context.Context, domain.SessionID, string, ...protocol.StagedAttachment) error {
 	if !l.begun.Load() {
 		return errNotRunning
 	}
