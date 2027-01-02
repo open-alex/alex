@@ -1,5 +1,8 @@
-import { readFile, readdir, rm, stat, writeFile } from "node:fs/promises";
-import { join } from "node:path";
+import { spawn } from "node:child_process";
+import { once } from "node:events";
+import { mkdir, readFile, readdir, rm, stat, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
 import { test, expect as patient, capture } from "./fixture.js";
 import { attach } from "./node-list.js";
 
@@ -125,6 +128,30 @@ test("直连不通时一直走中转，Alex 重启后自己接回，别的页面
   await shows(page, "green");
   await expect(section(other)).toContainText("别的页面在看这台设备");
   await other.close();
+});
+
+test("设备上的 Alex 换版重启，开着的桌面自己接回来，还能操作", async ({ page, request, site, hubHome }) => {
+  const { token, node } = await (await request.post("/api/v1/nodes/pair", { data: { name: "studio" } })).json(), home = join(hubHome, "studio"), log = join(home, "desktop.log");
+  await mkdir(home, { recursive: true });
+  const up = () => spawn(resolve(process.env.UX_BIN || "./bin/alex"), ["node", "up", "--hub-url", site.hub, "--node-id", node.ID, "--name", "studio", "--harnesses", "fake", "--token", token],
+    { cwd: home, env: { PATH: process.env.PATH, HOME: home, ALEX_HOME: home, TMPDIR: tmpdir(), ALEX_DESKTOP_PRETEND: log }, stdio: "ignore" });
+  const down = async (it) => { const gone = once(it, "exit"); it.kill("SIGTERM"); await gone; };
+  let device = up();
+  try {
+    await expect.poll(async () => (await request.post(`/api/v1/nodes/${node.ID}/desktop/setup`, { data: { open: true } })).ok()).toBe(true);
+    await page.goto(`/nodes/${node.ID}/desktop`);
+    await shows(page, "blue");
+    await expect(section(page)).toHaveAttribute("data-route", "direct");
+    await down(device);
+    await expect(section(page)).toContainText("连接断了，正在接回");
+    device = up();
+    await expect(section(page)).toHaveAttribute("data-desktop", "live");
+    const box = await page.locator(".rd-screen").boundingBox();
+    await page.mouse.click(box.x + 40, box.y + 40);
+    await shows(page, "green");
+  } finally {
+    await down(device);
+  }
 });
 
 test.describe("手机", () => {
