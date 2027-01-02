@@ -23,9 +23,9 @@ const personalWorkSQL = `
 
 type PersonalRule struct {
 	ID, Label                                 string
-	Executor                                  domain.NodeID
-	Harness                                   domain.HarnessKind
-	Profile, ProfileName, Model               string
+	Tier                                      string        // who drafts, in the order of that tier
+	Executor                                  domain.NodeID // the only device it may go to, or empty
+	Profile, ProfileName                      string
 	ProfileVersion                            int64
 	Chat, Sender, Thread, Anchor, Instruction string
 	Since, Until                              int64

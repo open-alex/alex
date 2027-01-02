@@ -107,7 +107,7 @@ func TestPersonalRecoveryKeepsLiveAndHistorySeparate(t *testing.T) {
 			return p
 		}
 	})
-	s := store.PersonalSource{Node: node.id, ID: "s", Enabled: true, Agent: true, Binding: b, Days: 7, Cursor: "base", Updated: at, Rule: store.PersonalRule{Since: at - 1, Chat: "chat", Sender: "peer", Executor: node.id, Harness: domain.HarnessCC}}
+	s := store.PersonalSource{Node: node.id, ID: "s", Enabled: true, Agent: true, Binding: b, Days: 7, Cursor: "base", Updated: at, Rule: store.PersonalRule{Since: at - 1, Chat: "chat", Sender: "peer", Executor: node.id}}
 	if err := h.vault.SavePersonal(ctx, s, nil, h.now()); err != nil {
 		t.Fatal(err)
 	}

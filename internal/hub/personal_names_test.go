@@ -62,7 +62,7 @@ func TestAnArchiveIsReadByTheNamesFeishuShows(t *testing.T) {
 	})
 	at := h.now().UnixMilli()
 	s := store.PersonalSource{ID: "s", Node: d.id, Enabled: true, Agent: true, Binding: binding, Days: 30, Updated: at,
-		Rules: []store.PersonalRule{{ID: "r", Chat: "700", Sender: "42", Executor: d.id, Harness: domain.HarnessCC}}}
+		Rules: []store.PersonalRule{{ID: "r", Chat: "700", Sender: "42", Executor: d.id}}}
 	message := func(id, chat, sender string) larkarchive.Record {
 		return larkarchive.Record{Kind: "message", ID: id, Chat: chat, Sender: sender, Text: "text of " + id, At: at}
 	}
